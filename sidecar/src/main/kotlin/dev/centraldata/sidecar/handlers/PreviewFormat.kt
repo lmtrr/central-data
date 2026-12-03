@@ -1,0 +1,136 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ArrayNode
+import com.fasterxml.jackson.databind.node.ObjectNode
+import org.apache.avro.Schema
+import org.apache.avro.file.DataFileReader
+import org.apache.avro.generic.GenericDatumReader
+import org.apache.avro.generic.GenericRecord
+import org.apache.commons.csv.CSVFormat
+import org.apache.hadoop.conf.Configuration
+import org.apache.hadoop.fs.Path
+import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.ColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
+import org.apache.orc.OrcFile
+import org.apache.parquet.avro.AvroParquetReader
+import org.apache.parquet.hadoop.ParquetReader
+import org.apache.parquet.hadoop.util.HadoopInputFile
+import java.io.File
+import java.io.FileReader
+
+interface PreviewFormat {
+    fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode
+
+    fun result(format: String, schema: List<Pair<String, String>>, rows: List<List<Any?>>, mapper: ObjectMapper): JsonNode {
+        val schemaNode = mapper.createArrayNode()
+        schema.forEach { (name, type) ->
+            schemaNode.add(mapper.createObjectNode().put("name", name).put("type", type))
+        }
+        val rowsNode = mapper.createArrayNode()
+        rows.forEach { row -> rowsNode.add(mapper.valueToTree<ArrayNode>(row)) }
+        val node = mapper.createObjectNode()
+        node.put("format", format)
+        node.set<JsonNode>("schema", schemaNode)
+        node.set<JsonNode>("rows", rowsNode)
+        return node
+    }
+}
+
+object ParquetPreview : PreviewFormat {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+        val input = HadoopInputFile.fromPath(Path(file.toURI()), Configuration())
+        val reader: ParquetReader<GenericRecord> = AvroParquetReader.builder<GenericRecord>(input).build()
+        val rows = mutableListOf<List<Any?>>()
+        var schema: List<Pair<String, String>> = emptyList()
+        reader.use { r ->
+            var record = r.read()
+            while (record != null && rows.size < limit) {
+                if (schema.isEmpty()) schema = avroSchema(record.schema)
+                rows.add(avroRecordFields(record))
+                record = r.read()
+            }
+        }
+        return result("parquet", schema, rows, mapper)
+    }
+}
+
+object AvroPreview : PreviewFormat {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+        val rows = mutableListOf<List<Any?>>()
+        var schema: List<Pair<String, String>> = emptyList()
+        DataFileReader(file, GenericDatumReader<GenericRecord>()).use { r ->
+            while (r.hasNext() && rows.size < limit) {
+                val record = r.next()
+                if (schema.isEmpty()) schema = avroSchema(record.schema)
+                rows.add(avroRecordFields(record))
+            }
+        }
+        return result("avro", schema, rows, mapper)
+    }
+}
+
+private fun avroSchema(schema: Schema): List<Pair<String, String>> =
+    schema.fields.map { it.name() to it.schema().let { s -> if (s.type == Schema.Type.UNION) s.types.joinToString("|") { t -> t.type.name.lowercase() } else s.type.name.lowercase() } }
+
+private fun avroRecordFields(record: GenericRecord): List<Any?> =
+    record.schema.fields.map { avroValue(record.get(it.name())) }
+
+private fun avroValue(value: Any?): Any? = when (value) {
+    null -> null
+    is org.apache.avro.util.Utf8 -> value.toString()
+    is java.nio.ByteBuffer -> java.util.Base64.getEncoder().encodeToString(value.array())
+    is GenericRecord -> value.schema.fields.associate { it.name() to avroValue(value.get(it.name())) }
+    is Collection<*> -> value.map { avroValue(it) }
+    else -> value
+}
+
+object CsvPreview : PreviewFormat {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+        FileReader(file).use { reader ->
+            val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build().parse(reader)
+            val schema = parser.headerNames.map { it to "string" }
+            val rows = parser.records.take(limit).map { rec -> parser.headerNames.map { rec.get(it) } }
+            return result("csv", schema, rows, mapper)
+        }
+    }
+}
+
+object OrcPreview : PreviewFormat {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+        val conf = Configuration()
+        val reader = OrcFile.createReader(Path(file.toURI()), OrcFile.readerOptions(conf))
+        val typeDescription = reader.schema
+        val rows = mutableListOf<List<Any?>>()
+        reader.rows().use { records ->
+            val batch = typeDescription.createRowBatch()
+            while (records.nextBatch(batch) && rows.size < limit) {
+                for (i in 0 until batch.size) {
+                    if (rows.size >= limit) break
+                    rows.add(batch.cols.mapIndexed { idx, col -> orcValue(col, i) })
+                }
+                batch.reset()
+            }
+        }
+        val schema = typeDescription.children.mapIndexed { i, t -> typeDescription.fieldNames[i] to t.toString() }
+        return result("orc", schema, rows, mapper)
+    }
+
+    private fun orcValue(col: ColumnVector, row: Int): Any? {
+        if (col.isRepeating) return null
+        if (col.noNulls.not() && col.isNull[row]) return null
+        return when (col) {
+            is LongColumnVector -> col.vector[row]
+            is DoubleColumnVector -> col.vector[row]
+            is BytesColumnVector -> col.toString(row)
+            is DecimalColumnVector -> col.vector[row].toString()
+            is TimestampColumnVector -> col.time[row]
+            else -> col.toString()
+        }
+    }
+}

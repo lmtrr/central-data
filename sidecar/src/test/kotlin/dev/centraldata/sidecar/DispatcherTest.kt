@@ -1,0 +1,79 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.registerHandlers
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+
+class DispatcherTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+
+    private fun call(method: String, params: String = "{}", id: Int = 1): JsonNode =
+        mapper.readTree(mapper.writeValueAsString(
+            dispatcher.dispatch("""{"jsonrpc":"2.0","id":$id,"method":"$method","params":$params}""")))
+
+    @Test
+    fun `ping returns version and java version`() {
+        val result = call("system.ping").get("result")
+        assertNotNull(result.get("version"))
+        assertNotNull(result.get("javaVersion"))
+    }
+
+    @Test
+    fun `unknown method returns method not found`() {
+        val error = call("no.such.method").get("error")
+        assertEquals(-32601, error.get("code").asInt())
+    }
+
+    @Test
+    fun `invalid params returns invalid params error`() {
+        val error = call("file.preview", "{}").get("error")
+        assertEquals(-32602, error.get("code").asInt())
+    }
+
+    @Test
+    fun `cloud methods return not implemented`() {
+        listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue").forEach { method ->
+            val error = call(method).get("error")
+            assertEquals(-32001, error.get("code").asInt(), method)
+        }
+    }
+
+    @Test
+    fun `responses do not mix result and error members`() {
+        val success = mapper.writeValueAsString(
+            dispatcher.dispatch("""{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}"""))
+        val successNode = mapper.readTree(success)
+        assertEquals(false, successNode.has("error"))
+        assertEquals(true, successNode.has("result"))
+
+        val failure = mapper.writeValueAsString(
+            dispatcher.dispatch("""{"jsonrpc":"2.0","id":1,"method":"bad.method","params":{}}"""))
+        val failureNode = mapper.readTree(failure)
+        assertEquals(false, failureNode.has("result"))
+        assertEquals(true, failureNode.has("error"))
+    }
+
+    @Test
+    fun `stdout carries only json lines`() {
+        val input = ByteArrayInputStream(
+            """{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"bad.method","params":{}}
+not json at all
+""".toByteArray())
+        val output = ByteArrayOutputStream()
+        runSidecarLoop(input, output, dispatcher, mapper)
+        val lines = output.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }
+        assertEquals(3, lines.size)
+        val nodes = lines.map { mapper.readTree(it) }
+        nodes.forEach { node -> assertEquals("2.0", node.get("jsonrpc").asText()) }
+        assertEquals(1, nodes.count { it.get("error")?.get("code")?.asInt() == -32700 })
+        assertEquals(1, nodes.count { it.get("error")?.get("code")?.asInt() == -32601 })
+    }
+}

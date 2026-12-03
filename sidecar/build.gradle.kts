@@ -1,0 +1,50 @@
+plugins {
+    kotlin("jvm") version "2.1.21"
+    application
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.3")
+    implementation("org.jetbrains:annotations:26.0.2")
+    implementation("org.slf4j:slf4j-api:2.0.16")
+    implementation("ch.qos.logback:logback-classic:1.5.12")
+
+    implementation("org.apache.parquet:parquet-avro:1.15.2")
+    implementation("org.apache.avro:avro:1.12.0")
+    implementation("org.apache.orc:orc-core:1.9.8")
+    implementation("org.apache.hive:hive-storage-api:2.8.1")
+    implementation("org.apache.commons:commons-csv:1.12.0")
+    implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.1")
+    implementation("software.amazon.awssdk:s3:2.29.52")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+}
+
+application {
+    mainClass.set("dev.centraldata.sidecar.MainKt")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+val fatJar = tasks.register<Jar>("fatJar") {
+    archiveBaseName.set("central-data-sidecar")
+    archiveClassifier.set("all")
+    manifest {
+        attributes("Main-Class" to "dev.centraldata.sidecar.MainKt")
+    }
+    isZip64 = true
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
+    with(tasks.jar.get() as Jar)
+}
+
+tasks.build { dependsOn(fatJar) }

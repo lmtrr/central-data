@@ -1,0 +1,281 @@
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::{oneshot, Mutex};
+
+type PendingCalls = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+
+const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
+const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";
+
+pub struct SidecarTransport<W> {
+    writer: Mutex<W>,
+    pending: PendingCalls,
+    next_id: AtomicU64,
+    closed: AtomicBool,
+}
+
+impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
+    pub fn new<R>(writer: W, reader: R) -> Arc<Self>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+    {
+        let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
+        let transport = Arc::new(Self {
+            writer: Mutex::new(writer),
+            pending: pending.clone(),
+            next_id: AtomicU64::new(1),
+            closed: AtomicBool::new(false),
+        });
+        let spawned = transport.clone();
+        tokio::spawn(async move {
+            read_responses(reader, spawned).await;
+        });
+        transport
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Relaxed)
+    }
+
+    pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().await.insert(id, tx);
+        let request = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        let mut line = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+        line.push(b'\n');
+        if let Err(e) = self.writer.lock().await.write_all(&line).await {
+            self.pending.lock().await.remove(&id);
+            return Err(e.to_string());
+        }
+        rx.await.map_err(|_| "sidecar closed the response channel".to_string())?
+    }
+}
+
+async fn read_responses<R, W>(reader: R, transport: Arc<SidecarTransport<W>>)
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let mut lines = BufReader::new(reader).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if let Ok(msg) = serde_json::from_str::<Value>(&line) {
+            dispatch_response(msg, &transport.pending).await;
+        }
+    }
+    {
+        let mut pending = transport.pending.lock().await;
+        for (_, tx) in pending.drain() {
+            let _ = tx.send(Err("sidecar process exited".to_string()));
+        }
+    }
+    transport.closed.store(true, Ordering::Relaxed);
+}
+
+async fn dispatch_response(
+    msg: Value,
+    pending: &PendingCalls,
+) {
+    let Some(id) = msg.get("id").and_then(Value::as_u64) else {
+        return;
+    };
+    let Some(tx) = pending.lock().await.remove(&id) else {
+        return;
+    };
+    if let Some(error) = msg.get("error").filter(|e| !e.is_null()) {
+        let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
+        let _ = tx.send(Err(format!("{code}: {message}")));
+        return;
+    }
+    let _ = tx.send(Ok(msg.get("result").cloned().unwrap_or(Value::Null)));
+}
+
+pub fn resolve_java(resources_dir: Option<&PathBuf>) -> PathBuf {
+    if let Some(dir) = resources_dir {
+        let bundled = dir.join("sidecar/jre/bin/java");
+        if bundled.exists() {
+            return bundled;
+        }
+    }
+    if let Ok(java_home) = std::env::var("JAVA_HOME") {
+        let java = PathBuf::from(java_home).join("bin/java");
+        if java.exists() {
+            return java;
+        }
+    }
+    PathBuf::from("java")
+}
+
+pub fn resolve_jar(resources_dir: Option<&PathBuf>) -> Option<PathBuf> {
+    if let Ok(jar) = std::env::var(SIDECAR_JAR_ENV) {
+        return Some(PathBuf::from(jar));
+    }
+    if let Some(dir) = resources_dir {
+        let bundled = dir.join("sidecar").join(SIDECAR_JAR_NAME);
+        if bundled.exists() {
+            return Some(bundled);
+        }
+    }
+    if cfg!(debug_assertions) {
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../sidecar/build/libs")
+            .join(SIDECAR_JAR_NAME);
+        if dev.exists() {
+            return Some(dev);
+        }
+    }
+    None
+}
+
+pub struct SidecarClient {
+    transport: Arc<SidecarTransport<tokio::process::ChildStdin>>,
+    child: Mutex<Child>,
+}
+
+impl SidecarClient {
+    pub fn spawn(resources_dir: Option<&PathBuf>) -> Result<Self, String> {
+        let java = resolve_java(resources_dir);
+        let jar = resolve_jar(resources_dir).ok_or("sidecar jar not found")?;
+        let mut child = Command::new(java)
+            .arg("-jar")
+            .arg(jar)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let stdin = child.stdin.take().ok_or("no sidecar stdin")?;
+        let stdout = child.stdout.take().ok_or("no sidecar stdout")?;
+        let stderr = child.stderr.take();
+        if let Some(stderr) = stderr {
+            tokio::spawn(forward_stderr(stderr));
+        }
+        Ok(Self {
+            transport: SidecarTransport::new(stdin, stdout),
+            child: Mutex::new(child),
+        })
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.transport.is_closed()
+    }
+
+    pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.transport.call(method, params).await
+    }
+
+    pub fn kill(&self) {
+        let _ = self.child.blocking_lock().start_kill();
+    }
+}
+
+async fn forward_stderr(stderr: tokio::process::ChildStderr) {
+    let mut lines = BufReader::new(stderr).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        log::warn!("sidecar: {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::io::DuplexStream;
+
+    fn transport_pair() -> (
+        Arc<SidecarTransport<DuplexStream>>,
+        DuplexStream,
+        DuplexStream,
+    ) {
+        let (client_writer, server_reader) = tokio::io::duplex(4096);
+        let (server_writer, client_reader) = tokio::io::duplex(4096);
+        (
+            SidecarTransport::new(client_writer, client_reader),
+            server_reader,
+            server_writer,
+        )
+    }
+
+    #[tokio::test]
+    async fn concurrent_calls_match_responses_out_of_order() {
+        let (transport, server_reader, mut server_writer) = transport_pair();
+        let server_task = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_reader).lines();
+            let mut ids = Vec::new();
+            while ids.len() < 2 {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                ids.push(msg.get("id").unwrap().as_u64().unwrap());
+            }
+            for id in ids.into_iter().rev() {
+                let response = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{id}}}\n");
+                server_writer.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let t1 = transport.clone();
+        let t2 = transport.clone();
+        let (r1, r2) = tokio::join!(
+            t1.call("system.ping", json!({})),
+            t2.call("system.ping", json!({}))
+        );
+        server_task.await.unwrap();
+        assert_eq!(r1.unwrap(), json!(1));
+        assert_eq!(r2.unwrap(), json!(2));
+    }
+
+    #[tokio::test]
+    async fn error_response_maps_to_err() {
+        let (transport, server_reader, mut server_writer) = transport_pair();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(server_reader).lines();
+            let line = lines.next_line().await.unwrap().unwrap();
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            let id = msg.get("id").unwrap().as_u64().unwrap();
+            let response = format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":-32601,\"message\":\"Method not found\"}}}}\n"
+            );
+            server_writer.write_all(response.as_bytes()).await.unwrap();
+        });
+        let result = transport.call("bad.method", json!({})).await;
+        assert_eq!(result.unwrap_err(), "-32601: Method not found");
+    }
+
+    #[tokio::test]
+    async fn transport_reports_closed_after_streams_drop() {
+        let (transport, server_reader, server_writer) = transport_pair();
+        assert!(!transport.is_closed());
+        drop(server_writer);
+        drop(server_reader);
+        for _ in 0..100 {
+            if transport.is_closed() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("transport did not report closed");
+    }
+
+    #[tokio::test]
+    async fn closed_stream_fails_pending_calls() {
+        let (transport, server_reader, server_writer) = transport_pair();
+        drop(server_reader);
+        drop(server_writer);
+        let result = transport.call("system.ping", json!({})).await;
+        assert!(result.is_err());
+    }
+}

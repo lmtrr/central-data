@@ -1,15 +1,30 @@
+#[cfg(target_os = "macos")]
+mod device_auth;
+#[cfg(target_os = "macos")]
+mod drag;
+#[cfg(target_os = "macos")]
+mod typed_text;
+mod secrets;
 mod sidecar;
+mod tunnel;
 
 use serde_json::Value;
 use sidecar::SidecarClient;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
+use tunnel::TunnelState;
+
+const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
+
+type KeychainVault = Arc<std::sync::Mutex<secrets::Vault<secrets::Keychain>>>;
 
 struct SidecarState {
     client: Mutex<Option<Arc<SidecarClient>>>,
     resources_dir: Option<PathBuf>,
+    tunnels: TunnelState,
+    vault: KeychainVault,
 }
 
 impl SidecarState {
@@ -23,34 +38,702 @@ impl SidecarState {
     }
 }
 
+fn inject_passwords(
+    params: Value,
+    password: Option<String>,
+    zeppelin_password: Option<String>,
+) -> Value {
+    let Value::Object(mut map) = params else {
+        return params;
+    };
+    // A password in the params comes from the connection form and is newer than the keychain.
+    for (key, stored) in [("password", password), ("zeppelinPassword", zeppelin_password)] {
+        let typed = map
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty());
+        if let (false, Some(stored)) = (typed, stored) {
+            map.insert(key.to_string(), Value::String(stored));
+        }
+    }
+    Value::Object(map)
+}
+
+const KEYCHAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+const KEYCHAIN_NO_ANSWER: &str =
+    "The keychain did not answer. Allow access to the keychain in the macOS prompt, then try again.";
+
+// The keychain read can wait for the answer of the user to a macOS prompt. A request that goes out
+// before that answer has no password, and the server rejects it. Thus the request waits.
+async fn keychain_passwords<S: secrets::SecretStore + 'static>(
+    vault: &Arc<std::sync::Mutex<secrets::Vault<S>>>,
+    accounts: Vec<String>,
+    wait: std::time::Duration,
+) -> Result<Vec<Option<String>>, String> {
+    let known: Option<Vec<Option<String>>> = vault
+        .try_lock()
+        .ok()
+        .and_then(|v| accounts.iter().map(|a| v.cached(a)).collect());
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    let vault = vault.clone();
+    let lookup = tokio::task::spawn_blocking(move || {
+        let mut vault = vault.lock().unwrap();
+        accounts.iter().map(|a| vault.password(a)).collect()
+    });
+    match tokio::time::timeout(wait, lookup).await {
+        Ok(Ok(passwords)) => Ok(passwords),
+        _ => Err(KEYCHAIN_NO_ANSWER.to_string()),
+    }
+}
+
+// The stored password goes to the page only after the user of the Mac confirms.
+async fn reveal_password<S, F>(
+    vault: &Arc<std::sync::Mutex<secrets::Vault<S>>>,
+    account: String,
+    confirmed: F,
+) -> Result<Option<String>, String>
+where
+    S: secrets::SecretStore + 'static,
+    F: std::future::Future<Output = Result<bool, String>>,
+{
+    if !confirmed.await? {
+        return Ok(None);
+    }
+    let mut found = keychain_passwords(vault, vec![account], KEYCHAIN_WAIT).await?;
+    Ok(found.pop().flatten())
+}
+
+async fn with_vault<T: Send + 'static>(
+    vault: &KeychainVault,
+    action: impl FnOnce(&mut secrets::Vault<secrets::Keychain>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let vault = vault.clone();
+    tokio::task::spawn_blocking(move || action(&mut vault.lock().unwrap()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+const PRIMARY_URL_KEYS: [&str; 2] = ["baseUrl", "url"];
+const DATA_NODE_URL_KEY: &str = "dataNodeUrl";
+
+fn rewrite_url_param(params: Value, key: &str, local_port: u16) -> Value {
+    let Value::Object(mut map) = params else {
+        return params;
+    };
+    let Some(Value::String(raw)) = map.get(key) else {
+        return Value::Object(map);
+    };
+    let Ok(mut parsed) = url::Url::parse(raw) else {
+        return Value::Object(map);
+    };
+    if parsed.set_host(Some("127.0.0.1")).is_err() || parsed.set_port(Some(local_port)).is_err() {
+        return Value::Object(map);
+    }
+    let mut rewritten = parsed.to_string();
+    if parsed.path() == "/" && !raw.ends_with('/') && rewritten.ends_with('/') {
+        rewritten.pop();
+    }
+    map.insert(key.to_string(), Value::String(rewritten));
+    Value::Object(map)
+}
+
+fn rewrite_base_url(params: Value, local_port: u16) -> Value {
+    PRIMARY_URL_KEYS
+        .iter()
+        .fold(params, |params, key| rewrite_url_param(params, key, local_port))
+}
+
+fn data_node_tunnel_id(connection_id: &str) -> String {
+    format!("{connection_id}:datanode")
+}
+
+// The host and port that a tunnel must reach for the first of the keys that is in the params.
+fn tunnel_target(params: &Value, keys: &[&str]) -> Result<Option<(String, u16)>, String> {
+    let Some(raw) = keys.iter().find_map(|key| params.get(key)?.as_str()) else {
+        return Ok(None);
+    };
+    let parsed = url::Url::parse(raw).map_err(|e| format!("bad connection url: {e}"))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "connection url has no host".to_string())?
+        .to_string();
+    let port = parsed
+        .port_or_known_default()
+        .ok_or_else(|| "connection url has no port".to_string())?;
+    Ok(Some((host, port)))
+}
+
+fn ensure_tunnel(
+    state: &SidecarState,
+    tunnel_id: &str,
+    params: &Value,
+    keys: &[&str],
+) -> Result<Option<u16>, String> {
+    let Some(ssh_host) = params
+        .pointer("/tunnel/sshHost")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    let Some((remote_host, remote_port)) = tunnel_target(params, keys)? else {
+        return Ok(None);
+    };
+    let tunnels = &state.tunnels;
+    tokio::task::block_in_place(|| {
+        tunnels
+            .open(tunnel_id, ssh_host, &remote_host, remote_port)
+            .map(Some)
+    })
+}
+
 #[tauri::command]
 async fn sidecar_call(
     state: tauri::State<'_, SidecarState>,
     method: String,
     params: Value,
+    connection_id: Option<String>,
 ) -> Result<Value, String> {
-    state.client().await?.call(&method, params).await
+    call_sidecar(&state, &method, params, connection_id.as_deref()).await
+}
+
+async fn call_sidecar(
+    state: &SidecarState,
+    method: &str,
+    params: Value,
+    connection_id: Option<&str>,
+) -> Result<Value, String> {
+    let mut params = params;
+    if let Some(conn_id) = connection_id {
+        if let Some(local_port) = ensure_tunnel(state, conn_id, &params, &PRIMARY_URL_KEYS)? {
+            params = rewrite_base_url(params, local_port);
+        }
+        // HDFS file data comes from a DataNode, which is a second host behind the same SSH host.
+        let data_node = ensure_tunnel(
+            state,
+            &data_node_tunnel_id(conn_id),
+            &params,
+            &[DATA_NODE_URL_KEY],
+        )?;
+        if let Some(local_port) = data_node {
+            params = rewrite_url_param(params, DATA_NODE_URL_KEY, local_port);
+        }
+    }
+    let mut stored = match connection_id {
+        Some(id) => {
+            let accounts = vec![id.to_string(), format!("{id}:zeppelin")];
+            keychain_passwords(&state.vault, accounts, KEYCHAIN_WAIT).await?
+        }
+        None => vec![None, None],
+    };
+    let zeppelin_password = stored.pop().flatten();
+    let password = stored.pop().flatten();
+    let params = inject_passwords(params, password, zeppelin_password);
+    let r = state.client().await?.call(method, params).await;
+    match &r {
+        Ok(_) => eprintln!("[sidecar_call] {method} -> ok"),
+        Err(e) => eprintln!("[sidecar_call] {method} -> err: {e}"),
+    }
+    r
+}
+
+#[tauri::command]
+async fn tunnel_open(
+    state: tauri::State<'_, SidecarState>,
+    connection_id: String,
+    ssh_host: String,
+    remote_host: String,
+    remote_port: u16,
+) -> Result<u16, String> {
+    let tunnels = &state.tunnels;
+    tokio::task::block_in_place(|| {
+        tunnels.open(&connection_id, &ssh_host, &remote_host, remote_port)
+    })
+}
+
+#[tauri::command]
+fn tunnel_close(state: tauri::State<'_, SidecarState>, connection_id: String) {
+    state.tunnels.close(&connection_id);
+    state.tunnels.close(&data_node_tunnel_id(&connection_id));
+}
+
+#[tauri::command]
+fn tunnel_info(state: tauri::State<'_, SidecarState>, connection_id: String) -> Option<Value> {
+    let (ssh_host, local_port) = state.tunnels.info(&connection_id)?;
+    Some(serde_json::json!({ "sshHost": ssh_host, "localPort": local_port }))
+}
+
+#[tauri::command]
+fn ssh_hosts() -> Vec<String> {
+    tunnel::ssh_hosts()
+}
+
+#[tauri::command]
+async fn secret_set(
+    state: tauri::State<'_, SidecarState>,
+    connection_id: String,
+    password: String,
+) -> Result<(), String> {
+    with_vault(&state.vault, move |vault| vault.set(&connection_id, &password)).await
+}
+
+#[tauri::command]
+async fn secret_delete(
+    state: tauri::State<'_, SidecarState>,
+    connection_id: String,
+) -> Result<(), String> {
+    with_vault(&state.vault, move |vault| vault.delete(&connection_id)).await
+}
+
+// A duplicate of a connection gets the passwords of the connection.
+#[tauri::command]
+async fn secret_copy(
+    state: tauri::State<'_, SidecarState>,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    with_vault(&state.vault, move |vault| vault.copy(&from, &to)).await
+}
+
+#[tauri::command]
+async fn secret_exists(
+    state: tauri::State<'_, SidecarState>,
+    connection_id: String,
+) -> Result<bool, String> {
+    let found = keychain_passwords(&state.vault, vec![connection_id], KEYCHAIN_WAIT).await?;
+    Ok(found.into_iter().flatten().next().is_some())
+}
+
+#[cfg(target_os = "macos")]
+async fn device_confirms(reason: &str) -> Result<bool, String> {
+    device_auth::confirm(reason).await
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn device_confirms(_reason: &str) -> Result<bool, String> {
+    Err("A password can be shown on macOS only.".to_string())
+}
+
+// The result is null when the user closes the prompt of the device.
+#[tauri::command]
+async fn secret_reveal(
+    state: tauri::State<'_, SidecarState>,
+    connection_id: String,
+    reason: String,
+) -> Result<Option<String>, String> {
+    reveal_password(&state.vault, connection_id, device_confirms(&reason)).await
+}
+
+const DRAG_METHODS: [&str; 2] = ["zeppelin.note.export", "hdfs.download"];
+const DRAG_DOWNLOAD_EVENT: &str = "drag-download";
+const DEST_PARAM: &str = "dest";
+const DEFAULT_DRAG_NAME: &str = "download";
+
+// "/" and ":" are path separators for macOS.
+fn file_name_for_drag(name: &str) -> String {
+    let clean = name.trim().replace(['/', ':'], "-");
+    if clean.is_empty() {
+        return DEFAULT_DRAG_NAME.to_string();
+    }
+    clean
+}
+
+// A drop must not replace a file of the user. Finder uses the same "name 2" form.
+fn free_destination(dest: std::path::PathBuf) -> std::path::PathBuf {
+    if !dest.exists() {
+        return dest;
+    }
+    let stem = dest.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let extension = dest
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (2u32..)
+        .map(|n| dest.with_file_name(format!("{stem} {n}{extension}")))
+        .find(|candidate| !candidate.exists())
+        .unwrap_or(dest)
+}
+
+fn promised_download_params(
+    method: &str,
+    params: Value,
+    dest: &std::path::Path,
+) -> Result<Value, String> {
+    if !DRAG_METHODS.contains(&method) {
+        return Err(format!("{method} does not give a file"));
+    }
+    let Value::Object(mut map) = params else {
+        return Err("the parameters of a download must be an object".to_string());
+    };
+    let dest = Value::String(dest.to_string_lossy().into_owned());
+    map.insert(DEST_PARAM.to_string(), dest);
+    Ok(Value::Object(map))
+}
+
+static NEXT_DRAG_DOWNLOAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[derive(Clone, serde::Serialize)]
+struct DragDownload {
+    id: u64,
+    name: String,
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+// The download of a file that the user dragged out of the window. It starts at the drop.
+#[derive(Clone)]
+struct PromisedDownload {
+    app: tauri::AppHandle,
+    name: String,
+    method: String,
+    params: Value,
+    connection_id: Option<String>,
+}
+
+impl PromisedDownload {
+    fn notify(&self, id: u64, state: &'static str, error: Option<String>) {
+        let event = DragDownload {
+            id,
+            name: self.name.clone(),
+            state,
+            error,
+        };
+        if let Err(e) = self.app.emit(DRAG_DOWNLOAD_EVENT, event) {
+            eprintln!("[drag] cannot report the download state: {e}");
+        }
+    }
+
+    async fn run(&self, dest: std::path::PathBuf) -> Result<(), String> {
+        let id = NEXT_DRAG_DOWNLOAD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.notify(id, "started", None);
+        let dest = free_destination(dest);
+        let state = self.app.state::<SidecarState>();
+        let result = match promised_download_params(&self.method, self.params.clone(), &dest) {
+            Ok(params) => call_sidecar(&state, &self.method, params, self.connection_id.as_deref())
+                .await
+                .map(|_| ()),
+            Err(e) => Err(e),
+        };
+        match &result {
+            Ok(()) => self.notify(id, "finished", None),
+            Err(e) => self.notify(id, "failed", Some(e.clone())),
+        }
+        result
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start(&self, dest: std::path::PathBuf, done: drag::WriteDone) {
+        let download = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = download.run(dest).await;
+            // AppKit gave the completion block on the main thread. Call it there.
+            if let Err(e) = download.app.run_on_main_thread(move || done(result)) {
+                eprintln!("[drag] cannot complete the file promise: {e}");
+            }
+        });
+    }
+}
+
+#[tauri::command]
+fn drag_file_promise(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    name: String,
+    method: String,
+    params: Value,
+    connection_id: Option<String>,
+) -> Result<(), String> {
+    if !DRAG_METHODS.contains(&method.as_str()) {
+        return Err(format!("{method} does not give a file"));
+    }
+    let name = file_name_for_drag(&name);
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let download = PromisedDownload {
+                    app,
+                    name: name.clone(),
+                    method,
+                    params,
+                    connection_id,
+                };
+                let file = drag::PromisedFile {
+                    name,
+                    write: Box::new(move |dest, done| download.start(dest, done)),
+                };
+                let started = target
+                    .ns_window()
+                    .map_err(|e| e.to_string())
+                    .and_then(|ns_window| drag::start_promise_drag(ns_window, file));
+                if let Err(e) = started {
+                    eprintln!("[drag] {e}");
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, window, name, params, connection_id);
+        Err("A drag out of the window is available on macOS only.".to_string())
+    }
 }
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    typed_text::leave_typed_text_alone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        // Keeps the size and the position of the window between starts.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             let resources_dir = app.path().resource_dir().ok();
             app.manage(SidecarState {
                 client: Mutex::new(None),
                 resources_dir,
+                tunnels: TunnelState::default(),
+                vault: Arc::new(std::sync::Mutex::new(secrets::Vault::new(secrets::Keychain {
+                    service: KEYCHAIN_SERVICE,
+                }))),
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![sidecar_call])
+        .invoke_handler(tauri::generate_handler![
+            sidecar_call,
+            secret_set,
+            secret_delete,
+            secret_copy,
+            secret_exists,
+            secret_reveal,
+            tunnel_open,
+            tunnel_close,
+            tunnel_info,
+            ssh_hosts,
+            drag_file_promise,
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                if let Some(client) = app.state::<SidecarState>().client.blocking_lock().take() {
+                let state = app.state::<SidecarState>();
+                state.tunnels.close_all();
+                let mut guard = state.client.blocking_lock();
+                if let Some(client) = guard.take() {
                     client.kill();
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inject_passwords_adds_fields_when_some() {
+        let params = inject_passwords(
+            json!({"baseUrl": "http://x"}),
+            Some("pw".into()),
+            Some("zp".into()),
+        );
+        assert_eq!(params["password"], "pw");
+        assert_eq!(params["zeppelinPassword"], "zp");
+        assert_eq!(params["baseUrl"], "http://x");
+    }
+
+    #[test]
+    fn inject_passwords_leaves_params_when_none() {
+        let params = inject_passwords(json!({"baseUrl": "http://x"}), None, None);
+        assert_eq!(params, json!({"baseUrl": "http://x"}));
+    }
+
+    #[test]
+    fn inject_passwords_keeps_a_password_typed_in_the_form() {
+        let params = inject_passwords(
+            json!({"password": "typed", "zeppelinPassword": "typed-zp"}),
+            Some("kc".into()),
+            Some("kc-zp".into()),
+        );
+        assert_eq!(params["password"], "typed");
+        assert_eq!(params["zeppelinPassword"], "typed-zp");
+    }
+
+    struct SlowStore(std::time::Duration);
+
+    impl secrets::SecretStore for SlowStore {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            std::thread::sleep(self.0);
+            let vault = account == secrets::VAULT_ACCOUNT;
+            Ok(vault.then(|| r#"{"c1":"pw"}"#.to_string()))
+        }
+        fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn slow_vault(delay_ms: u64) -> Arc<std::sync::Mutex<secrets::Vault<SlowStore>>> {
+        let store = SlowStore(std::time::Duration::from_millis(delay_ms));
+        Arc::new(std::sync::Mutex::new(secrets::Vault::new(store)))
+    }
+
+    #[derive(Clone, Default)]
+    struct CountingStore(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl CountingStore {
+        fn reads(&self) -> usize {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl secrets::SecretStore for CountingStore {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let vault = account == secrets::VAULT_ACCOUNT;
+            Ok(vault.then(|| r#"{"c1":"pw"}"#.to_string()))
+        }
+        fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_password_is_revealed_only_after_the_device_confirms() {
+        let store = CountingStore::default();
+        let vault = Arc::new(std::sync::Mutex::new(secrets::Vault::new(store.clone())));
+
+        let cancelled = reveal_password(&vault, "c1".into(), async { Ok(false) }).await;
+        assert_eq!(cancelled, Ok(None));
+        let failed = reveal_password(&vault, "c1".into(), async { Err("no login password".to_string()) }).await;
+        assert_eq!(failed, Err("no login password".to_string()));
+        assert_eq!(store.reads(), 0, "the keychain is not read without a confirmation");
+
+        let shown = reveal_password(&vault, "c1".into(), async { Ok(true) }).await;
+        assert_eq!(shown, Ok(Some("pw".to_string())));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_text_changes_of_webkit_are_registered_as_off() {
+        use objc2_foundation::{NSString, NSUserDefaults};
+        typed_text::leave_typed_text_alone();
+        let defaults = NSUserDefaults::standardUserDefaults();
+        for key in typed_text::WEBKIT_TEXT_CHANGES {
+            let key = NSString::from_str(key);
+            assert!(defaults.objectForKey(&key).is_some(), "{key} is not registered");
+            assert!(!defaults.boolForKey(&key), "{key} is on");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_waits_for_the_answer_of_the_keychain() {
+        let wait = std::time::Duration::from_secs(5);
+        let passwords = keychain_passwords(&slow_vault(300), vec!["c1".into()], wait).await;
+        assert_eq!(passwords, Ok(vec![Some("pw".to_string())]));
+    }
+
+    #[tokio::test]
+    async fn a_keychain_without_an_answer_is_an_error_and_not_an_empty_password() {
+        let wait = std::time::Duration::from_millis(20);
+        let passwords = keychain_passwords(&slow_vault(300), vec!["c1".into()], wait).await;
+        let message = passwords.expect_err("the request must not go out without its password");
+        assert!(message.contains("keychain"), "{message}");
+    }
+
+    #[test]
+    fn a_dragged_file_name_has_no_path_separators_and_is_not_empty() {
+        assert_eq!(file_name_for_drag("ETL: daily/weekly.zpln"), "ETL- daily-weekly.zpln");
+        assert_eq!(file_name_for_drag("  "), "download");
+    }
+
+    #[test]
+    fn a_drop_does_not_replace_a_file_that_is_already_there() {
+        let dir = std::env::temp_dir().join(format!("cd-drag-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wanted = dir.join("note.zpln");
+        assert_eq!(free_destination(wanted.clone()), wanted);
+        std::fs::write(&wanted, "old").unwrap();
+        assert_eq!(free_destination(wanted.clone()), dir.join("note 2.zpln"));
+        std::fs::write(dir.join("note 2.zpln"), "old").unwrap();
+        assert_eq!(free_destination(wanted), dir.join("note 3.zpln"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_drag_runs_only_a_download_method_and_adds_the_destination() {
+        let dest = std::path::Path::new("/Users/me/Desktop/a.csv");
+        let params = promised_download_params("hdfs.download", json!({"path": "/a.csv"}), dest).unwrap();
+        assert_eq!(params, json!({"path": "/a.csv", "dest": "/Users/me/Desktop/a.csv"}));
+        assert!(promised_download_params("hdfs.upload", json!({}), dest).is_err());
+        assert!(promised_download_params("hdfs.download", json!("text"), dest).is_err());
+    }
+
+    #[test]
+    fn inject_passwords_fills_an_empty_password_from_the_keychain() {
+        let params = inject_passwords(json!({"password": ""}), Some("kc".into()), None);
+        assert_eq!(params["password"], "kc");
+    }
+
+    #[test]
+    fn rewrite_base_url_replaces_host_and_port() {
+        let params =
+            rewrite_base_url(json!({"baseUrl": "http://spark.internal:18080"}), 51234);
+        assert_eq!(params["baseUrl"], "http://127.0.0.1:51234");
+    }
+
+    #[test]
+    fn rewrite_base_url_keeps_scheme_and_path() {
+        let params = rewrite_base_url(
+            json!({"url": "https://example.com/zeppelin", "other": 1}),
+            54444,
+        );
+        assert_eq!(params["url"], "https://127.0.0.1:54444/zeppelin");
+        assert_eq!(params["other"], 1);
+    }
+
+    #[test]
+    fn the_data_node_url_gets_its_own_tunnel_target_and_port() {
+        let params = json!({
+            "baseUrl": "http://namenode:9870",
+            "dataNodeUrl": "http://datanode:9864",
+        });
+        assert_eq!(
+            tunnel_target(&params, &PRIMARY_URL_KEYS).unwrap(),
+            Some(("namenode".to_string(), 9870))
+        );
+        assert_eq!(
+            tunnel_target(&params, &[DATA_NODE_URL_KEY]).unwrap(),
+            Some(("datanode".to_string(), 9864))
+        );
+        let params = rewrite_base_url(params, 50001);
+        let params = rewrite_url_param(params, DATA_NODE_URL_KEY, 50002);
+        assert_eq!(params["baseUrl"], "http://127.0.0.1:50001");
+        assert_eq!(params["dataNodeUrl"], "http://127.0.0.1:50002");
+    }
+
+    #[test]
+    fn params_without_a_data_node_url_need_no_second_tunnel() {
+        let params = json!({"baseUrl": "http://namenode:9870"});
+        assert_eq!(tunnel_target(&params, &[DATA_NODE_URL_KEY]).unwrap(), None);
+    }
+
+    #[test]
+    fn rewrite_base_url_uses_explicit_port_when_given() {
+        let params = rewrite_base_url(json!({"baseUrl": "http://h:4040/api/v1"}), 50001);
+        assert_eq!(params["baseUrl"], "http://127.0.0.1:50001/api/v1");
+    }
 }

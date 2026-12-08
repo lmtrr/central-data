@@ -3,5 +3,18 @@
   "identifier": "default",
   "description": "Default capabilities for Central Data",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-theme",
+    "core:webview:allow-set-webview-zoom",
+    "dialog:default",
+    "dialog:allow-open",
+    "store:default",
+    "opener:default",
+    "notification:default",
+    "clipboard-manager:allow-write-text"
+  ]
 }

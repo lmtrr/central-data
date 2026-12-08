@@ -13,11 +13,14 @@ type PendingCalls = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>
 const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
 const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";
 
+const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 pub struct SidecarTransport<W> {
     writer: Mutex<W>,
     pending: PendingCalls,
     next_id: AtomicU64,
     closed: AtomicBool,
+    call_timeout: std::sync::Mutex<std::time::Duration>,
 }
 
 impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
@@ -31,6 +34,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             pending: pending.clone(),
             next_id: AtomicU64::new(1),
             closed: AtomicBool::new(false),
+            call_timeout: std::sync::Mutex::new(DEFAULT_CALL_TIMEOUT),
         });
         let spawned = transport.clone();
         tokio::spawn(async move {
@@ -41,6 +45,11 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
 
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub fn set_timeout(&self, timeout: std::time::Duration) {
+        *self.call_timeout.lock().unwrap() = timeout;
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -59,7 +68,14 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             self.pending.lock().await.remove(&id);
             return Err(e.to_string());
         }
-        rx.await.map_err(|_| "sidecar closed the response channel".to_string())?
+        let timeout = *self.call_timeout.lock().unwrap();
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(r) => r.map_err(|_| "sidecar closed the response channel".to_string())?,
+            Err(_) => {
+                self.pending.lock().await.remove(&id);
+                Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
+            }
+        }
     }
 }
 
@@ -121,25 +137,26 @@ pub fn resolve_java(resources_dir: Option<&PathBuf>) -> PathBuf {
     PathBuf::from("java")
 }
 
+// A dev build takes the jar that Gradle built last. The bundled copy changes only when
+// `npm run sidecar:dist` runs, so it can be older than the source.
+fn jar_candidates(resources_dir: Option<&PathBuf>, dev_build: bool) -> Vec<PathBuf> {
+    let bundled = resources_dir.map(|dir| dir.join("sidecar").join(SIDECAR_JAR_NAME));
+    if !dev_build {
+        return bundled.into_iter().collect();
+    }
+    let gradle = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../sidecar/build/libs")
+        .join(SIDECAR_JAR_NAME);
+    std::iter::once(gradle).chain(bundled).collect()
+}
+
 pub fn resolve_jar(resources_dir: Option<&PathBuf>) -> Option<PathBuf> {
     if let Ok(jar) = std::env::var(SIDECAR_JAR_ENV) {
         return Some(PathBuf::from(jar));
     }
-    if let Some(dir) = resources_dir {
-        let bundled = dir.join("sidecar").join(SIDECAR_JAR_NAME);
-        if bundled.exists() {
-            return Some(bundled);
-        }
-    }
-    if cfg!(debug_assertions) {
-        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../sidecar/build/libs")
-            .join(SIDECAR_JAR_NAME);
-        if dev.exists() {
-            return Some(dev);
-        }
-    }
-    None
+    jar_candidates(resources_dir, cfg!(debug_assertions))
+        .into_iter()
+        .find(|jar| jar.exists())
 }
 
 pub struct SidecarClient {
@@ -211,6 +228,16 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_dev_build_prefers_the_gradle_jar_and_a_release_build_uses_only_the_bundled_jar() {
+        let resources = PathBuf::from("/app/Resources");
+        let bundled = resources.join("sidecar").join(SIDECAR_JAR_NAME);
+        let dev = jar_candidates(Some(&resources), true);
+        assert!(dev[0].ends_with(format!("sidecar/build/libs/{SIDECAR_JAR_NAME}")));
+        assert_eq!(dev[1], bundled);
+        assert_eq!(jar_candidates(Some(&resources), false), vec![bundled]);
+    }
+
     #[tokio::test]
     async fn concurrent_calls_match_responses_out_of_order() {
         let (transport, server_reader, mut server_writer) = transport_pair();
@@ -268,6 +295,14 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("transport did not report closed");
+    }
+
+    #[tokio::test]
+    async fn unanswered_call_times_out() {
+        let (transport, _server_reader, _server_writer) = transport_pair();
+        transport.set_timeout(std::time::Duration::from_millis(50));
+        let err = transport.call("system.ping", json!({})).await.unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
     }
 
     #[tokio::test]

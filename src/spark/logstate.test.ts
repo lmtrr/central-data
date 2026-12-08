@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { appendChunk, lineLevel, type LogState } from "./logstate";
+
+const base: LogState = { start: 100, end: 200, text: "middle" };
+
+describe("appendChunk", () => {
+  it("appends a chunk that continues after the current end", () => {
+    const next = appendChunk(base, { start: 200, end: 300, total: 300, text: "-tail" });
+    expect(next).toEqual({ start: 100, end: 300, text: "middle-tail" });
+  });
+  it("drops the overlap when chunks intersect", () => {
+    const next = appendChunk(base, { start: 190, end: 300, total: 300, text: "0123456789ABC" });
+    expect(next).toEqual({ start: 100, end: 300, text: "middleABC" });
+  });
+  it("prepends a chunk that starts before the current start", () => {
+    const next = appendChunk(base, { start: 0, end: 100, total: 300, text: "head-" });
+    expect(next).toEqual({ start: 0, end: 200, text: "head-middle" });
+  });
+  it("ignores a fully contained chunk", () => {
+    const next = appendChunk(base, { start: 120, end: 140, total: 300, text: "dd" });
+    expect(next).toEqual(base);
+  });
+  it("seeds an empty state", () => {
+    const next = appendChunk({ start: 0, end: 0, text: "" }, { start: 50, end: 60, total: 60, text: "x" });
+    expect(next).toEqual({ start: 50, end: 60, text: "x" });
+  });
+});
+
+describe("lineLevel", () => {
+  it("classifies log lines by level keyword", () => {
+    expect(lineLevel("26/12/03 14:31:16 ERROR Executor: boom")).toBe("error");
+    expect(lineLevel("Caused by: java.lang.Exception")).toBe("error");
+    expect(lineLevel("x WARN y")).toBe("warn");
+    expect(lineLevel("x INFO y")).toBe("info");
+    expect(lineLevel("x DEBUG y")).toBe("debug");
+    expect(lineLevel("plain text")).toBe("none");
+  });
+});

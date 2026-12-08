@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+// @ts-expect-error node typings are not installed; vitest runs in node
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+
+function ruleBody(selector: string): string {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = css.match(new RegExp(`${esc}\\s*\\{([^}]*)\\}`));
+  return m ? m[1] : "";
+}
+
+describe("tab pill close button", () => {
+  it("is always laid out and hidden only by opacity/visibility", () => {
+    const base = ruleBody(".pill-close");
+    expect(base).not.toMatch(/display\s*:\s*none/);
+    expect(base).toMatch(/display\s*:\s*inline-flex/);
+    const hover = ruleBody(".tab-pill:hover .pill-close, .tab-pill.active .pill-close");
+    expect(hover).not.toMatch(/display\s*:/);
+    expect(hover).toMatch(/opacity|visibility/);
+  });
+
+  it("gives .pane-header a fixed height", () => {
+    expect(ruleBody(".pane-header")).toMatch(/height\s*:\s*30px/);
+  });
+});
+
+describe("tree and pill icons", () => {
+  it("tree icons have a fixed size and never shrink in the flex row", () => {
+    const body = ruleBody(".tree-icon");
+    expect(body).toMatch(/flex\s*:\s*none|flex-shrink\s*:\s*0/);
+    expect(body).toMatch(/width\s*:\s*16px/);
+    expect(body).toMatch(/height\s*:\s*16px/);
+    expect(ruleBody(".tree-item svg")).toMatch(/flex\s*:\s*none|flex-shrink\s*:\s*0/);
+  });
+});
+
+describe("rail buttons", () => {
+  it("are 18px icons in 34px hit targets", () => {
+    expect(ruleBody(".rail-btn")).toMatch(/width\s*:\s*34px/);
+    expect(ruleBody(".rail-btn")).toMatch(/height\s*:\s*34px/);
+    expect(css).toMatch(/\.rail-btn\s+svg\s*\{[^}]*width\s*:\s*18px[^}]*height\s*:\s*18px/);
+  });
+});
+
+describe("zeppelin settings dialog layout", () => {
+  it("dialog uses the bounded min() size", () => {
+    const rule = css.match(/\.zep-settings\s*\{[^}]*\}/)![0];
+    expect(rule).toContain("width: min(960px, 92vw)");
+    expect(rule).toContain("height: min(680px, 88vh)");
+  });
+
+  it("the active tab is a filled accent pill", () => {
+    const rule = css.match(/\.zs-tab\.active\s*\{[^}]*\}/)![0];
+    expect(rule).toContain("background:");
+    expect(rule).toContain("rgba(79, 140, 255");
+    const tab = css.match(/\.zs-tab\s*\{[^}]*\}/)![0];
+    expect(tab).toContain("border-radius: 14px");
+  });
+
+  it("the properties table is fixed-layout with set column widths", () => {
+    expect(css).toMatch(/\.zs-table\s*\{[^}]*table-layout:\s*fixed/);
+    expect(css).toMatch(/\.zs-props col\.c-name\s*\{[^}]*width:\s*28%/);
+    expect(css).toMatch(/\.zs-props col\.c-value\s*\{[^}]*width:\s*34%/);
+    expect(css).toMatch(/\.zs-props col\.c-type\s*\{[^}]*width:\s*90px/);
+    expect(css).toMatch(/\.zs-table input[^{]*\{[^}]*width:\s*100%/);
+    expect(css).toMatch(/\.zs-table td\s*\{[^}]*text-overflow:\s*ellipsis/);
+  });
+
+  it("properties and dependencies get their own scroll areas", () => {
+    expect(css).toMatch(/\.zs-props-wrap\s*\{[^}]*overflow:\s*auto/);
+    expect(css).toMatch(/\.zs-deps-wrap\s*\{[^}]*overflow:\s*auto/);
+  });
+});
+
+describe("toolbar and gutter alignment", () => {
+  it("button svgs never shrink and toolbar buttons use the size token", () => {
+    expect(css).toMatch(/button\s*>\s*svg\s*{[^}]*flex:\s*none/);
+    expect(css).toMatch(/\.icon-btn\s*{[^}]*width:\s*var\(--tb-btn\)/);
+    expect(css).toMatch(/\.icon-btn\s*{[^}]*height:\s*var\(--tb-btn\)/);
+  });
+
+  it("note status is centered on the toolbar button height", () => {
+    expect(css).toMatch(/\.note-status\s*{[^}]*display:\s*inline-flex/);
+    expect(css).toMatch(/\.note-status\s*{[^}]*align-items:\s*center/);
+    expect(css).toMatch(/\.note-status\s*{[^}]*height:\s*var\(--tb-btn\)/);
+  });
+
+  it("glyph and chevron share a centered line-1 row derived from editor metrics", () => {
+    expect(css).toMatch(/\.pg-line1\s*{[^}]*display:\s*flex/);
+    expect(css).toMatch(/\.pg-line1\s*{[^}]*align-items:\s*center/);
+    expect(css).toMatch(/\.pg-line1\s*{[^}]*height:\s*var\(--cm-line-h\)/);
+    expect(css).toMatch(/\.pgutter\s*{[^}]*padding-top:\s*var\(--cm-pad-top\)/);
+    expect(css).toMatch(/\.pg-glyph\s*{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\.pg-glyph\s*{[^}]*place-items:\s*center/);
+    expect(css).toMatch(/\.pg-glyph\s*{[^}]*width:\s*20px/);
+    expect(css).toMatch(/\.pg-chevron\s*{[^}]*width:\s*16px/);
+    expect(css).toMatch(/\.pg-glyph\s*{[^}]*padding:\s*0/);
+    expect(css).toMatch(/\.pg-chevron\s*{[^}]*padding:\s*0/);
+  });
+
+  it("the status text is separated from its link by a gap", () => {
+    expect(css).toMatch(/\.note-status\s*{[^}]*gap:\s*var\(--s-1\)/);
+  });
+
+  it("result content indents to the code text edge via the cm gutter token", () => {
+    expect(css).toMatch(/--cm-gutter-w:\s*44px/);
+    expect(css).toMatch(/--cm-text-inset:\s*calc\(var\(--cm-gutter-w\)/);
+    expect(css).toMatch(/\.paragraph-result\s*{[^}]*padding:[^;]*var\(--cm-text-inset\)/);
+    expect(css).toMatch(/--gutter-w:\s*calc\(20px \+ var\(--s-2\)\)/);
+  });
+
+  it("running indicators animate and stop under reduced motion", () => {
+    for (const kf of ["status-pulse", "run-slide", "run-edge"]) {
+      expect(css).toMatch(new RegExp(`@keyframes ${kf}\\b`));
+    }
+    expect(css).toMatch(/\.run-bar \.run-seg\s*{[^}]*animation:\s*run-slide/);
+    expect(css).toMatch(/\.note-status\.running\s*{[^}]*animation:\s*status-pulse/);
+    expect(css).toMatch(/\.pblock\.running\s*{[^}]*animation:\s*run-edge/);
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*{[^}]*\.run-bar \.run-seg[^}]*animation:\s*none/s);
+  });
+
+  it("the run glyph swaps to a single hover icon", () => {
+    expect(css).toMatch(/\.pg-glyph \.i-hover\s*{[^}]*display:\s*none/);
+    expect(css).toMatch(/\.pg-glyph:hover \.i-hover\s*{[^}]*display:\s*block/);
+    expect(css).toMatch(/\.pg-glyph:hover \.i-state\s*{[^}]*display:\s*none/);
+  });
+});
+
+describe("seamless chrome", () => {
+  it("titlebar and rail draw no borders and no background", () => {
+    for (const sel of [".titlebar", ".rail"]) {
+      const body = ruleBody(sel);
+      expect(body).toMatch(/background\s*:\s*transparent/);
+      expect(body).toMatch(/border\s*:\s*none/);
+      expect(body).not.toMatch(/border-(top|right|bottom|left)/);
+    }
+  });
+
+  it("main and explorer are opaque rounded panels", () => {
+    expect(ruleBody(".main")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
+    expect(ruleBody(".explorer")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
+  });
+});
+
+describe("spacing scale", () => {
+  it("every padding/margin/gap uses a scale var, token, 0, auto, or a hairline px", () => {
+    const offenders: string[] = [];
+    const prop = /(?:^|[;\s{])((?:padding|margin|row-gap|column-gap|gap)(?:-[a-z]+)?)\s*:\s*([^;}]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = prop.exec(css))) {
+      const [decl, name, value] = m;
+      const line = css.slice(0, m.index).split("\n").length;
+      const vals = value.trim().split(/\s+/);
+      for (const v of vals) {
+        if (/^-?[12]px$|^0$|^auto$/.test(v)) continue;
+        if (/^var\(/.test(v)) continue;
+        if (/^-?\d/.test(v) || v.endsWith("%") || v.endsWith("px") || v.endsWith("vh") || v.endsWith("vw")) {
+          offenders.push(`line ${line}: ${name}: ${v}   (${decl.trim()})`);
+        }
+      }
+    }
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+});

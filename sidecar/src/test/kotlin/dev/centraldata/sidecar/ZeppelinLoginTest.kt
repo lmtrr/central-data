@@ -1,0 +1,121 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.HttpGetHandler
+import dev.centraldata.sidecar.handlers.registerHandlers
+import java.net.InetSocketAddress
+import java.net.URI
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ZeppelinLoginTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private val servers = mutableListOf<HttpServer>()
+
+    @AfterEach
+    fun tearDown() = servers.forEach { it.stop(0) }
+
+    private fun call(method: String, params: Map<String, Any>): JsonNode =
+        mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
+            mapper.writeValueAsString(mapOf(
+                "jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params)))))
+
+    @Test
+    fun `proxy params map to a ProxySelector`() {
+        val none = mapper.readTree("""{"proxy":{"mode":"none"}}""")
+        assertEquals(null, HttpGetHandler.proxySelector(none))
+        val system = mapper.readTree("""{"proxy":{"mode":"system"}}""")
+        assertEquals(java.net.ProxySelector.getDefault(), HttpGetHandler.proxySelector(system))
+        val http = mapper.readTree("""{"proxy":{"mode":"http","host":"proxy.local","port":3128}}""")
+        val selector = HttpGetHandler.proxySelector(http)!!
+        val proxies = selector.select(URI.create("http://example.com"))
+        assertEquals(java.net.Proxy.Type.HTTP, proxies[0].type())
+        val addr = proxies[0].address() as InetSocketAddress
+        assertEquals("proxy.local", addr.hostString)
+        assertEquals(3128, addr.port)
+    }
+
+    @Test
+    fun `a request slower than timeoutSec fails with a clear error`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/version") { exchange ->
+            Thread.sleep(3000)
+            val bytes = "{}".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        val res = call("spark.version", mapOf(
+            "baseUrl" to "http://127.0.0.1:${server.address.port}", "timeoutSec" to 1))
+        val message = res.get("error")?.get("message")?.asText() ?: res.toString()
+        assertTrue(message.contains("timed out after 1 s"), message)
+    }
+
+    @Test
+    fun `zeppelin logs in on 401 and reuses the session cookie`() {
+        val logins = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/login") { exchange ->
+            logins.incrementAndGet()
+            val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            val ok = body.contains("userName=dev") && body.contains("password=secret")
+            exchange.responseHeaders.add("Set-Cookie", "JSESSIONID=abc; Path=/")
+            exchange.sendResponseHeaders(if (ok) 200 else 403, -1)
+            exchange.close()
+        }
+        server.createContext("/api/version") { exchange ->
+            val cookie = exchange.requestHeaders.getFirst("Cookie") ?: ""
+            if (cookie.contains("JSESSIONID=abc")) {
+                val bytes = """{"status":"OK","body":{"version":"0.12.0"}}""".toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } else {
+                exchange.sendResponseHeaders(401, -1)
+            }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        val params = mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}",
+            "zeppelinUser" to "dev", "zeppelinPassword" to "secret",
+        )
+        val res = call("zeppelin.version", params)
+        assertEquals("0.12.0", res.at("/result/version").asText(), res.toString())
+        assertEquals(1, logins.get())
+        val res2 = call("zeppelin.version", params)
+        assertEquals("0.12.0", res2.at("/result/version").asText(), res2.toString())
+        assertEquals(1, logins.get())
+    }
+
+    @Test
+    fun `anonymous zeppelin does not attempt a login`() {
+        val logins = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/login") { exchange ->
+            logins.incrementAndGet()
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.createContext("/api/version") { exchange ->
+            val bytes = """{"status":"OK","body":{"version":"0.12.1"}}""".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        val res = call("zeppelin.version", mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "zeppelinAnonymous" to true))
+        assertEquals("0.12.1", res.at("/result/version").asText(), res.toString())
+        assertEquals(0, logins.get())
+    }
+}

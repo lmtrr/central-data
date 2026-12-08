@@ -20,21 +20,28 @@ class HttpHandlersTest {
         server?.stop(0)
     }
 
-    private fun stub(path: String, body: String): String {
+    private fun stub(path: String, body: String, expectedAuth: String? = null): String {
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         s.createContext(path) { exchange ->
-            val bytes = body.toByteArray()
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+            val authorized = expectedAuth == null ||
+                exchange.requestHeaders.getFirst("Authorization") == expectedAuth
+            val bytes = if (authorized) body.toByteArray() else ByteArray(0)
+            exchange.sendResponseHeaders(if (authorized) 200 else 401, bytes.size.toLong())
+            if (bytes.isNotEmpty()) exchange.responseBody.use { it.write(bytes) }
+            else exchange.responseBody.close()
+            exchange.close()
         }
         s.start()
         server = s
         return "http://127.0.0.1:${s.address.port}"
     }
 
-    private fun call(method: String, baseUrl: String): JsonNode =
+    private fun call(method: String, params: Map<String, String>): JsonNode =
         mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
-            """{"jsonrpc":"2.0","id":1,"method":"$method","params":{"baseUrl":"$baseUrl"}}""")))
+            """{"jsonrpc":"2.0","id":1,"method":"$method","params":${mapper.writeValueAsString(params)}}""")))
+
+    private fun call(method: String, baseUrl: String): JsonNode =
+        call(method, mapOf("baseUrl" to baseUrl))
 
     @Test
     fun `spark applications returns typed list`() {
@@ -59,9 +66,104 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `spark applications sends basic auth`() {
+        val expected = "Basic " + java.util.Base64.getEncoder()
+            .encodeToString("admin:s3cret".toByteArray())
+        val base = stub("/api/v1/applications",
+            """[{"id":"app-1","name":"job","attempts":[]}]""", expectedAuth = expected)
+        val result = call("spark.applications",
+            mapOf("baseUrl" to base, "username" to "admin", "password" to "s3cret"))
+        assertEquals("app-1", result.get("result")[0].get("id").asText())
+    }
+
+    @Test
+    fun `spark applications reports 401`() {
+        val base = stub("/api/v1/applications", "[]", expectedAuth = "Basic anything")
+        val response = call("spark.applications", mapOf("baseUrl" to base))
+        val error = response.get("error")
+        assertEquals(-32000, error.get("code").asInt())
+        val message = error.get("message").asText()
+        assert(message.contains("401")) { message }
+        assert(message.contains("authentication failed")) { message }
+    }
+
+    @Test
+    fun `username without password is invalid params`() {
+        val response = call("spark.applications",
+            mapOf("baseUrl" to "http://127.0.0.1:1", "username" to "admin"))
+        assertEquals(-32602, response.get("error").get("code").asInt())
+    }
+
+    @Test
     fun `yarn applications with null apps returns empty list`() {
         val base = stub("/ws/v1/cluster/apps", """{"apps":null}""")
         val result = call("yarn.applications", base).get("result")
         assertEquals(0, result.size())
+    }
+
+    @Test
+    fun `spark applications decodes gzip response`() {
+        val body = """[{"id":"app-1","name":"job","attempts":[]}]"""
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/api/v1/applications") { exchange ->
+            val acceptsGzip = exchange.requestHeaders.getFirst("Accept-Encoding")
+                ?.contains("gzip") == true
+            if (acceptsGzip) {
+                val bytes = java.io.ByteArrayOutputStream().also { out ->
+                    java.util.zip.GZIPOutputStream(out).use { it.write(body.toByteArray()) }
+                }.toByteArray()
+                exchange.responseHeaders.add("Content-Encoding", "gzip")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } else {
+                exchange.sendResponseHeaders(400, -1)
+            }
+            exchange.close()
+        }
+        s.start()
+        server = s
+        val result = call("spark.applications", "http://127.0.0.1:${s.address.port}").get("result")
+        assertEquals("app-1", result[0].get("id").asText())
+        assertEquals("job", result[0].get("name").asText())
+    }
+
+    @Test
+    fun `decodeBody honors content type charset`() {
+        val headers = java.net.http.HttpHeaders.of(
+            mapOf("Content-Type" to listOf("text/plain; charset=ISO-8859-1"))) { _, _ -> true }
+        assertEquals("é", dev.centraldata.sidecar.handlers.decodeBody(
+            "é".toByteArray(java.nio.charset.Charset.forName("ISO-8859-1")), headers))
+    }
+
+    @Test
+    fun `a connection without a proxy setting does not use the system proxy`() {
+        val base = stub("/api/v1/version", """{"spark":"4.0.0"}""")
+        val previous = java.net.ProxySelector.getDefault()
+        java.net.ProxySelector.setDefault(java.net.ProxySelector.of(InetSocketAddress("127.0.0.1", 1)))
+        try {
+            val response = mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
+                """{"jsonrpc":"2.0","id":1,"method":"spark.version","params":{"baseUrl":"$base","timeoutSec":7}}""")))
+            assertEquals("4.0.0", response.get("result")?.get("spark")?.asText(), response.toString())
+        } finally {
+            java.net.ProxySelector.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `an unreachable server is reported with its url`() {
+        val message = call("spark.version", "http://127.0.0.1:1").get("error").get("message").asText()
+        assert(message.contains("Cannot connect to http://127.0.0.1:1/api/v1/version")) { message }
+    }
+
+    @Test
+    fun `a connect timeout names the host and points to a tunnel, and a slow response keeps the timeout message`() {
+        val uri = java.net.URI.create("http://192.0.2.10:8088/ws/v1/cluster/info")
+        val unreachable = dev.centraldata.sidecar.handlers.requestFailure(
+            java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), uri, 15).message!!
+        assert(unreachable.startsWith("Cannot reach 192.0.2.10:8088.")) { unreachable }
+        assert(unreachable.contains("tunnel")) { unreachable }
+        val slow = dev.centraldata.sidecar.handlers.requestFailure(
+            java.net.http.HttpTimeoutException("request timed out"), uri, 15).message
+        assertEquals("Request to $uri timed out after 15 s", slow)
     }
 }

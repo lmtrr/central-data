@@ -76,4 +76,11 @@ not json at all
         assertEquals(1, nodes.count { it.get("error")?.get("code")?.asInt() == -32700 })
         assertEquals(1, nodes.count { it.get("error")?.get("code")?.asInt() == -32601 })
     }
+
+    @Test
+    fun `a handler that throws an Error still gets an error response`() {
+        dispatcher.register("test.linkage", RpcHandler { throw NoClassDefFoundError("missing/Clazz") })
+        val error = call("test.linkage").get("error")
+        assertEquals(-32000, error.get("code").asInt())
+    }
 }

@@ -25,6 +25,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileWriter
+import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
+import org.apache.parquet.example.data.simple.NanoTime
+import org.apache.parquet.example.data.simple.SimpleGroupFactory
+import org.apache.parquet.hadoop.example.ExampleParquetWriter
+import org.apache.parquet.schema.MessageTypeParser
 
 class FilePreviewTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -111,5 +116,112 @@ class FilePreviewTest {
         assertEquals("name", result.get("schema")[0].get("name").asText())
         assertEquals(2, result.get("rows").size())
         assertEquals("alice", result.get("rows")[0][0].asText())
+    }
+
+    @Test
+    fun `preview orc file keeps a value that repeats in every row`() {
+        val file = File(dir, "repeat.orc")
+        val typeDescription = TypeDescription.fromString("struct<name:string,age:int>")
+        val writer = OrcFile.createWriter(Path(file.toURI()),
+            OrcFile.writerOptions(Configuration()).setSchema(typeDescription))
+        val batch = typeDescription.createRowBatch()
+        repeat(3) {
+            val row = batch.size++
+            (batch.cols[0] as BytesColumnVector).setVal(row, "same".toByteArray())
+            (batch.cols[1] as LongColumnVector).vector[row] = 7
+        }
+        writer.addRowBatch(batch)
+        writer.close()
+        val rows = preview(file).get("rows")
+        assertEquals(3, rows.size())
+        assertEquals("same", rows[2][0].asText())
+        assertEquals(7, rows[2][1].asInt())
+    }
+
+    @Test
+    fun `preview orc file shows the items of a list column`() {
+        val file = File(dir, "list.orc")
+        val typeDescription = TypeDescription.fromString("struct<nums:array<int>>")
+        val writer = OrcFile.createWriter(Path(file.toURI()),
+            OrcFile.writerOptions(Configuration()).setSchema(typeDescription))
+        val batch = typeDescription.createRowBatch()
+        val list = batch.cols[0] as ListColumnVector
+        val items = list.child as LongColumnVector
+        items.vector[0] = 1
+        items.vector[1] = 2
+        list.offsets[0] = 0
+        list.lengths[0] = 2
+        list.childCount = 2
+        batch.size = 1
+        writer.addRowBatch(batch)
+        writer.close()
+        assertEquals("[1, 2]", preview(file).get("rows")[0][0].asText())
+    }
+
+    @Test
+    fun `preview csv file with a short row fills the missing cells with null`() {
+        val file = File(dir, "ragged.csv")
+        FileWriter(file).use { it.write("name,age,city\nalice,30\nbob,25,paris\n") }
+        val rows = preview(file).get("rows")
+        assertEquals(2, rows.size())
+        assertEquals("alice", rows[0][0].asText())
+        assertEquals(true, rows[0][2].isNull)
+        assertEquals("paris", rows[1][2].asText())
+    }
+
+    @Test
+    fun `preview parquet file with an int96 timestamp column`() {
+        val file = File(dir, "spark.parquet")
+        val schema = MessageTypeParser.parseMessageType(
+            "message spark_schema { required binary name (UTF8); required int96 ts; }")
+        val julianDay2024Jan1 = 2460311
+        val noonNanos = 12L * 60 * 60 * 1_000_000_000
+        ExampleParquetWriter.builder(HadoopOutputFile.fromPath(Path(file.toURI()), Configuration()))
+            .withType(schema)
+            .build()
+            .use { w ->
+                w.write(SimpleGroupFactory(schema).newGroup()
+                    .append("name", "alice")
+                    .append("ts", NanoTime(julianDay2024Jan1, noonNanos).toBinary()))
+            }
+        val rows = preview(file).get("rows")
+        assertEquals("alice", rows[0][0].asText())
+        assertEquals("2024-01-01T12:00:00Z", rows[0][1].asText())
+    }
+
+    @Test
+    fun `preview avro file with enum and map columns`() {
+        val file = File(dir, "types.avro")
+        val schema = SchemaBuilder.record("r").fields()
+            .name("color").type().enumeration("Color").symbols("RED", "GREEN").noDefault()
+            .name("tags").type().map().values().stringType().noDefault()
+            .endRecord()
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { w ->
+            w.create(schema, file)
+            w.append(GenericData.Record(schema).also {
+                it.put("color", GenericData.EnumSymbol(schema.getField("color").schema(), "GREEN"))
+                it.put("tags", mapOf("team" to "data"))
+            })
+        }
+        val row = preview(file).get("rows")[0]
+        assertEquals("GREEN", row[0].asText())
+        assertEquals("data", row[1].get("team").asText())
+    }
+
+    @Test
+    fun `preview of a file without rows still returns the schema`() {
+        val schema = avroSchema()
+        val avro = File(dir, "empty.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { w -> w.create(schema, avro) }
+        val parquet = File(dir, "empty.parquet")
+        AvroParquetWriter.builder<GenericRecord>(HadoopOutputFile.fromPath(Path(parquet.toURI()), Configuration()))
+            .withSchema(schema)
+            .build()
+            .close()
+        listOf(avro, parquet).forEach { file ->
+            val result = preview(file)
+            assertEquals(0, result.get("rows").size(), file.name)
+            assertEquals(listOf("name", "age"), result.get("schema").map { it.get("name").asText() }, file.name)
+        }
     }
 }

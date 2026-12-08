@@ -28,7 +28,8 @@ rm -rf "$DIST"
 mkdir -p "$DIST"
 cp "build/libs/$JAR_NAME" "$DIST/"
 
-MINIMUM_MODULES="java.base,java.desktop,java.instrument,java.management,java.management.rmi,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.security.sasl,java.sql,java.transaction.xa,java.xml,jdk.crypto.ec,jdk.jdi,jdk.unsupported,jdk.zipfs"
+# jdeps cannot see classes that are loaded by reflection. Hadoop loads its login classes from jdk.security.auth.
+MINIMUM_MODULES="java.base,java.desktop,java.instrument,java.management,java.management.rmi,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.security.sasl,java.sql,java.transaction.xa,java.xml,jdk.crypto.ec,jdk.jdi,jdk.security.auth,jdk.unsupported,jdk.zipfs"
 DETECTED="$("$JAVA_HOME/bin/jdeps" --ignore-missing-deps --print-module-deps --multi-release base "$DIST/$JAR_NAME" 2>/dev/null || true)"
 if [ -z "$DETECTED" ]; then
   MODULES="$MINIMUM_MODULES"

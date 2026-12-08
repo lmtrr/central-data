@@ -13,9 +13,12 @@ cd sidecar
 ./gradlew build        # compile, test, fat jar
 ./gradlew test         # tests only
 ./gradlew fatJar       # fat jar only
+./gradlew test -Dgolden.update=true --tests '*GoldenOutputTest'   # write the golden outputs again
 ```
 
 The fat jar is `sidecar/build/libs/central-data-sidecar-all.jar`.
+A dev build of the app (`npm run tauri dev`) starts this jar. A release build starts the copy from `npm run sidecar:dist`.
+After a sidecar change, run `./gradlew fatJar` and restart the app.
 
 Smoke test:
 
@@ -37,6 +40,8 @@ cargo clippy -- -D warnings
 ```sh
 npm install
 npm run build          # tsc + vite
+npm test               # vitest
+npx tsc --noEmit       # type check only
 npm run dev            # vite dev server on port 1420
 ```
 
@@ -46,6 +51,14 @@ npm run dev            # vite dev server on port 1420
 npm run sidecar:dist   # fat jar + jlink JRE into sidecar/build/dist
 npm run tauri dev
 npm run tauri build -- --debug --bundles app
+```
+
+Smoke test of the bundled runtime. Gradle tests use the full JDK, so they do not find a module that is missing from the jlink image.
+Use a Parquet or ORC file, because these formats need the Hadoop login classes.
+
+```sh
+printf '{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"/path/to/file.parquet"}}\n' \
+  | sidecar/build/dist/jre/bin/java -jar sidecar/build/dist/central-data-sidecar-all.jar
 ```
 
 ## Rules

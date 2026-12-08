@@ -32,6 +32,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `file.preview` | Preview parquet, avro, orc, or csv files |
 | `spark.applications` | List applications from a Spark History Server |
 | `yarn.applications` | List applications from a YARN ResourceManager |
+| `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
+| `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
+| `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `kafka.topics` | List topics and partition counts |

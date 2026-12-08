@@ -1,0 +1,176 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.requireText
+import java.io.File
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+
+private const val DIRECTORY = "DIRECTORY"
+
+abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    protected fun fsPath(params: JsonNode): String =
+        params.requireText("path").takeIf { it.startsWith("/") }
+            ?: throw InvalidParamsException("path must start with /")
+
+    protected fun opUrl(params: JsonNode, op: String, extra: String = ""): String {
+        val encodedPath = fsPath(params).split("/").joinToString("/") { encode(it) }
+        val user = params.get("hdfsUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val userParam = if (user == null) "" else "&user.name=${encode(user)}"
+        return params.requireText("baseUrl").trimEnd('/') + "/webhdfs/v1" + encodedPath.trimEnd('/') +
+            "?op=$op$extra$userParam"
+    }
+
+    protected fun getJson(params: JsonNode, op: String): JsonNode {
+        val response = bytes(params, opUrl(params, op))
+        if (response.statusCode() !in 200..299) throw failure(response)
+        return mapper.readTree(decodeBody(response.body(), response.headers()))
+    }
+
+    protected fun bytes(params: JsonNode, url: String, method: String = "GET", file: Path? = null): HttpResponse<ByteArray> =
+        exchange(request(method, url, basicCredentials(params), null, params, file), params, null,
+            HttpResponse.BodyHandlers.ofByteArray())
+
+    // WebHDFS puts the reason of a failure in a RemoteException object.
+    protected fun failure(response: HttpResponse<ByteArray>): RuntimeException {
+        val message = runCatching {
+            mapper.readTree(decodeBody(response.body(), response.headers()))
+                .get("RemoteException")?.get("message")?.asText()
+        }.getOrNull()
+        return if (message.isNullOrEmpty()) HttpStatusException(response.statusCode(), response.uri().toString())
+        else RuntimeException(message)
+    }
+
+    // The NameNode does not serve file data. It gives the address of a DataNode.
+    protected fun dataUrl(params: JsonNode, range: String = "", op: String = "OPEN", method: String = "GET"): String {
+        val response = bytes(params, opUrl(params, op, "&noredirect=true$range"), method)
+        val location = when (response.statusCode()) {
+            in 200..299 -> mapper.readTree(decodeBody(response.body(), response.headers())).get("Location")?.asText()
+            in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
+            else -> throw failure(response)
+        } ?: throw RuntimeException("WebHDFS did not return a data location")
+        val dataNode = params.get("dataNodeUrl")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+            ?: return location
+        val uri = URI.create(location)
+        return dataNode.trimEnd('/') + uri.rawPath + "?" + uri.rawQuery
+    }
+
+    protected fun download(params: JsonNode, dest: Path): Long {
+        val request = request("GET", dataUrl(params), basicCredentials(params), null, params)
+        val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofFile(dest, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
+        if (response.statusCode() !in 200..299) {
+            Files.deleteIfExists(dest)
+            throw HttpStatusException(response.statusCode(), request.uri().toString())
+        }
+        return Files.size(dest)
+    }
+
+    private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+
+    companion object {
+        val REDIRECTS = 300..399
+    }
+}
+
+class HdfsListHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val parent = fsPath(params).trimEnd('/')
+        val entries = getJson(params, "LISTSTATUS").get("FileStatuses")?.get("FileStatus")?.toList().orEmpty()
+        val sorted = entries
+            .onEach { (it as ObjectNode).put("path", "$parent/${it.get("pathSuffix").asText()}") }
+            .sortedWith(compareBy({ it.get("type")?.asText() != DIRECTORY }, { it.get("pathSuffix").asText().lowercase() }))
+        return mapper.createArrayNode().addAll(sorted)
+    }
+}
+
+class HdfsStatusHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return getJson(params, "GETFILESTATUS").get("FileStatus") ?: mapper.createObjectNode()
+    }
+}
+
+class HdfsSummaryHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return getJson(params, "GETCONTENTSUMMARY").get("ContentSummary") ?: mapper.createObjectNode()
+    }
+}
+
+data class HdfsChunk(val offset: Long, val bytes: Int, val binary: Boolean, val text: String)
+
+class HdfsReadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val offset = params.get("offset")?.takeIf { it.isIntegralNumber }?.asLong() ?: 0L
+        val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: DEFAULT_READ_BYTES
+        val response = bytes(params, dataUrl(params, "&offset=$offset&length=$length"))
+        if (response.statusCode() !in 200..299) throw failure(response)
+        val content = response.body()
+        val binary = content.any { it == ZERO_BYTE }
+        val text = if (binary) "" else String(content, Charsets.UTF_8)
+        return mapper.valueToTree(HdfsChunk(offset, content.size, binary, text))
+    }
+
+    companion object {
+        const val DEFAULT_READ_BYTES = 65536L
+        const val ZERO_BYTE: Byte = 0
+    }
+}
+
+class HdfsPreviewHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val extension = fsPath(params).substringAfterLast('/').substringAfterLast('.', "")
+        val format = previewFormat(extension)
+        val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
+        val size = getJson(params, "GETFILESTATUS").get("FileStatus")?.get("length")?.asLong() ?: 0L
+        if (size > MAX_PREVIEW_BYTES) {
+            throw RuntimeException("The file is larger than ${MAX_PREVIEW_BYTES / BYTES_PER_MB} MB. Download it to see its content.")
+        }
+        val local = File.createTempFile("central-data-hdfs", ".$extension")
+        try {
+            download(params, local.toPath())
+            return format.preview(local, limit, mapper)
+        } finally {
+            local.delete()
+        }
+    }
+
+    companion object {
+        const val BYTES_PER_MB = 1024L * 1024L
+        const val MAX_PREVIEW_BYTES = 64L * BYTES_PER_MB
+    }
+}
+
+class HdfsUploadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val source = Path.of(params.requireText("source"))
+        if (Files.isDirectory(source)) {
+            throw RuntimeException("\"${source.fileName}\" is a folder. Only files can be uploaded.")
+        }
+        if (!Files.isRegularFile(source)) throw InvalidParamsException("File not found: $source")
+        val overwrite = params.get("overwrite")?.asBoolean() == true
+        val target = dataUrl(params, "&overwrite=$overwrite", op = "CREATE", method = "PUT")
+        val response = bytes(params, target, "PUT", source)
+        if (response.statusCode() !in 200..299) throw failure(response)
+        return mapper.createObjectNode().put("bytes", Files.size(source))
+    }
+}
+
+class HdfsDownloadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val dest = Path.of(params.requireText("dest"))
+        return mapper.createObjectNode().put("bytes", download(params, dest))
+    }
+}

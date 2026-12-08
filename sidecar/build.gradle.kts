@@ -22,6 +22,7 @@ dependencies {
     implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0")
     implementation("org.apache.kafka:kafka-clients:3.9.1")
     implementation("software.amazon.awssdk:s3:2.29.52")
+    implementation("org.jsoup:jsoup:1.21.2")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
@@ -33,6 +34,7 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("golden.update", System.getProperty("golden.update") ?: "false")
 }
 
 val fatJar = tasks.register<Jar>("fatJar") {

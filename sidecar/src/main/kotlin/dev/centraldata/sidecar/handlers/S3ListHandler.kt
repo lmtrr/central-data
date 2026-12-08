@@ -17,7 +17,7 @@ class S3ListHandler(private val mapper: ObjectMapper) : RpcHandler {
         val endpoint = params?.get("endpoint")?.takeIf { it.isTextual }?.asText()
 
         val builder = S3Client.builder().region(Region.of(region))
-        if (endpoint != null) builder.endpointOverride(URI.create(endpoint))
+        if (endpoint != null) builder.endpointOverride(URI.create(endpoint)).forcePathStyle(true)
         builder.build().use { s3 ->
             val request = ListObjectsV2Request.builder()
                 .bucket(bucket)

@@ -1,0 +1,317 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.model.ZeppelinNote
+import dev.centraldata.sidecar.model.ZeppelinNoteInfo
+import dev.centraldata.sidecar.model.ZeppelinParagraph
+import dev.centraldata.sidecar.model.ZeppelinNoteJobs
+import dev.centraldata.sidecar.requireText
+import dev.centraldata.sidecar.requireNode
+
+abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    protected fun api(params: JsonNode): String =
+        params.requireText("url").trimEnd('/') + "/api"
+
+    protected fun envelope(body: JsonNode): JsonNode {
+        val status = body.get("status")?.asText()
+        if (status != "OK") {
+            throw RuntimeException(body.get("message")?.asText() ?: "Zeppelin error ($status)")
+        }
+        return body.get("body") ?: mapper.nullNode()
+    }
+
+    protected fun unwrap(method: String, params: JsonNode, path: String, body: JsonNode? = null): JsonNode {
+        val cookieKey = api(params)
+        return try {
+            envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
+        } catch (e: HttpStatusException) {
+            if (e.status != 401 && e.status != 403) throw e
+            if (params.get("zeppelinAnonymous")?.asBoolean() == true) throw e
+            login(params, cookieKey)
+            envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
+        }
+    }
+
+    private fun login(params: JsonNode, cookieKey: String) {
+        val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+            ?: throw RuntimeException("Zeppelin login failed: no user name configured")
+        val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
+            ?: throw RuntimeException("Zeppelin login failed: no password configured")
+        val form = "userName=${java.net.URLEncoder.encode(user, Charsets.UTF_8)}" +
+            "&password=${java.net.URLEncoder.encode(password, Charsets.UTF_8)}"
+        val requestBuilder = java.net.http.HttpRequest
+            .newBuilder(java.net.URI.create(api(params) + "/login"))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .timeout(java.time.Duration.ofSeconds(timeoutSec(params)))
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofString(form))
+        basicCredentials(params)?.let { c ->
+            val token = java.util.Base64.getEncoder().encodeToString(
+                "${c.username}:${c.password}".toByteArray(Charsets.UTF_8))
+            requestBuilder.header("Authorization", "Basic $token")
+        }
+        val request = requestBuilder.build()
+        val response = try {
+            httpClient(params, cookieKey).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+        } catch (e: java.net.http.HttpTimeoutException) {
+            throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
+        }
+        if (response.statusCode() !in 200..299) {
+            throw HttpStatusException(response.statusCode(), request.uri().toString())
+        }
+    }
+}
+
+class ZeppelinVersionHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("GET", params, "/version")
+    }
+}
+
+class ZeppelinNotesHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = unwrap("GET", params, "/notebook")
+        val notes: List<ZeppelinNoteInfo> =
+            modelMapper.readValue(body.traverse(), object : TypeReference<List<ZeppelinNoteInfo>>() {})
+        return mapper.valueToTree(notes)
+    }
+}
+
+class ZeppelinNoteGetHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = unwrap("GET", params, "/notebook/${params.requireText("noteId")}")
+        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinNote::class.java))
+    }
+}
+
+class ZeppelinNoteCreateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = mapper.createObjectNode().put("notePath", params.requireText("path"))
+        return unwrap("POST", params, "/notebook", body)
+    }
+}
+
+class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = mapper.createObjectNode().put("notePath", params.requireText("path"))
+        return unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/rename", body)
+    }
+}
+
+class ZeppelinNoteDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params, "/notebook/${params.requireText("noteId")}")
+    }
+}
+
+class ZeppelinNoteRunAllHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("POST", params, "/notebook/job/${params.requireText("noteId")}")
+    }
+}
+
+class ZeppelinNoteStopAllHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params, "/notebook/job/${params.requireText("noteId")}")
+    }
+}
+
+class ZeppelinNoteJobsHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = unwrap("GET", params, "/notebook/job/${params.requireText("noteId")}")
+        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinNoteJobs::class.java))
+    }
+}
+
+class ZeppelinParagraphAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = mapper.paragraphBody(params)
+        params.get("index")?.takeIf { it.isNumber || it.isTextual }
+            ?.let { body.put("index", it.asInt()) }
+        return unwrap("POST", params, "/notebook/${params.requireText("noteId")}/paragraph", body)
+    }
+}
+
+class ZeppelinParagraphUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("PUT", params,
+            "/notebook/${params.requireText("noteId")}/paragraph/${params.requireText("paragraphId")}",
+            mapper.paragraphBody(params))
+    }
+}
+
+class ZeppelinParagraphDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params,
+            "/notebook/${params.requireText("noteId")}/paragraph/${params.requireText("paragraphId")}")
+    }
+}
+
+class ZeppelinParagraphMoveHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val index = params.get("index")?.takeIf { it.isIntegralNumber || it.isTextual }?.asText()?.toIntOrNull()
+            ?: throw InvalidParamsException("Missing or invalid param: index")
+        return unwrap("POST", params,
+            "/notebook/${params.requireText("noteId")}/paragraph/" +
+                "${params.requireText("paragraphId")}/move/$index")
+    }
+}
+
+class ZeppelinParagraphRunHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("POST", params,
+            "/notebook/job/${params.requireText("noteId")}/${params.requireText("paragraphId")}")
+    }
+}
+
+class ZeppelinParagraphCancelHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params,
+            "/notebook/job/${params.requireText("noteId")}/${params.requireText("paragraphId")}")
+    }
+}
+
+class ZeppelinParagraphGetHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = unwrap("GET", params,
+            "/notebook/${params.requireText("noteId")}/paragraph/${params.requireText("paragraphId")}")
+        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinParagraph::class.java))
+    }
+}
+
+class ZeppelinInterpretersHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("GET", params, "/interpreter/setting")
+    }
+}
+
+class ZeppelinInterpreterRestartHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = mapper.createObjectNode()
+        params.get("noteId")?.takeIf { it.isTextual }?.let { body.put("noteId", it.asText()) }
+        return unwrap("PUT", params, "/interpreter/setting/restart/${params.requireText("settingId")}", body)
+    }
+}
+
+private fun ObjectMapper.paragraphBody(params: JsonNode): com.fasterxml.jackson.databind.node.ObjectNode {
+    val body = createObjectNode()
+    params.get("title")?.takeIf { it.isTextual }?.let { body.put("title", it.asText()) }
+    params.get("text")?.takeIf { it.isTextual }?.let { body.put("text", it.asText()) }
+    return body
+}
+
+class ZeppelinInterpreterGroupsHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("GET", params, "/interpreter")
+    }
+}
+
+class ZeppelinSettingCreateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("POST", params, "/interpreter/setting", params.requireNode("setting"))
+    }
+}
+
+class ZeppelinSettingUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("PUT", params,
+            "/interpreter/setting/${params.requireText("settingId")}", params.requireNode("setting"))
+    }
+}
+
+class ZeppelinSettingDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params, "/interpreter/setting/${params.requireText("settingId")}")
+    }
+}
+
+class ZeppelinRepositoryListHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("GET", params, "/interpreter/repository")
+    }
+}
+
+class ZeppelinRepositoryAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("POST", params, "/interpreter/repository", params.requireNode("repository"))
+    }
+}
+
+class ZeppelinRepositoryDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("DELETE", params, "/interpreter/repository/${params.requireText("repositoryId")}")
+    }
+}
+
+class ZeppelinParagraphConfigHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("PUT", params,
+            "/notebook/${params.requireText("noteId")}/paragraph/" +
+                "${params.requireText("paragraphId")}/config",
+            params.requireNode("config"))
+    }
+}
+
+class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = unwrap("GET", params, "/notebook/export/${params.requireText("noteId")}")
+        // Zeppelin returns the note as a JSON string inside the envelope.
+        val note = if (body.isTextual) body.asText() else mapper.writeValueAsString(body)
+        val dest = java.nio.file.Path.of(params.requireText("dest"))
+        java.nio.file.Files.writeString(dest, note)
+        return mapper.createObjectNode().put("bytes", java.nio.file.Files.size(dest))
+    }
+}
+
+class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val source = java.io.File(params.requireText("source"))
+        if (!source.isFile) throw InvalidParamsException("File not found: $source")
+        val note = runCatching { mapper.readTree(source) }.getOrNull()?.takeIf { it.isObject && it.has("paragraphs") }
+            ?: throw RuntimeException("The file is not a Zeppelin note.")
+        val folder = params.get("folder")?.takeIf { it.isTextual }?.asText().orEmpty().trim('/')
+        val name = note.get("name")?.asText()?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: source.nameWithoutExtension
+        val notePath = "/" + listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")
+        val encoded = java.net.URLEncoder.encode(notePath, Charsets.UTF_8).replace("+", "%20")
+        val noteId = unwrap("POST", params, "/notebook/import?notePath=$encoded", note)
+        return mapper.createObjectNode().put("noteId", noteId.asText()).put("path", notePath)
+    }
+}
+
+class ZeppelinNoteClearHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/clear")
+    }
+}

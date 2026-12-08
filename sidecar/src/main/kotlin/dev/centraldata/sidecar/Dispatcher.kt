@@ -35,7 +35,10 @@ class Dispatcher(private val mapper: ObjectMapper) {
             RpcResponse(id = id, error = RpcError(RpcErrorCodes.INVALID_PARAMS, e.message ?: "Invalid params"))
         } catch (e: NotImplementedException) {
             RpcResponse(id = id, error = RpcError(RpcErrorCodes.NOT_IMPLEMENTED, e.message ?: "Not implemented"))
-        } catch (e: Exception) {
+        } catch (e: RpcException) {
+            RpcResponse(id = id, error = RpcError(e.code, e.message ?: "Error"))
+        } catch (e: Throwable) {
+            // An Error without a response makes the caller wait until its timeout.
             RpcResponse(id = id, error = RpcError(RpcErrorCodes.HANDLER_FAILURE, e.message ?: e.javaClass.name))
         }
     }
@@ -43,7 +46,12 @@ class Dispatcher(private val mapper: ObjectMapper) {
 
 class InvalidParamsException(message: String) : Exception(message)
 class NotImplementedException(message: String) : Exception(message)
+class RpcException(val code: Int, message: String) : Exception(message)
 
 fun JsonNode?.requireText(name: String): String =
     this?.get(name)?.takeIf { it.isTextual }?.asText()
+        ?: throw InvalidParamsException("Missing or invalid param: $name")
+
+fun JsonNode.requireNode(name: String): JsonNode =
+    this.get(name)?.takeIf { !it.isNull }
         ?: throw InvalidParamsException("Missing or invalid param: $name")

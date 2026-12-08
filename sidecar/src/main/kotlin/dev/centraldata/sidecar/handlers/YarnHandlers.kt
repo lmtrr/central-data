@@ -1,0 +1,75 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.requireText
+
+class YarnMetricsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/metrics", basicCredentials(params), params)
+        return body.get("clusterMetrics") ?: mapper.createObjectNode()
+    }
+}
+
+class YarnNodesHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/nodes", basicCredentials(params), params)
+        return body.get("nodes")?.get("node") ?: mapper.createArrayNode()
+    }
+}
+
+data class YarnQueue(
+    val name: String,
+    val path: String,
+    val depth: Int,
+    val state: String?,
+    val capacity: Double?,
+    val usedCapacity: Double?,
+    val maxCapacity: Double?,
+    val numApplications: Int?,
+    val usedMemoryMB: Long?,
+    val usedVCores: Long?,
+)
+
+data class YarnScheduler(val type: String, val queues: List<YarnQueue>)
+
+// Capacity queues nest under "queues", fair queues under "childQueues". The FIFO scheduler has one queue without a name.
+internal fun flattenQueues(info: JsonNode): List<YarnQueue> {
+    val rows = mutableListOf<YarnQueue>()
+    fun visit(queue: JsonNode, depth: Int) {
+        rows.add(queueRow(queue, depth))
+        val children = queue.get("queues")?.get("queue") ?: queue.get("childQueues")?.get("queue")
+        children?.forEach { visit(it, depth + 1) }
+    }
+    visit(info.get("rootQueue") ?: info, 0)
+    return rows
+}
+
+private fun queueRow(queue: JsonNode, depth: Int): YarnQueue {
+    val name = queue.get("queueName")?.asText() ?: DEFAULT_QUEUE
+    val used = queue.get("resourcesUsed") ?: queue.get("usedResources")
+    val applications = queue.get("numApplications") ?: queue.get("numActiveApps")
+    return YarnQueue(
+        name = name,
+        path = queue.get("queuePath")?.asText() ?: name,
+        depth = depth,
+        state = (queue.get("state") ?: queue.get("qstate"))?.asText(),
+        capacity = queue.get("capacity")?.asDouble(),
+        usedCapacity = queue.get("usedCapacity")?.asDouble(),
+        maxCapacity = queue.get("maxCapacity")?.asDouble(),
+        numApplications = applications?.asInt(),
+        usedMemoryMB = used?.get("memory")?.asLong(),
+        usedVCores = used?.get("vCores")?.asLong(),
+    )
+}
+
+private const val DEFAULT_QUEUE = "default"
+
+class YarnSchedulerHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/scheduler", basicCredentials(params), params)
+        val info = body.get("scheduler")?.get("schedulerInfo")
+            ?: throw RuntimeException("Unexpected scheduler response format")
+        return mapper.valueToTree(YarnScheduler(info.get("type")?.asText().orEmpty(), flattenQueues(info)))
+    }
+}

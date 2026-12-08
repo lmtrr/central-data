@@ -9,6 +9,7 @@ object RpcErrorCodes {
     const val INVALID_PARAMS = -32602
     const val HANDLER_FAILURE = -32000
     const val NOT_IMPLEMENTED = -32001
+    const val YARN_LOGS_UNAVAILABLE = -32010
 }
 
 data class RpcError(val code: Int, val message: String)

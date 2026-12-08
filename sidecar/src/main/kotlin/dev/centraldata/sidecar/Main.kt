@@ -11,6 +11,7 @@ import java.io.PrintStream
 import java.util.concurrent.Executors
 
 fun main() {
+    System.setProperty("java.net.useSystemProxies", "true")
     val mapper = ObjectMapper().registerKotlinModule()
     val dispatcher = Dispatcher(mapper)
     registerHandlers(dispatcher, mapper)

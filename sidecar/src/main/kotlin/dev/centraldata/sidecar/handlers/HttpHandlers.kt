@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.jetbrains.hadoop.monitoring.rest.resourcemanager.dao.AppsInfo
 import com.jetbrains.spark.monitoring.data.ApplicationInfo
+import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import java.net.URI
@@ -14,47 +15,192 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.Base64
+
+class HttpStatusException(val status: Int, uri: String) : RuntimeException(
+    if (status == 401) "HTTP 401 from $uri: authentication failed" else "HTTP $status from $uri")
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        .configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true)
         .registerModule(SimpleModule().addDeserializer(java.util.Date::class.java, LenientDateDeserializer()))
-    protected val client: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
-        .build()
 
-    protected fun get(baseUrl: String, path: String): JsonNode {
-        val request = HttpRequest.newBuilder(URI.create(baseUrl.trimEnd('/') + path))
-            .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-            .GET()
-            .build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) {
-            throw RuntimeException("HTTP ${response.statusCode()} from ${request.uri()}")
+    protected fun get(baseUrl: String, path: String, credentials: BasicCredentials? = null,
+                      params: JsonNode? = null): JsonNode =
+        mapper.readTree(getText(baseUrl, path, credentials, params))
+
+    protected fun request(method: String, url: String, credentials: BasicCredentials?,
+                          body: JsonNode?, params: JsonNode?, file: java.nio.file.Path? = null): HttpRequest {
+        val requestBuilder = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofSeconds(timeoutSec(params)))
+            .header("Accept-Encoding", "gzip")
+        if (file != null) {
+            requestBuilder.header("Content-Type", "application/octet-stream")
+            requestBuilder.method(method, HttpRequest.BodyPublishers.ofFile(file))
+        } else if (body == null) {
+            requestBuilder.method(method, HttpRequest.BodyPublishers.noBody())
+        } else {
+            requestBuilder.header("Content-Type", "application/json")
+            requestBuilder.method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
         }
-        return mapper.readTree(response.body())
+        if (credentials != null) {
+            val token = Base64.getEncoder().encodeToString(
+                "${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8))
+            requestBuilder.header("Authorization", "Basic $token")
+        }
+        return requestBuilder.build()
+    }
+
+    protected fun <T> exchange(request: HttpRequest, params: JsonNode?, cookieKey: String?,
+                               handler: HttpResponse.BodyHandler<T>): HttpResponse<T> =
+        try {
+            httpClient(params, cookieKey).send(request, handler)
+        } catch (e: java.net.http.HttpTimeoutException) {
+            throw requestFailure(e, request.uri(), timeoutSec(params))
+        } catch (e: java.net.ConnectException) {
+            throw requestFailure(e, request.uri(), timeoutSec(params))
+        }
+
+    protected fun send(method: String, baseUrl: String, path: String,
+                       credentials: BasicCredentials? = null, body: JsonNode? = null,
+                       params: JsonNode? = null, cookieKey: String? = null): String {
+        val request = request(method, baseUrl.trimEnd('/') + path, credentials, body, params)
+        val response = exchange(request, params, cookieKey, HttpResponse.BodyHandlers.ofByteArray())
+        if (response.statusCode() !in 200..299) {
+            throw HttpStatusException(response.statusCode(), request.uri().toString())
+        }
+        return decodeBody(response.body(), response.headers())
+    }
+
+    protected fun getText(baseUrl: String, path: String, credentials: BasicCredentials? = null,
+                          params: JsonNode? = null): String =
+        send("GET", baseUrl, path, credentials, params = params)
+
+    protected fun sendJson(method: String, baseUrl: String, path: String,
+                           credentials: BasicCredentials? = null, body: JsonNode? = null,
+                           params: JsonNode? = null, cookieKey: String? = null): JsonNode =
+        mapper.readTree(send(method, baseUrl, path, credentials, body, params, cookieKey))
+
+    protected fun basicCredentials(params: JsonNode?): BasicCredentials? {
+        val username = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val password = params?.get("password")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        if (username == null && password == null) return null
+        if (username == null || password == null) {
+            throw InvalidParamsException("username and password must be given together")
+        }
+        return BasicCredentials(username, password)
     }
 
     companion object {
         const val CONNECT_TIMEOUT_SECONDS = 10L
-        const val REQUEST_TIMEOUT_SECONDS = 30L
+        const val DEFAULT_TIMEOUT_SECONDS = 15L
+        private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>()
+
+        fun timeoutSec(params: JsonNode?): Long =
+            params?.get("timeoutSec")?.takeIf { it.isNumber }?.asLong()?.takeIf { it > 0 }
+                ?: DEFAULT_TIMEOUT_SECONDS
+
+        fun proxySelector(params: JsonNode?): java.net.ProxySelector? {
+            val proxy = params?.get("proxy") ?: return null
+            return when (proxy.get("mode")?.takeIf { it.isTextual }?.asText()) {
+                "system" -> java.net.ProxySelector.getDefault()
+                "http" -> {
+                    val host = proxy.get("host")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+                        ?: return null
+                    val port = proxy.get("port")?.takeIf { it.isNumber }?.asInt() ?: 8080
+                    java.net.ProxySelector.of(java.net.InetSocketAddress(host, port))
+                }
+                else -> null
+            }
+        }
+
+        fun httpClient(params: JsonNode?, cookieKey: String? = null): HttpClient {
+            val proxyKey = params?.get("proxy")?.toString() ?: "none"
+            val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}"
+            return clients.computeIfAbsent(key) {
+                val builder = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+                // Without an explicit selector the client uses the system proxy.
+                builder.proxy(proxySelector(params) ?: HttpClient.Builder.NO_PROXY)
+                if (cookieKey != null) {
+                    builder.cookieHandler(java.net.CookieManager())
+                }
+                builder.build()
+            }
+        }
     }
 }
 
+// A connect timeout means that no host answered. A firewall is the usual cause.
+internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long): RuntimeException = when (e) {
+    is java.net.http.HttpConnectTimeoutException -> RuntimeException(
+        "Cannot reach ${uri.authority}. The host did not answer in ${HttpGetHandler.CONNECT_TIMEOUT_SECONDS} s. " +
+            "If a firewall blocks this port, enable tunneling or use the proxy address of the service.")
+    is java.net.http.HttpTimeoutException -> RuntimeException("Request to $uri timed out after $timeoutSec s")
+    // The JDK ConnectException has no message.
+    else -> RuntimeException("Cannot connect to $uri")
+}
+
+internal fun decodeBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): String {
+    val raw = if (headers.firstValue("Content-Encoding").orElse("").trim()
+            .equals("gzip", ignoreCase = true)) {
+        java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readBytes() }
+    } else {
+        bytes
+    }
+    val charset = headers.firstValue("Content-Type").orElse("")
+        .substringAfter("charset=", "")
+        .substringBefore(';').trim()
+        .takeIf { it.isNotEmpty() }
+        ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() }
+        ?: Charsets.UTF_8
+    return String(raw, charset)
+}
+
+data class BasicCredentials(val username: String, val password: String)
+
+private val SPARK_DATE_FORMAT = java.time.format.DateTimeFormatter
+    .ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'GMT'")
+    .withZone(java.time.ZoneOffset.UTC)
+
+private fun sparkDate(params: JsonNode, key: String): String? =
+    params.get(key)?.takeIf { it.isNumber || it.isTextual }?.asLong()
+        ?.let { SPARK_DATE_FORMAT.format(java.time.Instant.ofEpochMilli(it)) }
+
 class SparkApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
         val baseUrl = params.requireText("baseUrl")
-        val body = get(baseUrl, "/api/v1/applications")
+        val body = get(baseUrl, "/api/v1/applications" + applicationsQuery(params), basicCredentials(params), params)
         val applications: List<ApplicationInfo> = modelMapper.readValue(
             body.traverse(), object : TypeReference<List<ApplicationInfo>>() {})
         return mapper.valueToTree(applications)
     }
+
+    private fun applicationsQuery(params: JsonNode): String {
+        val query = mutableListOf<String>()
+        listOf("minDate", "maxDate", "minEndDate", "maxEndDate").forEach { key ->
+            sparkDate(params, key)?.let { query.add("$key=" + java.net.URLEncoder.encode(it, Charsets.UTF_8)) }
+        }
+        params.get("status")?.takeIf { it.isTextual }?.asText()
+            ?.takeIf { it == "running" || it == "completed" }
+            ?.let { query.add("status=$it") }
+        params.get("limit")?.takeIf { it.isNumber || it.isTextual }?.asText()
+            ?.let { query.add("limit=$it") }
+        if (query.isEmpty()) return ""
+        return "?" + query.joinToString("&")
+    }
 }
+
+private val YARN_STATES = Regex("[A-Z_]+(,[A-Z_]+)*")
 
 class YarnApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val baseUrl = params.requireText("baseUrl")
-        val body = get(baseUrl, "/ws/v1/cluster/apps")
+        val states = params?.get("states")?.takeIf { it.isTextual }?.asText()?.takeIf { YARN_STATES.matches(it) }
+        val query = if (states == null) "" else "?states=$states"
+        val body = get(baseUrl, "/ws/v1/cluster/apps$query", basicCredentials(params), params)
         val apps = body.get("apps")
         if (apps == null || apps.isNull) return mapper.createArrayNode()
         val appsInfo = modelMapper.treeToValue(apps, AppsInfo::class.java)

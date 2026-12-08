@@ -1,0 +1,191 @@
+import { createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
+import { Dynamic } from "solid-js/web";
+
+import ChevronRight from "lucide-solid/icons/chevron-right";
+
+const ICON_SIZE = 14;
+const ARROW_SIZE = 12;
+const WINDOW_MARGIN = 4;
+// A submenu overlaps its parent a little, and its first item lines up with the parent item.
+const SUBMENU_OVERLAP = 2;
+const MENU_PADDING = 4;
+
+interface Props {
+  items: MenuItem[];
+  onClose: () => void;
+  x: number;
+  y: number;
+  // For a submenu: the left edge of the parent, and the action that returns to the parent.
+  parentLeft?: number;
+  onBack?: () => void;
+}
+
+interface OpenSubmenu { index: number; x: number; y: number; parentLeft: number }
+
+export interface MenuItem {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  checked?: boolean;
+  separator?: boolean;
+  accelerator?: string;
+  icon?: Component<{ size?: number }>;
+  danger?: boolean;
+  submenu?: MenuItem[];
+}
+
+export function formatAccelerator(accel: string): string {
+  return accel.split("+").map((part) => {
+    switch (part) {
+      case "CmdOrCtrl": case "Cmd": case "Command": return "⌘";
+      case "Ctrl": case "Control": return "⌃";
+      case "Alt": case "Option": return "⌥";
+      case "Shift": return "⇧";
+      case "Enter": return "↩";
+      case "Backspace": return "⌫";
+      default: return part.length === 1 ? part.toUpperCase() : part;
+    }
+  }).join("");
+}
+
+export default function PopupMenu(props: Props) {
+  let el: HTMLDivElement | undefined;
+  const rows: (HTMLDivElement | undefined)[] = [];
+  const [pos, setPos] = createSignal({ x: props.x, y: props.y });
+  const [hl, setHl] = createSignal(-1);
+  const [submenu, setSubmenu] = createSignal<OpenSubmenu | null>(null);
+
+  function outside(e: MouseEvent) {
+    if (!(e.target as HTMLElement).closest(".popup")) props.onClose();
+  }
+
+  function clamp() {
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const overflowsRight = props.x + w > window.innerWidth - WINDOW_MARGIN;
+    // A submenu that does not fit on the right opens on the left of its parent.
+    const x = overflowsRight && props.parentLeft !== undefined ? props.parentLeft - w + SUBMENU_OVERLAP : props.x;
+    setPos({
+      x: Math.max(WINDOW_MARGIN, Math.min(x, window.innerWidth - w - WINDOW_MARGIN)),
+      y: Math.max(WINDOW_MARGIN, Math.min(props.y, window.innerHeight - h - WINDOW_MARGIN)),
+    });
+  }
+
+  const actionable = () => props.items
+    .map((item, i) => ({ item, i }))
+    .filter(({ item }) => !item.separator && !item.disabled);
+
+  function move(dir: 1 | -1) {
+    const list = actionable();
+    if (list.length === 0) return;
+    const cur = list.findIndex(({ i }) => i === hl());
+    const next = cur < 0 ? (dir === 1 ? 0 : list.length - 1) : (cur + dir + list.length) % list.length;
+    setHl(list[next].i);
+  }
+
+  function openSubmenu(index: number) {
+    const row = rows[index]?.getBoundingClientRect();
+    const menu = el?.getBoundingClientRect();
+    if (!row || !menu) return;
+    setSubmenu({ index, x: menu.right - SUBMENU_OVERLAP, y: row.top - MENU_PADDING, parentLeft: menu.left });
+  }
+
+  function activate(index: number) {
+    const item = props.items[index];
+    if (!item || item.disabled || item.separator) return;
+    if (item.submenu) { openSubmenu(index); return; }
+    props.onClose();
+    item.onClick?.();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    // The open submenu handles the keys.
+    if (submenu()) return;
+    if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }
+    if (e.key === "ArrowLeft" && props.onBack) { e.preventDefault(); props.onBack(); return; }
+    if (e.key === "ArrowRight" && props.items[hl()]?.submenu) { e.preventDefault(); openSubmenu(hl()); return; }
+    if (e.key === "Enter" && hl() >= 0) { e.preventDefault(); activate(hl()); }
+  }
+
+  function close() { props.onClose(); }
+
+  onMount(() => {
+    clamp();
+    el?.focus();
+    // A submenu that the keyboard opened starts on its first item.
+    if (props.onBack) move(1);
+    window.addEventListener("mousedown", outside);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    window.addEventListener("scroll", close, true);
+  });
+  onCleanup(() => {
+    window.removeEventListener("mousedown", outside);
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("blur", close);
+    window.removeEventListener("scroll", close, true);
+  });
+
+  return (
+    <>
+      <div
+        class="popup"
+        ref={el}
+        tabIndex={-1}
+        style={{ position: "fixed", left: `${pos().x}px`, top: `${pos().y}px` }}
+      >
+        <For each={props.items}>
+          {(item, i) => (
+            <Show
+              when={!item.separator}
+              fallback={<div class="sep" />}
+            >
+              <div
+                ref={(row) => { rows[i()] = row; }}
+                class={`item ${item.disabled ? "disabled" : ""} ${item.danger ? "danger" : ""} ${hl() === i() || submenu()?.index === i() ? "hl" : ""}`}
+                onClick={() => activate(i())}
+                onMouseEnter={() => {
+                  if (item.disabled) return;
+                  setHl(i());
+                  if (item.submenu) openSubmenu(i());
+                  else setSubmenu(null);
+                }}
+              >
+                <span class="mi-icon">
+                  <Show
+                    when={item.checked !== undefined}
+                    fallback={item.icon && <Dynamic component={item.icon} size={ICON_SIZE} />}
+                  >
+                    <input type="checkbox" checked={item.checked} readOnly />
+                  </Show>
+                </span>
+                {item.label}
+                <Show when={item.accelerator}>
+                  {(a) => <span class="kbd">{formatAccelerator(a())}</span>}
+                </Show>
+                <Show when={item.submenu}>
+                  <span class="mi-arrow"><ChevronRight size={ARROW_SIZE} /></span>
+                </Show>
+              </div>
+            </Show>
+          )}
+        </For>
+      </div>
+      <Show when={submenu()} keyed>
+        {(open) => (
+          <PopupMenu
+            items={props.items[open.index].submenu ?? []}
+            x={open.x}
+            y={open.y}
+            parentLeft={open.parentLeft}
+            onClose={props.onClose}
+            onBack={() => setSubmenu(null)}
+          />
+        )}
+      </Show>
+    </>
+  );
+}

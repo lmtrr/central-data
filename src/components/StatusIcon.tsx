@@ -1,0 +1,26 @@
+import { Dynamic } from "solid-js/web";
+import CircleCheck from "lucide-solid/icons/circle-check";
+import CircleX from "lucide-solid/icons/circle-x";
+import LoaderCircle from "lucide-solid/icons/loader-circle";
+import Clock from "lucide-solid/icons/clock";
+import CircleDashed from "lucide-solid/icons/circle-dashed";
+import { statusTone, type StatusTone } from "../format";
+
+const ICONS: Record<StatusTone, typeof CircleCheck> = {
+  success: CircleCheck,
+  error: CircleX,
+  running: LoaderCircle,
+  pending: Clock,
+  neutral: CircleDashed,
+};
+
+const DEFAULT_SIZE = 14;
+
+export default function StatusIcon(props: { status: string | null | undefined; size?: number }) {
+  const tone = () => statusTone(props.status);
+  return (
+    <span class={`status-icon ${tone()}`}>
+      <Dynamic component={ICONS[tone()]} size={props.size ?? DEFAULT_SIZE} />
+    </span>
+  );
+}

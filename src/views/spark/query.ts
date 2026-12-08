@@ -1,0 +1,146 @@
+import { createEffect, onCleanup } from "solid-js";
+import { createQuery, QueryClient } from "@tanstack/solid-query";
+import { connExtras } from "../../connections/params";
+import { callSidecar } from "../../sidecar";
+import { appStatus, latestAttempt } from "../../format";
+import type { SparkApplication } from "../../format";
+import type { Connection } from "../../connections/types";
+import { setSetting, setting } from "../../store";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      gcTime: 10 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
+
+export const APPS_STALE_MS = 5_000;
+export const RUNNING_STALE_MS = 10_000;
+export const NOTES_STALE_MS = 30_000;
+
+export function appDetailStaleMs(app: SparkApplication): number {
+  return appStatus(app) === "COMPLETED" ? Infinity : RUNNING_STALE_MS;
+}
+
+export interface Query<T> {
+  data: () => T | null;
+  loading: () => boolean;
+  error: () => string | null;
+  reload: () => void;
+}
+
+export function cachedQuery<T>(
+  key: () => unknown[],
+  fetch: () => Promise<T>,
+  staleTime: number | (() => number) = 10_000,
+  enabled: () => boolean = () => true,
+): Query<T> {
+  const q = createQuery(() => ({
+    queryKey: key() as readonly unknown[],
+    queryFn: fetch,
+    staleTime: typeof staleTime === "function" ? staleTime() : staleTime,
+    enabled: enabled(),
+  }), () => queryClient);
+  return {
+    data: () => (q.data ?? null) as T | null,
+    loading: () => q.isPending,
+    error: () => (q.error ? String(q.error) : null),
+    reload: () => void q.refetch(),
+  };
+}
+
+export function sparkQuery<T>(
+  conn: () => Connection,
+  method: string,
+  params: () => Record<string, unknown>,
+  staleTime: number | (() => number) = 10_000,
+  enabled: () => boolean = () => true,
+): Query<T> {
+  return cachedQuery(
+    () => [conn().id, method, params()],
+    () =>
+      callSidecar<T>(
+        method,
+        { baseUrl: conn().url, ...connExtras(conn()), ...params() },
+        conn().id,
+      ),
+    staleTime,
+    enabled,
+  );
+}
+
+export function invalidateConnection(connId: string): void {
+  void queryClient.invalidateQueries({ queryKey: [connId] });
+}
+
+export function appParams(app: SparkApplication): Record<string, unknown> {
+  const attemptId = latestAttempt(app)?.attemptId;
+  return { appId: app.id, ...(attemptId ? { attemptId } : {}) };
+}
+
+export const DETAIL_PREFETCH_METHODS = [
+  "spark.jobs",
+  "spark.stages",
+  "spark.executors",
+  "spark.environment",
+  "spark.storage",
+  "spark.sql",
+] as const;
+
+export const PREFETCH_CAP = 30;
+
+export function prefetchPlan(
+  apps: SparkApplication[],
+  selectedId: string | null,
+  cachedIds: ReadonlySet<string>,
+  cap: number = PREFETCH_CAP,
+): string[] {
+  return apps
+    .filter((a) => a.id !== selectedId && appStatus(a) === "COMPLETED" && !cachedIds.has(a.id))
+    .slice(0, cap)
+    .map((a) => a.id);
+}
+
+export function prefetchAppDetail(conn: Connection, app: SparkApplication, method: string): Promise<unknown> {
+  const params = appParams(app);
+  return queryClient.prefetchQuery({
+    queryKey: [conn.id, method, params],
+    queryFn: () =>
+      callSidecar(method, { baseUrl: conn.url, ...connExtras(conn), ...params }, conn.id),
+    staleTime: appDetailStaleMs(app),
+    retry: 1,
+  });
+}
+
+export function appDetailCached(connId: string, app: SparkApplication): boolean {
+  return queryClient.getQueryData([connId, "spark.jobs", appParams(app)]) !== undefined;
+}
+
+export const AUTO_REFRESH_CHOICES = [
+  { label: "Off", seconds: 0 },
+  { label: "5s", seconds: 5 },
+  { label: "10s", seconds: 10 },
+  { label: "30s", seconds: 30 },
+  { label: "60s", seconds: 60 },
+] as const;
+
+export function autoRefreshSeconds(connId: string): number {
+  return setting(`autorefresh:${connId}`, setting("defaultAutoRefresh", 0));
+}
+
+export function setAutoRefreshSeconds(connId: string, seconds: number): void {
+  setSetting(`autorefresh:${connId}`, seconds);
+}
+
+export function startAutoRefresh(connId: string, seconds: () => number, tick: () => void): void {
+  createEffect(() => {
+    const interval = seconds();
+    if (interval <= 0) return;
+    const timer = setInterval(tick, interval * 1000);
+    onCleanup(() => clearInterval(timer));
+  });
+}

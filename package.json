@@ -9,17 +9,41 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "sidecar:build": "cd sidecar && ./gradlew fatJar",
-    "sidecar:dist": "./scripts/bundle-sidecar.sh"
+    "sidecar:dist": "./scripts/bundle-sidecar.sh",
+    "dev:mock": "VITE_MOCK_IPC=1 vite",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@codemirror/commands": "6.10.0",
+    "@codemirror/lang-markdown": "6.5.2",
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
+    "@tanstack/solid-query": "5.108.4",
+    "@tanstack/solid-table": "8.21.3",
     "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
     "@tauri-apps/plugin-dialog": "^2.4.1",
+    "@tauri-apps/plugin-notification": "2.8.1",
+    "@tauri-apps/plugin-opener": "2.7.3",
+    "@tauri-apps/plugin-store": "2.5.1",
+    "@viz-js/viz": "3.31.0",
+    "ansi_up": "6.0.6",
+    "echarts": "6.1.0",
+    "lucide-solid": "1.81.0",
     "solid-js": "^1.9.10"
   },
   "devDependencies": {
+    "@solidjs/testing-library": "0.8.10",
     "@tauri-apps/cli": "2.13.0",
+    "jsdom": "25.0.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.4",
-    "vite-plugin-solid": "^2.11.9"
+    "vite-plugin-solid": "^2.11.9",
+    "vitest": "5.1.2"
   }
 }

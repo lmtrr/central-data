@@ -1,0 +1,117 @@
+export interface ZeppelinNoteInfo {
+  id: string;
+  name: string;
+  path?: string | null;
+}
+
+export interface ZeppelinMsg {
+  type?: string | null;
+  data?: string | null;
+}
+
+export interface ZeppelinResults {
+  code?: string | null;
+  msg?: ZeppelinMsg[] | null;
+}
+
+export interface ZeppelinParagraph {
+  id: string;
+  title?: string | null;
+  text?: string | null;
+  status?: string | null;
+  user?: string | null;
+  dateUpdated?: string | null;
+  config?: ZeppelinParagraphConfig | null;
+  dateStarted?: string | null;
+  dateFinished?: string | null;
+  progressUpdateIntervalMs?: number | null;
+  results?: ZeppelinResults | null;
+}
+
+export interface ZeppelinNote {
+  id: string;
+  name: string;
+  path?: string | null;
+  defaultInterpreterGroup?: string | null;
+  paragraphs: ZeppelinParagraph[];
+}
+
+export interface ZeppelinParagraphJob {
+  id: string;
+  status?: string | null;
+  started?: string | null;
+  finished?: string | null;
+  progress?: string | null;
+}
+
+export interface ZeppelinNoteJobs {
+  id: string;
+  isRunning: boolean;
+  paragraphs: ZeppelinParagraphJob[];
+}
+
+export interface ZeppelinParagraphConfig {
+  editorHide?: boolean;
+  tableHide?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ZeppelinInterpreterRef {
+  name: string;
+  class?: string;
+  [key: string]: unknown;
+}
+
+export interface ZeppelinInterpreterProperty {
+  name?: string;
+  value?: string;
+  type?: string;
+  description?: string;
+  defaultValue?: string;
+  [key: string]: unknown;
+}
+
+export interface ZeppelinDependency {
+  groupArtifactVersion: string;
+  exclusions?: string[];
+  [key: string]: unknown;
+}
+
+export interface ZeppelinSettingOption {
+  remote?: boolean;
+  port?: number;
+  host?: string;
+  isExistingProcess?: boolean;
+  setPermission?: boolean;
+  owners?: string[];
+  perNote?: string;
+  perUser?: string;
+  [key: string]: unknown;
+}
+
+export interface ZeppelinInterpreterSetting {
+  id: string;
+  name: string;
+  group: string;
+  properties?: Record<string, ZeppelinInterpreterProperty>;
+  dependencies?: ZeppelinDependency[];
+  option?: ZeppelinSettingOption;
+  interpreterGroup?: ZeppelinInterpreterRef[];
+  status?: string;
+  [key: string]: unknown;
+}
+
+export interface ZeppelinRepository {
+  id: string;
+  url?: string;
+  username?: string;
+  password?: string;
+  proxy?: {
+    protocol?: string;
+    host?: string;
+    port?: number;
+    login?: string;
+    password?: string;
+  } | null;
+  [key: string]: unknown;
+}

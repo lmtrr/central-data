@@ -1,116 +1,379 @@
-import { createSignal, Match, onMount, Switch } from "solid-js";
-import QueryView from "./components/QueryView";
-import FilesView from "./views/FilesView";
-import CloudView from "./views/CloudView";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import PanelLeft from "lucide-solid/icons/panel-left";
+import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
+import ChevronRightIcon from "lucide-solid/icons/chevron-right";
+import Plus from "lucide-solid/icons/plus";
+import Search from "lucide-solid/icons/search";
+import Compass from "lucide-solid/icons/compass";
+import NotebookPen from "lucide-solid/icons/notebook-pen";
+import SettingsIcon from "lucide-solid/icons/settings";
+import CircleHelp from "lucide-solid/icons/circle-question-mark";
+import X from "lucide-solid/icons/x";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { callSidecar } from "./sidecar";
+import ToolWindow, { TypeIcon } from "./components/ToolWindow";
+import CommandPalette, { paletteOpen, setPaletteOpen } from "./components/CommandPalette";
+import DialogHost from "./components/DialogHost";
+import ViewBoundary from "./components/ViewBoundary";
+import { stepUiScale } from "./appearance";
+import { installFileDrop } from "./dragdrop";
+import { installDragOutFeedback } from "./dragout";
+import SparkConnectionView from "./views/spark/SparkConnectionView";
+import YarnView from "./views/YarnView";
+import HdfsView from "./views/HdfsView";
+import HiveView from "./views/HiveView";
+import KafkaView from "./views/KafkaView";
+import S3View from "./views/S3View";
+import FileView from "./views/FileView";
+import SettingsView from "./views/SettingsView";
+import ZeppelinView from "./views/zeppelin/ZeppelinView";
+import ZeppelinNotesView from "./views/zeppelin/ZeppelinNotesView";
+import { createEffect } from "solid-js";
+import {
+  activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
+  loadState, navBack, navForward, openSettingsTab,
+  saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, upsertConnection,
+} from "./store";
+import { requestRefresh } from "./refresh";
+import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
+import PopupMenu, { type MenuItem } from "./components/PopupMenu";
+import { breadcrumbTrail, headerActions } from "./breadcrumb";
+import { dismissToast, pushToast, toasts } from "./toast";
 
-type ViewKey = "files" | "spark" | "yarn" | "hive" | "kafka" | "s3" | "cloud";
+const README_URL = "https://github.com/lmtrr/central-data";
+const MIN_SIDEBAR = 180;
+const MAX_SIDEBAR = 480;
 
-const NAV: { key: ViewKey; label: string }[] = [
-  { key: "files", label: "Files" },
-  { key: "spark", label: "Spark" },
-  { key: "yarn", label: "YARN" },
-  { key: "hive", label: "Hive Metastore" },
-  { key: "kafka", label: "Kafka" },
-  { key: "s3", label: "S3" },
-  { key: "cloud", label: "Cloud" },
-];
-
-interface PingResult {
-  version: string;
-  javaVersion: string;
-}
-
-function HiveView() {
-  const [mode, setMode] = createSignal<"hive.databases" | "hive.tables">("hive.databases");
+function EditorPane(props: { tab: OpenTab }) {
+  const conn = () => (props.tab.kind === "connection" ? connectionById(props.tab.key.slice(5)) : undefined);
   return (
-    <QueryView
-      title="Hive Metastore"
-      method={mode()}
-      fields={[
-        { key: "uri", label: "Metastore URI", placeholder: "thrift://localhost:9083" },
-        ...(mode() === "hive.tables"
-          ? [{ key: "database", label: "Database", placeholder: "default" }]
-          : []),
-      ]}
-    >
-      <label>
-        Action
-        <select value={mode()} onChange={(e) => setMode(e.currentTarget.value as "hive.databases" | "hive.tables")}>
-          <option value="hive.databases">List databases</option>
-          <option value="hive.tables">List tables</option>
-        </select>
-      </label>
-    </QueryView>
+    <div class={`editor-pane ${state.activeTab === props.tab.key ? "active" : ""}`}>
+      <ViewBoundary name={props.tab.title}>
+      <Show when={props.tab.kind === "connection" && conn()}>
+        {(c) => (
+          <Show when={c().enabled !== false} fallback={
+            <div class="disabled-conn">
+              <TypeIcon type={c().type} />
+              <p>"{c().name}" is disabled.</p>
+              <button
+                class="primary"
+                onClick={() => upsertConnection({ ...c(), enabled: true })}
+              >
+                Enable
+              </button>
+            </div>
+          }>
+          <>
+            <Show when={c().type === "spark-history"}>
+              <SparkConnectionView conn={c()} tabKey={props.tab.key} active={state.activeTab === props.tab.key} />
+            </Show>
+            <Show when={c().type === "yarn"}><YarnView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "hdfs"}><HdfsView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "hive"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "kafka"}><KafkaView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "s3"}><S3View conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "zeppelin"}>
+              <ZeppelinNotesView conn={c()} tabKey={props.tab.key} />
+            </Show>
+          </>
+          </Show>
+        )}
+      </Show>
+      <Show when={props.tab.kind === "file"}>
+        <FileView tabKey={props.tab.key} filePath={props.tab.filePath ?? ""} />
+      </Show>
+      <Show when={props.tab.kind === "settings"}>
+        <SettingsView />
+      </Show>
+      <Show when={props.tab.kind === "note" && connectionById(props.tab.connectionId ?? "")}>
+        {(c) => (
+          <ZeppelinView
+            conn={c()}
+            noteId={props.tab.noteId ?? ""}
+            tabKey={props.tab.key}
+            active={state.activeTab === props.tab.key}
+          />
+        )}
+      </Show>
+      </ViewBoundary>
+    </div>
   );
 }
 
-export default function App() {
-  const [view, setView] = createSignal<ViewKey>("files");
-  const [status, setStatus] = createSignal("connecting…");
+function tabTitle(tab: OpenTab): string {
+  return tab.title;
+}
 
-  onMount(() => {
-    callSidecar<PingResult>("system.ping", {})
-      .then((p) => setStatus(`sidecar ${p.version} · java ${p.javaVersion}`))
-      .catch((e) => setStatus(`sidecar error: ${String(e)}`));
+export default function App() {
+  const [fullscreen, setFullscreen] = createSignal(false);
+
+  onMount(async () => {
+    try {
+      const win = getCurrentWindow();
+      const update = async () => setFullscreen(Boolean(await win.isFullscreen()));
+      await update();
+      const unlisten = await win.onResized(() => void update());
+      onCleanup(unlisten);
+    } catch { /* not a tauri window (dev:mock) */ }
+    void installFileDrop().catch(() => { /* not a tauri window (dev:mock) */ });
+    void installDragOutFeedback().catch(() => { /* not a tauri window (dev:mock) */ });
+    await loadState();
+    callSidecar("system.ping", {})
+      .catch((e) => pushToast("error", `Sidecar is not available: ${String(e)}`));
   });
 
+  function startResize(e: PointerEvent) {
+    e.preventDefault();
+    const move = (ev: PointerEvent) => {
+      setState("toolWindowWidth", Math.min(MAX_SIDEBAR, Math.max(MIN_SIDEBAR, ev.clientX - 48)));
+    };
+    const up = () => {
+      saveState();
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  function onTabMouseDown(e: MouseEvent, key: string) {
+    if (e.button === 1) { e.preventDefault(); closeTab(key); return; }
+  }
+
+  function onTabListKeyDown(e: KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const pills = Array.from((e.currentTarget as HTMLElement).querySelectorAll(".tab-pill"));
+    const i = pills.indexOf(e.target as HTMLElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = e.key === "ArrowRight"
+      ? (i + 1) % pills.length
+      : (i - 1 + pills.length) % pills.length;
+    (pills[next] as HTMLElement).focus();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const key = e.key.toLowerCase();
+    if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
+    if (key === ",") { e.preventDefault(); openSettingsTab(); return; }
+    if (key === "=" || key === "+") { e.preventDefault(); stepUiScale(1); return; }
+    if (key === "-") { e.preventDefault(); stepUiScale(-1); return; }
+    if (key === "0") { e.preventDefault(); stepUiScale(0); return; }
+    if (key === "b") { e.preventDefault(); toggleSidebar(); return; }
+    if (key === "w") { e.preventDefault(); if (state.activeTab) closeTab(state.activeTab); return; }
+    if (key === "r") { e.preventDefault(); if (state.activeTab) requestRefresh(state.activeTab); return; }
+    if (e.key === "[") { e.preventDefault(); navBack(); return; }
+    if (e.key === "]") { e.preventDefault(); navForward(); return; }
+    const n = Number(e.key);
+    if (n >= 1 && n <= 9) {
+      const tab = state.tabs[n - 1];
+      if (tab) { e.preventDefault(); activateTab(tab.key); }
+    }
+  }
+
+  onMount(() => {
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("contextmenu", onContextMenu);
+  });
+  onCleanup(() => {
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("contextmenu", onContextMenu);
+  });
+
+  function onContextMenu(e: MouseEvent) {
+    if (e.defaultPrevented) return;
+    const el = e.target as HTMLElement;
+    if (el.closest("input, textarea, [contenteditable], .cm-editor")) return;
+    if (import.meta.env.DEV && e.altKey) return;
+    const items: MenuItem[] = [];
+    const selection = window.getSelection()?.toString().trim();
+    if (selection) {
+      items.push(
+        { label: "Copy", accelerator: "CmdOrCtrl+C", onClick: () => void copyText(selection) },
+        { label: "", separator: true },
+      );
+    }
+    if (el.closest(".titlebar, .rail")) {
+      items.push(
+        { label: "New…", onClick: () => setPaletteOpen("new") },
+        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+        { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", onClick: toggleSidebar },
+        { label: "", separator: true },
+        { label: "Settings…", accelerator: "CmdOrCtrl+,", onClick: openSettingsTab },
+      );
+    } else {
+      const key = state.activeTab;
+      if (key) {
+        items.push(
+          { label: "Refresh", accelerator: "CmdOrCtrl+R", onClick: () => requestRefresh(key) },
+          { label: "Close Tab", accelerator: "CmdOrCtrl+W", onClick: () => closeTab(key) },
+          { label: "", separator: true },
+        );
+      }
+      items.push(
+        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+        { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", onClick: toggleSidebar },
+      );
+    }
+    openContextMenu(e, items);
+  }
+
+  function addConnection() {
+    if (!state.sidebarVisible) toggleSidebar();
+    setTimeout(() => window.dispatchEvent(new Event("open-connection-menu")), 0);
+  }
+
+  function tabMenuItems(tab: OpenTab): MenuItem[] {
+    const index = state.tabs.findIndex((t) => t.key === tab.key);
+    return [
+      { label: "Close", accelerator: "CmdOrCtrl+W", onClick: () => closeTab(tab.key) },
+      { label: "Close Others", onClick: () => closeOtherTabs(tab.key) },
+      { label: "Close Tabs to the Right",
+        disabled: index < 0 || index === state.tabs.length - 1,
+        onClick: () => closeTabsToRight(tab.key) },
+      { label: "", separator: true },
+      { label: "Close All", onClick: closeAllTabs },
+    ];
+  }
+
+  const activeTab = () => state.tabs.find((t) => t.key === state.activeTab);
+  const activeConn = () => {
+    const tab = activeTab();
+    if (tab?.kind === "note") return connectionById(tab.connectionId ?? "");
+    if (tab?.kind !== "connection") return undefined;
+    return connectionById(tab.key.slice(5));
+  };
+  const hasZeppelin = () => state.connections.some((c) => (c as { type?: string }).type === "zeppelin");
+
   return (
-    <>
-      <div class="layout">
-        <nav class="sidebar">
-          <h1>Central Data</h1>
-          {NAV.map((item) => (
-            <button
-              class={view() === item.key ? "active" : ""}
-              onClick={() => setView(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <main class="content">
-          <Switch>
-            <Match when={view() === "files"}><FilesView /></Match>
-            <Match when={view() === "spark"}>
-              <QueryView
-                title="Spark"
-                method="spark.applications"
-                fields={[{ key: "baseUrl", label: "History Server URL", placeholder: "http://localhost:18080" }]}
-              />
-            </Match>
-            <Match when={view() === "yarn"}>
-              <QueryView
-                title="YARN"
-                method="yarn.applications"
-                fields={[{ key: "baseUrl", label: "ResourceManager URL", placeholder: "http://localhost:8088" }]}
-              />
-            </Match>
-            <Match when={view() === "hive"}><HiveView /></Match>
-            <Match when={view() === "kafka"}>
-              <QueryView
-                title="Kafka"
-                method="kafka.topics"
-                fields={[{ key: "bootstrapServers", label: "Bootstrap servers", placeholder: "localhost:9092" }]}
-              />
-            </Match>
-            <Match when={view() === "s3"}>
-              <QueryView
-                title="S3"
-                method="s3.list"
-                fields={[
-                  { key: "bucket", label: "Bucket" },
-                  { key: "prefix", label: "Prefix" },
-                  { key: "region", label: "Region", placeholder: "us-east-1" },
-                  { key: "endpoint", label: "Endpoint (optional)", placeholder: "http://localhost:9000" },
-                ]}
-              />
-            </Match>
-            <Match when={view() === "cloud"}><CloudView /></Match>
-          </Switch>
-        </main>
+    <div class="shell">
+      <div class={`titlebar ${fullscreen() ? "fullscreen" : ""}`} data-tauri-drag-region="deep">
+        <div class="titlebar-left">
+          <button class="icon-btn" title="Sidebar (⌘B)" onClick={toggleSidebar}><PanelLeft /></button>
+          <button class="icon-btn" title="Back (⌘[)" disabled={state.backStack.length === 0} onClick={navBack}>
+            <ChevronLeftIcon />
+          </button>
+          <button class="icon-btn" title="Forward (⌘])" disabled={state.forwardStack.length === 0} onClick={navForward}>
+            <ChevronRightIcon />
+          </button>
+        </div>
+        <div class="titlebar-tabs" role="tablist" onKeyDown={onTabListKeyDown}>
+          <For each={state.tabs}>
+            {(tab) => (
+              <div
+                role="tab"
+                tabindex={state.activeTab === tab.key ? 0 : -1}
+                aria-selected={state.activeTab === tab.key}
+                class={`tab-pill ${state.activeTab === tab.key ? "active" : ""}`}
+                onClick={() => activateTab(tab.key)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateTab(tab.key); } }}
+                onMouseDown={(e) => onTabMouseDown(e, tab.key)}
+                onContextMenu={(e) => openContextMenu(e, tabMenuItems(tab))}
+              >
+                {tab.kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={tab.connectionType} />}
+                <span class="pill-title">{tabTitle(tab)}</span>
+                <button class="pill-close" onMouseDown={(e) => e.stopPropagation()} onClick={() => closeTab(tab.key)}>
+                  <X size={11} />
+                </button>
+              </div>
+            )}
+          </For>
+          <button class="icon-btn" title="New" onClick={() => setPaletteOpen("new")}><Plus /></button>
+        </div>
+        <div class="titlebar-right">
+          <button class="search-pill" onClick={() => setPaletteOpen("search")}>
+            <Search size={12} /> Search <span class="kbd">⌘K</span>
+          </button>
+        </div>
       </div>
-      <footer class="statusbar">{status()}</footer>
-    </>
+      <div class="shell-body">
+        <div class="rail">
+          <button
+            class={`rail-btn ${state.sidebarVisible && sidebarMode() === "connections" ? "active" : ""}`}
+            title="Explorer"
+            onClick={() => showSidebar("connections")}
+          >
+            <Compass />
+          </button>
+          <button class="rail-btn" title="Search (⌘K)" onClick={() => setPaletteOpen("search")}><Search /></button>
+          <Show when={hasZeppelin()}>
+            <button
+              class={`rail-btn ${state.sidebarVisible && sidebarMode() === "notebooks" ? "active" : ""}`}
+              title="Notebooks"
+              onClick={() => showSidebar("notebooks")}
+            ><NotebookPen /></button>
+          </Show>
+          <div class="rail-spacer" />
+          <button class="rail-btn" title="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
+          <button class="rail-btn" title="Help" onClick={() => void openUrl(README_URL)}><CircleHelp /></button>
+        </div>
+        <Show when={state.sidebarVisible}>
+          <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
+            <ToolWindow />
+          </div>
+          <div class="splitter v" onPointerDown={startResize} />
+        </Show>
+        <div class="main">
+          <div class="content-header">
+            <div class="breadcrumb">
+              <Show when={activeConn()} fallback={
+                <Show when={activeTab()} fallback={<span class="crumb muted">Central Data</span>}>
+                  {(t) => (
+                    <span class="crumb">
+                      {t().kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={t().connectionType} />} {tabTitle(t())}
+                    </span>
+                  )}
+                </Show>
+              }>
+                {(c) => (
+                  <span class="crumb"><TypeIcon type={c().type} /> {c().name}</span>
+                )}
+              </Show>
+              <For each={breadcrumbTrail()}>
+                {(part) => <span class="crumb muted">› {part}</span>}
+              </For>
+            </div>
+            <div class="content-actions">{headerActions()}</div>
+          </div>
+          <div class="editor-area">
+            <For each={state.tabs}>{(tab) => <EditorPane tab={tab} />}</For>
+            <Show when={state.tabs.length === 0}>
+              <div class="welcome">
+                <div class="welcome-title">Central Data</div>
+                <div class="welcome-hint">Open a connection from the sidebar, or add a new one to look into your Spark and Zeppelin services.</div>
+                <div class="welcome-actions">
+                  <button class="primary" onClick={addConnection}><Plus size={14} /> Add connection</button>
+                  <button onClick={() => setPaletteOpen("search")}><Search size={14} /> Search</button>
+                </div>
+                <div class="welcome-keys">
+                  <span>Search<span class="kbd">⌘K</span></span>
+                  <span>Sidebar<span class="kbd">⌘B</span></span>
+                  <span>Refresh<span class="kbd">⌘R</span></span>
+                </div>
+              </div>
+            </Show>
+          </div>
+        </div>
+      </div>
+      <div class="toasts">
+        <For each={toasts()}>
+          {(t) => (
+            <div class={`toast ${t.kind}`}>
+              <span>{t.text}</span>
+              <button class="icon-btn" onClick={() => dismissToast(t.id)}><X size={12} /></button>
+            </div>
+          )}
+        </For>
+      </div>
+      <CommandPalette />
+      <DialogHost />
+      <Show when={fallbackMenu()}>
+        {(m) => (
+          <PopupMenu x={m().x} y={m().y} items={m().items} onClose={() => setFallbackMenu(null)} />
+        )}
+      </Show>
+    </div>
   );
 }

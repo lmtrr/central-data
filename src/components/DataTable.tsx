@@ -1,0 +1,324 @@
+import { createMemo, createSignal, For, onCleanup, Show, JSX } from "solid-js";
+import {
+  createSolidTable,
+  getCoreRowModel,
+  getSortedRowModel,
+  type ColumnDef,
+  type SortingState,
+  type VisibilityState,
+} from "@tanstack/solid-table";
+import ChevronDown from "lucide-solid/icons/chevron-down";
+import { formatBytes, formatDuration, formatTime, statusLabel } from "../format";
+import StatusIcon from "./StatusIcon";
+import { setSetting, setting } from "../store";
+import { registerTable, unregisterTable } from "./ColumnsChooser";
+import { copyText, openContextMenu } from "../contextmenu";
+import type { MenuItem } from "./PopupMenu";
+
+export type CellKind =
+  | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
+
+export interface Col<T> {
+  id: string;
+  header: string;
+  accessor: (row: T) => unknown;
+  kind?: CellKind;
+  progressTotal?: (row: T) => number;
+  width?: number;
+  defaultHidden?: boolean;
+}
+
+interface DataTableProps<T> {
+  tableKey: string;
+  data: T[];
+  columns: Col<T>[];
+  rowKey: (row: T) => string;
+  emptyText?: string;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  selectedKey?: string | null;
+  onSelect?: (row: T) => void;
+  rowMenu?: (row: T) => MenuItem[];
+  onRowDragStart?: (row: T, event: DragEvent) => void;
+  filter?: string;
+  hideChooser?: boolean;
+  initialSorting?: SortingState;
+}
+
+export function columnWidth<T>(c: Col<T>): number {
+  return c.kind === "status" ? Math.max(c.width ?? 140, 120) : c.width ?? 140;
+}
+
+export function tableMinWidth<T>(columns: Col<T>[], extra = 0): number {
+  return columns.reduce((sum, c) => sum + columnWidth(c), extra);
+}
+
+function cellText(kind: CellKind, raw: unknown): string {
+  if (raw == null) return "—";
+  if (typeof raw === "object") return "—";
+  switch (kind) {
+    case "date": return formatTime(raw as string | number);
+    case "duration": return formatDuration(Number(raw));
+    case "bytes": return formatBytes(Number(raw));
+    default: return String(raw);
+  }
+}
+
+function Cell<T>(props: { col: Col<T>; row: T }) {
+  const raw = () => props.col.accessor(props.row);
+  const kind = () => props.col.kind ?? "text";
+  const title = () => {
+    const v = raw();
+    if (v == null) return undefined;
+    return typeof v === "object" ? JSON.stringify(v) : String(v);
+  };
+  return (
+    <td class={kind() === "number" ? "num" : ""} title={title()}>
+      {renderCell(kind(), raw(), props)}
+    </td>
+  );
+}
+
+function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: T }): JSX.Element {
+  switch (kind) {
+    case "status": {
+      const text = raw == null ? "—" : String(raw);
+      return (
+        <span class="status-cell">
+          <StatusIcon status={text} />
+          {statusLabel(text)}
+        </span>
+      );
+    }
+    case "progress": {
+      const done = Number(raw ?? 0);
+      const total = props.col.progressTotal ? props.col.progressTotal(props.row) : 0;
+      const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+      return (
+        <span class="progress-cell">
+          {`${done}/${total}`}
+          <span class="progress-bar"><span class="fill" style={{ width: `${pct}%` }} /></span>
+        </span>
+      );
+    }
+    case "link":
+      return <span class="link">{cellText(kind, raw)}</span>;
+    default:
+      return <>{cellText(kind, raw)}</>;
+  }
+}
+
+export default function DataTable<T>(props: DataTableProps<T>) {
+  const visibilityKey = () => `columns:${props.tableKey}`;
+  const initialVisibility = (): VisibilityState => {
+    const saved = setting<VisibilityState | null>(visibilityKey(), null);
+    if (saved) return saved;
+    const v: VisibilityState = {};
+    for (const c of props.columns) if (c.defaultHidden) v[c.id] = false;
+    return v;
+  };
+  const [visibility, setVisibility] = createSignal<VisibilityState>(initialVisibility());
+  const [showChooser, setShowChooser] = createSignal(false);
+  let wrap: HTMLDivElement | undefined;
+
+  const columnDefs = createMemo<ColumnDef<T>[]>(
+    () => props.columns.map((c) => ({
+      id: c.id,
+      header: c.header,
+      accessorFn: c.accessor,
+      size: columnWidth(c),
+    })),
+  );
+
+  const visibleData = createMemo(() => {
+    const q = (props.filter ?? "").trim().toLowerCase();
+    if (!q) return props.data;
+    return props.data.filter((r) =>
+      props.columns.some((c) => {
+        const v = c.accessor(r);
+        return v != null && typeof v !== "object" && String(v).toLowerCase().includes(q);
+      }),
+    );
+  });
+
+  const table = createSolidTable<T>({
+    get data() { return visibleData(); },
+    get columns() { return columnDefs(); },
+    getRowId: (row) => props.rowKey(row),
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    initialState: { sorting: props.initialSorting ?? [] },
+    get state() {
+      return { columnVisibility: visibility() };
+    },
+    onColumnVisibilityChange: (updater) => {
+      const next = typeof updater === "function" ? updater(visibility()) : updater;
+      setVisibility(next);
+      setSetting(visibilityKey(), { ...next });
+    },
+    columnResizeMode: "onChange",
+    enableColumnResizing: true,
+  });
+
+  registerTable(props.tableKey, table as never);
+  onCleanup(() => unregisterTable(props.tableKey));
+
+  const flatRows = () => table.getRowModel().rows;
+
+  function scrollVertically(container: HTMLElement, el: HTMLElement): void {
+    const top = el.offsetTop;
+    const bottom = top + el.offsetHeight;
+    if (top < container.scrollTop) container.scrollTop = top;
+    else if (bottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = bottom - container.clientHeight;
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const rows = flatRows();
+    if (rows.length === 0) return;
+    e.preventDefault();
+    const index = rows.findIndex((r) => r.id === props.selectedKey);
+    const next = e.key === "ArrowDown"
+      ? Math.min(index + 1, rows.length - 1)
+      : Math.max(index - 1, 0);
+    const id = rows[next].id;
+    props.onSelect?.(rows[next].original);
+    requestAnimationFrame(() => {
+      const el = wrap
+        ? Array.from(wrap.querySelectorAll("tr[data-row]")).find((r) => r.getAttribute("data-row") === id)
+        : undefined;
+      if (el) scrollVertically(wrap!, el as HTMLElement);
+    });
+  }
+
+  const visibleCols = () => props.columns.filter((c) => visibility()[c.id] !== false);
+
+  function rowContextMenu(e: MouseEvent, row: T) {
+    props.onSelect?.(row);
+    const td = (e.target as HTMLElement).closest("td");
+    const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
+    const cols = visibleCols();
+    const tsv = (r: T) => cols.map((c) => cellText(c.kind ?? "text", c.accessor(r))).join("\t");
+    const items: MenuItem[] = [];
+    if (cellIndex >= 0 && cellIndex < cols.length) {
+      const col = cols[cellIndex];
+      items.push({
+        label: `Copy "${col.header}"`,
+        onClick: () => void copyText(cellText(col.kind ?? "text", col.accessor(row))),
+      });
+    }
+    items.push(
+      { label: "Copy Row", onClick: () => void copyText(tsv(row)) },
+      {
+        label: "Copy All Rows",
+        onClick: () => void copyText(
+          cols.map((c) => c.header).join("\t") + "\n" +
+          flatRows().map((r) => tsv(r.original)).join("\n")),
+      },
+    );
+    const extra = props.rowMenu?.(row);
+    if (extra?.length) items.push({ label: "", separator: true }, ...extra);
+    openContextMenu(e, items);
+  }
+
+  return (
+    <div class="table-wrap" ref={wrap}>
+      <Show when={props.loading}><div class="loading-bar" /></Show>
+      <Show when={props.error}>
+        <div class="error-banner">
+          <span class="msg">{props.error}</span>
+          <Show when={props.onRetry}><button onClick={() => props.onRetry?.()}>Retry</button></Show>
+        </div>
+      </Show>
+      <table
+        class="data"
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        style={{
+          "min-width": `${tableMinWidth(
+            props.columns.filter((c) => visibility()[c.id] !== false),
+            props.hideChooser ? 0 : 28,
+          )}px`,
+        }}
+      >
+        <thead>
+          <For each={table.getHeaderGroups()}>
+            {(hg) => (
+              <tr>
+                <For each={hg.headers}>
+                  {(header, headerIndex) => {
+                    const col = () => props.columns.find((c) => c.id === header.column.id);
+                    const isLast = () => headerIndex() === hg.headers.length - 1;
+                    return (
+                      <th
+                        class={col()?.kind === "number" ? "num" : ""}
+                        style={{ width: isLast() ? "auto" : `${header.getSize()}px`, position: "relative" }}
+                        onClick={header.column.getToggleSortingHandler()}
+                      >
+                        {header.column.columnDef.header as string}
+                        {header.column.getIsSorted() === "asc" && <span class="sort">↑</span>}
+                        {header.column.getIsSorted() === "desc" && <span class="sort">↓</span>}
+                        <span
+                          class="col-resize"
+                          onMouseDown={(e) => { e.stopPropagation(); header.getResizeHandler()(e); }}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </th>
+                    );
+                  }}
+                </For>
+                <Show when={!props.hideChooser}>
+                  <th class="th-chooser">
+                    <button class="icon-btn" title="Columns" onClick={() => setShowChooser(!showChooser())}>
+                      <ChevronDown />
+                    </button>
+                    <Show when={showChooser()}>
+                      <div class="popup chooser-popup">
+                        <For each={table.getAllLeafColumns()}>
+                          {(column) => (
+                            <div class="item" onClick={() => column.toggleVisibility()}>
+                              <input type="checkbox" checked={column.getIsVisible()} readOnly />
+                              {String(column.columnDef.header)}
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </th>
+                </Show>
+              </tr>
+            )}
+          </For>
+        </thead>
+        <tbody>
+          <For each={flatRows()}>
+            {(row) => (
+              <tr
+                data-row={row.id}
+                class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
+                onClick={() => props.onSelect?.(row.original)}
+                onContextMenu={(e) => rowContextMenu(e, row.original)}
+                draggable={props.onRowDragStart !== undefined}
+                onDragStart={(e) => props.onRowDragStart?.(row.original, e)}
+              >
+                <For each={row.getVisibleCells()}>
+                  {(cell) => {
+                    const col = () => props.columns.find((c) => c.id === cell.column.id)!;
+                    return <Cell col={col()} row={row.original} />;
+                  }}
+                </For>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+      <Show when={!props.loading && flatRows().length === 0 && !props.error}>
+        <div class="empty-state">{props.emptyText ?? "No data"}</div>
+      </Show>
+    </div>
+  );
+}
+

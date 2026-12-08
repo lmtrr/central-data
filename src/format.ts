@@ -1,0 +1,158 @@
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms == null) return "—";
+  if (!Number.isFinite(ms)) return "—";
+  if (ms < 0) return "—";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const totalSeconds = Math.floor(seconds);
+  const minutes = Math.floor(totalSeconds / 60);
+  const remSeconds = totalSeconds % 60;
+  if (minutes < 60) return remSeconds === 0 ? `${minutes} min` : `${minutes} min ${remSeconds} s`;
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes === 0 ? `${hours} h` : `${hours} h ${remMinutes} min`;
+}
+
+export function formatDurationNs(ns: number | null | undefined): string {
+  if (ns == null || !Number.isFinite(ns)) return "—";
+  return formatDuration(ns / 1e6);
+}
+
+const UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null) return "—";
+  if (!Number.isFinite(bytes)) return "—";
+  if (bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(1)} ${UNITS[unit]}`;
+}
+
+function pad(n: number): string {
+  return n.toString().padStart(2, "0");
+}
+
+import { setting } from "./store";
+
+export function formatTime(value: string | number | Date | null | undefined): string {
+  if (value == null || value === "") return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  if (setting<string>("timeZone", "local") === "utc") {
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+      `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+  }
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export function statusLabel(status: string): string {
+  const words = status.replace(/_/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export type StatusTone = "success" | "error" | "running" | "pending" | "neutral";
+
+export function statusTone(status: string | null | undefined): StatusTone {
+  switch ((status ?? "").toUpperCase()) {
+    case "SUCCEEDED":
+    case "SUCCESS":
+    case "COMPLETE":
+    case "COMPLETED":
+    case "FINISHED":
+    case "ACTIVE":
+      return "success";
+    case "FAILED":
+    case "ERROR":
+    case "KILLED":
+      return "error";
+    case "RUNNING":
+    case "GET_RESULT":
+      return "running";
+    case "PENDING":
+    case "ACCEPTED":
+    case "SUBMITTED":
+    case "SKIPPED":
+      return "pending";
+    default:
+      return "neutral";
+  }
+}
+
+export interface AppAttempt {
+  attemptId?: string;
+  startTime?: number | null;
+  endTime?: number | null;
+  lastUpdated?: number | null;
+  duration?: number;
+  sparkUser?: string;
+  completed?: boolean;
+  appSparkVersion?: string;
+}
+
+export interface SparkApplication {
+  id: string;
+  name: string;
+  attempts: AppAttempt[];
+}
+
+export interface TimeBounds {
+  from: number | null;
+  to: number | null;
+}
+
+export interface AppFilter {
+  text: string;
+  states: Set<"RUNNING" | "COMPLETED">;
+  limit: number | null;
+  started?: TimeBounds;
+  finished?: TimeBounds;
+}
+
+function inBounds(ms: number | null | undefined, bounds: TimeBounds | undefined): boolean {
+  if (!bounds) return true;
+  if (bounds.from == null && bounds.to == null) return true;
+  if (ms == null) return false;
+  if (bounds.from != null && ms < bounds.from) return false;
+  if (bounds.to != null && ms > bounds.to) return false;
+  return true;
+}
+
+export function latestAttempt(app: SparkApplication): AppAttempt | undefined {
+  return app.attempts[0];
+}
+
+export function appStatus(app: SparkApplication): string {
+  const latest = latestAttempt(app);
+  if (!latest) return "UNKNOWN";
+  return latest.completed ? "COMPLETED" : "RUNNING";
+}
+
+export function sortApps(apps: SparkApplication[]): SparkApplication[] {
+  return [...apps].sort(
+    (a, b) => (latestAttempt(b)?.startTime ?? 0) - (latestAttempt(a)?.startTime ?? 0),
+  );
+}
+
+export function filterApps(apps: SparkApplication[], filter: AppFilter): SparkApplication[] {
+  const text = filter.text.trim().toLowerCase();
+  const filtered = apps.filter((app) => {
+    if (!filter.states.has(appStatus(app) as "RUNNING" | "COMPLETED")) return false;
+    const latest = latestAttempt(app);
+    if (!inBounds(latest?.startTime, filter.started)) return false;
+    if (!inBounds(latest?.endTime, filter.finished)) return false;
+    if (text === "") return true;
+    return app.id.toLowerCase().includes(text)
+      || app.name.toLowerCase().includes(text)
+      || (latest?.sparkUser ?? "").toLowerCase().includes(text);
+  });
+  if (filter.limit == null) return filtered;
+  return filtered.slice(0, filter.limit);
+}

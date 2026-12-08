@@ -1,0 +1,92 @@
+export interface JobData {
+  id: number;
+  name: string;
+  submissionTime?: number | null;
+  completionTime?: number | null;
+  stageIds: number[];
+  status: string;
+  numTasks: number;
+  numCompletedTasks: number;
+  totalTasks: number;
+  [k: string]: unknown;
+}
+
+export interface StageData {
+  id: number;
+  attemptId: number;
+  name: string;
+  status: string;
+  numTasks: number;
+  numCompleteTasks: number;
+  submissionTime?: number | null;
+  firstTaskLaunchedTime?: number | null;
+  completionTime?: number | null;
+  executorRunTime: number;
+  executorCpuTime: number;
+  inputBytes: number;
+  outputBytes: number;
+  shuffleReadBytes: number;
+  shuffleWriteBytes: number;
+  [k: string]: unknown;
+}
+
+export interface TaskData {
+  id: number;
+  index: number;
+  attempt: number;
+  launchTime?: number | null;
+  executorId: string;
+  host: string;
+  locality?: string;
+  speculative: boolean;
+  duration: number;
+  status: string;
+  errorMessage?: string;
+  [k: string]: unknown;
+}
+
+export interface ExecutorSummary {
+  id: string;
+  address: string;
+  active: boolean;
+  totalCores: number;
+  activeTasks: number;
+  failedTasks: number;
+  completedTasks: number;
+  totalTasks: number;
+  memoryUsed: number;
+  maxMemory: number;
+  diskUsed: number;
+  executorLogs?: Record<string, string>;
+  [k: string]: unknown;
+}
+
+export interface EnvironmentInfo {
+  runtime: { javaVersion: string; javaHome: string; scalaVersion: string };
+  sparkProperties: [string, string][];
+  hadoopProperties: [string, string][];
+  systemProperties: [string, string][];
+  metricsProperties: [string, string][];
+  classpathEntries: [string, string][];
+}
+
+export interface RddStorageInfo {
+  id: number;
+  name: string;
+  numPartitions: number;
+  numCachedPartitions: number;
+  storageLevel: string;
+  memoryUsed: number;
+  diskUsed: number;
+}
+
+export interface SqlExecutionInfo {
+  id: number;
+  status: string;
+  description: string;
+  submissionTime?: number | null;
+  duration: number;
+  runningJobIds: number[];
+  successJobIds: number[];
+  failedJobIds: number[];
+}

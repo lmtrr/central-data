@@ -1,0 +1,294 @@
+import { createStore } from "solid-js/store";
+import { createSignal } from "solid-js";
+import type { Connection, ConnectionType } from "./connections/types";
+import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
+
+export type TabKind = "connection" | "file" | "settings" | "note";
+
+export interface OpenTab {
+  key: string;
+  kind: TabKind;
+  title: string;
+  connectionType?: ConnectionType;
+  filePath?: string;
+  connectionId?: string;
+  noteId?: string;
+}
+
+interface UiState {
+  connections: Connection[];
+  groups: ConnectionGroup[];
+  tabs: OpenTab[];
+  activeTab: string | null;
+  toolWindowWidth: number;
+  sidebarVisible: boolean;
+  settings: Record<string, unknown>;
+  backStack: string[];
+  forwardStack: string[];
+}
+
+const STORE_FILE = "connections.json";
+const STATE_KEY = "state";
+
+export const [state, setState] = createStore<UiState>({
+  connections: [],
+  groups: [],
+  tabs: [],
+  activeTab: null,
+  toolWindowWidth: 280,
+  sidebarVisible: true,
+  settings: {},
+  backStack: [],
+  forwardStack: [],
+});
+
+let storePromise: Promise<{ get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<void>; save(): Promise<void> }> | null = null;
+
+async function persistentStore() {
+  if (!storePromise) {
+    storePromise = import("@tauri-apps/plugin-store").then((m) => m.Store.load(STORE_FILE));
+  }
+  return storePromise;
+}
+
+export async function loadState(): Promise<void> {
+  try {
+    const saved = await (await persistentStore()).get(STATE_KEY);
+    if (saved && typeof saved === "object") {
+      const s = saved as Partial<UiState>;
+      setState({
+        connections: (s.connections ?? []).map(migrateConnection),
+        groups: s.groups ?? [],
+        tabs: s.tabs ?? [],
+        activeTab: s.activeTab ?? null,
+        toolWindowWidth: s.toolWindowWidth ?? 280,
+        sidebarVisible: s.sidebarVisible ?? true,
+        settings: s.settings ?? {},
+      });
+    }
+  } catch {
+    // first run or store unavailable (browser without mocks): keep defaults
+  }
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function saveState(): void {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    void persistentStore().then(async (s) => {
+      await s.set(STATE_KEY, {
+        connections: state.connections,
+        groups: state.groups,
+        tabs: state.tabs,
+        activeTab: state.activeTab,
+        toolWindowWidth: state.toolWindowWidth,
+        sidebarVisible: state.sidebarVisible,
+        settings: state.settings,
+      });
+      await s.save();
+    }).catch(() => {});
+  }, 200);
+}
+
+export function migrateConnection(c: Connection): Connection {
+  const out = { ...c, enabled: c.enabled !== false };
+  if (c.type === "zeppelin") {
+    if (c.zeppelinAnonymous === undefined) out.zeppelinAnonymous = true;
+    if (c.zeppelinNotify === undefined) out.zeppelinNotify = true;
+    if (c.zeppelinNotifySec === undefined) out.zeppelinNotifySec = 60;
+  }
+  return out;
+}
+
+export function connectionById(id: string): Connection | undefined {
+  return state.connections.find((c) => c.id === id);
+}
+
+export function setting<T>(key: string, fallback: T): T {
+  const v = state.settings[key];
+  return (v === undefined ? fallback : v) as T;
+}
+
+export function setSetting(key: string, value: unknown): void {
+  setState("settings", key, value);
+  saveState();
+}
+
+const connectionTabKey = (id: string) => `conn:${id}`;
+
+export function upsertConnection(conn: Connection): void {
+  const index = state.connections.findIndex((c) => c.id === conn.id);
+  if (index >= 0) setState("connections", index, conn);
+  else setState("connections", state.connections.length, conn);
+  // The tab of a connection shows the name of the connection.
+  setState("tabs", (t) => t.key === connectionTabKey(conn.id), "title", conn.name);
+  saveState();
+}
+
+export function renameConnection(id: string, name: string): void {
+  const conn = connectionById(id);
+  const clean = name.trim();
+  if (!conn || clean === "" || clean === conn.name) return;
+  upsertConnection({ ...conn, name: clean });
+}
+
+export function moveConnection(id: string, groupId: string | null): void {
+  const conn = connectionById(id);
+  if (!conn) return;
+  upsertConnection({ ...conn, groupId: groupId ?? undefined });
+}
+
+/** Makes a copy next to the connection. The passwords are not part of the state; the caller copies them. */
+export function duplicateConnection(id: string): Connection | undefined {
+  const conn = connectionById(id);
+  if (!conn) return undefined;
+  const copy: Connection = {
+    ...conn,
+    id: crypto.randomUUID(),
+    name: copyName(conn.name, state.connections.map((c) => c.name)),
+  };
+  upsertConnection(copy);
+  return copy;
+}
+
+export function addGroup(name: string, parentId?: string): string {
+  const group: ConnectionGroup = { id: crypto.randomUUID(), name: name.trim(), ...(parentId ? { parentId } : {}) };
+  setState("groups", state.groups.length, group);
+  saveState();
+  return group.id;
+}
+
+export function renameGroup(id: string, name: string): void {
+  const clean = name.trim();
+  if (clean === "") return;
+  setState("groups", (g) => g.id === id, "name", clean);
+  saveState();
+}
+
+/** The result is false when the move would put the group into itself. */
+export function moveGroup(id: string, parentId: string | null): boolean {
+  if (parentId !== null && isInsideGroup(state.groups, parentId, id)) return false;
+  setState("groups", (g) => g.id === id, "parentId", parentId ?? undefined);
+  saveState();
+  return true;
+}
+
+/** Removes only the group. Its groups and connections move one level up. */
+export function removeGroup(id: string): void {
+  const group = state.groups.find((g) => g.id === id);
+  if (!group) return;
+  const parent = group.parentId;
+  setState("connections", (c) => c.groupId === id, "groupId", parent);
+  setState("groups", (g) => g.parentId === id, "parentId", parent);
+  setState("groups", state.groups.filter((g) => g.id !== id));
+  saveState();
+}
+
+export function removeConnection(id: string): void {
+  setState("connections", state.connections.filter((c) => c.id !== id));
+  const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
+  for (const t of owned) closeTab(t.key);
+  saveState();
+}
+
+const [pendingApp, setPendingApp] = createSignal<Record<string, string>>({});
+
+export function requestAppSelection(connId: string, appId: string): void {
+  setPendingApp((p) => ({ ...p, [connId]: appId }));
+}
+
+export function pendingAppSelection(connId: string): string | undefined {
+  return pendingApp()[connId];
+}
+
+export function clearAppSelection(connId: string): void {
+  setPendingApp((p) => {
+    const n = { ...p };
+    delete n[connId];
+    return n;
+  });
+}
+
+export function openTab(tab: OpenTab): void {
+  if (!state.tabs.some((t) => t.key === tab.key)) {
+    setState("tabs", state.tabs.length, tab);
+  }
+  activateTab(tab.key);
+}
+
+export function activateTab(key: string): void {
+  if (state.activeTab === key) return;
+  if (state.activeTab) setState("backStack", state.backStack.length, state.activeTab);
+  setState("forwardStack", []);
+  setState("activeTab", key);
+  saveState();
+}
+
+export function navBack(): void {
+  const prev = state.backStack[state.backStack.length - 1];
+  if (!prev || !state.tabs.some((t) => t.key === prev)) return;
+  setState("backStack", state.backStack.slice(0, -1));
+  if (state.activeTab) setState("forwardStack", state.forwardStack.length, state.activeTab);
+  setState("activeTab", prev);
+  saveState();
+}
+
+export function navForward(): void {
+  const next = state.forwardStack[state.forwardStack.length - 1];
+  if (!next || !state.tabs.some((t) => t.key === next)) return;
+  setState("forwardStack", state.forwardStack.slice(0, -1));
+  if (state.activeTab) setState("backStack", state.backStack.length, state.activeTab);
+  setState("activeTab", next);
+  saveState();
+}
+
+export function openSettingsTab(): void {
+  openTab({ key: "settings", kind: "settings", title: "Settings" });
+}
+
+export type SidebarMode = "connections" | "notebooks";
+
+export const [sidebarMode, setSidebarModeRaw] = createSignal<SidebarMode>("connections");
+
+export function toggleSidebar(): void {
+  setState("sidebarVisible", !state.sidebarVisible);
+  saveState();
+}
+
+export function showSidebar(mode: SidebarMode): void {
+  if (state.sidebarVisible && sidebarMode() === mode) {
+    setState("sidebarVisible", false);
+  } else {
+    setState("sidebarVisible", true);
+  }
+  setSidebarModeRaw(mode);
+  saveState();
+}
+
+export function closeTab(key: string): void {
+  const index = state.tabs.findIndex((t) => t.key === key);
+  if (index < 0) return;
+  setState("tabs", state.tabs.filter((t) => t.key !== key));
+  setState("backStack", state.backStack.filter((k) => k !== key));
+  setState("forwardStack", state.forwardStack.filter((k) => k !== key));
+  if (state.activeTab === key) {
+    const next = state.tabs[Math.min(index, state.tabs.length - 1)];
+    setState("activeTab", next?.key ?? null);
+  }
+  saveState();
+}
+
+export function closeOtherTabs(key: string): void {
+  for (const t of [...state.tabs]) if (t.key !== key) closeTab(t.key);
+}
+
+export function closeTabsToRight(key: string): void {
+  const index = state.tabs.findIndex((t) => t.key === key);
+  if (index < 0) return;
+  for (const t of [...state.tabs.slice(index + 1)]) closeTab(t.key);
+}
+
+export function closeAllTabs(): void {
+  for (const t of [...state.tabs]) closeTab(t.key);
+}

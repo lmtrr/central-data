@@ -1,0 +1,186 @@
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { AnsiUp } from "ansi_up";
+import DataTable, { type Col } from "../../components/DataTable";
+import { parseTsv } from "../../zeppelin/helpers";
+import type { ZeppelinResults } from "../../zeppelin/types";
+import { themeName, type ThemeName } from "../../appearance";
+
+const ANSI_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+// The terminal colors of a result: the normal row and the bright row, for each theme.
+const ANSI_THEMES: Record<ThemeName, string[][]> = {
+  dark: [
+    ["#6B6B72", "#F85149", "#3FB950", "#D29922", "#6CA0FF", "#D2A8FF", "#56D4DD", "#E8E8EA"],
+    ["#9A9AA0", "#FFA198", "#7EE787", "#F2CC60", "#79C0FF", "#E6A5FF", "#76E3EA", "#FFFFFF"],
+  ],
+  light: [
+    ["#6E7781", "#CF222E", "#1A7F37", "#9A6700", "#0969DA", "#8250DF", "#1B7C83", "#24292F"],
+    ["#57606A", "#A40E26", "#116329", "#7D4E00", "#218BFF", "#A475F9", "#3192AA", "#1D1D1F"],
+  ],
+};
+
+function hexToRgb(hex: string): [number, number, number] {
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function ansiFor(theme: ThemeName): AnsiUp {
+  const converter = new AnsiUp();
+  const themed = converter as unknown as {
+    ansi_colors: { rgb: [number, number, number]; class_name: string }[][];
+    setup_palettes(): void;
+  };
+  themed.ansi_colors = ANSI_THEMES[theme].map((row, i) =>
+    row.map((hex, j) => ({
+      rgb: hexToRgb(hex),
+      class_name: `ansi-${i === 0 ? ANSI_NAMES[j] : `bright-${ANSI_NAMES[j]}`}`,
+    })),
+  );
+  themed.setup_palettes();
+  return converter;
+}
+
+const ANSI: Record<ThemeName, AnsiUp> = { dark: ansiFor("dark"), light: ansiFor("light") };
+const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const CHART_MODES = ["Table", "Bar", "Line", "Pie"] as const;
+
+interface Props {
+  results: ZeppelinResults | null | undefined;
+  noteKey: string;
+  paragraphId: string;
+}
+
+type Row = Record<string, string>;
+
+function TableResult(props: { data: string; tableKey: string }) {
+  const [mode, setMode] = createSignal<(typeof CHART_MODES)[number]>("Table");
+  const [xCol, setXCol] = createSignal(0);
+  const [yCol, setYCol] = createSignal(1);
+  const table = createMemo(() => parseTsv(props.data));
+  let chartHost: HTMLDivElement | undefined;
+
+  const columns = createMemo<Col<Row>[]>(() =>
+    table().headers.map((h, i) => ({ id: `c${i}`, header: h, accessor: (r: Row) => r[`c${i}`], width: 160 })),
+  );
+  const rows = createMemo<Row[]>(() =>
+    table().rows.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, v]))),
+  );
+
+  createEffect(on(themeName, () => { if (mode() !== "Table") void drawChart(); }, { defer: true }));
+
+  async function drawChart() {
+    if (!chartHost) return;
+    const echarts = await import("echarts");
+    const theme = themeName();
+    // A chart keeps the theme that it started with, so a change of the theme needs a new chart.
+    if (chartHost.dataset.theme !== theme) echarts.getInstanceByDom(chartHost)?.dispose();
+    chartHost.dataset.theme = theme;
+    const chart = echarts.getInstanceByDom(chartHost)
+      ?? echarts.init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
+    const xs = table().rows.map((r) => r[xCol()] ?? "");
+    const ys = table().rows.map((r) => Number(r[yCol()] ?? 0));
+    const m = mode();
+    chart.setOption({
+      backgroundColor: "transparent",
+      xAxis: m === "Pie" ? { show: false } : { type: "category", data: xs },
+      yAxis: m === "Pie" ? { show: false } : { type: "value" },
+      series: [
+        m === "Pie"
+          ? { type: "pie", data: xs.map((x, i) => ({ name: x, value: ys[i] })) }
+          : { type: m === "Bar" ? "bar" : "line", data: ys },
+      ],
+    }, true);
+  }
+
+  return (
+    <div class="result-table">
+      <div class="result-toolbar">
+        <div class="segmented">
+          <For each={CHART_MODES}>
+            {(m) => (
+              <button class={mode() === m ? "active" : ""} onClick={() => { setMode(m); if (m !== "Table") requestAnimationFrame(drawChart); }}>
+                {m}
+              </button>
+            )}
+          </For>
+        </div>
+        <Show when={mode() !== "Table"}>
+          <select value={xCol()} onChange={(e) => { setXCol(Number(e.currentTarget.value)); drawChart(); }}>
+            <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
+          </select>
+          <select value={yCol()} onChange={(e) => { setYCol(Number(e.currentTarget.value)); drawChart(); }}>
+            <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
+          </select>
+        </Show>
+      </div>
+      <Show when={mode() === "Table"} fallback={<div ref={chartHost} class="chart" />}>
+        <DataTable
+          tableKey={props.tableKey}
+          data={rows()}
+          columns={columns()}
+          rowKey={(r) => JSON.stringify(r)}
+          emptyText="Empty result"
+        />
+      </Show>
+    </div>
+  );
+}
+
+export default function ResultView(props: Props) {
+  const code = () => props.results?.code;
+  const msgs = () => props.results?.msg ?? [];
+
+  // The frame is a separate document, so it gets the colors and the fonts of the theme as plain values.
+  function htmlDoc(data: string): string {
+    const scheme = themeName();
+    return `<!doctype html><html><head><style>
+      :root{color-scheme:${scheme}}
+      body{margin:0;padding:8px 0;background:${token("--content")};color:${token("--text")};font:13px ${token("--ui-font")}}
+      body>:first-child,body>:first-child>:first-child{margin-top:0}
+      a{color:${token("--accent")}}
+      code,pre{font:${token("--code-size")} ${token("--mono")};color:${token("--text")}}
+      </style></head><body>${data}</body></html>`;
+  }
+
+  function fitFrame(frame: HTMLIFrameElement) {
+    if (frame.contentDocument) {
+      frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`;
+    }
+  }
+
+  return (
+    <div class={`paragraph-result ${code() === "ERROR" ? "error" : ""}`}>
+      <For each={msgs()}>
+        {(msg, i) => (
+          <div>
+            <Show when={(msg.type ?? "TEXT") === "TEXT"}>
+              <pre class="result-text" innerHTML={ANSI[themeName()].ansi_to_html(msg.data ?? "")} />
+            </Show>
+            <Show when={msg.type === "TABLE"}>
+              <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i()}`} />
+            </Show>
+            <Show when={msg.type === "HTML"}>
+              <iframe
+                class="result-html"
+                sandbox="allow-same-origin"
+                srcdoc={htmlDoc(msg.data ?? "")}
+                onLoad={(e) => fitFrame(e.currentTarget)}
+              />
+            </Show>
+            <Show when={msg.type === "IMG"}>
+              <img class="result-img" src={`data:image/png;base64,${msg.data ?? ""}`} alt="" />
+            </Show>
+            <Show when={!["TEXT", "TABLE", "HTML", "IMG"].includes(msg.type ?? "TEXT")}>
+              <pre class="result-text">{msg.data}</pre>
+            </Show>
+          </div>
+        )}
+      </For>
+      <Show when={code() === "ERROR" && msgs().length === 0}>
+        <pre class="result-text error">Execution failed</pre>
+      </Show>
+    </div>
+  );
+}

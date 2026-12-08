@@ -1,0 +1,89 @@
+import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
+
+export interface BindingRow {
+  id: string;
+  name: string;
+  group: string;
+  isDefault: boolean;
+  interpreters: string[];
+}
+
+export function bindingRows(
+  settings: ZeppelinInterpreterSetting[],
+  defaultGroup: string | null,
+): BindingRow[] {
+  const rows = settings.map((s) => ({
+    id: s.id,
+    name: s.name,
+    group: s.group,
+    isDefault: s.group === defaultGroup || s.id === defaultGroup,
+    interpreters: (s.interpreterGroup ?? []).map((i) => `%${i.name}`),
+  }));
+  return rows.sort((a, b) =>
+    Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+}
+
+export interface SettingsDraft {
+  settings: ZeppelinInterpreterSetting[];
+  repositories: ZeppelinRepository[];
+}
+
+export type PlanOp =
+  | { kind: "setting.delete"; id: string }
+  | { kind: "setting.update"; id: string; setting: ZeppelinInterpreterSetting }
+  | { kind: "setting.create"; setting: ZeppelinInterpreterSetting }
+  | { kind: "repo.delete"; id: string }
+  | { kind: "repo.add"; repository: ZeppelinRepository };
+
+function settingComparable(s: ZeppelinInterpreterSetting): string {
+  return JSON.stringify({
+    name: s.name, group: s.group,
+    properties: s.properties ?? {},
+    dependencies: s.dependencies ?? [],
+    option: s.option ?? {},
+  });
+}
+
+function repoComparable(r: ZeppelinRepository): string {
+  return JSON.stringify({
+    url: r.url ?? "", username: r.username ?? "", password: r.password ?? "",
+    proxy: r.proxy ?? null,
+  });
+}
+
+const isNewId = (id: string) => id.startsWith("draft:");
+
+export function planChanges(original: SettingsDraft, draft: SettingsDraft): PlanOp[] {
+  const ops: PlanOp[] = [];
+  const origSettings = new Map(original.settings.map((s) => [s.id, s]));
+  const draftSettings = new Map(draft.settings.map((s) => [s.id, s]));
+
+  for (const s of original.settings) {
+    if (!draftSettings.has(s.id)) ops.push({ kind: "setting.delete", id: s.id });
+  }
+  for (const s of draft.settings) {
+    if (isNewId(s.id)) {
+      ops.push({ kind: "setting.create", setting: s });
+    } else {
+      const orig = origSettings.get(s.id);
+      if (orig && settingComparable(orig) !== settingComparable(s)) {
+        ops.push({ kind: "setting.update", id: s.id, setting: s });
+      }
+    }
+  }
+
+  const origRepos = new Map(original.repositories.map((r) => [r.id, r]));
+  const draftRepos = new Map(draft.repositories.map((r) => [r.id, r]));
+  for (const r of original.repositories) {
+    const d = draftRepos.get(r.id);
+    if (!d) ops.push({ kind: "repo.delete", id: r.id });
+    else if (repoComparable(r) !== repoComparable(d)) {
+      ops.push({ kind: "repo.delete", id: r.id });
+      ops.push({ kind: "repo.add", repository: d });
+    }
+  }
+  for (const r of draft.repositories) {
+    if (!origRepos.has(r.id)) ops.push({ kind: "repo.add", repository: r });
+  }
+  return ops;
+}

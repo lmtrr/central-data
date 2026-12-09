@@ -96,6 +96,54 @@ class ZeppelinLoginTest {
         assertEquals(1, logins.get())
     }
 
+    private fun shiroServer(logins: java.util.concurrent.atomic.AtomicInteger): HttpServer {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/login") { exchange ->
+            logins.incrementAndGet()
+            exchange.responseHeaders.add("Set-Cookie", "JSESSIONID=abc; Path=/")
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.createContext("/api/notebook") { exchange ->
+            val cookie = exchange.requestHeaders.getFirst("Cookie") ?: ""
+            if (cookie.contains("JSESSIONID=abc")) {
+                val bytes = """{"status":"OK","body":[{"id":"2A94M5J1Z","path":"/demo"}]}""".toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } else {
+                exchange.responseHeaders.add("Location", "/api/login")
+                exchange.sendResponseHeaders(302, -1)
+            }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        return server
+    }
+
+    @Test
+    fun `zeppelin logs in when the server redirects to the login page`() {
+        val logins = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = shiroServer(logins)
+        val res = call("zeppelin.notes", mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}",
+            "zeppelinUser" to "dev", "zeppelinPassword" to "secret",
+        ))
+        assertEquals("2A94M5J1Z", res.at("/result/0/id").asText(), res.toString())
+        assertEquals(1, logins.get())
+    }
+
+    @Test
+    fun `anonymous zeppelin gets a clear error when the server redirects to the login page`() {
+        val logins = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = shiroServer(logins)
+        val res = call("zeppelin.notes", mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "zeppelinAnonymous" to true))
+        val message = res.at("/error/message").asText()
+        assertTrue(message.contains("Zeppelin requires a login"), res.toString())
+        assertEquals(0, logins.get())
+    }
+
     @Test
     fun `anonymous zeppelin does not attempt a login`() {
         val logins = java.util.concurrent.atomic.AtomicInteger(0)

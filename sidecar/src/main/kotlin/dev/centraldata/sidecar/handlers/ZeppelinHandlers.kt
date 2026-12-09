@@ -28,8 +28,11 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return try {
             envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
         } catch (e: HttpStatusException) {
-            if (e.status != 401 && e.status != 403) throw e
-            if (params.get("zeppelinAnonymous")?.asBoolean() == true) throw e
+            if (e.status !in LOGIN_REQUIRED_STATUSES) throw e
+            if (params.get("zeppelinAnonymous")?.asBoolean() == true) {
+                if (e.status in REDIRECTS) throw RuntimeException(LOGIN_REQUIRED_MESSAGE, e)
+                throw e
+            }
             login(params, cookieKey)
             envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
         }
@@ -61,6 +64,15 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         if (response.statusCode() !in 200..299) {
             throw HttpStatusException(response.statusCode(), request.uri().toString())
         }
+    }
+
+    private companion object {
+        // Zeppelin with Shiro form authentication answers a request without a session
+        // with a redirect to the login page, not with 401.
+        val REDIRECTS = 300..399
+        val LOGIN_REQUIRED_STATUSES = REDIRECTS + listOf(401, 403)
+        const val LOGIN_REQUIRED_MESSAGE = "Zeppelin requires a login. " +
+            "Clear \"Log in as anonymous\" in the connection settings and set the user name and the password."
     }
 }
 

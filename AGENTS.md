@@ -53,6 +53,14 @@ npm run tauri dev
 npm run tauri build -- --debug --bundles app
 ```
 
+Release build. On macOS 27.0.1 with the Command Line Tools, `strip` makes proc-macro libraries that `dyld` does not load ("mis-aligned LINKEDIT string pool").
+The build then stops with "can't find crate" errors. Set `CARGO_PROFILE_RELEASE_STRIP=none` to prevent this.
+
+```sh
+CARGO_PROFILE_RELEASE_STRIP=none npm run tauri build
+ditto "src-tauri/target/release/bundle/macos/Central Data.app" "/Applications/Central Data.app"
+```
+
 Smoke test of the bundled runtime. Gradle tests use the full JDK, so they do not find a module that is missing from the jlink image.
 Use a Parquet or ORC file, because these formats need the Hadoop login classes.
 

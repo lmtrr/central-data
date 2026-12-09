@@ -39,7 +39,8 @@ import { requestRefresh } from "./refresh";
 import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
 import { breadcrumbTrail, headerActions } from "./breadcrumb";
-import { dismissToast, pushToast, toasts } from "./toast";
+import StatusBar from "./components/StatusBar";
+import { reportError } from "./status";
 
 const README_URL = "https://github.com/lmtrr/central-data";
 const MIN_SIDEBAR = 180;
@@ -120,7 +121,7 @@ export default function App() {
     void installDragOutFeedback().catch(() => { /* not a tauri window (dev:mock) */ });
     await loadState();
     callSidecar("system.ping", {})
-      .catch((e) => pushToast("error", `Sidecar is not available: ${String(e)}`));
+      .catch((e) => reportError(`Sidecar is not available: ${String(e)}`));
   });
 
   function startResize(e: PointerEvent) {
@@ -357,16 +358,7 @@ export default function App() {
           </div>
         </div>
       </div>
-      <div class="toasts">
-        <For each={toasts()}>
-          {(t) => (
-            <div class={`toast ${t.kind}`}>
-              <span>{t.text}</span>
-              <button class="icon-btn" onClick={() => dismissToast(t.id)}><X size={12} /></button>
-            </div>
-          )}
-        </For>
-      </div>
+      <StatusBar />
       <CommandPalette />
       <DialogHost />
       <Show when={fallbackMenu()}>

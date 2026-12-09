@@ -28,14 +28,15 @@ import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
 import ZeppelinSettingsDialog from "./ZeppelinSettingsDialog";
-import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
+import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
 import { formatTime, formatDuration } from "../../format";
-import { toastError, toastSuccess, pushToast } from "../../toast";
+import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
 import { setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
+const PERCENT_MAX = 100;
 
 interface Props {
   conn: Connection;
@@ -107,7 +108,7 @@ export default function ZeppelinView(props: Props) {
       });
       savedRevs.set(p.id, rev(p.id));
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -191,7 +192,7 @@ export default function ZeppelinView(props: Props) {
     if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((x) => x.id !== pid) });
     if (!removed404.has(pid)) {
       removed404.add(pid);
-      pushToast("info", "Paragraph was removed on the server");
+      reportInfo("Paragraph was removed on the server");
     }
     void resyncNote();
   }
@@ -297,38 +298,41 @@ export default function ZeppelinView(props: Props) {
     scrollToParagraph(pid);
   }
 
-  function runStatus(): { text: string; running?: boolean; linkPid?: string } | null {
-    if (serverRunning() || runningCount() > 0) {
-      const prog = runProgress();
-      const pct = prog != null ? ` · ${prog}%` : "";
-      return { running: true, text: `Running ${Math.max(runningCount(), 1)}/${paragraphs().length}${pct}` };
-    }
+  const running = () => serverRunning() || runningCount() > 0;
+
+  trackTask(() => {
+    if (!running()) return null;
+    const percent = runProgress();
+    return {
+      label: `Running ${Math.max(runningCount(), 1)}/${paragraphs().length} · ${note()?.name ?? "note"}`,
+      progress: percent == null ? undefined : percent / PERCENT_MAX,
+    };
+  });
+
+  function errorParagraphId(): string | undefined {
+    if (running()) return undefined;
     const i = firstErrorIndex();
-    if (i >= 0) return { text: "Error in", linkPid: paragraphs()[i].id };
-    return null;
+    return i >= 0 ? paragraphs()[i].id : undefined;
   }
 
   function registerViewChrome(): null {
+    registerTabStatus(props.tabKey, (
+      <Show when={errorParagraphId()}>
+        {(pid) => (
+          <span class="note-status">
+            {"Error in "}
+            <a href="#" class="note-status-link" onClick={(e) => { e.preventDefault(); selectParagraph(pid()); }}>
+              paragraph {paragraphs().findIndex((x) => x.id === pid()) + 1}
+            </a>
+          </span>
+        )}
+      </Show>
+    ));
     registerHeaderActions(props.tabKey, (
       <>
         <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
         <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
-        <Show when={runStatus()}>
-          {(s) => (
-            <span class={`note-status ${s().running ? "running" : ""}`}>
-              <Show when={s().running}><LoaderCircle size={12} class="spin" /></Show>
-              <span class="note-status-text">{s().text + " "}</span>
-              <Show when={s().linkPid}>
-                {(pid) => (
-                  <a href="#" class="note-status-link" onClick={(e) => { e.preventDefault(); selectParagraph(pid()); }}>
-                    paragraph {paragraphs().findIndex((x) => x.id === pid()) + 1}
-                  </a>
-                )}
-              </Show>
-            </span>
-          )}
-        </Show>
         <button
           class="icon-btn"
           title="More"
@@ -407,7 +411,7 @@ export default function ZeppelinView(props: Props) {
       void load();
     } catch (e) {
       if (handleParagraphError(pid, e)) return;
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -416,7 +420,7 @@ export default function ZeppelinView(props: Props) {
       await api("zeppelin.paragraph.add", { noteId: props.noteId, text: "", ...(index !== undefined ? { index } : {}) });
       void load();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -431,7 +435,7 @@ export default function ZeppelinView(props: Props) {
       savedRevs.set(p.id, rev(p.id));
     } catch (e) {
       if (handleParagraphError(p.id, e)) return;
-      toastError(e);
+      reportError(e);
     } finally {
       pendingSaves.delete(p.id);
     }
@@ -447,7 +451,7 @@ export default function ZeppelinView(props: Props) {
       await api("zeppelin.paragraph.move", { noteId: props.noteId, paragraphId: pid, index: target });
       void load();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -471,7 +475,7 @@ export default function ZeppelinView(props: Props) {
       await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: b.id });
       void load();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -483,7 +487,7 @@ export default function ZeppelinView(props: Props) {
         noteId: props.noteId, paragraphId: p.id, config,
       });
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -501,7 +505,7 @@ export default function ZeppelinView(props: Props) {
       await api("zeppelin.note.clear", { noteId: props.noteId });
     } catch (e) {
       setNote(n);
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -522,7 +526,7 @@ export default function ZeppelinView(props: Props) {
       notifyStartedAt = started;
       void syncTick();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -551,7 +555,7 @@ export default function ZeppelinView(props: Props) {
       await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: pid });
       void load();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -561,7 +565,7 @@ export default function ZeppelinView(props: Props) {
       void syncTick();
       void load();
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -641,9 +645,6 @@ export default function ZeppelinView(props: Props) {
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
-      <Show when={serverRunning() || runningCount() > 0}>
-        <div class="run-bar"><div class="run-seg" /></div>
-      </Show>
       {registerViewChrome()}
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>

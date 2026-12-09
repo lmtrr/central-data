@@ -3,6 +3,7 @@ import Maximize from "lucide-solid/icons/maximize";
 import ZoomIn from "lucide-solid/icons/zoom-in";
 import ZoomOut from "lucide-solid/icons/zoom-out";
 import { mergeDag, svgSize, type DagResult } from "../../spark/dag";
+import { trackLoading } from "../../status";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
@@ -22,6 +23,7 @@ export default function DagView(props: Props) {
   const [view, setView] = createSignal({ x: 0, y: 0, scale: 1 });
   const [fitted, setFitted] = createSignal(false);
   let viewport: HTMLDivElement | undefined;
+  trackLoading(() => props.loading && !props.dag);
   let dragging = false;
   let last = { x: 0, y: 0 };
 
@@ -122,7 +124,6 @@ export default function DagView(props: Props) {
 
   return (
     <div class="dag-wrap">
-      <Show when={props.loading && !props.dag}><div class="loading-bar" /></Show>
       <Show when={props.error ?? renderError()}>
         <div class="error-banner">
           <span class="msg">{props.error ?? renderError()}</span>

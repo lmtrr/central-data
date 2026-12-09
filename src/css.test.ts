@@ -80,10 +80,10 @@ describe("toolbar and gutter alignment", () => {
     expect(css).toMatch(/\.icon-btn\s*{[^}]*height:\s*var\(--tb-btn\)/);
   });
 
-  it("note status is centered on the toolbar button height", () => {
+  it("note status is centered in the status bar and stays on one line", () => {
     expect(css).toMatch(/\.note-status\s*{[^}]*display:\s*inline-flex/);
     expect(css).toMatch(/\.note-status\s*{[^}]*align-items:\s*center/);
-    expect(css).toMatch(/\.note-status\s*{[^}]*height:\s*var\(--tb-btn\)/);
+    expect(css).toMatch(/\.note-status\s*{[^}]*white-space:\s*nowrap/);
   });
 
   it("glyph and chevron share a centered line-1 row derived from editor metrics", () => {
@@ -111,13 +111,12 @@ describe("toolbar and gutter alignment", () => {
   });
 
   it("running indicators animate and stop under reduced motion", () => {
-    for (const kf of ["status-pulse", "run-slide", "run-edge"]) {
+    for (const kf of ["run-slide", "run-edge"]) {
       expect(css).toMatch(new RegExp(`@keyframes ${kf}\\b`));
     }
-    expect(css).toMatch(/\.run-bar \.run-seg\s*{[^}]*animation:\s*run-slide/);
-    expect(css).toMatch(/\.note-status\.running\s*{[^}]*animation:\s*status-pulse/);
+    expect(css).toMatch(/\.progress-bar\.indeterminate \.fill\s*{[^}]*animation:\s*run-slide/);
     expect(css).toMatch(/\.pblock\.running\s*{[^}]*animation:\s*run-edge/);
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*{[^}]*\.run-bar \.run-seg[^}]*animation:\s*none/s);
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*{[^}]*\.progress-bar\.indeterminate \.fill[^}]*animation:\s*none/s);
   });
 
   it("the run glyph swaps to a single hover icon", () => {
@@ -128,8 +127,8 @@ describe("toolbar and gutter alignment", () => {
 });
 
 describe("seamless chrome", () => {
-  it("titlebar and rail draw no borders and no background", () => {
-    for (const sel of [".titlebar", ".rail"]) {
+  it("titlebar, rail and status bar draw no borders and no background", () => {
+    for (const sel of [".titlebar", ".rail", ".status-bar"]) {
       const body = ruleBody(sel);
       expect(body).toMatch(/background\s*:\s*transparent/);
       expect(body).toMatch(/border\s*:\s*none/);
@@ -140,6 +139,39 @@ describe("seamless chrome", () => {
   it("main and explorer are opaque rounded panels", () => {
     expect(ruleBody(".main")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
     expect(ruleBody(".explorer")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
+  });
+});
+
+describe("status bar", () => {
+  it("has a fixed height and does not shrink", () => {
+    expect(css).toMatch(/--status-h:\s*24px/);
+    expect(ruleBody(".status-bar")).toMatch(/height\s*:\s*var\(--status-h\)/);
+    expect(ruleBody(".status-bar")).toMatch(/flex\s*:\s*none/);
+  });
+
+  it("keeps a long message on one line with an ellipsis", () => {
+    const text = ruleBody(".sb-text");
+    expect(text).toMatch(/overflow\s*:\s*hidden/);
+    expect(text).toMatch(/text-overflow\s*:\s*ellipsis/);
+    expect(text).toMatch(/white-space\s*:\s*nowrap/);
+    expect(ruleBody(".sb-message")).toMatch(/min-width\s*:\s*0/);
+  });
+
+  it("stays above the overlay of a dialog", () => {
+    const overlay = Number(ruleBody(".modal-overlay.top").match(/z-index\s*:\s*(\d+)/)![1]);
+    const bar = Number(ruleBody(":root:has(.modal-overlay) .status-bar").match(/z-index\s*:\s*(\d+)/)![1]);
+    expect(bar).toBeGreaterThan(overlay);
+  });
+
+  it("the notification panel wraps and lets the user select the full text of a message", () => {
+    expect(css).toMatch(/\.sp-text\s*{[^}]*overflow-wrap:\s*anywhere/);
+    expect(css).toMatch(/\.sp-text\s*{\s*user-select:\s*text/);
+    expect(ruleBody(".sp-list")).toMatch(/overflow\s*:\s*auto/);
+  });
+
+  it("no toast styles are left", () => {
+    expect(css).not.toMatch(/\.toast/);
+    expect(css).not.toMatch(/\.loading-bar|\.run-bar/);
   });
 });
 

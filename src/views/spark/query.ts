@@ -47,7 +47,7 @@ export function cachedQuery<T>(
   }), () => queryClient);
   return {
     data: () => (q.data ?? null) as T | null,
-    loading: () => q.isPending,
+    loading: () => q.isLoading,
     error: () => (q.error ? String(q.error) : null),
     reload: () => void q.refetch(),
   };

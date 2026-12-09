@@ -4,7 +4,7 @@ import type { Connection } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
-import { dismissToast, pushToast, toastError, toastSuccess } from "./toast";
+import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
 import { queryClient } from "./views/spark/query";
 
 export interface DropTarget {
@@ -96,22 +96,24 @@ export async function uploadDroppedFiles(files: string[], target: DropTarget): P
   const conn = connectionById(target.connId);
   if (!conn || files.length === 0) return;
   const transfer = transferFor(conn, target);
-  const progress = pushToast("progress", `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`);
+  const task = startTask(`${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`);
   let sent = 0;
   const failures: string[] = [];
-  for (const source of files) {
+  for (const [index, source] of files.entries()) {
+    // The size of a file is not known. Only a transfer of many files has a progress value.
+    if (files.length > 1) updateTask(task, { progress: index / files.length });
     try {
       if (await transfer.send(source)) sent++;
     } catch (e) {
       failures.push(`${baseName(source)}: ${String(e)}`);
     }
   }
-  dismissToast(progress);
+  endTask(task);
   if (sent > 0) {
     transfer.refresh();
-    toastSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
+    reportSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
   }
-  failures.forEach(toastError);
+  failures.forEach(reportError);
 }
 
 export async function pickAndUpload(target: DropTarget): Promise<void> {
@@ -160,7 +162,7 @@ function finishDrop(paths: string[], position: Point): void {
   mark(null);
   dragHasFiles = false;
   if (paths.length === 0) return;
-  if (!target) { pushToast("info", NO_TARGET_HINT); return; }
+  if (!target) { reportInfo(NO_TARGET_HINT); return; }
   void uploadDroppedFiles(paths, target);
 }
 

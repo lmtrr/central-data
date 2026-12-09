@@ -12,7 +12,7 @@ import type { Connection } from "../../connections/types";
 import type { ExecutorSummary } from "../../spark/types";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../../spark/logstate";
 import { appDetailStaleMs, sparkQuery } from "./query";
-import { toastSuccess } from "../../toast";
+import { reportSuccess, trackLoading } from "../../status";
 
 const DEFAULT_BYTE_LENGTH = 65536;
 const FOLLOW_INTERVAL_MS = 2000;
@@ -41,6 +41,7 @@ export default function ConsolePane(props: Props) {
   const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
+  trackLoading(() => loading() && log().text === "");
   let scroller: HTMLDivElement | undefined;
   let stickToBottom = true;
   let followTimer: ReturnType<typeof setInterval> | undefined;
@@ -135,7 +136,7 @@ export default function ConsolePane(props: Props) {
   }
 
   function copyAll() {
-    void copyText(log().text).then(() => toastSuccess("Log copied"));
+    void copyText(log().text).then(() => reportSuccess("Log copied"));
   }
 
   const driverSelected = () => effectiveExecutor() === "driver";
@@ -185,7 +186,6 @@ export default function ConsolePane(props: Props) {
           class={`console-text ${wrap() ? "wrap" : "nowrap"}`}
           onScroll={onScroll}
         >
-          <Show when={loading() && log().text === ""}><div class="loading-bar" /></Show>
           <For each={lines()}>
             {(line, i) => (
               <div

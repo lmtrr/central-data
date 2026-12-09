@@ -55,7 +55,7 @@ import StatusIcon from "./StatusIcon";
 import AddConnectionMenu from "./AddConnectionMenu";
 import { type MenuItem } from "./PopupMenu";
 import { copyText, openContextMenu } from "../contextmenu";
-import { toastError, toastSuccess } from "../toast";
+import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 
 const FILE_EXTENSIONS = ["parquet", "avro", "orc", "csv"];
@@ -74,8 +74,8 @@ export function refreshConnectionStatus(id: string): void {
   const conn = connectionById(id);
   if (!conn || conn.enabled === false) return;
   void testConnection(conn)
-    .then((r) => { setConnStatus((s) => ({ ...s, [id]: "ok" })); setConnErr((e) => { const n = { ...e }; delete n[id]; return n; }); toastSuccess(r.text); })
-    .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); toastError(e); });
+    .then((r) => { setConnStatus((s) => ({ ...s, [id]: "ok" })); setConnErr((e) => { const n = { ...e }; delete n[id]; return n; }); reportSuccess(r.text); })
+    .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
 }
 
 function TypeIcon(props: { type?: ConnectionType }) {
@@ -140,11 +140,11 @@ export default function ToolWindow() {
       const { save } = await import("@tauri-apps/plugin-dialog");
       const dest = await save({ defaultPath: `${node.name}.zpln` });
       if (!dest) return;
-      await callSidecar("zeppelin.note.export",
-        { url: conn.url, ...connExtras(conn), noteId: node.note!.id, dest }, conn.id);
-      toastSuccess(`Saved the note to ${dest}`);
+      await runTask(`Exporting "${node.name}"…`, () => callSidecar("zeppelin.note.export",
+        { url: conn.url, ...connExtras(conn), noteId: node.note!.id, dest }, conn.id));
+      reportSuccess(`Saved the note to ${dest}`);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -172,7 +172,7 @@ export default function ToolWindow() {
       remotePort: hp.port,
     })
       .then(() => setTunnelInfo((t) => ({ ...t, [conn.id]: conn.tunnel!.sshHost })))
-      .catch((e) => toastError(`SSH tunnel: ${String(e)}`));
+      .catch((e) => reportError(`SSH tunnel: ${String(e)}`));
   }
 
   function openConnection(conn: Connection) {
@@ -265,7 +265,7 @@ export default function ToolWindow() {
     const copy = duplicateConnection(conn.id);
     if (!copy) return;
     for (const suffix of SECRET_SUFFIXES) {
-      void invoke("secret_copy", { from: `${conn.id}${suffix}`, to: `${copy.id}${suffix}` }).catch(toastError);
+      void invoke("secret_copy", { from: `${conn.id}${suffix}`, to: `${copy.id}${suffix}` }).catch(reportError);
     }
     setSelected(copy.id);
   }
@@ -519,7 +519,7 @@ export default function ToolWindow() {
       });
       setNotes((n) => ({ ...n, [conn.id]: notesTree(list) }));
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -550,7 +550,7 @@ export default function ToolWindow() {
         { url: conn.url, ...connExtras(conn), path }, conn.id);
       void loadNotes(conn);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -567,7 +567,7 @@ export default function ToolWindow() {
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id, path: name.trim() }, conn.id);
       void loadNotes(conn);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -584,7 +584,7 @@ export default function ToolWindow() {
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id }, conn.id);
       void loadNotes(conn);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 

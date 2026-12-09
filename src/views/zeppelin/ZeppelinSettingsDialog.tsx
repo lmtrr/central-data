@@ -12,7 +12,7 @@ import type {
   ZeppelinNote, ZeppelinRepository,
 } from "../../zeppelin/types";
 import { bindingRows, planChanges, type PlanOp, type SettingsDraft } from "../../zeppelin/settings";
-import { toastError, toastSuccess } from "../../toast";
+import { reportError, reportSuccess } from "../../status";
 import { confirmDialog } from "../../dialogs";
 
 interface Props {
@@ -73,7 +73,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
       if (!selectedId() && s.length > 0) setSelectedId(s[0].id);
       if (!selectedRepoId() && r.length > 0) setSelectedRepoId(r[0].id);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 
@@ -170,9 +170,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
   async function restartSetting(id: string) {
     try {
       await api("zeppelin.interpreter.restart", { settingId: id, noteId: props.noteId });
-      toastSuccess("Interpreter restarted");
+      reportSuccess("Interpreter restarted");
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 

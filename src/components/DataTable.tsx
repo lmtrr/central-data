@@ -14,6 +14,7 @@ import { setSetting, setting } from "../store";
 import { registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
 import type { MenuItem } from "./PopupMenu";
+import { trackLoading } from "../status";
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -121,6 +122,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   const [visibility, setVisibility] = createSignal<VisibilityState>(initialVisibility());
   const [showChooser, setShowChooser] = createSignal(false);
   let wrap: HTMLDivElement | undefined;
+  trackLoading(() => props.loading);
 
   const columnDefs = createMemo<ColumnDef<T>[]>(
     () => props.columns.map((c) => ({
@@ -226,7 +228,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div class="table-wrap" ref={wrap}>
-      <Show when={props.loading}><div class="loading-bar" /></Show>
       <Show when={props.error}>
         <div class="error-banner">
           <span class="msg">{props.error}</span>

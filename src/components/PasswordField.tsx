@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-solid/icons/eye";
 import EyeOff from "lucide-solid/icons/eye-off";
-import { toastError } from "../toast";
+import { reportError } from "../status";
 
 // The length of the mask says nothing about the length of the password.
 const MASK = "••••••••";
@@ -37,7 +37,7 @@ export default function PasswordField(props: Props) {
         reason: `show the password of "${props.owner}"`,
       });
     } catch (e) {
-      toastError(e);
+      reportError(e);
       return null;
     }
   }

@@ -18,7 +18,7 @@ import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { toastError, toastSuccess } from "../toast";
+import { reportError, reportSuccess, runTask, trackLoading } from "../status";
 import { sparkQuery } from "./spark/query";
 
 const ROOT = "/";
@@ -111,9 +111,9 @@ function TextPreview(props: { conn: () => Connection; entry: HdfsEntry }) {
   const chunk = sparkQuery<HdfsChunk>(
     props.conn, "hdfs.read", () => ({ path: props.entry.path, length: TEXT_PREVIEW_BYTES }), LIST_STALE_MS);
   const partial = () => props.entry.length > (chunk.data()?.bytes ?? 0);
+  trackLoading(chunk.loading);
   return (
     <>
-      <Show when={chunk.loading()}><div class="loading-bar" /></Show>
       <Show when={chunk.error()}>
         <div class="error-banner"><span class="msg">{chunk.error()}</span><button onClick={chunk.reload}>Retry</button></div>
       </Show>
@@ -161,11 +161,11 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
       const { save } = await import("@tauri-apps/plugin-dialog");
       const dest = await save({ defaultPath: entry.pathSuffix });
       if (!dest) return;
-      const result = await callSidecar<{ bytes: number }>(
-        "hdfs.download", { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, dest }, conn().id);
-      toastSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
+      const result = await runTask(`Downloading "${entry.pathSuffix}"…`, () => callSidecar<{ bytes: number }>(
+        "hdfs.download", { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, dest }, conn().id));
+      reportSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
     } catch (e) {
-      toastError(e);
+      reportError(e);
     }
   }
 

@@ -22,6 +22,26 @@ function sidecar(onOpen?: () => void) {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
+it("merges a burst of output before the final status without mixing blocks", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  const send = (op: string, data: unknown) => dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "session", op, data },
+  });
+  const block = { paragraphId: "a", index: 0 };
+  send("PARAGRAPH_UPDATE_OUTPUT", { ...block, data: "start", type: "TEXT" });
+  for (let i = 0; i < 1000; i++) send("PARAGRAPH_APPEND_OUTPUT", { ...block, data: "." });
+  expect(event).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(50);
+  expect(event).toHaveBeenCalledExactlyOnceWith({
+    op: "PARAGRAPH_UPDATE_OUTPUT", data: { ...block, type: "TEXT", data: "start" + ".".repeat(1000) },
+  });
+  send("PARAGRAPH_APPEND_OUTPUT", { ...block, index: 1, data: "next" });
+  send("PARAGRAPH", { paragraph: { id: "a", status: "FINISHED" } });
+  expect(event.mock.calls.map(([e]) => e.op)).toEqual(["PARAGRAPH_UPDATE_OUTPUT", "PARAGRAPH_APPEND_OUTPUT", "PARAGRAPH"]);
+  session?.close();
+});
+
 it("returns to polling when the socket opens but the requested note never arrives", async () => {
   const api = sidecar();
   const event = vi.fn();

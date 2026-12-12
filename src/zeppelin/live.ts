@@ -3,6 +3,7 @@ import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
 
 const EVENT_METHOD = "zeppelin.live.event";
 const FIRST_NOTE_TIMEOUT_MS = 15_000;
+const OUTPUT_INTERVAL_MS = 32;
 const DEFAULT_OUTPUT_TYPE = "TEXT";
 
 export type LiveEvent =
@@ -88,6 +89,36 @@ interface EventParams {
   data: unknown;
 }
 
+type Output = Extract<LiveEvent, { op: "PARAGRAPH_APPEND_OUTPUT" | "PARAGRAPH_UPDATE_OUTPUT" }>;
+
+/** Merge adjacent chunks before CodeMirror and the result view see each line. */
+function outputBuffer(emit: (event: LiveEvent) => void) {
+  let pending: Output | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function clear() {
+    clearTimeout(timer);
+    pending = undefined;
+  }
+  function flush() {
+    const event = pending;
+    clear();
+    if (event) emit(event);
+  }
+  function push(event: LiveEvent) {
+    if (event.op !== "PARAGRAPH_APPEND_OUTPUT" && event.op !== "PARAGRAPH_UPDATE_OUTPUT") {
+      if (pending && event.op !== "PROGRESS") flush();
+      emit(event);
+      return;
+    }
+    if (pending && (pending.data.paragraphId !== event.data.paragraphId || pending.data.index !== event.data.index)) flush();
+    if (!pending) timer = setTimeout(flush, OUTPUT_INTERVAL_MS);
+    if (pending && event.op === "PARAGRAPH_APPEND_OUTPUT") pending.data.data += event.data.data;
+    else pending = structuredClone(event);
+  }
+  return { push, clear };
+}
+
 /** Opens the WebSocket session of a note in the sidecar. Returns null when the server gives no live connection. */
 export async function openLiveSession(
   api: SidecarApi,
@@ -97,6 +128,7 @@ export async function openLiveSession(
   let sessionId: string | undefined;
   let firstNoteTimer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  const output = outputBuffer(onEvent);
   // The first events can arrive before the answer that carries the session id.
   const early: EventParams[] = [];
   const deliver = (params: EventParams) => {
@@ -105,14 +137,14 @@ export async function openLiveSession(
       if (event.data.note?.id !== noteId) return;
       clearTimeout(firstNoteTimer);
     }
-    onEvent(event);
+    output.push(event);
   };
   const offEvents = onSidecarNotification<EventParams>(EVENT_METHOD, (params) => {
     if (sessionId === undefined) early.push(params);
     else if (params.sessionId === sessionId) deliver(params);
   });
   const offExit = onSidecarNotification(SIDECAR_EXIT_METHOD, () => {
-    if (sessionId !== undefined) onEvent({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
+    if (sessionId !== undefined) output.push({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
   });
   const stopListening = () => { offEvents(); offExit(); };
 
@@ -133,6 +165,7 @@ export async function openLiveSession(
     close() {
       if (closed) return;
       closed = true;
+      output.clear();
       clearTimeout(firstNoteTimer);
       stopListening();
       void api("zeppelin.live.close", { sessionId }).catch(() => undefined);

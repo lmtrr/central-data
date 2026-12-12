@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -230,9 +230,13 @@ export default function ZeppelinView(props: Props) {
   });
 
   const paragraphs = () => note()?.paragraphs ?? [];
-  const selectedIndex = () => paragraphs().findIndex((p) => p.id === selected());
-  const firstErrorIndex = () => paragraphs().findIndex((p) => p.status === "ERROR");
-  const runningCount = () => paragraphs().filter((p) => isExecuting(p.status)).length;
+  const byId = createMemo(() => new Map(paragraphs().map(p => [p.id, p])));
+  const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
+    equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  });
+  const selectedIndex = createMemo(() => ids().indexOf(selected() ?? ""));
+  const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
+  const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
 
   function dirtyIds(): Set<string> {
     const ids = new Set([...titleTimers.keys(), ...pendingSaves]);
@@ -831,15 +835,10 @@ export default function ZeppelinView(props: Props) {
         {(n) => (
           <div class="pg-scroll" ref={scrollEl}>
             <div class="pblocks">
-              <For each={n().paragraphs.map((x) => x.id)}>
+              <For each={ids()}>
                 {(pid, i) => {
                   const editor = intelligence.editor(pid);
-                  let last: ZeppelinParagraph | undefined;
-                  const p = () => {
-                    const cur = n()!.paragraphs.find((x) => x.id === pid);
-                    if (cur) last = cur;
-                    return last!;
-                  };
+                  const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last!, byId().get(pid)!);
                   return (
                   <>
                     <div class={`pg-gap ${gapVisible(i()) ? "visible" : ""}`}

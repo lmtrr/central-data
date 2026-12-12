@@ -1552,6 +1552,8 @@ img.menu-icon { object-fit: contain; }
 
 /* ---------- Zeppelin note editor ---------- */
 .pg-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
+.run-queue { padding: var(--s-2) var(--page-inset); border-bottom: 1px solid var(--hairline); }
+.para-head-row input[type=checkbox] { cursor: pointer; accent-color: var(--accent); }
 .pblocks { display: flex; flex-direction: column; padding: var(--s-2) calc(var(--page-inset) + var(--s-3)) var(--s-8) var(--page-inset); }
 .pblock { position: relative; border-left: 2px solid transparent; transition: border-color var(--dur-snap) var(--ease-out); }
 .pblock.selected { border-left-color: var(--accent); }

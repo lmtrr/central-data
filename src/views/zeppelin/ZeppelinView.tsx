@@ -27,6 +27,7 @@ import type {
 import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
+import { executionTime, watchRun } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
@@ -74,6 +75,11 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
   let submittingAll = false;
+  const [marked, setMarked] = createSignal(new Set<string>());
+  const [batch, setBatch] = createSignal<{ index: number; total: number; id: string }>();
+  let watcher: ReturnType<typeof watchRun> | undefined;
+  let submission: Promise<unknown> | undefined;
+  let stopping = false;
   const localRevs = new Map<string, number>();
   const savedRevs = new Map<string, number>();
   const rev = (pid: string) => localRevs.get(pid) ?? 0;
@@ -270,6 +276,8 @@ export default function ZeppelinView(props: Props) {
   });
   onCleanup(() => {
     disposed = true;
+    stopping = true;
+    watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
     drafts.flush();
     live?.close();
@@ -281,6 +289,7 @@ export default function ZeppelinView(props: Props) {
 
   const paragraphs = () => note()?.paragraphs ?? [];
   const byId = createMemo(() => new Map(paragraphs().map(p => [p.id, p])));
+  const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
@@ -442,7 +451,11 @@ export default function ZeppelinView(props: Props) {
     const n = note();
     if (!n) return;
     liveRevision++;
-    if (event.op === "PARAGRAPH") drafts.observe(event.data.paragraph);
+    if (event.op === "PARAGRAPH") {
+      drafts.observe(event.data.paragraph);
+      watcher?.observe(event.data.paragraph);
+    }
+    if (event.op === "PARAGRAPH_REMOVED" && event.data.id === batch()?.id) watcher?.cancel();
     const dirty = dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
     notifyWhenRunEnds();
@@ -575,7 +588,7 @@ export default function ZeppelinView(props: Props) {
 
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
-    if (!p || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
+    if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
     submitting.add(pid);
     const started = Date.now();
     try {
@@ -601,11 +614,18 @@ export default function ZeppelinView(props: Props) {
 
   async function cancelParagraph(pid: string) {
     try {
+      if (batch()?.id === pid) {
+        stopping = true;
+        if (!watcher) return;
+        await submission;
+      }
       await api("zeppelin.paragraph.cancel", { noteId: props.noteId, paragraphId: pid });
       void load();
     } catch (e) {
       if (handleParagraphError(pid, e)) return;
       reportError(e);
+    } finally {
+      if (batch()?.id === pid) watcher?.cancel();
     }
   }
 
@@ -703,8 +723,53 @@ export default function ZeppelinView(props: Props) {
     for (const p of paragraphs()) void setCollapsed(p, collapsed);
   }
 
+  async function runCells(cells: ZeppelinParagraph[]) {
+    if (batch() || submittingAll || submitting.size || running()) return reportInfo("Wait for the current run to finish.");
+    const plan = cells.filter(p => p.config?.enabled !== false).map(p => ({
+      id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "",
+    }));
+    if (!plan.length) return reportInfo("No enabled cells to run.");
+    if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
+    stopping = false;
+    try {
+      for (const [index, { id, text }] of plan.entries()) {
+        setBatch({ index, total: plan.length, id });
+        const saved = await flushParagraph(id);
+        if (stopping || disposed) return;
+        const cell = byId().get(id);
+        if (!saved || !cell || drafts.has(id) || (cell.text ?? "") !== text || cell.config?.enabled === false || isExecuting(cell.status)) {
+          return reportInfo("Queue stopped. A cell changed or could not be saved.");
+        }
+        watcher = watchRun(cell, async () => {
+          const current = watcher;
+          const revision = liveRevision;
+          const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: id });
+          if (current === watcher && !stopping && revision === liveRevision) {
+            patchParagraph({ id, status: p.status, results: p.results, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+          }
+          return p;
+        });
+        submission = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: id });
+        await submission;
+        submission = undefined;
+        const status = await watcher.promise;
+        if (stopping || disposed) return;
+        if (status !== "FINISHED") return reportError(`Queue stopped at cell ${ids().indexOf(id) + 1}: ${status}`);
+        watcher = undefined;
+      }
+      reportSuccess(`Finished ${plan.length} cells`);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      watcher?.cancel();
+      watcher = undefined;
+      submission = undefined;
+      setBatch(undefined);
+    }
+  }
+
   async function runAll() {
-    if (submittingAll || submitting.size || running()) return;
+    if (batch() || submittingAll || submitting.size || running()) return;
     submittingAll = true;
     try {
       const saved = await Promise.all(paragraphs().map(p => flushParagraph(p.id)));
@@ -730,6 +795,8 @@ export default function ZeppelinView(props: Props) {
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     return [
+      { label: "Run above", onClick: () => void runCells(paragraphs().slice(0, ids().indexOf(p.id))) },
+      { label: "Run below", onClick: () => void runCells(paragraphs().slice(ids().indexOf(p.id) + 1)) },
       { label: "Local history", onClick: () => setHistoryCell(p.id) },
       { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move down", onClick: () => void moveParagraph(p.id, 1) },
@@ -756,12 +823,16 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function stopAll() {
+    if (batch()) stopping = true;
     try {
+      if (submission) await submission;
       await api("zeppelin.note.stopAll", { noteId: props.noteId });
       void syncTick();
       void load();
     } catch (e) {
       reportError(e);
+    } finally {
+      if (stopping) watcher?.cancel();
     }
   }
 
@@ -871,7 +942,9 @@ export default function ZeppelinView(props: Props) {
   function footerText(p: ZeppelinParagraph): string {
     const ms = parseZeppelinDate(p.dateUpdated);
     const when = ms ? formatTime(ms) : "";
-    return p.user || when ? `Last updated by ${p.user ?? "unknown"}${when ? ` at ${when}` : ""}` : "";
+    const elapsed = executionTime(p);
+    const updated = p.user || when ? `Last updated by ${p.user ?? "unknown"}${when ? ` at ${when}` : ""}` : "";
+    return [updated, elapsed == null ? "" : `Execution: ${formatDuration(elapsed)}`].filter(Boolean).join(" · ");
   }
 
   function rulerMarks() {
@@ -888,6 +961,21 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={batch() || checkedCells().length}>
+        <div class="note-nav-controls run-queue">
+          <Show when={batch()} fallback={
+            <button onClick={() => void runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
+          }>{job => <>
+            <span role="status">Queue {job().index + 1} / {job().total}</span>
+            <button onClick={() => selectParagraph(job().id)}>Go to cell</button>
+            <button onClick={() => {
+              stopping = true;
+              if (watcher) void cancelParagraph(job().id);
+            }}>Stop queue</button>
+          </>}</Show>
+          <Show when={marked().size}><button onClick={() => setMarked(new Set<string>())}>Clear selection</button></Show>
+        </div>
+      </Show>
       <Show when={historyCell()} keyed>{pid =>
         <Show when={byId().get(pid)}>{cell =>
           <CellHistory note={props.tabKey} cell={cell()} enabled={setting(historyKey, false)}
@@ -1004,6 +1092,13 @@ export default function ZeppelinView(props: Props) {
                               onClick={(e) => e.stopPropagation()}
                             />
                             <div class="para-head-row">
+                              <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
+                                checked={marked().has(pid)} onChange={e => {
+                                  const next = new Set(marked());
+                                  if (e.currentTarget.checked) next.add(pid);
+                                  else next.delete(pid);
+                                  setMarked(next);
+                                }} />
                               <button
                                 class="icon-btn para-menu-btn"
                                 title="Paragraph actions"

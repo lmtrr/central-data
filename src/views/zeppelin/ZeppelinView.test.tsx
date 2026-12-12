@@ -25,6 +25,60 @@ afterEach(() => {
 
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 
+async function queueNote() {
+  const runs: string[] = [];
+  const cells = ["a", "b", "c", "d"].map(id => ({ id, status: "READY", text: id, config: { enabled: id !== "b" } }));
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: cells };
+    if (method === "zeppelin.live.open") return { sessionId: "queue" };
+    if (method === "zeppelin.paragraph.run") runs.push(params.paragraphId);
+    return null;
+  });
+  const ui = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await ui.findByLabelText("Select cell 4 for execution");
+  const status = (id: string, value: string) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "queue", op: "PARAGRAPH", data: { paragraph: { id, text: id, status: value } },
+  } });
+  return { ...ui, runs, status };
+}
+
+it("runs checked cells in notebook order and stops on error", async () => {
+  const { runs, status, getByText, getByLabelText, container } = await queueNote();
+  for (const i of [4, 3, 1]) fireEvent.click(getByLabelText(`Select cell ${i} for execution`));
+  fireEvent.click(getByText("Run selected (3)"));
+  await waitFor(() => expect(runs).toEqual(["a"]));
+  status("a", "RUNNING");
+  expect(runs).toEqual(["a"]);
+  status("a", "FINISHED");
+  await waitFor(() => expect(runs).toEqual(["a", "c"]));
+  status("c", "ERROR");
+  await waitFor(() => expect(container.querySelector(".run-queue [role=status]")).toBeNull());
+  expect(runs).toEqual(["a", "c"]);
+});
+
+it.each([["above", 3, "a"], ["below", 0, "c"]] as const)("runs %s without the anchor or disabled cells and cancels the queue", async (range, anchor, first) => {
+  const { runs, status, container, getByText } = await queueNote();
+  fireEvent.click(container.querySelectorAll(".para-menu-btn")[anchor]);
+  fireEvent.click(getByText(`Run ${range}`));
+  await waitFor(() => expect(runs).toEqual([first]));
+  fireEvent.click(getByText("Stop queue"));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.cancel", expect.objectContaining({ paragraphId: first }), connection.id));
+  status(first, "FINISHED");
+  expect(runs).toEqual([first]);
+});
+
+it("does not start a range with an unresolved draft", async () => {
+  const drafts = notebookDrafts(connection.id, "n", vi.fn());
+  drafts.edit({ id: "c", text: "c" }, { text: "unsaved" });
+  drafts.flush();
+  const { container, runs, getByText } = await queueNote();
+  fireEvent.click(container.querySelectorAll(".para-menu-btn")[3]);
+  fireEvent.click(getByText("Run above"));
+  await Promise.resolve();
+  expect(container.querySelector(".run-queue")).toBeNull();
+  expect(runs).toEqual([]);
+});
+
 async function draftNote() {
   const save = vi.fn();
   api.mockImplementation(async (method, params) => {

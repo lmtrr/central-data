@@ -38,6 +38,11 @@ a different server edit. Compare the server copy with the editor. **Save local**
 **Use server** discards the local draft. A successful save removes the saved draft.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
+Check cells and select **Run selected** to run them in notebook order. **Run above** and **Run below**
+in the paragraph menu exclude the current cell. Queues skip disabled cells and stop on errors, edits to queued code,
+or unconfirmed execution. **Stop queue** cancels the current cell and drops the remaining work.
+Closing the tab drops the queue but does not cancel a job already on the server.
+
 Open **Paragraph actions > Local history** to enable revision history for a notebook.
 After a successful cell edit, the app keeps the previous code and title in local IndexedDB, up to 20 revisions per cell.
 History is off by default. It is not encrypted by the app. Disabling history stops new entries but retains existing ones.

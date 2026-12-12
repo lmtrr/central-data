@@ -1,0 +1,32 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { executionTime, watchRun } from "./execution";
+
+afterEach(() => { vi.useRealTimers(); });
+
+it("ignores stale results and finishes through REST after live updates stop", async () => {
+  vi.useFakeTimers();
+  const old = { id: "a", status: "FINISHED", dateStarted: "2026-12-01T00:00:00Z" };
+  const check = vi.fn().mockResolvedValueOnce(old).mockResolvedValueOnce({ ...old, dateStarted: "2026-12-01T00:00:10Z" });
+  const run = watchRun(old, check);
+  run.observe({ id: "b", status: "RUNNING" });
+  run.observe(old);
+  await vi.advanceTimersByTimeAsync(6100);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(await run.promise).toBe("FINISHED");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("does not continue when the server never acknowledges a new run", async () => {
+  vi.useFakeTimers();
+  const old = { id: "a", status: "FINISHED" };
+  const run = watchRun(old, async () => old);
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(await run.promise).toBe("UNKNOWN");
+});
+
+it("shows elapsed time only for finished attempts with valid dates", () => {
+  const cell = { id: "a", status: "FINISHED", dateStarted: "2026-12-12 20:08:37.311", dateFinished: "2026-12-12 20:08:44.568" };
+  expect(executionTime(cell)).toBe(7257);
+  expect(executionTime({ ...cell, status: "PENDING" })).toBeNull();
+  expect(executionTime({ ...cell, dateFinished: "invalid" })).toBeNull();
+});

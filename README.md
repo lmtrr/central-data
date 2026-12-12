@@ -57,7 +57,8 @@ For failed Spark cells, the notebook shows the last reported cause above the ori
 When the text includes one application ID, use the links for the matching Spark History server to open jobs and stages.
 Open **More > Spark activity** and choose a Spark History server and a running application.
 The panel refreshes every 10 seconds while the notebook tab is active. It shows data for the whole application,
-not only this notebook. Updates depend on the event logs available to the History server.
+not only this notebook. **This note** filters jobs by the Zeppelin job group. Select a cell number to jump to its code.
+Jobs without a matching note and cell ID do not appear in this filter. Updates depend on the event logs available to the History server.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
 Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.

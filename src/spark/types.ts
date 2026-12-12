@@ -1,5 +1,6 @@
 export interface JobData {
   id: number;
+  jobGroup?: string | null;
   name: string;
   submissionTime?: number | null;
   completionTime?: number | null;

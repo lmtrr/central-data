@@ -975,7 +975,9 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
-      <Show when={activity()}><SparkActivity active={props.active !== false} close={() => setActivity(false)} /></Show>
+      <Show when={activity()}>
+        <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
+      </Show>
       <Show when={batch() || checkedCells().length}>
         <div class="note-nav-controls run-queue">
           <Show when={batch()} fallback={

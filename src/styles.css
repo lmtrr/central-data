@@ -1399,6 +1399,14 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 
 /* ---------- zeppelin results ---------- */
 .zeppelin-view { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.note-nav { background: var(--raised); border-bottom: 1px solid var(--border); padding: var(--s-2) var(--page-inset); }
+.note-nav-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); color: var(--muted); font-size: 12px; }
+.note-nav-controls input { flex: 1; min-width: 120px; height: var(--control-h-sm); }
+.note-hits { max-height: min(24vh, 220px); overflow: auto; margin-top: var(--s-1); }
+.note-hit { display: block; text-align: left; width: 100%; font: 12px/24px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-hit span { display: inline-block; width: 78px; color: var(--muted); }
+.note-hit:hover { background: var(--hover); }
+.note-hit.active { background: var(--selected); }
 .code-editor { border-bottom: 1px solid var(--border); }
 .code-editor .cm-editor { max-height: 320px; }
 .code-placeholder {

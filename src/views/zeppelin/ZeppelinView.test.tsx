@@ -37,6 +37,40 @@ async function draftNote() {
   return { ...mounted, editor, save };
 }
 
+it("replaces only the selected literal match and lets the editor undo it", async () => {
+  const { undo } = await import("@codemirror/commands");
+  const { editor, getByLabelText, getByText } = await draftNote();
+  editor.dispatch({ changes: { from: 0, to: 8, insert: "df.x df.x" } });
+  fireEvent.keyDown(editor.contentDOM, { key: "F", code: "KeyF", shiftKey: true, ctrlKey: true });
+  const input = getByLabelText("Search notebook");
+  fireEvent.input(input, { target: { value: "df.x" } });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.input(getByLabelText("Replacement"), { target: { value: "df.y" } });
+  fireEvent.click(getByText("Replace selected"));
+  await waitFor(() => expect(editor.state.doc.toString()).toBe("df.x df.y"));
+  undo(editor);
+  expect(editor.state.doc.toString()).toBe("df.x df.x");
+});
+
+it("jumps to a symbol in a different cell and lists failed cells and recent visits", async () => {
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs: [
+    { id: "a", text: "1", status: "ERROR" }, { id: "b", text: "%pyspark\ndef prepare(): pass" },
+  ] } : null);
+  const { container, getByText } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await waitFor(() => expect(container.querySelector(".cm-content")).toBeTruthy());
+  const open = () => fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "O", code: "KeyO", shiftKey: true, ctrlKey: true });
+  open();
+  fireEvent.click(getByText("prepare"));
+  await waitFor(() => expect(container.querySelector(".note-nav")).toBeNull());
+  const view = EditorView.findFromDOM(container.querySelectorAll<HTMLElement>(".cm-content")[1])!;
+  expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("prepare");
+  open();
+  fireEvent.click(getByText("Recent"));
+  expect(container.querySelector(".note-hit")?.textContent).toContain("Cell 2");
+  fireEvent.click(getByText("Problems"));
+  expect(container.querySelector(".note-hit")?.textContent).toContain("Execution failed");
+});
+
 it("restores an interrupted draft but does not upload it until Save local", async () => {
   const drafts = notebookDrafts(connection.id, "n", vi.fn());
   drafts.edit({ id: "a", text: "original" }, { text: "draft", title: "Work" });

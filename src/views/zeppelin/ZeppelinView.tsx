@@ -12,6 +12,8 @@ import ChevronRight from "lucide-solid/icons/chevron-right";
 import Ellipsis from "lucide-solid/icons/ellipsis";
 import SettingsIcon from "lucide-solid/icons/settings";
 import WrapText from "lucide-solid/icons/text-wrap";
+import Search from "lucide-solid/icons/search";
+import NotebookNavigator, { type Mode } from "./NotebookNavigator";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -88,12 +90,21 @@ export default function ZeppelinView(props: Props) {
   const saveQueues = new Map<string, () => Promise<void>>();
   const handles = new Map<string, EditorHandle>();
   const drafts = notebookDrafts(props.conn.id, props.noteId, reportError);
-  const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
+  const [navigator, setNavigator] = createSignal<Mode>();
+  const [recent, setRecent] = createSignal<string[]>([]);
+  const [revision, setRevision] = createSignal(0);
+  function refreshNavigator() {
+    if (untrack(navigator)) setRevision(n => n + 1);
+  }
+  function reveal(id: string) {
     const p = paragraphs().find(cell => cell.id === id);
     if (!p) return;
     if (isCollapsed(p.config ?? undefined)) void setCollapsed(p, false);
     if (hidden()[id]?.code) toggleHiddenOne(id, "code");
     selectParagraph(id);
+  }
+  const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
+    reveal(id);
     await handles.get(id)?.focus("start");
   });
   let pendingFocus: string | null = null;
@@ -504,6 +515,7 @@ export default function ZeppelinView(props: Props) {
       <>
         <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
         <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
+        <button class="icon-btn" title="Find in notebook" onClick={() => setNavigator(navigator() ? undefined : "Find")}><Search /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
         <button
           class="icon-btn"
@@ -791,6 +803,11 @@ export default function ZeppelinView(props: Props) {
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event.
     if (e.defaultPrevented) return;
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === "KeyF" || e.code === "KeyO")) {
+      e.preventDefault();
+      setNavigator(e.code === "KeyO" ? "Symbols" : "Find");
+      return;
+    }
     const pid = selected();
     const target = e.target as HTMLElement;
     const onBlock = target.classList.contains("pblock");
@@ -863,6 +880,17 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={navigator()} keyed>{mode =>
+        <NotebookNavigator mode={mode} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
+          close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
+          navigate={async (hit, replacement) => {
+            if (replacement !== undefined && drafts.reviews().has(hit.id)) return reportInfo("Resolve the draft before replacing text.");
+            reveal(hit.id);
+            const ok = await handles.get(hit.id)?.select(hit.from, hit.to, hit.text, replacement);
+            if (!ok) return reportInfo("The cell changed. Search again.");
+            if (replacement === undefined) setNavigator(undefined);
+          }} />
+      }</Show>
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
@@ -985,12 +1013,17 @@ export default function ZeppelinView(props: Props) {
                                   value={p().text ?? ""}
                                   interpreter={editor.interpreter()}
                                   extensions={editor.extensions()}
-                                  onEdit={(text, original) => drafts.edit(p(), { text }, original)}
+                                  onEdit={(text, original) => { drafts.edit(p(), { text }, original); refreshNavigator(); }}
+                                  onDiagnostics={refreshNavigator}
                                   wrap={wrap()}
                                   onSave={(text) => editText(pid, text)}
                                   handleRef={(handle) => registerEditor(pid, handle)}
                                   onRun={() => void runParagraph(pid)}
-                                  onFocus={() => { setSelected(pid); editor.focus(); }}
+                                  onFocus={() => {
+                                    setSelected(pid);
+                                    setRecent(prev => [pid, ...prev.filter(id => id !== pid)].slice(0, 20));
+                                    editor.focus();
+                                  }}
                                   onEscape={() => focusBlock(pid)}
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />

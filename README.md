@@ -25,6 +25,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
+- Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
+  Use the arrow keys to choose a match. Press Enter to jump to it. Replace selected changes one match and supports Undo.
+  Recent lists visited cells. Problems lists failed cells and diagnostics from open editors.
 
 The app uses a WebSocket for output and progress. It polls the REST API if the connection fails
 or if the server does not send the requested note within 15 seconds.

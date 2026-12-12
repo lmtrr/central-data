@@ -1,0 +1,103 @@
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import type { EditorHandle } from "../../components/CodeEditor";
+import type { ZeppelinParagraph } from "../../zeppelin/types";
+
+const modes = ["Find", "Symbols", "Recent", "Problems"] as const;
+export type Mode = typeof modes[number];
+const MAX_RESULTS = 200;
+const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
+interface Hit { id: string; index: number; text: string; from: number; to: number; label: string }
+
+interface Props {
+  mode: Mode;
+  paragraphs: ZeppelinParagraph[];
+  recent: string[];
+  revision: number;
+  handles: Map<string, EditorHandle>;
+  navigate: (hit: Hit, replacement?: string) => void;
+  close: () => void;
+}
+
+function matches(props: Props, mode: Mode, query: string) {
+  const results: Hit[] = [];
+  const cells = props.paragraphs;
+  const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
+  const needle = query.toLowerCase();
+  const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  for (const index of indices) {
+    const p = cells[index];
+    if (!p) continue;
+    const handle = props.handles.get(p.id);
+    const text = handle?.text() ?? p.text ?? "";
+    const add = (from: number, to: number, label: string) => {
+      if (results.length <= MAX_RESULTS && (mode === "Find" || label.toLowerCase().includes(needle))) {
+        results.push({ id: p.id, index, text, from, to, label });
+      }
+    };
+    if (mode === "Problems") {
+      if (p.status === "ERROR") add(0, 0, p.results?.msg?.[0]?.data?.split("\n", 1)[0] || "Execution failed");
+      for (const d of handle?.problems() ?? []) add(d.from, d.to, d.message);
+    } else if (mode === "Recent" || (mode === "Find" && !query)) {
+      add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");
+    } else {
+      for (const m of text.matchAll(mode === "Symbols" ? declarations : literal)) {
+        const name = m[1] ?? m[0];
+        const from = m.index + m[0].length - name.length;
+        const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
+          text.slice(from, from + 100).split("\n", 1)[0];
+        add(from, from + name.length, mode === "Symbols" ? name : line.trim());
+        if (results.length > MAX_RESULTS) break;
+      }
+    }
+    if (results.length > MAX_RESULTS) break;
+  }
+  return results;
+}
+
+export default function NotebookNavigator(props: Props) {
+  const [mode, setMode] = createSignal<Mode>(props.mode);
+  const [query, setQuery] = createSignal("");
+  const [replacement, setReplacement] = createSignal("");
+  const [selected, setSelected] = createSignal(0);
+  let input!: HTMLInputElement;
+  onMount(() => input.focus());
+  const hits = createMemo(() => { props.revision; return matches(props, mode(), query()); });
+  const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
+  const active = () => visible()[selected()] ?? visible()[0];
+  function go(replace = false) {
+    const hit = active();
+    if (hit) props.navigate(hit, replace ? replacement() : undefined);
+  }
+  return (
+    <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {
+      e.stopPropagation();
+      if (e.key === "Escape") return props.close();
+      if (!(e.target instanceof HTMLInputElement)) return;
+      if (e.key === "Enter") { e.preventDefault(); go(e.target !== input); }
+      if (!["ArrowDown", "ArrowUp"].includes(e.key) || !visible().length) return;
+      e.preventDefault();
+      const count = visible().length;
+      setSelected((selected() + (e.key === "ArrowDown" ? 1 : -1) + count) % count);
+      e.currentTarget.querySelector(".note-hit.active")?.scrollIntoView?.({ block: "nearest" });
+    }}>
+      <div class="note-nav-controls">
+        <div class="segmented"><For each={modes}>{m =>
+          <button classList={{ active: mode() === m }} onClick={() => { setMode(m); setQuery(""); setSelected(0); input.focus(); }}>{m}</button>
+        }</For></div>
+        <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
+          value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
+        <Show when={mode() === "Find" && query()}>
+          <input aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
+          <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
+        </Show>
+        <span>{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+` : hits().length} results</span>
+        <button onClick={props.close}>Close</button>
+      </div>
+      <div class="note-hits"><For each={visible()}>{hit =>
+        <button class="note-hit" classList={{ active: hit === active() }} onClick={() => props.navigate(hit)}>
+          <span>Cell {hit.index + 1}</span>{hit.label}
+        </button>
+      }</For></div>
+    </section>
+  );
+}

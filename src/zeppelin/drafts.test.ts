@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { notebookDrafts } from "./drafts";
+
+const cell = { id: "a", title: "Title", text: "original" };
+const open = (connection = "local") => notebookDrafts(connection, "note", vi.fn());
+afterEach(() => { localStorage.clear(); });
+
+it("preserves a newer draft when the previous tab finishes its save", () => {
+  const first = open();
+  first.edit(cell, { text: "one" });
+  first.flush();
+  first.sending({ ...cell, text: "one" });
+  const second = open();
+  second.edit(second.recover(cell), { text: "two" });
+  second.flush();
+  first.settled(cell.id, true);
+  expect(open().recover(cell).text).toBe("two");
+  expect(open("other").recover(cell).text).toBe("original");
+});
+
+it("keeps the latest edits through an echo and a failed follow-up save", () => {
+  const drafts = open();
+  const sent = { ...cell, text: "one" };
+  drafts.edit(cell, sent);
+  drafts.sending(sent);
+  drafts.edit(sent, { title: "New", text: "two" });
+  drafts.observe(sent);
+  drafts.settled(cell.id, true);
+  expect(drafts.reviews().size).toBe(0);
+  drafts.sending({ ...sent, title: "New", text: "two" });
+  drafts.settled(cell.id, false);
+  expect(open().recover(sent)).toMatchObject({ title: "New", text: "two" });
+});
+
+it("detects edits made in a focused editor that still shows an older version", () => {
+  const drafts = open();
+  drafts.edit({ ...cell, text: "remote" }, { text: "mine" }, "original");
+  expect(drafts.reviews().get(cell.id)?.remote.text).toBe("remote");
+  drafts.discard(cell.id);
+});

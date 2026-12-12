@@ -29,6 +29,12 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 The app uses a WebSocket for output and progress. It polls the REST API if the connection fails
 or if the server does not send the requested note within 15 seconds.
 
+Unsaved cell text and titles are stored locally in the app's WebView storage. This storage is not encrypted by the app.
+After a crash, reopen the note to review the draft. The app also pauses saves and runs for a cell if it detects
+a different server edit. Compare the server copy with the editor. **Save local** writes your version to Zeppelin.
+**Use server** discards the local draft. A successful save removes the saved draft.
+Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
+
 ## Architecture
 
 The app has three parts.

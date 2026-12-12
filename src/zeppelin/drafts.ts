@@ -1,0 +1,128 @@
+import { createSignal } from "solid-js";
+import type { ZeppelinParagraph } from "./types";
+
+type Content = { title: string; text: string };
+type Draft = { base: Content; local: Content; sending?: Content };
+type Review = { remote: Content; recovered: boolean };
+const WRITE_DELAY_MS = 150;
+
+function content(p: ZeppelinParagraph): Content {
+  return { title: p.title ?? "", text: p.text ?? "" };
+}
+
+function same(a: Content, b: Content) {
+  return a.title === b.title && a.text === b.text;
+}
+
+export function notebookDrafts(connection: string, note: string, warn: (message: string) => void) {
+  const drafts = new Map<string, Draft>();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const written = new Map<string, string>();
+  const [reviews, setReviews] = createSignal(new Map<string, Review>());
+  const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
+  let warned = false;
+
+  function storageError() {
+    if (warned) return;
+    warned = true;
+    warn("Local draft storage is unavailable. Keep this tab open until the server saves your edits.");
+  }
+
+  function persist(id: string) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    try {
+      const draft = drafts.get(id);
+      if (draft) {
+        const raw = JSON.stringify(draft.local);
+        localStorage.setItem(key(id), raw);
+        written.set(id, raw);
+      } else {
+        // A previous tab can finish its save after this note has opened again.
+        if (written.get(id) === localStorage.getItem(key(id))) localStorage.removeItem(key(id));
+        written.delete(id);
+      }
+    } catch { storageError(); }
+  }
+
+  function release(id: string) {
+    setReviews(previous => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function discard(id: string) {
+    drafts.delete(id);
+    release(id);
+    persist(id);
+  }
+
+  function edit(p: ZeppelinParagraph, change: Partial<Content>, originalText?: string) {
+    const base = content(p);
+    if (originalText !== undefined) base.text = originalText;
+    const draft = drafts.get(p.id) ?? { base, local: content(p) };
+    draft.local = { ...draft.local, ...change };
+    if (!draft.sending && !reviews().has(p.id) && same(draft.local, draft.base)) return discard(p.id);
+    drafts.set(p.id, draft);
+    if (originalText !== undefined && originalText !== p.text) observe(p);
+    if (!timers.has(p.id)) timers.set(p.id, setTimeout(() => persist(p.id), WRITE_DELAY_MS));
+  }
+
+  function recover(p: ZeppelinParagraph): ZeppelinParagraph {
+    try {
+      const raw = localStorage.getItem(key(p.id));
+      if (!raw) return p;
+      const local = JSON.parse(raw) as Content;
+      if (typeof local?.title !== "string" || typeof local.text !== "string") return p;
+      written.set(p.id, raw);
+      const base = content(p);
+      if (same(local, base)) {
+        discard(p.id);
+        return p;
+      }
+      drafts.set(p.id, { base, local });
+      setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true }));
+      return { ...p, ...local };
+    } catch { storageError(); return p; }
+  }
+
+  function observe(p: ZeppelinParagraph) {
+    const draft = drafts.get(p.id);
+    if (!draft) return;
+    const remote = content(p);
+    if (draft.sending && same(remote, draft.sending)) return;
+    if (!reviews().has(p.id) && (same(remote, draft.base) || same(remote, draft.local))) return;
+    setReviews(prev => new Map(prev).set(p.id, { remote, recovered: same(remote, draft.base) }));
+  }
+
+  function sending(p: ZeppelinParagraph) {
+    const draft = drafts.get(p.id);
+    if (draft) draft.sending = content(p);
+  }
+
+  function settled(id: string, success: boolean) {
+    const draft = drafts.get(id);
+    if (!draft?.sending) return;
+    if (success) draft.base = draft.sending;
+    draft.sending = undefined;
+    if (success && same(draft.base, draft.local) && !reviews().has(id)) discard(id);
+    else if (timers.has(id)) persist(id);
+  }
+
+  return {
+    edit, recover, observe, reviews, discard, sending, settled,
+    has: (id: string) => drafts.has(id),
+    flush: () => timers.forEach((_, id) => persist(id)),
+    acceptLocal(id: string) {
+      const draft = drafts.get(id);
+      const review = reviews().get(id);
+      if (!draft || !review) return;
+      draft.base = review.remote;
+      release(id);
+      return draft.local;
+    },
+  };
+}

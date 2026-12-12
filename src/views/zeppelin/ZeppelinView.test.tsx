@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { headerActions } from "../../breadcrumb";
 import { setState } from "../../store";
+import { dispatchSidecarNotification } from "../../sidecarEvents";
+import { notebookDrafts } from "../../zeppelin/drafts";
 import { queryClient } from "../spark/query";
 import ZeppelinView from "./ZeppelinView";
 
@@ -15,10 +17,51 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  localStorage.clear();
   api.mockReset();
 });
 
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
+
+async function draftNote() {
+  const save = vi.fn();
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ id: "a", text: "original" }] };
+    if (method === "zeppelin.live.open") return { sessionId: "live" };
+    if (method === "zeppelin.paragraph.update") save(params);
+    return null;
+  });
+  const mounted = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await waitFor(() => expect(mounted.container.querySelector(".cm-content")).toBeTruthy());
+  const editor = EditorView.findFromDOM(mounted.container.querySelector(".cm-content")!)!;
+  return { ...mounted, editor, save };
+}
+
+it("restores an interrupted draft but does not upload it until Save local", async () => {
+  const drafts = notebookDrafts(connection.id, "n", vi.fn());
+  drafts.edit({ id: "a", text: "original" }, { text: "draft", title: "Work" });
+  drafts.flush();
+  const { editor, getByText, save } = await draftNote();
+  expect(editor.state.doc.toString()).toBe("draft");
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(getByText("Save local"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ title: "Work", text: "draft" })));
+  await waitFor(() => expect(localStorage.length).toBe(0));
+});
+
+it("holds a remote conflict before debounce and lets the user keep the server copy", async () => {
+  const { editor, getByText, save, container } = await draftNote();
+  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "mine" } });
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "PARAGRAPH", data: { paragraph: { id: "a", text: "theirs", title: "New" } },
+  } });
+  expect(editor.state.doc.toString()).toBe("mine");
+  expect(container.querySelector(".draft-review")?.textContent).toContain("theirs");
+  fireEvent.click(getByText("Use server"));
+  expect(editor.state.doc.toString()).toBe("theirs");
+  expect(container.querySelector(".draft-review")).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+});
 
 it("keeps Run all locked until the server confirms the execution state", async () => {
   const jobs = Promise.withResolvers<unknown>();

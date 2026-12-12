@@ -12,6 +12,7 @@ type Direction = -1 | 1;
 
 export interface EditorHandle {
   flush(): Promise<void>;
+  replace(text: string): void;
   focus(at: "start" | "end"): Promise<void>;
 }
 
@@ -20,6 +21,7 @@ interface Props {
   interpreter: string | null;
   wrap?: boolean;
   extensions?: Extension;
+  onEdit?: (text: string, originalText: string) => void;
   onSave: (text: string) => void | Promise<void>;
   onRun: () => void;
   onFocus?: () => void;
@@ -51,6 +53,7 @@ export default function CodeEditor(props: Props) {
   let creating: Promise<void> | undefined;
   let observer: IntersectionObserver | undefined;
   let disposed = false;
+  let replacing = false;
   let language: Compartment;
   let wrapping: Compartment;
   let extra: Compartment;
@@ -115,7 +118,9 @@ export default function CodeEditor(props: Props) {
             language.of(languageExt),
             wrapping.of(props.wrap ? loaded.EditorView.lineWrapping : []),
             loaded.EditorView.updateListener.of((u) => {
-              if (u.docChanged) scheduleSave();
+              if (!u.docChanged || replacing) return;
+              props.onEdit?.(u.state.doc.toString(), savedText);
+              scheduleSave();
             }),
             loaded.EditorView.domEventHandlers({
               blur: () => { void flush(); },
@@ -144,6 +149,15 @@ export default function CodeEditor(props: Props) {
 
   props.handleRef?.({
     flush,
+    replace(text) {
+      clearTimeout(saveTimer);
+      savedText = text;
+      if (!view || view.state.doc.toString() === text) return;
+      replacing = true;
+      try {
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      } finally { replacing = false; }
+    },
     async focus(at) {
       await createView();
       if (!view) return;
@@ -198,10 +212,13 @@ export default function CodeEditor(props: Props) {
     let suf = 0;
     while (suf < doc.length - pre && suf < v.length - pre && doc[doc.length - 1 - suf] === v[v.length - 1 - suf]) suf++;
     savedText = v;
-    current.dispatch({
-      changes: { from: pre, to: doc.length - suf, insert: v.slice(pre, v.length - suf) },
-      annotations: kit.Transaction.addToHistory.of(false),
-    });
+    replacing = true;
+    try {
+      current.dispatch({
+        changes: { from: pre, to: doc.length - suf, insert: v.slice(pre, v.length - suf) },
+        annotations: kit.Transaction.addToHistory.of(false),
+      });
+    } finally { replacing = false; }
   });
 
   return (

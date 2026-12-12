@@ -24,6 +24,7 @@ import type {
 } from "../../zeppelin/types";
 import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
+import { notebookDrafts } from "../../zeppelin/drafts";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
@@ -86,6 +87,7 @@ export default function ZeppelinView(props: Props) {
   const TITLE_DEBOUNCE_MS = 800;
   const saveQueues = new Map<string, () => Promise<void>>();
   const handles = new Map<string, EditorHandle>();
+  const drafts = notebookDrafts(props.conn.id, props.noteId, reportError);
   const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
     const p = paragraphs().find(cell => cell.id === id);
     if (!p) return;
@@ -97,6 +99,8 @@ export default function ZeppelinView(props: Props) {
   let pendingFocus: string | null = null;
 
   function editTitle(pid: string, title: string) {
+    const cell = byId().get(pid);
+    if (cell) drafts.edit(cell, { title });
     bumpRev(pid);
     patchParagraph({ id: pid, title });
     clearTimeout(titleTimers.get(pid));
@@ -111,6 +115,8 @@ export default function ZeppelinView(props: Props) {
   }
 
   function editText(pid: string, text: string): Promise<void> {
+    const cell = byId().get(pid);
+    if (cell) drafts.edit(cell, { text });
     bumpRev(pid);
     patchParagraph({ id: pid, text });
     return saveParagraph(pid);
@@ -128,9 +134,10 @@ export default function ZeppelinView(props: Props) {
 
   async function sendParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
-    if (!p || rev(pid) === savedRev(pid)) return;
+    if (!p || drafts.reviews().has(pid) || rev(pid) === savedRev(pid)) return;
     const sentRev = rev(pid);
     pendingSaves.add(pid);
+    drafts.sending(p);
     try {
       await api("zeppelin.paragraph.update", {
         noteId: props.noteId, paragraphId: pid, title: p.title ?? "", text: p.text ?? "",
@@ -141,16 +148,36 @@ export default function ZeppelinView(props: Props) {
       reportError(e);
     } finally {
       pendingSaves.delete(pid);
+      drafts.settled(pid, savedRev(pid) === sentRev);
     }
   }
 
   async function flushParagraph(pid: string) {
+    if (drafts.reviews().has(pid)) return false;
     const before = rev(pid);
     clearTimeout(titleTimers.get(pid));
     titleTimers.delete(pid);
     await handles.get(pid)?.flush();
     if (before === rev(pid) && rev(pid) !== savedRev(pid)) await saveParagraph(pid);
-    return rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
+    return !drafts.reviews().has(pid) && rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
+  }
+
+  function resolveDraft(pid: string, local: boolean) {
+    const review = drafts.reviews().get(pid);
+    if (!review || !byId().has(pid)) return;
+    if (pendingSaves.has(pid)) return reportInfo("Wait for the current save to finish.");
+    const choice = local ? drafts.acceptLocal(pid) : review.remote;
+    if (!choice) return;
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.delete(pid);
+    bumpRev(pid);
+    handles.get(pid)?.replace(choice.text);
+    patchParagraph({ id: pid, ...choice });
+    if (local) void saveParagraph(pid);
+    else {
+      savedRevs.set(pid, rev(pid));
+      drafts.discard(pid);
+    }
   }
 
   function registerEditor(pid: string, handle: EditorHandle | null) {
@@ -174,8 +201,9 @@ export default function ZeppelinView(props: Props) {
 
   const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
   function applyFetchedNote(local: ZeppelinParagraph[], server: ZeppelinParagraph[], snap: Map<string, number>): ZeppelinParagraph[] {
+    for (const p of server) if ((snap.get(p.id) ?? 0) === rev(p.id)) drafts.observe(p);
     const keep = new Set(
-      local.filter((p) => !takeServerText(
+      local.filter((p) => drafts.has(p.id) || !takeServerText(
         { localRev: rev(p.id), savedRev: savedRev(p.id) },
         { revAtStart: snap.get(p.id) ?? 0 },
       )).map((p) => p.id),
@@ -199,7 +227,8 @@ export default function ZeppelinView(props: Props) {
     if (res && (!untrack(note) || res.revision === liveRevision)) {
       const d = res.d;
       const n = untrack(note);
-      setNote(n ? { ...d, paragraphs: applyFetchedNote(n.paragraphs, d.paragraphs, res.snap) } : d);
+      const next = untrack(() => n ? applyFetchedNote(n.paragraphs, d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
+      setNote({ ...d, paragraphs: next });
       setError(null);
       if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
     }
@@ -217,11 +246,14 @@ export default function ZeppelinView(props: Props) {
   const pathParts = () => (note()?.path ?? note()?.name ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
   onMount(() => {
+    window.addEventListener("pagehide", drafts.flush);
     syncTimer = setInterval(() => void syncTick(), SYNC_MS);
     void connectLive();
   });
   onCleanup(() => {
     disposed = true;
+    window.removeEventListener("pagehide", drafts.flush);
+    drafts.flush();
     live?.close();
     live = null;
     offRefresh();
@@ -241,7 +273,7 @@ export default function ZeppelinView(props: Props) {
   function dirtyIds(): Set<string> {
     const ids = new Set([...titleTimers.keys(), ...pendingSaves]);
     for (const p of paragraphs()) {
-      if (rev(p.id) !== savedRev(p.id)) ids.add(p.id);
+      if (drafts.has(p.id) || rev(p.id) !== savedRev(p.id)) ids.add(p.id);
     }
     return ids;
   }
@@ -289,7 +321,8 @@ export default function ZeppelinView(props: Props) {
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
       if (revision !== liveRevision) return;
-      if (takeServerText({ localRev: rev(pid), savedRev: savedRev(pid) }, { revAtStart })) {
+      if (rev(pid) === revAtStart) drafts.observe(p);
+      if (!drafts.has(pid) && takeServerText({ localRev: rev(pid), savedRev: savedRev(pid) }, { revAtStart })) {
         patchParagraph(p);
       } else {
         const local = paragraphs().find((x) => x.id === pid);
@@ -391,6 +424,7 @@ export default function ZeppelinView(props: Props) {
     const n = note();
     if (!n) return;
     liveRevision++;
+    if (event.op === "PARAGRAPH") drafts.observe(event.data.paragraph);
     const dirty = dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
     notifyWhenRunEnds();
@@ -398,7 +432,8 @@ export default function ZeppelinView(props: Props) {
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
     const n = note();
-    setNote(n ? { ...server, paragraphs: reconcileNote(n.paragraphs, server.paragraphs, keep) } : server);
+    if (n) server.paragraphs.forEach(drafts.observe);
+    setNote({ ...server, paragraphs: n ? reconcileNote(n.paragraphs, server.paragraphs, keep) : server.paragraphs.map(drafts.recover) });
   }
 
   async function syncTick() {
@@ -831,6 +866,19 @@ export default function ZeppelinView(props: Props) {
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
+      <For each={[...drafts.reviews().keys()]}>
+        {pid => <Show when={drafts.reviews().get(pid)}>
+          {review => <div class="error-banner draft-review">
+            <details class="msg">
+              <summary>Paragraph {ids().indexOf(pid) + 1}: {review().recovered ? "Recovered local draft" : "Server text changed"}. Compare before saving.</summary>
+              <strong>Server</strong><pre>{review().remote.title}{"\n"}{review().remote.text}</pre>
+            </details>
+            <button onClick={() => selectParagraph(pid)}>View local</button>
+            <button onClick={() => resolveDraft(pid, false)}>Use server</button>
+            <button onClick={() => resolveDraft(pid, true)}>Save local</button>
+          </div>}
+        </Show>}
+      </For>
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         {(n) => (
           <div class="pg-scroll" ref={scrollEl}>
@@ -937,6 +985,7 @@ export default function ZeppelinView(props: Props) {
                                   value={p().text ?? ""}
                                   interpreter={editor.interpreter()}
                                   extensions={editor.extensions()}
+                                  onEdit={(text, original) => drafts.edit(p(), { text }, original)}
                                   wrap={wrap()}
                                   onSave={(text) => editText(pid, text)}
                                   handleRef={(handle) => registerEditor(pid, handle)}

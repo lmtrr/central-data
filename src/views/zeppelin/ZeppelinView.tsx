@@ -13,6 +13,7 @@ import Ellipsis from "lucide-solid/icons/ellipsis";
 import SettingsIcon from "lucide-solid/icons/settings";
 import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
+import GripVertical from "lucide-solid/icons/grip-vertical";
 import NotebookNavigator, { type Mode } from "./NotebookNavigator";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { sendNotification } from "@tauri-apps/plugin-notification";
@@ -24,7 +25,7 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
+import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, splitParagraph, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { executionTime, watchRun } from "../../zeppelin/execution";
@@ -86,6 +87,10 @@ export default function ZeppelinView(props: Props) {
   const submitting = new Set<string>();
   let submittingAll = false;
   const [marked, setMarked] = createSignal(new Set<string>());
+  const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
+  const [dropIndex, setDropIndex] = createSignal<number>();
+  let dragged: string | undefined;
+  let inserting = false;
   const [batch, setBatch] = createSignal<{ index: number; total: number; id: string }>();
   let watcher: ReturnType<typeof watchRun> | undefined;
   let submission: Promise<unknown> | undefined;
@@ -642,13 +647,76 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function addParagraph(index?: number) {
+    await insertCells([{ text: "", title: "" }], index);
+  }
+
+  function copyCell(p: ZeppelinParagraph) {
+    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "" };
+  }
+
+  async function insertCells(cells: ReturnType<typeof copyCell>[], index?: number) {
+    if (inserting || !cells.length) return false;
+    inserting = true;
+    let count = 0;
     try {
-      const added = await api<unknown>("zeppelin.paragraph.add", { noteId: props.noteId, text: "", ...(index !== undefined ? { index } : {}) });
-      if (typeof added === "string") pendingFocus = added;
-      void load();
+      for (const cell of cells) {
+        if (disposed) return false;
+        const added = await api<unknown>("zeppelin.paragraph.add", {
+          noteId: props.noteId, ...cell, ...(index === undefined ? {} : { index: index + count }),
+        });
+        if (typeof added !== "string" || !added) throw new Error("Zeppelin did not return a new cell ID.");
+        if (!count) {
+          pendingFocus = added;
+          if (byId().has(added)) {
+            mountCells.get(added)?.();
+            if (pendingFocus && handles.has(added)) registerEditor(added, handles.get(added)!);
+          }
+        }
+        count++;
+      }
+      return true;
     } catch (e) {
-      reportError(e);
+      reportError(`Confirmed ${count} of ${cells.length} inserts. Check the notebook before retrying. ${e}`);
+      return false;
+    } finally {
+      inserting = false;
+      if (!disposed) void load();
     }
+  }
+
+  async function splitCell(pid: string) {
+    const cell = byId().get(pid);
+    const cursor = handles.get(pid)?.cursor();
+    if (!cell || cursor === undefined || isExecuting(cell.status) || batch()) return;
+    const original = copyCell(cell).text;
+    const parts = splitParagraph(original, cursor);
+    if (!parts) return reportInfo("Place the cursor between two non-empty parts of the code.");
+    if (!await flushParagraph(pid) || disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original) return;
+    // Insert first. A failed insert must never cut code from the original cell.
+    if (!await insertCells([{ title: "", text: parts.second }], ids().indexOf(pid) + 1)) return;
+    if (disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original || isExecuting(byId().get(pid)?.status)) {
+      return reportInfo("The original changed during the split. Both copies were kept.");
+    }
+    handles.get(pid)?.replace(parts.first);
+    await editText(pid, parts.first);
+  }
+
+  function dragOver(e: DragEvent, index: number) {
+    if (!dragged) return;
+    e.preventDefault();
+    const bounds = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setDropIndex(index + Number(e.clientY > bounds.top + bounds.height / 2));
+  }
+
+  function dropCell(e: DragEvent) {
+    const target = dropIndex();
+    if (!dragged || target === undefined) return;
+    e.preventDefault();
+    const from = ids().indexOf(dragged);
+    const to = target - Number(target > from);
+    if (from >= 0 && to !== from) void moveParagraph(dragged, to - from);
+    dragged = undefined;
+    setDropIndex(undefined);
   }
 
   async function moveParagraph(pid: string, delta: number) {
@@ -807,6 +875,11 @@ export default function ZeppelinView(props: Props) {
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     return [
+      { label: "Duplicate cell", onClick: () => void insertCells([copyCell(p)], ids().indexOf(p.id) + 1) },
+      { label: "Split at cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
+        onClick: () => void splitCell(p.id) },
+      { label: `Paste below (${copies().length})`, disabled: !copies().length,
+        onClick: () => void insertCells(copies(), ids().indexOf(p.id) + 1) },
       { label: "Run above", onClick: () => void runCells(paragraphs().slice(0, ids().indexOf(p.id))) },
       { label: "Run below", onClick: () => void runCells(paragraphs().slice(ids().indexOf(p.id) + 1)) },
       { label: "Local history", onClick: () => setHistoryCell(p.id) },
@@ -990,7 +1063,13 @@ export default function ZeppelinView(props: Props) {
               if (watcher) void cancelParagraph(job().id);
             }}>Stop queue</button>
           </>}</Show>
-          <Show when={marked().size}><button onClick={() => setMarked(new Set<string>())}>Clear selection</button></Show>
+          <Show when={marked().size}>
+            <button onClick={() => {
+              setCopies(checkedCells().map(copyCell));
+              reportInfo(`Copied ${copies().length} cells. Choose Paste below in this notebook.`);
+            }}>Copy selected</button>
+            <button onClick={() => setMarked(new Set<string>())}>Clear selection</button>
+          </Show>
         </div>
       </Show>
       <Show when={historyCell()} keyed>{pid =>
@@ -1091,6 +1170,9 @@ export default function ZeppelinView(props: Props) {
                     >
                       <div
                         class={`pblock ${selected() === p().id ? "selected" : ""} ${glyph(p()) === "running" || glyph(p()) === "pending" ? "running" : ""}`}
+                        classList={{ "drop-before": dropIndex() === i(), "drop-after": dropIndex() === i() + 1 }}
+                        onDragOver={e => dragOver(e, i())}
+                        onDrop={dropCell}
                         ref={(el) => blockEls.set(p().id, el)}
                         tabindex="-1"
                         onClick={() => setSelected(p().id)}
@@ -1119,6 +1201,17 @@ export default function ZeppelinView(props: Props) {
                               onClick={(e) => e.stopPropagation()}
                             />
                             <div class="para-head-row">
+                              <span class="cell-grip" title="Drag to move cell" draggable={true}
+                                onDragStart={e => {
+                                  dragged = pid;
+                                  if (e.dataTransfer) {
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData("application/x-central-data-cell", pid);
+                                  }
+                                }}
+                                onDragEnd={() => { dragged = undefined; setDropIndex(undefined); }}>
+                                <GripVertical size={14} />
+                              </span>
                               <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
                                 checked={marked().has(pid)} onChange={e => {
                                   const next = new Set(marked());

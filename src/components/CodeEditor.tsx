@@ -12,6 +12,7 @@ type Kit = typeof import("../editor/kit");
 type Direction = -1 | 1;
 
 export interface EditorHandle {
+  cursor(): number | undefined;
   text(): string;
   problems(): { from: number; to: number; message: string }[];
   select(from: number, to: number, expected: string, replacement?: string): Promise<boolean>;
@@ -192,6 +193,7 @@ export default function CodeEditor(props: Props) {
   });
 
   props.handleRef?.({
+    cursor: () => (view?.state.selection ?? snapshot?.selection)?.main.head,
     text: () => view?.state.doc.toString() ?? props.value,
     problems() {
       const problems: ReturnType<EditorHandle["problems"]> = [];

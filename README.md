@@ -48,6 +48,11 @@ in the paragraph menu exclude the current cell. Queues skip disabled cells and s
 or unconfirmed execution. **Stop queue** cancels the current cell and drops the remaining work.
 Closing the tab drops the queue but does not cancel a job already on the server.
 
+Drag the grip in a cell header to reorder cells. **Paragraph actions** also has **Move up**, **Move down**,
+**Duplicate cell**, and **Split at cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
+Check cells and choose **Copy selected**, then **Paste below** in the same notebook.
+Copies include code and titles, not results. They stay in the tab until you copy again or close it.
+
 Open **Paragraph actions > Local history** to enable revision history for a notebook.
 After a successful cell edit, the app keeps the previous code and title in local IndexedDB, up to 20 revisions per cell.
 History is off by default. It is not encrypted by the app. Disabling history stops new entries but retains existing ones.

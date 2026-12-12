@@ -1416,7 +1416,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .note-hit.active { background: var(--selected); }
 .code-editor { border-bottom: 1px solid var(--border); }
 .code-editor .cm-editor { max-height: 320px; }
-.cell-hint { color: var(--muted); background: var(--hover); font-size: .9em; padding: 0 3px; margin: 0 2px; border-radius: var(--radius-xs); }
+.cell-hint { color: var(--muted); background: var(--hover); font-size: .9em; padding: 0 var(--s-1); margin: 0 2px; border-radius: var(--radius-xs); }
 .code-placeholder {
   margin: 0;
   max-height: 320px;
@@ -1643,7 +1643,11 @@ img.menu-icon { object-fit: contain; }
 .para-title:placeholder-shown:not(:focus) { opacity: 0; }
 .pblock:hover .para-title:placeholder-shown,
 .pblock.selected .para-title:placeholder-shown { opacity: 1; }
-.para-head-row { position: absolute; right: 0; top: 0; height: var(--para-title-h); display: flex; align-items: center; }
+.para-head-row { height: var(--para-title-h); display: flex; align-items: center; gap: var(--s-1); }
+.cell-grip { display: grid; cursor: grab; color: var(--faint); }
+.cell-grip:hover { color: var(--text); }
+.pblock.drop-before { box-shadow: 0 -2px var(--accent); }
+.pblock.drop-after { box-shadow: 0 2px var(--accent); }
 .para-menu-btn {
   width: var(--s-5); height: var(--s-5);
   opacity: 0;

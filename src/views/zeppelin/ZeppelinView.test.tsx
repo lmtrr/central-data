@@ -42,6 +42,64 @@ async function queueNote() {
   return { ...ui, runs, status };
 }
 
+it("duplicates the current buffer without results or execution state", async () => {
+  const { editor, container, getByText } = await draftNote();
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.click(container.querySelector(".para-menu-btn")!);
+  fireEvent.click(getByText("Duplicate cell"));
+  const add = api.mock.calls.find(([method]) => method === "zeppelin.paragraph.add")!;
+  expect(add[1]).toMatchObject({ index: 1, text: "new original" });
+  expect(add[1]).not.toHaveProperty("results");
+  expect(add[1]).not.toHaveProperty("status");
+});
+
+it("pastes checked cells in notebook order, not selection order", async () => {
+  const { getByLabelText, container, getByText } = await queueNote();
+  for (const i of [4, 1]) fireEvent.click(getByLabelText(`Select cell ${i} for execution`));
+  fireEvent.click(getByText("Copy selected"));
+  fireEvent.click(container.querySelectorAll(".para-menu-btn")[1]);
+  api.mockResolvedValueOnce("new1").mockResolvedValueOnce("new2");
+  fireEvent.click(getByText("Paste below (2)"));
+  const adds = () => api.mock.calls.filter(([m]) => m === "zeppelin.paragraph.add").map(([, p]) => [p.index, p.text]);
+  await waitFor(() => expect(adds()).toEqual([[2, "a"], [3, "d"]]));
+});
+
+it("moves a cell before a drop target using its final index", async () => {
+  const { container } = await queueNote();
+  const grips = container.querySelectorAll(".cell-grip");
+  const target = container.querySelectorAll(".pblock")[2];
+  fireEvent.dragStart(grips[0]);
+  fireEvent.dragOver(target);
+  fireEvent.drop(target);
+  expect(api).toHaveBeenCalledWith("zeppelin.paragraph.move", expect.objectContaining({ paragraphId: "a", index: 1 }), connection.id);
+});
+
+it.each([true, false])("cuts the first cell only after the second is confirmed (insert: %s)", async success => {
+  const text = "%pyspark\nfirst()\nsecond()";
+  const save = vi.fn();
+  const added = Promise.withResolvers<string>();
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Demo", paragraphs: [{ id: "a", text }] };
+    if (method === "zeppelin.paragraph.add") return added.promise;
+    if (method === "zeppelin.paragraph.update") save(params.text);
+    return null;
+  });
+  const { container, getByText } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await waitFor(() => expect(container.querySelector(".cm-content")).toBeTruthy());
+  const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+  view.dispatch({ selection: { anchor: text.indexOf("second") } });
+  fireEvent.click(container.querySelector(".para-menu-btn")!);
+  fireEvent.click(getByText("Split at cursor"));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add",
+    expect.objectContaining({ index: 1, text: "%pyspark\nsecond()" }), connection.id));
+  expect(save).not.toHaveBeenCalled();
+  if (success) added.resolve("new");
+  else added.reject(new Error("offline"));
+  await waitFor(() => expect(api.mock.calls.filter(([m]) => m === "zeppelin.note.get").length).toBeGreaterThan(1));
+  if (success) expect(save).toHaveBeenCalledWith("%pyspark\nfirst()");
+  else expect(save).not.toHaveBeenCalled();
+});
+
 it("runs checked cells in notebook order and stops on error", async () => {
   const { runs, status, getByText, getByLabelText, container } = await queueNote();
   for (const i of [4, 3, 1]) fireEvent.click(getByLabelText(`Select cell ${i} for execution`));
@@ -116,7 +174,7 @@ it("jumps to a symbol in a different cell and lists failed cells and recent visi
   await waitFor(() => expect(container.querySelector(".cm-content")).toBeTruthy());
   const open = () => fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "O", code: "KeyO", shiftKey: true, ctrlKey: true });
   open();
-  fireEvent.click(getByText("prepare"));
+  fireEvent.click(getByText("prepare", { selector: ".note-hit" }));
   await waitFor(() => expect(container.querySelector(".note-nav")).toBeNull());
   const view = EditorView.findFromDOM(container.querySelectorAll<HTMLElement>(".cm-content")[1])!;
   expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("prepare");

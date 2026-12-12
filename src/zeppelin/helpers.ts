@@ -95,6 +95,18 @@ export function joinParagraphText(a: string, b: string): string {
   return `${a.replace(/\n+$/, "")}\n${b.replace(/^\n+/, "")}`;
 }
 
+export function splitParagraph(text: string, cursor: number) {
+  const first = text.slice(0, cursor);
+  const rest = text.slice(cursor);
+  const directive = /^\s*%[\w.]+(?:\([^\n]*?\))?[ \t]*(?:\n|$)/.exec(text)?.[0] ?? "";
+  if (parseInterpreter(text) && !directive) return null;
+  if (!first.slice(directive.length).trim() || !rest.trim()) return null;
+  return {
+    first: first.replace(/\n$/, ""),
+    second: (parseInterpreter(rest) ? "" : directive) + rest.replace(/^\n/, ""),
+  };
+}
+
 export function isCollapsed(config: { editorHide?: boolean; tableHide?: boolean } | undefined): boolean {
   return config?.editorHide === true && config?.tableHide === true;
 }

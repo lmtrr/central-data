@@ -1416,6 +1416,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .note-hit.active { background: var(--selected); }
 .code-editor { border-bottom: 1px solid var(--border); }
 .code-editor .cm-editor { max-height: 320px; }
+.cell-hint { color: var(--muted); background: var(--hover); font-size: .9em; padding: 0 3px; margin: 0 2px; border-radius: var(--radius-xs); }
 .code-placeholder {
   margin: 0;
   max-height: 320px;

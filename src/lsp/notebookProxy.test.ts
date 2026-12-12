@@ -44,6 +44,31 @@ function applyEdit(text: string, change: Json): string {
 }
 
 describe("notebook LSP proxy", () => {
+  it("rejects the whole format when one edit touches another cell", () => {
+    const { proxy, client, start, fromServer, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    client({ id: 3, method: "textDocument/rangeFormatting", params: { textDocument: { uri: proxy.cellUri("note:1", "a") } } });
+    const edit = (line: number) => ({ range: { start: { line, character: 0 }, end: { line, character: 1 } }, newText: "x" });
+    fromServer({ id: 3, result: [edit(3), edit(4)] });
+    expect(toClient.at(-1)?.result).toEqual([]);
+  });
+
+  it("maps hints to the requested cell and ignores stale responses", () => {
+    const { proxy, client, start, fromServer, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    const params = { textDocument: { uri: proxy.cellUri("note:1", "b") } };
+    const result = [3, 4].map(line => ({ position: { line, character: 2 }, label: ": DataFrame" }));
+    client({ id: 3, method: "textDocument/inlayHint", params });
+    fromServer({ id: 3, result });
+    expect(toClient.at(-1)?.result).toEqual([{ position: { line: 0, character: 11 }, label: ": DataFrame" }]);
+    client({ id: 4, method: "textDocument/inlayHint", params });
+    proxy.setCells("note:1", [CELLS[1]]);
+    fromServer({ id: 4, result });
+    expect(toClient.at(-1)?.result).toEqual([]);
+  });
+
   it("opens one document for a note: the prelude, then the code of each cell without the directive", () => {
     const { proxy, start, toServer, lastToServer } = setup();
     proxy.setCells("note:1", CELLS);

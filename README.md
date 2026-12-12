@@ -27,7 +27,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
   Use Command+Option+L in a `%sql` or `%spark.sql` cell to format SQL.
-  In a PySpark cell, press Option+Enter on an undefined `F`, `T`, `Window`, `Row`, `col` or `lit` to insert its import.
+  In a Python or Scala cell, use Command+Option+H to show or hide inline hints, or Command+Option+L to format the cell.
+  These commands require a server that supports inline hints or range formatting. Edits clear the hints.
+  In a PySpark cell, press Option+Enter on an undefined alias, function or type such as `F`, `when` or `StructType` to insert its import.
   The import action requires a language server diagnostic.
   Use the arrow keys to choose a match. Press Enter to jump to it. Replace selected changes one match and supports Undo.
   Recent lists visited cells. Problems lists failed cells and diagnostics from open editors.

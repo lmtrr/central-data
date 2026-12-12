@@ -28,7 +28,15 @@ function mockServer() {
     if (command !== "lsp_send") return;
     const { method, id, params } = JSON.parse(args.message);
     if (method === "initialize") {
-      receive(JSON.stringify({ jsonrpc: "2.0", id, result: { capabilities: { textDocumentSync: 2 } } }));
+      receive(JSON.stringify({ jsonrpc: "2.0", id, result: { capabilities: {
+        textDocumentSync: 2, documentRangeFormattingProvider: true, inlayHintProvider: true,
+      } } }));
+    }
+    if (method === "textDocument/inlayHint") {
+      receive(JSON.stringify({ jsonrpc: "2.0", id, result: [{ position: params.range.start, label: ": int" }] }));
+    }
+    if (method === "textDocument/rangeFormatting") {
+      receive(JSON.stringify({ jsonrpc: "2.0", id, result: [{ range: params.range, newText: "print( total )" }] }));
     }
     if (method === "textDocument/didOpen") opened(params.textDocument);
     if (method === "textDocument/didClose") closed(params.textDocument.uri);
@@ -62,6 +70,29 @@ it("starts Python on focus and sends one document with only the Python cells", a
     dispose();
   }
   await vi.waitFor(() => expect(closed).toHaveBeenCalledWith("file:///workspace/n.py"));
+});
+
+it("renders hints without changing text and limits formatting to code after the directive", async () => {
+  const { opened } = mockServer();
+  const { editor, dispose } = mount();
+  editor.focus();
+  await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+  const doc = "%pyspark\nprint(total)";
+  const view = new EditorView({ doc, parent: document.body, extensions: editor.extensions() });
+  const press = (key: string) => view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", {
+    key, altKey: true, ctrlKey: true, bubbles: true, cancelable: true,
+  }));
+  try {
+    press("h");
+    await vi.waitFor(() => expect(view.dom.querySelector(".cell-hint")?.textContent).toBe(": int"));
+    expect(view.state.doc.toString()).toBe(doc);
+    press("l");
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe("%pyspark\nprint( total )"));
+    expect(view.dom.querySelector(".cell-hint")).toBeNull();
+  } finally {
+    view.destroy();
+    dispose();
+  }
 });
 
 it("restarts the shared server and reconnects the current notebook", async () => {

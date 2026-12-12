@@ -5,6 +5,7 @@ import {
 import { EditorView, keymap } from "@codemirror/view";
 import DOMPurify from "dompurify";
 import { NotebookWorkspace } from "./workspace";
+import { cellTools } from "./cellTools";
 
 export { NotebookProxy } from "./notebookProxy";
 
@@ -37,7 +38,8 @@ export function connect(workspace: string, transport: Transport, reveal: (uri: s
     sanitizeHTML: (html) => DOMPurify.sanitize(html),
     workspace: (c) => new NotebookWorkspace(c, reveal),
     extensions: [
-      { clientCapabilities: { workspace: { configuration: true } } },
+      { clientCapabilities: { workspace: { configuration: true }, textDocument: { inlayHint: { dynamicRegistration: false } } } },
+      cellTools,
       serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), intellijKeymap, jumpOnCommandClick,
     ],
   }).connect(transport);

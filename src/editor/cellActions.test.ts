@@ -28,6 +28,13 @@ it("does not overwrite an edit made during formatter loading", async () => {
   expect(view.state.doc.toString()).toBe("select 12");
 });
 
+it.each([["StructType", "types"], ["when", "functions"]])("imports %s from its Spark module", (name, module) => {
+  editor(`${name}()`);
+  view.dispatch(setDiagnostics(view.state, [{ from: 0, to: name.length, message: "Undefined variable", severity: "error" }]));
+  importSparkSymbol(view);
+  expect(view.state.doc.toString()).toBe(`from pyspark.sql.${module} import ${name}\n${name}()`);
+});
+
 it("inserts a PySpark import after the interpreter only for an undefined name at the cursor", () => {
   const text = "%spark.pyspark\nF.col('x')";
   editor(text);

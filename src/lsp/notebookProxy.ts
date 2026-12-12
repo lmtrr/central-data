@@ -357,6 +357,23 @@ export class NotebookProxy {
       this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32801, message: "The notebook changed. Try the rename again." } });
       return;
     }
+    if (request.method === "textDocument/rangeFormatting" || request.method === "textDocument/inlayHint") {
+      if (!place || place.note.version !== request.version || !Array.isArray(message.result)) {
+        this.toClient({ ...message, result: [] });
+        return;
+      }
+      const { cell } = place;
+      const inside = (pos: Position) => {
+        const line = cell.lines[pos.line - cell.start];
+        return line !== undefined && pos.character >= 0 && pos.character <= line.length;
+      };
+      // Reject the whole format if it touches a different cell. Never clamp an edit to a cell boundary.
+      if (request.method === "textDocument/rangeFormatting") {
+        if (message.result.some((e: TextEdit) => !inside(e.range.start) || !inside(e.range.end))) message.result = [];
+      } else {
+        message.result = message.result.filter((h: Json) => inside(h.position));
+      }
+    }
     this.toClient({ ...message, result: this.resultToClient(message.result, place?.cell ?? null) });
   }
 
@@ -364,7 +381,7 @@ export class NotebookProxy {
   private clientCapabilities(capabilities: Json): Json {
     const sync = capabilities.textDocumentSync;
     this.incremental = (typeof sync === "number" ? sync : sync?.change) === INCREMENTAL_SYNC;
-    const { documentFormattingProvider: _f, documentRangeFormattingProvider: _r, ...rest } = capabilities;
+    const { documentFormattingProvider: _f, ...rest } = capabilities;
     return { ...rest, textDocumentSync: { openClose: true, change: FULL_SYNC } };
   }
 

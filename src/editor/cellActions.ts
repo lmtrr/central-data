@@ -12,6 +12,12 @@ const imports = new Map([
   ["col", "from pyspark.sql.functions import col"],
   ["lit", "from pyspark.sql.functions import lit"],
 ]);
+for (const name of ["when", "concat", "concat_ws", "explode", "broadcast", "coalesce", "regexp_replace", "to_date", "to_timestamp", "row_number", "rank", "dense_rank", "countDistinct", "collect_list", "collect_set"]) {
+  imports.set(name, `from pyspark.sql.functions import ${name}`);
+}
+for (const name of ["StructType", "StructField", "ArrayType", "MapType", "StringType", "IntegerType", "LongType", "BooleanType", "DoubleType", "TimestampType", "DateType", "DecimalType"]) {
+  imports.set(name, `from pyspark.sql.types import ${name}`);
+}
 
 export function importSparkSymbol(view: EditorView) {
   const { state } = view;
@@ -25,7 +31,7 @@ export function importSparkSymbol(view: EditorView) {
     statement = imports.get(state.sliceDoc(from, to));
   });
   if (!statement || text.split("\n").includes(statement)) {
-    reportInfo("Place the cursor on an undefined PySpark name: F, T, Window, Row, col or lit.");
+    reportInfo("Place the cursor on an undefined PySpark function, type or alias.");
     return true;
   }
   view.dispatch({

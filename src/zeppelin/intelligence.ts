@@ -4,7 +4,7 @@ import { sqlTables } from "../editor/sqlCompletion";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
 import { installServer, lspStatus, notebookServer, registerCellRevealer, type NotebookServer } from "../lsp/service";
 import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
-import { interpreterCompletion, resultColumns, tablesMadeIn } from "./completion";
+import { interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
 import { languageFor, parseInterpreter } from "./helpers";
 import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
@@ -50,10 +50,12 @@ export function notebookIntelligence(
     c.id === b[i].id && c.text === b[i].text && c.interpreter === b[i].interpreter) });
   const byId = createMemo(() => new Map(cells().map(c => [c.id, c])));
   const names = createMemo(() => tablesMadeIn(cells().map(c => c.text)));
-  const columns = createMemo(() => resultColumns(note()?.paragraphs ?? []), new Map<string, string[]>(), {
-    equals: (a, b) => a.size === b.size && [...a].every(([key, value]) => value.join("\t") === b.get(key)?.join("\t")),
+  const finished = createMemo(() => note()?.paragraphs.filter(p => p.status === "FINISHED") ?? [], [], {
+    equals: (a, b) => a.length === b.length && a.every((p, i) => p.text === b[i].text && p.results === b[i].results),
   });
-  const tables = createMemo(() => sqlTables(names(), columns()));
+  const defaultInterpreter = createMemo(() => note()?.defaultInterpreterGroup);
+  const catalog = createMemo(() => sqlCatalog(finished(), defaultInterpreter()));
+  const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions));
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));
 
   createEffect(() => {

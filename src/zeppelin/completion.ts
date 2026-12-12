@@ -1,5 +1,6 @@
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
 import type { ZeppelinCompletion } from "./live";
+import { languageFor, parseInterpreter } from "./helpers";
 import type { ZeppelinParagraph } from "./types";
 
 const IDENTIFIER = /[\w$]*/;
@@ -69,4 +70,48 @@ export function resultColumns(paragraphs: ZeppelinParagraph[]): Map<string, stri
     if (header) columns.set(table, header.split("\t"));
   }
   return columns;
+}
+
+const OBJECT_NAME = /^[\w$]+(?:\.[\w$]+)*$/;
+const SHOW = /^show\s+(databases|schemas|tables|views|functions)(?:\s+(?:in|from)\s+([\w$.]+))?$/i;
+const DESCRIBE = /^(?:desc(?:ribe)?(?:\s+table)?|show\s+columns\s+(?:in|from))\s+([\w$.]+)$/i;
+
+/** Reuse metadata the user has already requested. Never run SQL to populate a menu. */
+export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?: string | null) {
+  const sql = paragraphs.filter(p => p.status === "FINISHED" &&
+    languageFor(parseInterpreter(p.text) ?? defaultInterpreter) === "sql");
+  const columns = resultColumns(sql);
+  const functions = new Set<string>();
+  for (const p of sql) {
+    const query = (p.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/;$/, "").trimEnd();
+    const show = SHOW.exec(query);
+    const describe = DESCRIBE.exec(query);
+    if (!show && !describe) continue;
+    const data = p.results?.msg?.find(msg => msg.type === "TABLE")?.data;
+    if (!data) continue;
+    const [header, ...lines] = data.trimEnd().split(/\r?\n/);
+    const fields = header.toLowerCase().split("\t");
+    const index = fields.findIndex(field => field === "tablename" || field === "viewname");
+    const type = show?.[1].toLowerCase();
+    const names = new Set<string>();
+    for (const line of lines) {
+      if (line.startsWith("#")) break;
+      const row = line.split("\t");
+      const name = row[0]?.trim();
+      if (describe) {
+        if (OBJECT_NAME.test(name)) names.add(name);
+        continue;
+      }
+      if (type === "functions") {
+        if (OBJECT_NAME.test(name)) functions.add(name);
+        continue;
+      }
+      const table = index < 0 ? name : row[index];
+      const db = index > 0 ? name : show?.[2];
+      const key = db ? `${db}.${table}` : table;
+      if (table && OBJECT_NAME.test(key) && !columns.has(key)) columns.set(key, []);
+    }
+    if (describe && names.size) columns.set(describe[1], [...names]);
+  }
+  return { columns, functions: [...functions] };
 }

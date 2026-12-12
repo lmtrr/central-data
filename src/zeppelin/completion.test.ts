@@ -3,7 +3,7 @@ import { CompletionContext, type CompletionSource } from "@codemirror/autocomple
 import { EditorState } from "@codemirror/state";
 import { languageExtension } from "../editor/languages";
 import { sqlTables } from "../editor/sqlCompletion";
-import { interpreterCompletion, resultColumns, tablesMadeIn } from "./completion";
+import { interpreterCompletion, resultColumns, sqlCatalog, tablesMadeIn } from "./completion";
 
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
@@ -32,6 +32,36 @@ describe("interpreter completion", () => {
 });
 
 describe("tables made in a note", () => {
+  const metadata = (text: string, data: string) => ({
+    id: text, text, status: "FINISHED", results: { msg: [{ type: "TABLE", data }] },
+  });
+
+  it("learns schema and function names only from successful SQL metadata results", () => {
+    const catalog = sqlCatalog([
+      metadata("%sql SHOW DATABASES", "namespace\nanalytics"),
+      metadata("%spark.sql\nSHOW TABLES IN db", "namespace\ttableName\tisTemporary\ndb\torders\tfalse\n\tlocal_view\ttrue\n"),
+      metadata("%sql SHOW FUNCTIONS", "function\nmy_udf\n+"),
+      metadata("%md SHOW DATABASES", "namespace\nwrong"),
+      { ...metadata("%sql SHOW DATABASES", "namespace\nstale"), status: "ERROR" },
+    ]);
+    expect([...catalog.columns.keys()]).toEqual(["analytics", "db.orders", "local_view"]);
+    expect(catalog.functions).toEqual(["my_udf"]);
+  });
+
+  it("completes an alias using DESCRIBE and stops at the partition metadata", async () => {
+    const catalog = sqlCatalog([
+      metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble\n# Partition Information\nextra\tint"),
+    ], "sql");
+    const doc = "%sql\nSELECT o.am FROM db.orders AS o";
+    const pos = doc.indexOf(" FROM");
+    const state = EditorState.create({ doc, extensions: [await languageExtension("sql"), sqlTables([], catalog.columns)] });
+    const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
+    const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
+    const labels = answers.flatMap(answer => answer?.options.map(option => option.label) ?? []);
+    expect(labels).toContain("amount");
+    expect(labels).not.toContain("extra");
+  });
+
   it("offers the columns from a full table result under a qualified SQL name", async () => {
     const result = { status: "FINISHED", results: { msg: [{ type: "TABLE", data: "id\tprice\n1\t20" }] } };
     const columns = resultColumns([

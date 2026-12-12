@@ -15,7 +15,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.
   This can start the interpreter. Typing alone does not send a completion request to Zeppelin.
 - SQL uses local Spark SQL keywords, tables and views from the note, and columns from successful `SELECT * FROM table` results.
-  It needs no server installation. It does not scan the cluster catalog.
+  Run `SHOW DATABASES`, `SHOW TABLES`, `SHOW VIEWS`, `SHOW FUNCTIONS`, `SHOW COLUMNS` or `DESCRIBE` in a SQL cell
+  to add those names to completion. For example, after `DESCRIBE db.orders`, type `o.` in `SELECT o. FROM db.orders AS o`.
+  The editor reads results in this note. It does not run hidden catalog queries.
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.

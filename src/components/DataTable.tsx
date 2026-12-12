@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, Show, JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, JSX } from "solid-js";
 import {
   createSolidTable,
   getCoreRowModel,
@@ -33,7 +33,9 @@ interface DataTableProps<T> {
   tableKey: string;
   data: T[];
   columns: Col<T>[];
-  rowKey: (row: T) => string;
+  rowKey: (row: T, index: number) => string;
+  pageSize?: number;
+  onExport?: (rows: T[], columns: Col<T>[]) => void;
   emptyText?: string;
   loading?: boolean;
   error?: string | null;
@@ -147,7 +149,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   const table = createSolidTable<T>({
     get data() { return visibleData(); },
     get columns() { return columnDefs(); },
-    getRowId: (row) => props.rowKey(row),
+    getRowId: (row, index) => props.rowKey(row, index),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     initialState: { sorting: props.initialSorting ?? [] },
@@ -167,6 +169,17 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   onCleanup(() => unregisterTable(props.tableKey));
 
   const flatRows = () => table.getRowModel().rows;
+  const [page, setPage] = createSignal(0);
+  const pages = () => props.pageSize ? Math.ceil(flatRows().length / props.pageSize) : 1;
+  const displayed = createMemo(() => {
+    const size = props.pageSize;
+    return size ? flatRows().slice(page() * size, (page() + 1) * size) : flatRows();
+  });
+  createEffect(() => {
+    if (!props.pageSize) return;
+    flatRows();
+    setPage(0);
+  });
 
   function scrollVertically(container: HTMLElement, el: HTMLElement): void {
     const top = el.offsetTop;
@@ -228,6 +241,20 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div class="table-wrap" ref={wrap}>
+      <Show when={props.pageSize}>
+        <div class="result-paging">
+          <span>{flatRows().length} rows</span>
+          <Show when={pages() > 1}>
+            <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
+            <span>{page() + 1} / {pages()}</span>
+            <button disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>Next</button>
+          </Show>
+          <Show when={props.onExport}>
+            <button disabled={!flatRows().length || !visibleCols().length}
+              onClick={() => props.onExport?.(flatRows().map(r => r.original), visibleCols())}>Export CSV</button>
+          </Show>
+        </div>
+      </Show>
       <Show when={props.error}>
         <div class="error-banner">
           <span class="msg">{props.error}</span>
@@ -295,7 +322,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           </For>
         </thead>
         <tbody>
-          <For each={flatRows()}>
+          <For each={displayed()}>
             {(row) => (
               <tr
                 data-row={row.id}
@@ -322,4 +349,3 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     </div>
   );
 }
-

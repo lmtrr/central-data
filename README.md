@@ -38,6 +38,13 @@ a different server edit. Compare the server copy with the editor. **Save local**
 **Use server** discards the local draft. A successful save removes the saved draft.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
+For failed Spark cells, the notebook shows the last reported cause above the original output.
+When the text includes one application ID, use the links for the matching Spark History server to open jobs and stages.
+
+Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
+Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.
+The export adds an apostrophe before potential spreadsheet formulas.
+
 ## Architecture
 
 The app has three parts.

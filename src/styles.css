@@ -1433,7 +1433,11 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 }
 .result-html { width: 100%; border: none; display: block; }
 .result-img { max-width: 100%; border-radius: var(--radius-sm); }
-.result-toolbar { display: flex; gap: var(--s-2); align-items: center; padding-bottom: var(--s-2); }
+.result-toolbar, .result-paging { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; padding-bottom: var(--s-2); }
+.result-toolbar input { height: var(--control-h-sm); min-width: 100px; }
+.result-paging { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.result-paging button:last-child { margin-left: auto; color: var(--accent); }
+.result-table .table-wrap { max-height: 480px; }
 .result-toolbar select { height: var(--control-h-sm); font-size: 12px; }
 .result-table { display: flex; flex-direction: column; min-height: 0; }
 .result-table table.data th:first-child, .result-table table.data td:first-child { padding-left: var(--s-2); }

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error node typings are not installed; vitest runs in node
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");

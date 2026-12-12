@@ -14,6 +14,7 @@ use sidecar::SidecarClient;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex;
 use tunnel::TunnelState;
 
@@ -22,6 +23,22 @@ const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
 type KeychainVault = Arc<std::sync::Mutex<secrets::Vault<secrets::Keychain>>>;
 
 const SIDECAR_NOTIFICATION_EVENT: &str = "sidecar-notification";
+
+#[tauri::command]
+async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, String> {
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("CSV", &["csv"])
+        .set_file_name("result.csv")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    tokio::fs::write(path, csv).await.map_err(|e| e.to_string())?;
+    Ok(true)
+}
 
 struct SidecarState {
     client: Mutex<Option<Arc<SidecarClient>>>,
@@ -523,6 +540,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sidecar_call,
+            export_result_csv,
             secret_set,
             secret_delete,
             secret_copy,

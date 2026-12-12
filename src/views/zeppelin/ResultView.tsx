@@ -1,8 +1,9 @@
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { AnsiUp } from "ansi_up";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { state } from "../../store";
-import { reportError } from "../../status";
+import { reportError, reportSuccess } from "../../status";
 import { failureDetails, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col } from "../../components/DataTable";
 import { parseTsv } from "../../zeppelin/helpers";
@@ -56,21 +57,39 @@ interface Props {
   paragraphId: string;
 }
 
-type Row = Record<string, string>;
+const PAGE_SIZE = 100;
+type Row = string[];
+
+async function exportCsv(rows: Row[], columns: Col<Row>[]) {
+  try {
+    const { default: papa } = await import("papaparse");
+    const csv = papa.unparse({
+      fields: columns.map(c => c.header),
+      data: rows.map(row => columns.map(c => String(c.accessor(row) ?? ""))),
+    }, { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/ });
+    if (await invoke<boolean>("export_result_csv", { csv })) reportSuccess(`Exported ${rows.length} rows`);
+  } catch (error) { reportError(error); }
+}
 
 function TableResult(props: { data: string; tableKey: string }) {
   const [mode, setMode] = createSignal<(typeof CHART_MODES)[number]>("Table");
   const [xCol, setXCol] = createSignal(0);
   const [yCol, setYCol] = createSignal(1);
   const table = createMemo(() => parseTsv(props.data));
+  const [query, setQuery] = createSignal("");
+  const [filterColumn, setFilterColumn] = createSignal(-1);
   let chartHost: HTMLDivElement | undefined;
 
   const columns = createMemo<Col<Row>[]>(() =>
-    table().headers.map((h, i) => ({ id: `c${i}`, header: h, accessor: (r: Row) => r[`c${i}`], width: 160 })),
+    table().headers.map((h, i) => ({ id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160 })),
   );
-  const rows = createMemo<Row[]>(() =>
-    table().rows.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, v]))),
-  );
+  const rows = createMemo(() => {
+    const value = query().trim().toLowerCase();
+    if (!value) return table().rows;
+    const index = filterColumn();
+    const includes = (cell: string) => cell.toLowerCase().includes(value);
+    return table().rows.filter(row => index < 0 ? row.some(includes) : includes(row[index] ?? ""));
+  });
 
   createEffect(on(themeName, () => { if (mode() !== "Table") void drawChart(); }, { defer: true }));
 
@@ -83,8 +102,8 @@ function TableResult(props: { data: string; tableKey: string }) {
     chartHost.dataset.theme = theme;
     const chart = echarts.getInstanceByDom(chartHost)
       ?? echarts.init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
-    const xs = table().rows.map((r) => r[xCol()] ?? "");
-    const ys = table().rows.map((r) => Number(r[yCol()] ?? 0));
+    const xs = rows().map((r) => r[xCol()] ?? "");
+    const ys = rows().map((r) => Number(r[yCol()] ?? 0));
     const m = mode();
     chart.setOption({
       backgroundColor: "transparent",
@@ -110,7 +129,15 @@ function TableResult(props: { data: string; tableKey: string }) {
             )}
           </For>
         </div>
+        <Show when={mode() === "Table"}>
+          <select aria-label="Filter column" value={filterColumn()} onChange={e => setFilterColumn(Number(e.currentTarget.value))}>
+            <option value="-1">All columns</option>
+            <For each={table().headers}>{(h, i) => <option value={i()}>Column: {h}</option>}</For>
+          </select>
+          <input type="search" aria-label="Filter results" placeholder="Filter rows" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+        </Show>
         <Show when={mode() !== "Table"}>
+          <Show when={query().trim()}><span>Filtered: {rows().length} rows</span></Show>
           <select value={xCol()} onChange={(e) => { setXCol(Number(e.currentTarget.value)); drawChart(); }}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
           </select>
@@ -124,7 +151,9 @@ function TableResult(props: { data: string; tableKey: string }) {
           tableKey={props.tableKey}
           data={rows()}
           columns={columns()}
-          rowKey={(r) => JSON.stringify(r)}
+          rowKey={(_, index) => String(index)}
+          pageSize={PAGE_SIZE}
+          onExport={exportCsv}
           emptyText="Empty result"
         />
       </Show>

@@ -43,6 +43,8 @@ import { setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
+const INITIAL_CELLS = 12;
+const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 
@@ -65,6 +67,12 @@ export default function ZeppelinView(props: Props) {
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   let scrollEl: HTMLDivElement | undefined;
   const blockEls = new Map<string, HTMLDivElement>();
+  const mountCells = new Map<string, () => void>();
+  const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) mountCells.get((entry.target as HTMLElement).dataset.cell!)?.();
+    }
+  }, { rootMargin: PREFETCH_MARGIN });
   let syncTimer: ReturnType<typeof setInterval> | undefined;
   let syncInFlight = false;
   let resyncing = false;
@@ -276,6 +284,7 @@ export default function ZeppelinView(props: Props) {
   });
   onCleanup(() => {
     disposed = true;
+    observer?.disconnect();
     stopping = true;
     watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
@@ -497,6 +506,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function selectParagraph(pid: string) {
+    mountCells.get(pid)?.();
     setSelected(pid);
     scrollToParagraph(pid);
   }
@@ -869,6 +879,7 @@ export default function ZeppelinView(props: Props) {
     while (i >= 0 && i < ps.length && !isOpen(ps[i])) i += direction;
     const next = ps[i];
     if (!next) return false;
+    mountCells.get(next.id)?.();
     setSelected(next.id);
     void handles.get(next.id)?.focus(direction > 0 ? "start" : "end");
     return true;
@@ -1025,6 +1036,16 @@ export default function ZeppelinView(props: Props) {
             <div class="pblocks">
               <For each={ids()}>
                 {(pid, i) => {
+                  const [mounted, setMounted] = createSignal(!observer || i() < INITIAL_CELLS || pid === pendingFocus);
+                  const mount = () => setMounted(true);
+                  mountCells.set(pid, mount);
+                  onCleanup(() => { mountCells.delete(pid); blockEls.delete(pid); });
+                  return <Show when={mounted()} fallback={
+                    <div data-cell={pid} class="cell-placeholder" ref={el => {
+                      observer?.observe(el);
+                      onCleanup(() => observer?.unobserve(el));
+                    }} />
+                  }>{_visible => {
                   const editor = intelligence.editor(pid);
                   const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last!, byId().get(pid)!);
                   return (
@@ -1160,6 +1181,7 @@ export default function ZeppelinView(props: Props) {
                     </Show>
                   </>
                 );
+                }}</Show>;
                 }}
               </For>
               <div class={`pg-gap ${gapVisible(n().paragraphs.length) ? "visible" : ""}`}

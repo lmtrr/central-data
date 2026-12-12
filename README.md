@@ -9,7 +9,10 @@ Open a notebook and select **More > Language servers** to set up Python / PySpar
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
 Python uses basedpyright. Scala uses Metals with Scala CLI and JDK 21.
 The first Scala build downloads Spark dependencies. This can take several minutes.
-The local type information uses Spark 4.3.0 by default. It can differ from your cluster.
+The local type information uses Spark 4.3.0 by default. Use **More > Language servers > Spark version**
+to match a Spark 3 or 4 cluster. This changes local analysis for all open notes, not the cluster.
+Each release has a separate Python environment. Select **Set up Python** once for each release.
+The same menu shows server status and lets you restart a server without closing the notebook.
 Use Scala analysis only with trusted notes. Metals compiles a local copy in the app cache.
 
 - Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.

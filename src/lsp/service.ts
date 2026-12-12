@@ -6,6 +6,7 @@ import {
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import DOMPurify from "dompurify";
+import { createSignal } from "solid-js";
 import { setting } from "../store";
 import { reportError } from "../status";
 import { DEFAULT_SPARK_VERSION, notebookLanguage, pythonPackages, type ServerKind } from "./languages";
@@ -25,6 +26,7 @@ export interface LspStatus {
 }
 
 export interface NotebookServer {
+  stop(): Promise<void>;
   setCells(noteKey: string, cells: NotebookCell[], write: (id: string, text: string) => void): void;
   closeNote(noteKey: string): void;
   /** The editor extension that connects one cell editor to the server. */
@@ -35,18 +37,37 @@ export interface NotebookServer {
 const revealers = new Map<string, () => Promise<void>>();
 const servers = new Map<ServerKind, Promise<NotebookServer | null>>();
 const stoppedAt = new Map<ServerKind, number>();
+type Phase = "Starting" | "Active" | "Stopped" | "Not installed" | "Failed" | "Stopping";
+const [states, setStates] = createSignal<Partial<Record<ServerKind, { phase: Phase; server?: NotebookServer }>>>({});
+export const serverState = (kind: ServerKind) => states()[kind];
+
+function publish(kind: ServerKind, phase: Phase, server?: NotebookServer) {
+  setStates(previous => ({ ...previous, [kind]: { phase, server } }));
+}
+
+export async function stopServer(kind: ServerKind) {
+  const running = servers.get(kind);
+  stoppedAt.delete(kind);
+  publish(kind, "Stopping");
+  try {
+    await (await running)?.stop();
+  } finally {
+    servers.delete(kind);
+    publish(kind, "Stopped");
+  }
+}
 
 export const sparkVersion = (): string => setting(SPARK_VERSION_SETTING, DEFAULT_SPARK_VERSION);
 
 export function lspStatus(kind: ServerKind): Promise<LspStatus> {
-  return invoke<LspStatus>("lsp_status", { kind });
+  return invoke<LspStatus>("lsp_status", { kind, version: sparkVersion() });
 }
 
 export async function installServer(kind: ServerKind, onProgress: (line: string) => void): Promise<void> {
   const progress = new Channel<string>();
   progress.onmessage = onProgress;
   const packages = kind === "python" ? pythonPackages(sparkVersion()) : [];
-  await invoke("lsp_install", { kind, packages, onProgress: progress });
+  await invoke("lsp_install", { kind, version: sparkVersion(), packages, onProgress: progress });
   servers.delete(kind);
   stoppedAt.delete(kind);
 }
@@ -76,18 +97,18 @@ const jumpOnCommandClick = EditorView.domEventHandlers({
   },
 });
 
-async function processTransport(kind: ServerKind, onExit: () => void): Promise<Transport & { stop(): void }> {
+async function processTransport(kind: ServerKind, version: string, onExit: () => void): Promise<Transport & { stop(): Promise<void> }> {
   const handlers = new Set<(message: string) => void>();
   const fromServer = new Channel<string>();
   fromServer.onmessage = (message) => {
     if (message.includes(SERVER_EXIT_METHOD) && JSON.parse(message).method === SERVER_EXIT_METHOD) onExit();
     else handlers.forEach((handler) => handler(message));
   };
-  const id = await invoke<number>("lsp_start", { kind, onMessage: fromServer });
+  const id = await invoke<number>("lsp_start", { kind, version, onMessage: fromServer });
   // Each call is a separate IPC request. The chain keeps the messages in the order of the client.
   let sent: Promise<unknown> = Promise.resolve();
   return {
-    stop: () => { void invoke("lsp_stop", { id }).catch(e => console.warn("[lsp]", e)); },
+    stop: () => invoke<void>("lsp_stop", { id }),
     send(message) {
       sent = sent.then(() => invoke("lsp_send", { id, message })).catch((e) => console.warn("[lsp]", e));
     },
@@ -97,27 +118,29 @@ async function processTransport(kind: ServerKind, onExit: () => void): Promise<T
 }
 
 async function start(kind: ServerKind): Promise<NotebookServer | null> {
+  const version = sparkVersion();
   const status = await lspStatus(kind);
   if (!status?.installed) return null;
   let exited = false;
   let client: LSPClient | undefined;
-  const transport = await processTransport(kind, () => {
+  const transport = await processTransport(kind, version, () => {
     if (exited) return;
     exited = true;
     servers.delete(kind);
     stoppedAt.set(kind, Date.now());
     client?.disconnect();
-    if (client) transport.stop();
-    reportError(`The ${kind} language server stopped. Reopen the note to retry.`);
+    if (client) void transport.stop().catch(reportError);
+    publish(kind, "Failed");
+    reportError(`The ${kind} language server stopped. Restart it from More > Language servers.`);
   });
   if (exited) {
-    transport.stop();
+    await transport.stop();
     return null;
   }
   const proxy = new NotebookProxy(transport, notebookLanguage(kind, {
-    sparkVersion: sparkVersion(),
+    sparkVersion: version,
     pythonPath: status.pythonPath,
-    saveDocument: (name, text) => invoke("lsp_write_file", { kind, name, text }),
+    saveDocument: (name, text) => invoke("lsp_write_file", { kind, version, name, text }),
   }), status.workspace);
   client = new LSPClient({
     rootUri: status.workspace,
@@ -135,13 +158,18 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
     if (exited) return null;
     exited = true;
     client.disconnect();
-    transport.stop();
+    await transport.stop();
     throw error;
   }
   if (exited) return null;
   const workspace = client.workspace as NotebookWorkspace;
   const notes = new Map<string, Set<string>>();
   return {
+    async stop() {
+      exited = true;
+      client?.disconnect();
+      await transport.stop();
+    },
     setCells(noteKey, cells, write) {
       const previous = notes.get(noteKey);
       const uris = new Set<string>();
@@ -170,12 +198,17 @@ export function notebookServer(kind: ServerKind): Promise<NotebookServer | null>
   if (running) return running;
   // A server that stops again and again must not start in a loop.
   if (Date.now() - (stoppedAt.get(kind) ?? -RESTART_WAIT_MS) < RESTART_WAIT_MS) return Promise.resolve(null);
+  publish(kind, "Starting");
   const starting = start(kind).catch((e) => {
     reportError(`Cannot start the ${kind} language server: ${e}`);
     stoppedAt.set(kind, Date.now());
     return null;
   });
   servers.set(kind, starting);
-  void starting.then((server) => { if (!server && servers.get(kind) === starting) servers.delete(kind); });
+  void starting.then(server => {
+    if (servers.get(kind) !== starting) return;
+    if (!server) servers.delete(kind);
+    publish(kind, server ? "Active" : stoppedAt.has(kind) ? "Failed" : "Not installed", server ?? undefined);
+  });
   return starting;
 }

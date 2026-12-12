@@ -78,6 +78,7 @@ impl ServerKind {
 pub struct Layout {
     root: PathBuf,
     workspace_root: PathBuf,
+    spark: String,
 }
 
 impl Layout {
@@ -86,6 +87,7 @@ impl Layout {
             root: app_data_dir.join("lsp"),
             // Scala CLI loses the build target in paths with spaces, such as Application Support.
             workspace_root: cache_dir.join("lsp"),
+            spark: String::new(),
         }
     }
 
@@ -102,7 +104,7 @@ impl Layout {
         self.bin().join("scala-cli")
     }
     fn venv(&self) -> PathBuf {
-        self.root.join("python/venv")
+        self.root.join("python").join(&self.spark).join("venv")
     }
     fn python(&self) -> PathBuf {
         self.venv().join("bin/python")
@@ -117,7 +119,7 @@ impl Layout {
         self.root.join("scala/java-home")
     }
     fn workspace(&self, kind: ServerKind) -> PathBuf {
-        self.workspace_root.join(kind.folder())
+        self.workspace_root.join(&self.spark).join(kind.folder())
     }
 
     fn java_home(&self) -> Option<PathBuf> {
@@ -293,10 +295,30 @@ impl LspState {
     }
 }
 
-fn layout(app: &tauri::AppHandle) -> Result<Layout, String> {
+fn spark_folder(version: &str) -> Result<String, String> {
+    let parts: Vec<_> = version.split('.').collect();
+    if parts.len() != 3
+        || !matches!(parts[0], "3" | "4")
+        || parts
+            .iter()
+            .any(|n| n.is_empty() || !n.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return Err("Expected a Spark 3 or 4 release number".into());
+    }
+    // Keep the environment installed before version selection was available.
+    Ok(if version == "4.3.0" {
+        String::new()
+    } else {
+        format!("spark-{version}")
+    })
+}
+
+fn layout(app: &tauri::AppHandle, version: &str) -> Result<Layout, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    Ok(Layout::new(&dir, &cache))
+    let mut layout = Layout::new(&dir, &cache);
+    layout.spark = spark_folder(version)?;
+    Ok(layout)
 }
 
 #[derive(Serialize)]
@@ -308,8 +330,12 @@ pub struct LspStatus {
 }
 
 #[tauri::command]
-pub fn lsp_status(app: tauri::AppHandle, kind: ServerKind) -> Result<LspStatus, String> {
-    let layout = layout(&app)?;
+pub fn lsp_status(
+    app: tauri::AppHandle,
+    kind: ServerKind,
+    version: String,
+) -> Result<LspStatus, String> {
+    let layout = layout(&app, &version)?;
     Ok(LspStatus {
         installed: layout.is_installed(kind),
         workspace: url::Url::from_file_path(layout.workspace(kind))
@@ -325,9 +351,10 @@ pub async fn lsp_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, LspState>,
     kind: ServerKind,
+    version: String,
     on_message: Channel<String>,
 ) -> Result<u32, String> {
-    let layout = layout(&app)?;
+    let layout = layout(&app, &version)?;
     let command = layout.server_command(kind)?;
     let workspace = layout.workspace(kind);
     if kind == ServerKind::Scala && !workspace.join(".bsp/scala-cli.json").exists() {
@@ -377,13 +404,14 @@ pub async fn lsp_stop(state: tauri::State<'_, LspState>, id: u32) -> Result<(), 
 pub async fn lsp_write_file(
     app: tauri::AppHandle,
     kind: ServerKind,
+    version: String,
     name: String,
     text: String,
 ) -> Result<String, String> {
     if !is_plain_file_name(&name) {
         return Err(format!("Not a valid file name: {name}"));
     }
-    let workspace = layout(&app)?.workspace(kind);
+    let workspace = layout(&app, &version)?.workspace(kind);
     tokio::fs::create_dir_all(&workspace)
         .await
         .map_err(|e| e.to_string())?;
@@ -623,11 +651,15 @@ async fn install_scala(layout: &Layout, progress: &(impl Fn(String) + Sync)) -> 
 pub async fn lsp_install(
     app: tauri::AppHandle,
     kind: ServerKind,
+    version: String,
     packages: Vec<String>,
     on_progress: Channel<String>,
 ) -> Result<(), String> {
-    let layout = layout(&app)?;
-    for dir in [layout.bin(), layout.root.join(kind.folder())] {
+    let layout = layout(&app, &version)?;
+    for dir in [
+        layout.bin(),
+        layout.root.join(kind.folder()).join(&layout.spark),
+    ] {
         tokio::fs::create_dir_all(dir)
             .await
             .map_err(|e| e.to_string())?;
@@ -724,6 +756,17 @@ mod tests {
         for bad in ["", "../x.sc", "a/b.sc", ".hidden", "a b.sc"] {
             assert!(!is_plain_file_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn spark_releases_have_separate_workspaces_and_python_packages() {
+        let mut layout = Layout::new(Path::new("app"), Path::new("cache"));
+        layout.spark = spark_folder("4.3.0").unwrap();
+        let previous = (layout.venv(), layout.workspace(ServerKind::Scala));
+        layout.spark = spark_folder("3.5.5").unwrap();
+        assert_ne!(layout.venv(), previous.0);
+        assert_ne!(layout.workspace(ServerKind::Scala), previous.1);
+        assert!(spark_folder("3.5./other").is_err());
     }
 
     #[test]

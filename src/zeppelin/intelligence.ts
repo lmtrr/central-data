@@ -1,8 +1,10 @@
 import { EditorState, type Extension } from "@codemirror/state";
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { promptDialog } from "../dialogs";
 import { sqlTables } from "../editor/sqlCompletion";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
-import { installServer, lspStatus, notebookServer, registerCellRevealer, type NotebookServer } from "../lsp/service";
+import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer } from "../lsp/service";
+import { setSetting } from "../store";
 import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
 import { interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
 import { languageFor, parseInterpreter } from "./helpers";
@@ -11,19 +13,42 @@ import type { ZeppelinNote } from "./types";
 
 const labels = { python: "Python / PySpark", scala: "Scala / Spark" };
 const [installing, setInstalling] = createSignal<ServerKind | null>(null);
-const [installed, setInstalled] = createSignal<ServerKind | null>(null, { equals: false });
+const [switching, setSwitching] = createSignal(false);
+const busy = () => switching() || !!installing() || SERVER_KINDS.some(kind =>
+  ["Starting", "Stopping"].includes(serverState(kind)?.phase ?? ""));
+
+async function chooseVersion() {
+  const value = (await promptDialog({
+    title: "Spark version for all notebooks", initialValue: sparkVersion(),
+    message: "Use a Spark 3 or 4 release, such as 3.5.5. Local servers restart. Set up Python once per release.",
+    confirmLabel: "Apply",
+  }))?.trim();
+  if (!value || value === sparkVersion() || busy()) return;
+  if (!/^[34]\.\d+\.\d+$/.test(value)) return reportError("Enter a Spark release such as 3.5.5.");
+  const active = SERVER_KINDS.filter(kind => serverState(kind)?.server);
+  setSwitching(true);
+  try {
+    await Promise.all(SERVER_KINDS.map(stopServer));
+    setSetting(SPARK_VERSION_SETTING, value);
+    await Promise.all(active.map(notebookServer));
+  } catch (error) {
+    reportError(error);
+  } finally {
+    setSwitching(false);
+  }
+}
 
 async function install(kind: ServerKind) {
-  if (installing()) return;
-  const label = `Installing ${labels[kind]}`;
+  if (busy()) return;
+  const label = `Starting ${labels[kind]}`;
   const task = startTask(label);
   setInstalling(kind);
   try {
+    await stopServer(kind);
     if (!(await lspStatus(kind)).installed) {
       await installServer(kind, line => updateTask(task, { label: `${label}: ${line}` }));
     }
-    setInstalled(kind);
-    reportSuccess(`${labels[kind]} language server installed`);
+    if (await notebookServer(kind)) reportSuccess(`${labels[kind]} language server active`);
   } catch (error) {
     reportError(error);
   } finally {
@@ -39,7 +64,11 @@ export function notebookIntelligence(
   write: (id: string, text: string) => void,
   reveal: (id: string) => Promise<void>,
 ) {
-  const [servers, setServers] = createSignal<Partial<Record<ServerKind, NotebookServer>>>({});
+  const [requested, setRequested] = createSignal<Partial<Record<ServerKind, boolean>>>({});
+  const attached = {
+    python: createMemo(() => requested().python ? serverState("python")?.server : undefined),
+    scala: createMemo(() => requested().scala ? serverState("scala")?.server : undefined),
+  };
   const [focused, setFocused] = createSignal<string>();
   const cells = createMemo(() => {
     const n = note();
@@ -60,17 +89,13 @@ export function notebookIntelligence(
 
   createEffect(() => {
     const kind = active();
-    installed();
-    if (!kind || servers()[kind]) return;
-    let cancelled = false;
-    onCleanup(() => { cancelled = true; });
-    void notebookServer(kind).then(server => {
-      if (server && !cancelled) setServers(prev => ({ ...prev, [kind]: server }));
-    });
+    if (!kind || switching() || installing() === kind) return;
+    setRequested(prev => ({ ...prev, [kind]: true }));
+    untrack(() => void notebookServer(kind));
   });
 
   for (const kind of SERVER_KINDS) {
-    const server = createMemo(() => servers()[kind]);
+    const server = attached[kind];
     createEffect(() => {
       const current = server();
       if (!current) return;
@@ -91,7 +116,7 @@ export function notebookIntelligence(
     const remote = EditorState.languageData.of(() => [{ autocomplete }]);
     const extensions = createMemo<Extension>(() => {
       const kind = serverKindFor(interpreter());
-      if (kind) return [remote, servers()[kind]?.cellExtension(key, id) ?? []];
+      if (kind) return [remote, attached[kind]()?.cellExtension(key, id) ?? []];
       return languageFor(interpreter()) === "sql" ? [remote, tables()] : remote;
     });
     return { interpreter, extensions, focus: () => setFocused(id) };
@@ -99,10 +124,17 @@ export function notebookIntelligence(
 
   return {
     editor,
-    menu: () => SERVER_KINDS.map(kind => ({
-      label: `${servers()[kind] ? "Active" : "Set up"}: ${labels[kind]}`,
-      disabled: !!installing() || !!servers()[kind],
-      onClick: () => void install(kind),
-    })),
+    menu: () => [
+      ...SERVER_KINDS.map(kind => {
+        const phase = installing() === kind ? "Setting up" : serverState(kind)?.phase;
+        const action = phase === "Active" || phase === "Failed" ? "Restart" : "Set up";
+        return {
+          label: `${action} ${labels[kind]}${phase ? ` (${phase})` : ""}`,
+          disabled: busy(),
+          onClick: () => void install(kind),
+        };
+      }),
+      { label: `Spark version: ${sparkVersion()}`, disabled: busy(), onClick: () => void chooseVersion() },
+    ],
   };
 }

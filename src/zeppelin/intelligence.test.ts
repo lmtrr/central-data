@@ -2,13 +2,20 @@
 import { LSPPlugin } from "@codemirror/lsp-client";
 import { EditorView } from "@codemirror/view";
 import { createRoot } from "solid-js";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { resolveDialog } from "../dialogs";
+import { stopServer } from "../lsp/service";
 import { notebookIntelligence } from "./intelligence";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
 
-it("starts Python on focus and sends one document with only the Python cells", async () => {
+afterEach(async () => {
+  await stopServer("python");
+  ipc.mockReset();
+});
+
+function mockServer() {
   let receive: (message: string) => void;
   const opened = vi.fn();
   const closed = vi.fn();
@@ -26,18 +33,27 @@ it("starts Python on focus and sends one document with only the Python cells", a
     if (method === "textDocument/didOpen") opened(params.textDocument);
     if (method === "textDocument/didClose") closed(params.textDocument.uri);
   });
+  return { opened, closed };
+}
+
+function mount() {
   const note = { id: "n", name: "Example", defaultInterpreterGroup: "python", paragraphs: [
     { id: "a", text: "total = 5" }, { id: "b", text: "%sql\nSELECT 1" }, { id: "c", text: "%pyspark\nprint(total)" },
   ] };
-  const { editor, dispose } = createRoot(dispose => {
+  return createRoot(dispose => {
     const tools = notebookIntelligence("n", () => note, () => null, vi.fn(), vi.fn());
-    return { editor: tools.editor("c"), dispose };
+    return { editor: tools.editor("c"), dispose, menu: tools.menu };
   });
+}
+
+it("starts Python on focus and sends one document with only the Python cells", async () => {
+  const { opened, closed } = mockServer();
+  const { editor, dispose } = mount();
   expect(ipc).not.toHaveBeenCalled();
   editor.focus();
   await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
   expect(opened.mock.calls[0][0].text).toMatch(/total = 5\n\nprint\(total\)$/);
-  const view = new EditorView({ doc: note.paragraphs[2].text, extensions: editor.extensions() });
+  const view = new EditorView({ doc: "%pyspark\nprint(total)", extensions: editor.extensions() });
   try {
     await Promise.resolve();
     expect(LSPPlugin.get(view)?.uri).toBe("cell:n/c.py");
@@ -46,4 +62,34 @@ it("starts Python on focus and sends one document with only the Python cells", a
     dispose();
   }
   await vi.waitFor(() => expect(closed).toHaveBeenCalledWith("file:///workspace/n.py"));
+});
+
+it("restarts the shared server and reconnects the current notebook", async () => {
+  const { opened } = mockServer();
+  const { editor, menu, dispose } = mount();
+  try {
+    editor.focus();
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+    expect(menu()[0].label).toContain("Active");
+    menu()[0].onClick();
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "lsp_stop")).toHaveLength(1);
+  } finally {
+    dispose();
+  }
+});
+
+it("starts the replacement server with the selected Spark release", async () => {
+  const { opened } = mockServer();
+  const { editor, menu, dispose } = mount();
+  try {
+    editor.focus();
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+    menu().find(item => item.label.startsWith("Spark version"))!.onClick();
+    resolveDialog("3.5.5");
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "lsp_start").at(-1)?.[1].version).toBe("3.5.5");
+  } finally {
+    dispose();
+  }
 });

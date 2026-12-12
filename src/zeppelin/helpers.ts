@@ -40,6 +40,10 @@ export function parseInterpreter(text: string | null | undefined): string | null
 
 const TERMINAL = new Set(["FINISHED", "ERROR", "ABORT"]);
 
+export function isExecuting(status: string | null | undefined): boolean {
+  return status === "PENDING" || status === "RUNNING";
+}
+
 export function isTerminal(status: string | null | undefined): boolean {
   return TERMINAL.has((status ?? "").toUpperCase());
 }

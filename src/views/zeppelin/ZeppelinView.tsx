@@ -22,7 +22,7 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { isCollapsed, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
+import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
@@ -68,6 +68,8 @@ export default function ZeppelinView(props: Props) {
   const [runProgress, setRunProgress] = createSignal<number | null>(null);
   const removed404 = new Set<string>();
   const pendingSaves = new Set<string>();
+  const submitting = new Set<string>();
+  let submittingAll = false;
   const localRevs = new Map<string, number>();
   const savedRevs = new Map<string, number>();
   const rev = (pid: string) => localRevs.get(pid) ?? 0;
@@ -230,7 +232,7 @@ export default function ZeppelinView(props: Props) {
   const paragraphs = () => note()?.paragraphs ?? [];
   const selectedIndex = () => paragraphs().findIndex((p) => p.id === selected());
   const firstErrorIndex = () => paragraphs().findIndex((p) => p.status === "ERROR");
-  const runningCount = () => paragraphs().filter((p) => p.status === "RUNNING" || p.status === "PENDING").length;
+  const runningCount = () => paragraphs().filter((p) => isExecuting(p.status)).length;
 
   function dirtyIds(): Set<string> {
     const ids = new Set([...titleTimers.keys(), ...pendingSaves]);
@@ -515,11 +517,13 @@ export default function ZeppelinView(props: Props) {
 
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
-    if (!p) return;
-    if (!await flushParagraph(pid)) return;
-    patchParagraph({ id: pid, status: "PENDING", results: null });
+    if (!p || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
+    submitting.add(pid);
     const started = Date.now();
     try {
+      if (!await flushParagraph(pid) || disposed) return;
+      if (isExecuting(paragraphs().find(x => x.id === pid)?.status)) return;
+      patchParagraph({ id: pid, status: "PENDING", results: null });
       await api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
       notifyStartedAt = started;
       void syncTick();
@@ -527,12 +531,14 @@ export default function ZeppelinView(props: Props) {
       if (handleParagraphError(pid, e)) return;
       patchParagraph({ id: pid, status: "ERROR", results: { code: "ERROR", msg: [{ type: "TEXT", data: String(e) }] } });
       void notifyRun(paragraphTitle(p), "ERROR", Date.now() - started);
+    } finally {
+      submitting.delete(pid);
     }
   }
 
   function toggleRun(p: ZeppelinParagraph) {
-    if (isTerminal(p.status) || p.status == null) void runParagraph(p.id);
-    else void cancelParagraph(p.id);
+    if (isExecuting(p.status)) void cancelParagraph(p.id);
+    else void runParagraph(p.id);
   }
 
   async function cancelParagraph(pid: string) {
@@ -640,15 +646,22 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function runAll() {
+    if (submittingAll || submitting.size || running()) return;
+    submittingAll = true;
     try {
       const saved = await Promise.all(paragraphs().map(p => flushParagraph(p.id)));
-      if (!saved.every(Boolean) || dirtyIds().size) return;
+      if (disposed || running() || !saved.every(Boolean) || dirtyIds().size) return;
       const started = Date.now();
       await api("zeppelin.note.runAll", { noteId: props.noteId });
       notifyStartedAt = started;
-      void syncTick();
+      // A successful POST can arrive before the first running event.
+      const revision = liveRevision;
+      const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
+      if (!disposed && revision === liveRevision) applyJobs(jobs);
     } catch (e) {
       reportError(e);
+    } finally {
+      submittingAll = false;
     }
   }
 
@@ -908,7 +921,7 @@ export default function ZeppelinView(props: Props) {
                               <div class="pg-line1">
                               <button
                                 class="pg-glyph"
-                                title={isTerminal(p().status) || p().status == null ? "Run paragraph" : "Cancel"}
+                                title={isExecuting(p().status) ? "Cancel" : "Run paragraph"}
                                 onClick={(e) => { e.stopPropagation(); toggleRun(p()); }}
                               >
                                 <Show when={glyph(p()) === "finished"}><Check size={14} class="i-state" /><Play size={14} class="i-hover" /></Show>

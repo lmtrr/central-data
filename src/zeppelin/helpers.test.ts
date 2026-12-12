@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glyphIcons, isTerminal, noteStatus, reconcileNote, takeServerText, languageFor, notesTree, parseInterpreter, parseTsv } from "./helpers";
+import { glyphIcons, isExecuting, isTerminal, noteStatus, reconcileNote, takeServerText, languageFor, notesTree, parseInterpreter, parseTsv } from "./helpers";
 import type { ZeppelinNoteInfo } from "./types";
 
 const n = (id: string, path: string): ZeppelinNoteInfo => ({ id, name: path, path });
@@ -24,6 +24,11 @@ describe("parseInterpreter", () => {
     expect(parseInterpreter("")).toBeNull();
     expect(parseInterpreter(null)).toBeNull();
   });
+});
+
+it("offers Run for a fresh READY cell and Cancel only during execution", () => {
+  for (const status of ["READY", "FINISHED", "ERROR", "ABORT", null]) expect(isExecuting(status)).toBe(false);
+  for (const status of ["PENDING", "RUNNING"]) expect(isExecuting(status)).toBe(true);
 });
 
 describe("isTerminal", () => {

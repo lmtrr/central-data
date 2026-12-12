@@ -69,9 +69,22 @@ printf '{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"/path/
   | sidecar/build/dist/jre/bin/java -jar sidecar/build/dist/central-data-sidecar-all.jar
 ```
 
+## Zeppelin
+
+Run `npx vitest run src/lsp src/zeppelin` for the notebook protocol tests.
+Run `./gradlew test --tests '*ZeppelinLiveTest'` in `sidecar` for the WebSocket tests.
+The sidecar handles `zeppelin.live.open`, `zeppelin.live.complete`, and `zeppelin.live.close`.
+Rust forwards `zeppelin.live.event` notifications through `sidecar-notification`.
+
+Use **More > Language servers** in a desktop notebook to test installation.
+The Tauri commands are `lsp_status`, `lsp_install`, `lsp_start`, `lsp_send`, `lsp_write_file`, and `lsp_stop`.
+Python uses uv and basedpyright. Scala uses Coursier, JDK 21, Scala CLI, and Metals.
+Keep the Scala workspace in the app cache. Scala CLI can lose the build target in paths with spaces.
+For a smoke test, define `df` in one cell and request completion on `df.sel` in the next cell of the same language.
+
 ## Rules
 
-- The sidecar writes JSON-RPC responses to stdout only.
+- The sidecar writes only JSON-RPC responses and notifications to stdout.
 - All logs go to stderr.
 - Do not add methods to the UI without a sidecar handler.
 - Copied upstream files keep their package names.

@@ -78,6 +78,18 @@ not json at all
     }
 
     @Test
+    fun `a notification is one json line with a method and no id`() {
+        val output = ByteArrayOutputStream()
+        RpcOutput(output, mapper).notify("zeppelin.live.event", mapper.readTree("""{"op":"PROGRESS"}"""))
+        val lines = output.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }
+        assertEquals(1, lines.size)
+        val node = mapper.readTree(lines[0])
+        assertEquals("zeppelin.live.event", node.get("method").asText())
+        assertEquals("PROGRESS", node.get("params").get("op").asText())
+        assertEquals(false, node.has("id"))
+    }
+
+    @Test
     fun `a handler that throws an Error still gets an error response`() {
         dispatcher.register("test.linkage", RpcHandler { throw NoClassDefFoundError("missing/Clazz") })
         val error = call("test.linkage").get("error")

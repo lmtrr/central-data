@@ -20,3 +20,9 @@ data class RpcResponse(
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val result: JsonNode? = null,
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val error: RpcError? = null
 )
+
+data class RpcNotification(val jsonrpc: String = "2.0", val method: String, val params: JsonNode)
+
+fun interface Notifier {
+    fun notify(method: String, params: JsonNode)
+}

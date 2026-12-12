@@ -26,6 +26,7 @@ dependencies {
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+    testImplementation("org.eclipse.jetty.websocket:jetty-websocket-jetty-server:12.0.41")
 }
 
 application {

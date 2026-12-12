@@ -1,0 +1,177 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.registerHandlers
+import java.nio.ByteBuffer
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.eclipse.jetty.server.Handler
+import org.eclipse.jetty.server.Request
+import org.eclipse.jetty.server.Response
+import org.eclipse.jetty.server.Server
+import org.eclipse.jetty.server.ServerConnector
+import org.eclipse.jetty.server.handler.ContextHandler
+import org.eclipse.jetty.util.Callback
+import org.eclipse.jetty.websocket.api.Session
+import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+private const val WAIT_SECONDS = 5L
+private const val TICKET = """{"status":"OK","body":{"principal":"dev","ticket":"t-123","roles":"[\"admin\"]"}}"""
+private const val ANONYMOUS_TICKET = """{"status":"OK","body":{"principal":"anonymous","ticket":"anonymous","roles":""}}"""
+
+class ZeppelinLiveTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val notifications = LinkedBlockingQueue<JsonNode>()
+    private val dispatcher = Dispatcher(mapper).also {
+        registerHandlers(it, mapper) { method, params ->
+            notifications.add(mapper.createObjectNode().put("method", method).set("params", params))
+        }
+    }
+    private val received = LinkedBlockingQueue<JsonNode>()
+    private val server = Server()
+    private val connector = ServerConnector(server).apply { host = "127.0.0.1" }
+    @Volatile private var serverSession: Session? = null
+    @Volatile private var loginRequired = false
+
+    inner class ZeppelinSocket : Session.Listener.AbstractAutoDemanding() {
+        override fun onWebSocketOpen(session: Session) {
+            super.onWebSocketOpen(session)
+            serverSession = session
+        }
+
+        override fun onWebSocketText(message: String) {
+            val node = mapper.readTree(message)
+            received.add(node)
+            if (node.get("op").asText() != "COMPLETION") return
+            push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
+                "completions":[{"name":"createDataFrame","value":"createDataFrame","meta":"method"}]}}""")
+        }
+    }
+
+    @BeforeEach
+    fun start() {
+        server.addConnector(connector)
+        val context = ContextHandler("/")
+        val upgrade = WebSocketUpgradeHandler.from(server, context) { container ->
+            container.addMapping("/ws") { _, _, _ -> ZeppelinSocket() }
+        }
+        upgrade.handler = object : Handler.Abstract() {
+            override fun handle(request: Request, response: Response, callback: Callback): Boolean {
+                val body = when (request.httpURI.path) {
+                    "/api/security/ticket" -> if (loginRequired) ANONYMOUS_TICKET else TICKET
+                    "/api/login" -> """{"status":"OK"}""".also { loginRequired = false }
+                    else -> return false
+                }
+                response.write(true, ByteBuffer.wrap(body.toByteArray()), callback)
+                return true
+            }
+        }
+        context.handler = upgrade
+        server.handler = context
+        server.start()
+    }
+
+    @AfterEach
+    fun stop() = server.stop()
+
+    private fun call(method: String, params: Map<String, Any>): JsonNode =
+        mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
+            mapper.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params)))))
+
+    private fun open(extra: Map<String, Any> = emptyMap()): String {
+        val response = call("zeppelin.live.open", mapOf(
+            "url" to "http://127.0.0.1:${connector.localPort}", "noteId" to "2N9M2K968") + extra)
+        return response.get("result")?.get("sessionId")?.asText() ?: error("open failed: $response")
+    }
+
+    private fun push(message: String) = serverSession!!.sendText(message, org.eclipse.jetty.websocket.api.Callback.NOOP)
+
+    private fun nextEvent(op: String): JsonNode {
+        while (true) {
+            val notification = notifications.poll(WAIT_SECONDS, TimeUnit.SECONDS) ?: error("no $op event")
+            assertEquals("zeppelin.live.event", notification.get("method").asText())
+            if (notification.get("params").get("op").asText() == op) return notification.get("params")
+        }
+    }
+
+    @Test
+    fun `open subscribes to the note with the ticket of the session`() {
+        open()
+        val message = received.poll(WAIT_SECONDS, TimeUnit.SECONDS)
+        assertNotNull(message)
+        assertEquals("GET_NOTE", message!!.get("op").asText())
+        assertEquals("2N9M2K968", message.get("data").get("id").asText())
+        assertEquals("dev", message.get("principal").asText())
+        assertEquals("t-123", message.get("ticket").asText())
+    }
+
+    @Test
+    fun `open logs in when the server gives the anonymous ticket to a connection with a user`() {
+        loginRequired = true
+        open(mapOf("zeppelinUser" to "dev", "zeppelinPassword" to "secret"))
+        val message = received.poll(WAIT_SECONDS, TimeUnit.SECONDS)
+        assertEquals("dev", message?.get("principal")?.asText())
+    }
+
+    @Test
+    fun `a message of the server becomes a notification with the session id`() {
+        val sessionId = open()
+        push("""{"op":"PARAGRAPH_APPEND_OUTPUT","data":{"noteId":"2N9M2K968","paragraphId":"p1","index":0,"data":"row 1\n"}}""")
+        val event = nextEvent("PARAGRAPH_APPEND_OUTPUT")
+        assertEquals(sessionId, event.get("sessionId").asText())
+        assertEquals("row 1\n", event.get("data").get("data").asText())
+    }
+
+    @Test
+    fun `a paragraph message has the shape of zeppelin paragraph get`() {
+        open()
+        push("""{"op":"PARAGRAPH","data":{"paragraph":{"id":"p1","text":"%sql select 1","status":"RUNNING",
+            "jobName":"not in the model","results":{"code":"SUCCESS","msg":[{"type":"TEXT","data":"1"}]}}}}""")
+        val paragraph = nextEvent("PARAGRAPH").get("data").get("paragraph")
+        assertEquals("RUNNING", paragraph.get("status").asText())
+        assertEquals("1", paragraph.get("results").get("msg").get(0).get("data").asText())
+        assertEquals(false, paragraph.has("jobName"))
+    }
+
+    @Test
+    fun `complete returns the candidates of the interpreter`() {
+        val sessionId = open()
+        val response = call("zeppelin.live.complete", mapOf(
+            "sessionId" to sessionId, "paragraphId" to "p1", "buf" to "spark.cre", "cursor" to 9))
+        assertEquals("createDataFrame", response.get("result").get(0).get("value").asText())
+        val request = generateSequence { received.poll(WAIT_SECONDS, TimeUnit.SECONDS) }
+            .first { it.get("op").asText() == "COMPLETION" }
+        assertEquals("spark.cre", request.get("data").get("buf").asText())
+        assertEquals(9, request.get("data").get("cursor").asInt())
+    }
+
+    @Test
+    fun `a connection that the server closes ends with a CLOSED event`() {
+        val sessionId = open()
+        received.poll(WAIT_SECONDS, TimeUnit.SECONDS)
+        serverSession!!.close()
+        assertEquals(sessionId, nextEvent("CLOSED").get("sessionId").asText())
+        val response = call("zeppelin.live.complete", mapOf(
+            "sessionId" to sessionId, "paragraphId" to "p1", "buf" to "x", "cursor" to 1))
+        assertEquals(-32602, response.get("error").get("code").asInt())
+    }
+
+    @Test
+    fun `close ends the session without a CLOSED event`() {
+        val sessionId = open()
+        val response = call("zeppelin.live.close", mapOf("sessionId" to sessionId))
+        assertEquals(false, response.has("error"), response.toString())
+        val closedEvent = generateSequence { notifications.poll(500, TimeUnit.MILLISECONDS) }
+            .any { it.get("params").get("op").asText() == "CLOSED" }
+        assertEquals(false, closedEvent)
+        val again = call("zeppelin.live.close", mapOf("sessionId" to sessionId))
+        assertEquals(-32602, again.get("error").get("code").asInt())
+    }
+}

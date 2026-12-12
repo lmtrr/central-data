@@ -22,8 +22,11 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { isCollapsed, isTerminal, joinParagraphText, noteStatus, parseInterpreter, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
-import CodeEditor from "../../components/CodeEditor";
+import { isCollapsed, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, takeServerText } from "../../zeppelin/helpers";
+import { notebookIntelligence } from "../../zeppelin/intelligence";
+import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
+import { createSaveQueue } from "../../zeppelin/saveQueue";
+import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
@@ -67,49 +70,96 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const localRevs = new Map<string, number>();
   const savedRevs = new Map<string, number>();
-  const flushFns = new Map<string, () => Promise<void>>();
   const rev = (pid: string) => localRevs.get(pid) ?? 0;
   const savedRev = (pid: string) => savedRevs.get(pid) ?? 0;
   const bumpRev = (pid: string) => localRevs.set(pid, rev(pid) + 1);
   const SYNC_MS = 3000;
+  const LIVE_RETRY_MS = 30000;
+  let live: LiveSession | null = null;
+  let liveRevision = 0;
+  let liveConnecting = false;
+  let liveRetryAt = 0;
+  let disposed = false;
   const titleTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const titleDrafts = new Map<string, string>();
   const TITLE_DEBOUNCE_MS = 800;
+  const saveQueues = new Map<string, () => Promise<void>>();
+  const handles = new Map<string, EditorHandle>();
+  const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
+    const p = paragraphs().find(cell => cell.id === id);
+    if (!p) return;
+    if (isCollapsed(p.config ?? undefined)) void setCollapsed(p, false);
+    if (hidden()[id]?.code) toggleHiddenOne(id, "code");
+    selectParagraph(id);
+    await handles.get(id)?.focus("start");
+  });
+  let pendingFocus: string | null = null;
 
-  function scheduleTitleSave(p: ZeppelinParagraph, title: string) {
-    titleDrafts.set(p.id, title);
-    bumpRev(p.id);
-    clearTimeout(titleTimers.get(p.id));
-    titleTimers.set(p.id, setTimeout(() => void saveTitle(p, title), TITLE_DEBOUNCE_MS));
+  function editTitle(pid: string, title: string) {
+    bumpRev(pid);
+    patchParagraph({ id: pid, title });
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.set(pid, setTimeout(() => void flushTitle(pid), TITLE_DEBOUNCE_MS));
   }
 
-  function flushTitle(p: ZeppelinParagraph) {
-    clearTimeout(titleTimers.get(p.id));
-    titleTimers.delete(p.id);
-    const title = titleDrafts.get(p.id);
-    titleDrafts.delete(p.id);
-    if (title === undefined || title === (p.title ?? "")) return;
-    void saveTitle(p, title);
+  function flushTitle(pid: string): Promise<void> {
+    if (!titleTimers.has(pid)) return Promise.resolve();
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.delete(pid);
+    return saveParagraph(pid);
   }
 
-  async function flushTitleNow(p: ZeppelinParagraph) {
-    clearTimeout(titleTimers.get(p.id));
-    titleTimers.delete(p.id);
-    const title = titleDrafts.get(p.id);
-    titleDrafts.delete(p.id);
-    if (title === undefined || title === (p.title ?? "")) return;
-    await saveTitle(p, title);
+  function editText(pid: string, text: string): Promise<void> {
+    bumpRev(pid);
+    patchParagraph({ id: pid, text });
+    return saveParagraph(pid);
   }
 
-  async function saveTitle(p: ZeppelinParagraph, title: string) {
+  // The title and the text go out in one request. A queue for each paragraph keeps the requests in order.
+  function saveParagraph(pid: string): Promise<void> {
+    let request = saveQueues.get(pid);
+    if (!request) {
+      request = createSaveQueue(() => sendParagraph(pid));
+      saveQueues.set(pid, request);
+    }
+    return request();
+  }
+
+  async function sendParagraph(pid: string) {
+    const p = paragraphs().find((x) => x.id === pid);
+    if (!p || rev(pid) === savedRev(pid)) return;
+    const sentRev = rev(pid);
+    pendingSaves.add(pid);
     try {
       await api("zeppelin.paragraph.update", {
-        noteId: props.noteId, paragraphId: p.id, title, text: p.text ?? "",
+        noteId: props.noteId, paragraphId: pid, title: p.title ?? "", text: p.text ?? "",
       });
-      savedRevs.set(p.id, rev(p.id));
+      savedRevs.set(pid, sentRev);
     } catch (e) {
+      if (handleParagraphError(pid, e)) return;
       reportError(e);
+    } finally {
+      pendingSaves.delete(pid);
     }
+  }
+
+  async function flushParagraph(pid: string) {
+    const before = rev(pid);
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.delete(pid);
+    await handles.get(pid)?.flush();
+    if (before === rev(pid) && rev(pid) !== savedRev(pid)) await saveParagraph(pid);
+    return rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
+  }
+
+  function registerEditor(pid: string, handle: EditorHandle | null) {
+    if (!handle) {
+      handles.delete(pid);
+      return;
+    }
+    handles.set(pid, handle);
+    if (pendingFocus !== pid) return;
+    pendingFocus = null;
+    void handle.focus("end");
   }
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
@@ -131,24 +181,25 @@ export default function ZeppelinView(props: Props) {
     return reconcileNote(local, server, keep);
   }
 
-  const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, number> }>(
+  const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, number>; revision: number }>(
     noteKey,
     async () => {
       const snap = new Map(localRevs);
+      const revision = liveRevision;
       const d = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
-      return { d, snap };
+      return { d, snap, revision };
     },
     0,
   );
 
   createEffect(() => {
     const res = noteQuery.data();
-    if (res) {
+    if (res && (!untrack(note) || res.revision === liveRevision)) {
       const d = res.d;
       const n = untrack(note);
       setNote(n ? { ...d, paragraphs: applyFetchedNote(n.paragraphs, d.paragraphs, res.snap) } : d);
       setError(null);
-      if (selected() === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
+      if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
     }
   });
   createEffect(() => {
@@ -163,8 +214,14 @@ export default function ZeppelinView(props: Props) {
 
   const pathParts = () => (note()?.path ?? note()?.name ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
-  onMount(() => { syncTimer = setInterval(() => void syncTick(), SYNC_MS); });
+  onMount(() => {
+    syncTimer = setInterval(() => void syncTick(), SYNC_MS);
+    void connectLive();
+  });
   onCleanup(() => {
+    disposed = true;
+    live?.close();
+    live = null;
     offRefresh();
     clearInterval(syncTimer);
     unregisterHeaderChrome(props.tabKey);
@@ -176,7 +233,7 @@ export default function ZeppelinView(props: Props) {
   const runningCount = () => paragraphs().filter((p) => p.status === "RUNNING" || p.status === "PENDING").length;
 
   function dirtyIds(): Set<string> {
-    const ids = new Set([...titleDrafts.keys(), ...pendingSaves]);
+    const ids = new Set([...titleTimers.keys(), ...pendingSaves]);
     for (const p of paragraphs()) {
       if (rev(p.id) !== savedRev(p.id)) ids.add(p.id);
     }
@@ -210,7 +267,9 @@ export default function ZeppelinView(props: Props) {
     resyncing = true;
     try {
       const snap = new Map(localRevs);
+      const revision = liveRevision;
       const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
+      if (revision !== liveRevision) return;
       const n = note();
       if (!n) return;
       setNote({ ...fresh, paragraphs: applyFetchedNote(n.paragraphs, fresh.paragraphs, snap) });
@@ -220,8 +279,10 @@ export default function ZeppelinView(props: Props) {
 
   async function fetchResult(pid: string) {
     const revAtStart = rev(pid);
+    const revision = liveRevision;
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
+      if (revision !== liveRevision) return;
       if (takeServerText({ localRev: rev(pid), savedRev: savedRev(pid) }, { revAtStart })) {
         patchParagraph(p);
       } else {
@@ -229,7 +290,7 @@ export default function ZeppelinView(props: Props) {
         patchParagraph({ ...p, title: local?.title, text: local?.text });
       }
     } catch (e) {
-      handleParagraphError(pid, e);
+      if (revision === liveRevision) handleParagraphError(pid, e);
     }
   }
 
@@ -260,15 +321,83 @@ export default function ZeppelinView(props: Props) {
       const was = before.get(j.id);
       if (j.id && isTerminal(j.status) && !isTerminal(was ?? undefined)) void fetchResult(j.id);
     }
-    if (notifyStartedAt > 0 && !jobs.isRunning && !status.running) {
-      const ms = Date.now() - notifyStartedAt;
-      notifyStartedAt = 0;
-      void notifyRun(note()?.name ?? "note", "FINISHED", ms);
+    notifyWhenRunEnds();
+  }
+
+  function notifyWhenRunEnds() {
+    if (notifyStartedAt === 0 || running()) return;
+    const ms = Date.now() - notifyStartedAt;
+    notifyStartedAt = 0;
+    void notifyRun(note()?.name ?? "note", "FINISHED", ms);
+  }
+
+  async function connectLive() {
+    if (live || liveConnecting) return;
+    liveConnecting = true;
+    try {
+      const session = await openLiveSession(api, props.noteId, onLiveEvent);
+      if (disposed) {
+        session?.close();
+        return;
+      }
+      live = session;
+      if (!session) liveRetryAt = Date.now() + LIVE_RETRY_MS;
+    } finally {
+      liveConnecting = false;
     }
   }
 
+  function onLiveEvent(event: LiveEvent) {
+    switch (event.op) {
+      case "CLOSED":
+        live?.close();
+        live = null;
+        liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        void syncTick();
+        return;
+      case "NOTE":
+        if (event.data.note) {
+          liveRevision++;
+          applyServerNote(event.data.note, dirtyIds());
+          setError(null);
+          if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
+        }
+        return;
+      case "NOTE_RUNNING_STATUS":
+        liveRevision++;
+        setServerRunning(event.data.status);
+        notifyWhenRunEnds();
+        return;
+      case "PROGRESS":
+        setRunProgress(event.data.progress);
+        return;
+      case "ERROR_INFO":
+        if (event.data.info) reportError(event.data.info);
+        return;
+      case "AUTH_INFO":
+      case "SESSION_LOGOUT":
+        if (event.data.info) reportError(event.data.info);
+        live?.close();
+        live = null;
+        liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        return;
+    }
+    const n = note();
+    if (!n) return;
+    liveRevision++;
+    const dirty = dirtyIds();
+    setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
+    notifyWhenRunEnds();
+  }
+
+  function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
+    const n = note();
+    setNote(n ? { ...server, paragraphs: reconcileNote(n.paragraphs, server.paragraphs, keep) } : server);
+  }
+
   async function syncTick() {
-    if (syncInFlight) return;
+    // The live connection brings the same data without a request.
+    if (live || syncInFlight) return;
     // A run that can end with a notification is polled also when the user looks at something else.
     const awaitsNotification = notifyStartedAt > 0 && props.conn.zeppelinNotify !== false;
     if (!awaitsNotification) {
@@ -277,10 +406,12 @@ export default function ZeppelinView(props: Props) {
         if (!(await getCurrentWindow().isFocused())) return;
       } catch { /* browser: treat as focused */ }
     }
+    if (Date.now() >= liveRetryAt) void connectLive();
     syncInFlight = true;
     try {
+      const revision = liveRevision;
       const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      applyJobs(jobs);
+      if (revision === liveRevision && !live) applyJobs(jobs);
     } catch { /* next tick retries */ }
     finally { syncInFlight = false; }
   }
@@ -385,8 +516,7 @@ export default function ZeppelinView(props: Props) {
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p) return;
-    await flushTitleNow(p);
-    await flushFns.get(pid)?.();
+    if (!await flushParagraph(pid)) return;
     patchParagraph({ id: pid, status: "PENDING", results: null });
     const started = Date.now();
     try {
@@ -417,27 +547,11 @@ export default function ZeppelinView(props: Props) {
 
   async function addParagraph(index?: number) {
     try {
-      await api("zeppelin.paragraph.add", { noteId: props.noteId, text: "", ...(index !== undefined ? { index } : {}) });
+      const added = await api<unknown>("zeppelin.paragraph.add", { noteId: props.noteId, text: "", ...(index !== undefined ? { index } : {}) });
+      if (typeof added === "string") pendingFocus = added;
       void load();
     } catch (e) {
       reportError(e);
-    }
-  }
-
-  async function updateParagraph(p: ZeppelinParagraph, text: string) {
-    pendingSaves.add(p.id);
-    bumpRev(p.id);
-    patchParagraph({ id: p.id, text });
-    try {
-      await api("zeppelin.paragraph.update", {
-        noteId: props.noteId, paragraphId: p.id, title: p.title ?? "", text,
-      });
-      savedRevs.set(p.id, rev(p.id));
-    } catch (e) {
-      if (handleParagraphError(p.id, e)) return;
-      reportError(e);
-    } finally {
-      pendingSaves.delete(p.id);
     }
   }
 
@@ -447,26 +561,32 @@ export default function ZeppelinView(props: Props) {
     const index = n.paragraphs.findIndex((p) => p.id === pid);
     const target = index + delta;
     if (target < 0 || target >= n.paragraphs.length) return;
+    const reordered = [...n.paragraphs];
+    reordered.splice(target, 0, ...reordered.splice(index, 1));
+    setNote({ ...n, paragraphs: reordered });
     try {
       await api("zeppelin.paragraph.move", { noteId: props.noteId, paragraphId: pid, index: target });
-      void load();
     } catch (e) {
       reportError(e);
     }
+    void load();
   }
 
   async function joinWithNext(pid: string) {
     const ps = paragraphs();
     const i = ps.findIndex((p) => p.id === pid);
     if (i < 0 || i + 1 >= ps.length) return;
-    const a = ps[i];
-    const b = ps[i + 1];
-    const hasResults = (b.results?.msg?.length ?? 0) > 0;
+    const hasResults = (ps[i + 1].results?.msg?.length ?? 0) > 0;
     if (hasResults && !(await confirmDialog({
       title: "Join paragraphs?",
       message: "The next paragraph has results. The join deletes that paragraph and its results.",
       confirmLabel: "Join",
     }))) return;
+    const saved = await Promise.all([flushParagraph(ps[i].id), flushParagraph(ps[i + 1].id)]);
+    if (!saved.every(Boolean)) return;
+    const a = paragraphs().find((p) => p.id === ps[i].id);
+    const b = paragraphs().find((p) => p.id === ps[i + 1].id);
+    if (!a || !b) return;
     try {
       await api("zeppelin.paragraph.update", {
         noteId: props.noteId, paragraphId: a.id,
@@ -521,6 +641,8 @@ export default function ZeppelinView(props: Props) {
 
   async function runAll() {
     try {
+      const saved = await Promise.all(paragraphs().map(p => flushParagraph(p.id)));
+      if (!saved.every(Boolean) || dirtyIds().size) return;
       const started = Date.now();
       await api("zeppelin.note.runAll", { noteId: props.noteId });
       notifyStartedAt = started;
@@ -551,12 +673,14 @@ export default function ZeppelinView(props: Props) {
   async function deleteParagraph(pid: string) {
     const confirmed = await confirmDialog({ title: "Delete this paragraph?", confirmLabel: "Delete", danger: true });
     if (!confirmed) return;
+    const n = note();
+    if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((p) => p.id !== pid) });
     try {
       await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: pid });
-      void load();
     } catch (e) {
       reportError(e);
     }
+    void load();
   }
 
   async function stopAll() {
@@ -577,20 +701,50 @@ export default function ZeppelinView(props: Props) {
       { label: allCode ? "Show all code" : "Hide all code", onClick: () => toggleAllHidden("code", !allCode) },
       { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
+      { label: "Language servers", submenu: intelligence.menu() },
       { label: "Open in browser", onClick: () => void openUrl(`${props.conn.url}/#/notebook/${props.noteId}`) },
     ];
   }
 
-  function moveSelection(delta: number) {
+  function isOpen(p: ZeppelinParagraph): boolean {
+    return !isCollapsed(p.config ?? undefined) && !hidden()[p.id]?.code;
+  }
+
+  function moveSelection(delta: number, focus: "editor" | "block" | "none") {
     const ps = paragraphs();
     if (ps.length === 0) return;
     const i = selectedIndex();
-    const next = Math.min(ps.length - 1, Math.max(0, (i === -1 ? 0 : i) + delta));
-    selectParagraph(ps[next].id);
+    const next = ps[Math.min(ps.length - 1, Math.max(0, (i === -1 ? 0 : i) + delta))];
+    selectParagraph(next.id);
+    if (focus === "editor" && isOpen(next)) void handles.get(next.id)?.focus(delta > 0 ? "start" : "end");
+    else if (focus !== "none") blockEls.get(next.id)?.focus();
+  }
+
+  function leaveEditor(pid: string, direction: -1 | 1): boolean {
+    const ps = paragraphs();
+    let i = ps.findIndex((p) => p.id === pid) + direction;
+    while (i >= 0 && i < ps.length && !isOpen(ps[i])) i += direction;
+    const next = ps[i];
+    if (!next) return false;
+    setSelected(next.id);
+    void handles.get(next.id)?.focus(direction > 0 ? "start" : "end");
+    return true;
+  }
+
+  function focusBlock(pid: string) {
+    setSelected(pid);
+    blockEls.get(pid)?.focus();
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    // An editor that handled the key marks the event.
+    if (e.defaultPrevented) return;
     const pid = selected();
+    const target = e.target as HTMLElement;
+    const onBlock = target.classList.contains("pblock");
+    const inEditor = target.closest(".cm-editor") !== null;
+    const arrow = e.key === "ArrowUp" || e.key === "ArrowDown";
+    const delta = e.key === "ArrowDown" ? 1 : -1;
     if (e.key === "Enter" && e.shiftKey) {
       e.preventDefault();
       if (pid) void runParagraph(pid);
@@ -607,14 +761,25 @@ export default function ZeppelinView(props: Props) {
       if (pid) void joinWithNext(pid);
       return;
     }
-    if (e.altKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    if (e.altKey && e.metaKey && arrow) {
       e.preventDefault();
-      moveSelection(e.key === "ArrowDown" ? 1 : -1);
+      if (pid) void moveParagraph(pid, delta);
       return;
     }
-    if (e.altKey && e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    if (e.altKey && !e.metaKey && arrow) {
       e.preventDefault();
-      if (pid) void moveParagraph(pid, e.key === "ArrowDown" ? 1 : -1);
+      moveSelection(delta, inEditor ? "editor" : onBlock ? "block" : "none");
+      return;
+    }
+    if (!onBlock || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (arrow) {
+      e.preventDefault();
+      moveSelection(delta, "block");
+      return;
+    }
+    if (e.key === "Enter" && pid) {
+      e.preventDefault();
+      void handles.get(pid)?.focus("end");
     }
   }
 
@@ -655,6 +820,7 @@ export default function ZeppelinView(props: Props) {
             <div class="pblocks">
               <For each={n().paragraphs.map((x) => x.id)}>
                 {(pid, i) => {
+                  const editor = intelligence.editor(pid);
                   let last: ZeppelinParagraph | undefined;
                   const p = () => {
                     const cur = n()!.paragraphs.find((x) => x.id === pid);
@@ -699,6 +865,7 @@ export default function ZeppelinView(props: Props) {
                       <div
                         class={`pblock ${selected() === p().id ? "selected" : ""} ${glyph(p()) === "running" || glyph(p()) === "pending" ? "running" : ""}`}
                         ref={(el) => blockEls.set(p().id, el)}
+                        tabindex="-1"
                         onClick={() => setSelected(p().id)}
                         onContextMenu={(e) => {
                           const el = e.target as HTMLElement;
@@ -720,8 +887,8 @@ export default function ZeppelinView(props: Props) {
                               class="para-title"
                               value={p().title ?? ""}
                               placeholder="Add title"
-                              onInput={(e) => scheduleTitleSave(p(), e.currentTarget.value)}
-                              onBlur={() => flushTitle(p())}
+                              onInput={(e) => editTitle(pid, e.currentTarget.value)}
+                              onBlur={() => void flushTitle(pid)}
                               onClick={(e) => e.stopPropagation()}
                             />
                             <div class="para-head-row">
@@ -756,11 +923,15 @@ export default function ZeppelinView(props: Props) {
                               <Show when={!hidden()[p().id]?.code}>
                                 <CodeEditor
                                   value={p().text ?? ""}
-                                  interpreter={parseInterpreter(p().text)}
+                                  interpreter={editor.interpreter()}
+                                  extensions={editor.extensions()}
                                   wrap={wrap()}
-                                  onSave={(text) => updateParagraph(p(), text)}
-                                  flushRef={(fn) => { if (fn) flushFns.set(p().id, fn); else flushFns.delete(p().id); }}
-                                  onRun={() => void runParagraph(p().id)}
+                                  onSave={(text) => editText(pid, text)}
+                                  handleRef={(handle) => registerEditor(pid, handle)}
+                                  onRun={() => void runParagraph(pid)}
+                                  onFocus={() => { setSelected(pid); editor.focus(); }}
+                                  onEscape={() => focusBlock(pid)}
+                                  onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
                               <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0}>

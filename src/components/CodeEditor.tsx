@@ -1,141 +1,195 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
-import { languageFor } from "../zeppelin/helpers";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import type { Compartment, Extension } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 
 const DEBOUNCE_SAVE_MS = 800;
+// An editor is made before it scrolls into view, so the user does not see the plain text.
+const LAZY_MOUNT_MARGIN = "800px 0px";
+const SAME_ROW_TOLERANCE_PX = 1;
+
+type Kit = typeof import("../editor/kit");
+type Direction = -1 | 1;
+
+export interface EditorHandle {
+  flush(): Promise<void>;
+  focus(at: "start" | "end"): Promise<void>;
+}
 
 interface Props {
   value: string;
   interpreter: string | null;
   wrap?: boolean;
+  extensions?: Extension;
   onSave: (text: string) => void | Promise<void>;
   onRun: () => void;
-  flushRef?: (fn: (() => Promise<void>) | null) => void;
+  onFocus?: () => void;
+  onEscape?: () => void;
+  /** Called when the cursor moves out of the first or the last line. Returns true when another editor took the focus. */
+  onLeave?: (direction: Direction) => boolean;
+  handleRef?: (handle: EditorHandle | null) => void;
 }
 
-async function langFor(interpreter: string | null) {
-  switch (languageFor(interpreter)) {
-    case "python": {
-      const { python } = await import("@codemirror/lang-python");
-      return python();
-    }
-    case "sql": {
-      const { sql } = await import("@codemirror/lang-sql");
-      return sql();
-    }
-    case "markdown": {
-      const { markdown } = await import("@codemirror/lang-markdown");
-      return markdown();
-    }
-    case "scala": {
-      const { StreamLanguage } = await import("@codemirror/language");
-      const { scala } = await import("@codemirror/legacy-modes/mode/clike");
-      return StreamLanguage.define(scala);
-    }
-    case "shell": {
-      const { StreamLanguage } = await import("@codemirror/language");
-      const { shell } = await import("@codemirror/legacy-modes/mode/shell");
-      return StreamLanguage.define(shell);
-    }
-    default:
-      return null;
-  }
+function isOnEdgeRow(view: EditorView, direction: Direction): boolean {
+  const selection = view.state.selection;
+  if (selection.ranges.length > 1 || !selection.main.empty) return false;
+  const head = selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const edgeLine = direction < 0 ? 1 : view.state.doc.lines;
+  if (line.number !== edgeLine) return false;
+  if (!view.lineWrapping) return true;
+  const here = view.coordsAtPos(head);
+  const edge = view.coordsAtPos(direction < 0 ? line.from : line.to);
+  return !here || !edge || Math.abs(here.top - edge.top) < SAME_ROW_TOLERANCE_PX;
 }
 
 export default function CodeEditor(props: Props) {
   let host: HTMLDivElement | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let savedText = props.value;
-  let view: import("@codemirror/view").EditorView | undefined;
+  let view: EditorView | undefined;
+  let kit: Kit | undefined;
+  let creating: Promise<void> | undefined;
+  let observer: IntersectionObserver | undefined;
+  let disposed = false;
+  let language: Compartment;
+  let wrapping: Compartment;
+  let extra: Compartment;
+  let shownLanguage: Extension | undefined;
+  const [ready, setReady] = createSignal(false);
 
-  function scheduleSave(text: string) {
+  function scheduleSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      if (text === savedText) return;
-      savedText = text;
-      props.onSave(text);
-    }, DEBOUNCE_SAVE_MS);
+    saveTimer = setTimeout(() => void flush(), DEBOUNCE_SAVE_MS);
   }
-
-  onMount(async () => {
-    const [{ EditorView, keymap, lineNumbers }, { EditorState }, { defaultKeymap }, lang, { HighlightStyle, syntaxHighlighting }, { tags: t }] =
-      await Promise.all([
-        import("@codemirror/view"),
-        import("@codemirror/state"),
-        import("@codemirror/commands"),
-        langFor(props.interpreter),
-        import("@codemirror/language"),
-        import("@lezer/highlight"),
-      ]);
-    const highlight = HighlightStyle.define([
-      { tag: [t.keyword, t.modifier, t.controlKeyword], color: "var(--syn-keyword)" },
-      { tag: [t.string, t.special(t.string), t.regexp], color: "var(--syn-string)" },
-      { tag: [t.number, t.bool, t.null, t.atom], color: "var(--syn-number)" },
-      { tag: [t.comment, t.blockComment], color: "var(--syn-comment)", fontStyle: "italic" },
-      { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--syn-type)" },
-      { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--syn-function)" },
-      { tag: [t.propertyName, t.attributeName], color: "var(--syn-property)" },
-      { tag: [t.operator, t.punctuation, t.separator], color: "var(--syn-operator)" },
-      { tag: [t.definitionKeyword, t.standard(t.variableName), t.constant(t.variableName)], color: "var(--syn-definition)" },
-    ]);
-    view = new EditorView({
-      parent: host!,
-      state: EditorState.create({
-        doc: props.value,
-        extensions: [
-          lineNumbers(),
-          ...(props.wrap ? [EditorView.lineWrapping] : []),
-          EditorView.theme({
-            "&": { background: "transparent", color: "var(--text)", fontSize: "var(--code-size)", lineHeight: "var(--cm-line-h)" },
-            ".cm-content": { fontFamily: "var(--mono)", caretColor: "var(--text)", padding: "var(--cm-pad-top) 0" },
-            ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--text)" },
-            ".cm-gutters": { background: "transparent", border: "none", color: "var(--faint)" },
-            ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px", width: "var(--cm-gutter-w)", minWidth: "var(--cm-gutter-w)" },
-            ".cm-activeLine": { backgroundColor: "rgba(79, 140, 255, 0.06)" },
-            ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--muted)" },
-            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "var(--selected) !important" },
-            "&.cm-focused": { outline: "none" },
-          }),
-          syntaxHighlighting(highlight),
-          ...(lang ? [lang] : []),
-          keymap.of([
-            {
-              key: "Shift-Enter",
-              run: () => { void flush().then(() => props.onRun()); return true; },
-            },
-            {
-              key: "Mod-Enter",
-              run: () => { void flush().then(() => props.onRun()); return true; },
-            },
-            ...defaultKeymap,
-          ]),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) scheduleSave(u.state.doc.toString());
-          }),
-        ],
-      }),
-    });
-  });
 
   async function flush() {
     clearTimeout(saveTimer);
-    const text = view?.state.doc.toString() ?? savedText;
-    if (text !== savedText) {
-      savedText = text;
-      await props.onSave(text);
-    }
+    if (!view) return;
+    const text = view.state.doc.toString();
+    if (text === savedText) return;
+    savedText = text;
+    await props.onSave(text);
   }
 
-  props.flushRef?.(flush);
+  function run(): boolean {
+    props.onRun();
+    return true;
+  }
+
+  function leave(direction: Direction): boolean {
+    if (!view || !props.onLeave || !isOnEdgeRow(view, direction)) return false;
+    return props.onLeave(direction);
+  }
+
+  function escape(target: EditorView): boolean {
+    if (!props.onEscape || target.state.selection.ranges.length > 1) return false;
+    props.onEscape();
+    return true;
+  }
+
+  function createView(): Promise<void> {
+    creating ??= (async () => {
+      const loaded = await import("../editor/kit");
+      const languageExt = await loaded.languageExtension(props.interpreter);
+      if (disposed) return;
+      kit = loaded;
+      language = new loaded.Compartment();
+      wrapping = new loaded.Compartment();
+      extra = new loaded.Compartment();
+      shownLanguage = languageExt;
+      savedText = props.value;
+      view = new loaded.EditorView({
+        parent: host!,
+        state: loaded.EditorState.create({
+          doc: props.value,
+          extensions: [
+            loaded.keymap.of([
+              { key: "Shift-Enter", run },
+              { key: "Mod-Enter", run },
+              { key: "ArrowUp", run: () => leave(-1) },
+              { key: "ArrowDown", run: () => leave(1) },
+            ]),
+            extra.of(props.extensions ?? []),
+            loaded.baseExtensions,
+            loaded.keymap.of([{ key: "Escape", run: escape }]),
+            language.of(languageExt),
+            wrapping.of(props.wrap ? loaded.EditorView.lineWrapping : []),
+            loaded.EditorView.updateListener.of((u) => {
+              if (u.docChanged) scheduleSave();
+            }),
+            loaded.EditorView.domEventHandlers({
+              blur: () => { void flush(); },
+              focus: () => { props.onFocus?.(); },
+            }),
+          ],
+        }),
+      });
+      setReady(true);
+    })();
+    return creating;
+  }
+
+  onMount(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      void createView();
+      return;
+    }
+    observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer?.disconnect();
+      void createView();
+    }, { rootMargin: LAZY_MOUNT_MARGIN });
+    observer.observe(host!);
+  });
+
+  props.handleRef?.({
+    flush,
+    async focus(at) {
+      await createView();
+      if (!view) return;
+      view.focus();
+      view.dispatch({ selection: { anchor: at === "start" ? 0 : view.state.doc.length }, scrollIntoView: true });
+    },
+  });
+
   onCleanup(() => {
-    props.flushRef?.(null);
+    disposed = true;
+    observer?.disconnect();
+    props.handleRef?.(null);
     void flush();
     view?.destroy();
   });
 
   createEffect(() => {
+    const wrap = props.wrap;
+    if (!ready() || !view || !kit) return;
+    view.dispatch({ effects: wrapping.reconfigure(wrap ? kit.EditorView.lineWrapping : []) });
+  });
+
+  createEffect(() => {
+    const extensions = props.extensions ?? [];
+    if (!ready() || !view) return;
+    view.dispatch({ effects: extra.reconfigure(extensions) });
+  });
+
+  createEffect(() => {
+    const interpreter = props.interpreter;
+    if (!ready() || !kit) return;
+    void kit.languageExtension(interpreter).then((languageExt) => {
+      if (disposed || !view || interpreter !== props.interpreter || languageExt === shownLanguage) return;
+      shownLanguage = languageExt;
+      view.dispatch({ effects: language.reconfigure(languageExt) });
+    });
+  });
+
+  createEffect(() => {
     const v = props.value;
-    const current = view;
-    if (!current || v == null) return;
+    const current = ready() ? view : undefined;
+    if (v == null) return;
+    if (!current || !kit) {
+      savedText = v;
+      return;
+    }
     const doc = current.state.doc.toString();
     if (v === doc || v === savedText) return;
     if (current.hasFocus || doc !== savedText) return;
@@ -144,7 +198,16 @@ export default function CodeEditor(props: Props) {
     let suf = 0;
     while (suf < doc.length - pre && suf < v.length - pre && doc[doc.length - 1 - suf] === v[v.length - 1 - suf]) suf++;
     savedText = v;
-    current.dispatch({ changes: { from: pre, to: doc.length - suf, insert: v.slice(pre, v.length - suf) } });
+    current.dispatch({
+      changes: { from: pre, to: doc.length - suf, insert: v.slice(pre, v.length - suf) },
+      annotations: kit.Transaction.addToHistory.of(false),
+    });
   });
-  return <div ref={host} class="code-editor" />;
+
+  return (
+    <div class="code-editor">
+      <Show when={!ready()}><pre class="code-placeholder">{props.value}</pre></Show>
+      <div ref={host} />
+    </div>
+  );
 }

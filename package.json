@@ -14,12 +14,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.10.0",
     "@codemirror/lang-markdown": "6.5.2",
     "@codemirror/lang-python": "6.2.1",
     "@codemirror/lang-sql": "6.10.0",
     "@codemirror/language": "6.13.1",
     "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/lsp-client": "6.3.1",
+    "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
@@ -33,6 +37,7 @@
     "@tauri-apps/plugin-store": "2.5.1",
     "@viz-js/viz": "3.31.0",
     "ansi_up": "6.0.6",
+    "dompurify": "3.5.0",
     "echarts": "6.1.0",
     "lucide-solid": "1.81.0",
     "solid-js": "^1.9.10"

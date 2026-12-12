@@ -2,6 +2,7 @@
 mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
+mod lsp;
 #[cfg(target_os = "macos")]
 mod typed_text;
 mod secrets;
@@ -20,8 +21,11 @@ const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
 
 type KeychainVault = Arc<std::sync::Mutex<secrets::Vault<secrets::Keychain>>>;
 
+const SIDECAR_NOTIFICATION_EVENT: &str = "sidecar-notification";
+
 struct SidecarState {
     client: Mutex<Option<Arc<SidecarClient>>>,
+    app: tauri::AppHandle,
     resources_dir: Option<PathBuf>,
     tunnels: TunnelState,
     vault: KeychainVault,
@@ -32,7 +36,16 @@ impl SidecarState {
         let mut guard = self.client.lock().await;
         let stale = guard.as_ref().map(|c| c.is_closed()).unwrap_or(true);
         if stale {
-            *guard = Some(Arc::new(SidecarClient::spawn(self.resources_dir.as_ref())?));
+            let app = self.app.clone();
+            let forward: sidecar::NotificationHandler = Arc::new(move |notification| {
+                if let Err(e) = app.emit(SIDECAR_NOTIFICATION_EVENT, notification) {
+                    log::warn!("cannot forward a sidecar notification: {e}");
+                }
+            });
+            *guard = Some(Arc::new(SidecarClient::spawn(
+                self.resources_dir.as_ref(),
+                forward,
+            )?));
         }
         Ok(guard.as_ref().expect("client just spawned").clone())
     }
@@ -496,8 +509,10 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             let resources_dir = app.path().resource_dir().ok();
+            app.manage(lsp::LspState::default());
             app.manage(SidecarState {
                 client: Mutex::new(None),
+                app: app.handle().clone(),
                 resources_dir,
                 tunnels: TunnelState::default(),
                 vault: Arc::new(std::sync::Mutex::new(secrets::Vault::new(secrets::Keychain {
@@ -518,6 +533,12 @@ pub fn run() {
             tunnel_info,
             ssh_hosts,
             drag_file_promise,
+            lsp::lsp_status,
+            lsp::lsp_install,
+            lsp::lsp_start,
+            lsp::lsp_send,
+            lsp::lsp_stop,
+            lsp::lsp_write_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -529,6 +550,7 @@ pub fn run() {
                 if let Some(client) = guard.take() {
                     client.kill();
                 }
+                app.state::<lsp::LspState>().stop_all();
             }
         });
 }

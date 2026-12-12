@@ -158,7 +158,10 @@ internal fun decodeBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): S
     return String(raw, charset)
 }
 
-data class BasicCredentials(val username: String, val password: String)
+data class BasicCredentials(val username: String, val password: String) {
+    fun header(): String =
+        "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
+}
 
 private val SPARK_DATE_FORMAT = java.time.format.DateTimeFormatter
     .ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'GMT'")

@@ -3,6 +3,7 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.NotImplementedException
+import dev.centraldata.sidecar.Notifier
 import dev.centraldata.sidecar.RpcHandler
 
 object Methods {
@@ -61,6 +62,9 @@ object Methods {
     const val ZEPPELIN_REPOSITORY_DELETE = "zeppelin.repository.delete"
     const val ZEPPELIN_PARAGRAPH_CONFIG = "zeppelin.paragraph.config"
     const val ZEPPELIN_NOTE_CLEAR = "zeppelin.note.clear"
+    const val ZEPPELIN_LIVE_OPEN = "zeppelin.live.open"
+    const val ZEPPELIN_LIVE_CLOSE = "zeppelin.live.close"
+    const val ZEPPELIN_LIVE_COMPLETE = "zeppelin.live.complete"
     const val HIVE_DATABASES = "hive.databases"
     const val HIVE_TABLES = "hive.tables"
     const val KAFKA_TOPICS = "kafka.topics"
@@ -68,7 +72,7 @@ object Methods {
     val CLOUD_METHODS = listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue")
 }
 
-fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper) {
+fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Notifier = Notifier { _, _ -> }) {
     dispatcher.register(Methods.PING, PingHandler())
     dispatcher.register(Methods.FILE_PREVIEW, FilePreviewHandler(mapper))
     dispatcher.register(Methods.SPARK_APPLICATIONS, SparkApplicationsHandler(mapper))
@@ -128,6 +132,9 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register(Methods.ZEPPELIN_REPOSITORY_DELETE, ZeppelinRepositoryDeleteHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_PARAGRAPH_CONFIG, ZeppelinParagraphConfigHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_CLEAR, ZeppelinNoteClearHandler(mapper))
+    dispatcher.register(Methods.ZEPPELIN_LIVE_OPEN, ZeppelinLiveOpenHandler(mapper, notifier))
+    dispatcher.register(Methods.ZEPPELIN_LIVE_CLOSE, ZeppelinLiveCloseHandler())
+    dispatcher.register(Methods.ZEPPELIN_LIVE_COMPLETE, ZeppelinLiveCompleteHandler())
     Methods.CLOUD_METHODS.forEach { name ->
         dispatcher.register(name, RpcHandler { throw NotImplementedException("Method $name is not implemented yet") })
     }

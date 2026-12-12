@@ -8,6 +8,7 @@ import dev.centraldata.sidecar.model.ZeppelinNote
 import dev.centraldata.sidecar.model.ZeppelinNoteInfo
 import dev.centraldata.sidecar.model.ZeppelinParagraph
 import dev.centraldata.sidecar.model.ZeppelinNoteJobs
+import dev.centraldata.sidecar.model.ZeppelinTicket
 import dev.centraldata.sidecar.requireText
 import dev.centraldata.sidecar.requireNode
 
@@ -37,6 +38,20 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
         }
     }
+
+    // A WebSocket message must carry the ticket of the session. Zeppelin gives the anonymous ticket to a client that is not logged in.
+    protected fun ticket(params: JsonNode): ZeppelinTicket {
+        val anonymous = fetchTicket(params)
+        val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().orEmpty()
+        val mustLogIn = anonymous.principal == ZeppelinTicket.ANONYMOUS && user.isNotEmpty() &&
+            params.get("zeppelinAnonymous")?.asBoolean() != true
+        if (!mustLogIn) return anonymous
+        login(params, api(params))
+        return fetchTicket(params)
+    }
+
+    private fun fetchTicket(params: JsonNode): ZeppelinTicket =
+        modelMapper.treeToValue(unwrap("GET", params, "/security/ticket"), ZeppelinTicket::class.java)
 
     private fun login(params: JsonNode, cookieKey: String) {
         val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }

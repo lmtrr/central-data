@@ -45,3 +45,13 @@ data class ZeppelinNoteJobs(
     val isRunning: Boolean = false,
     val paragraphs: List<ZeppelinParagraphJob> = emptyList(),
 )
+
+data class ZeppelinTicket(
+    val principal: String = ANONYMOUS,
+    val ticket: String = ANONYMOUS,
+    val roles: String = "",
+) {
+    companion object {
+        const val ANONYMOUS = "anonymous"
+    }
+}

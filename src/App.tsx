@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
@@ -27,7 +27,6 @@ import KafkaView from "./views/KafkaView";
 import S3View from "./views/S3View";
 import FileView from "./views/FileView";
 import SettingsView from "./views/SettingsView";
-import ZeppelinView from "./views/zeppelin/ZeppelinView";
 import ZeppelinNotesView from "./views/zeppelin/ZeppelinNotesView";
 import { createEffect } from "solid-js";
 import {
@@ -42,6 +41,7 @@ import { breadcrumbTrail, headerActions } from "./breadcrumb";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
 
+const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
 const README_URL = "https://github.com/lmtrr/central-data";
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;

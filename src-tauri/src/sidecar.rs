@@ -9,6 +9,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, Mutex};
 
 type PendingCalls = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+pub type NotificationHandler = Arc<dyn Fn(Value) + Send + Sync>;
+
+pub const SIDECAR_EXIT_METHOD: &str = "sidecar.exit";
 
 const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
 const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";
@@ -21,10 +24,11 @@ pub struct SidecarTransport<W> {
     next_id: AtomicU64,
     closed: AtomicBool,
     call_timeout: std::sync::Mutex<std::time::Duration>,
+    on_notification: NotificationHandler,
 }
 
 impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
-    pub fn new<R>(writer: W, reader: R) -> Arc<Self>
+    pub fn new<R>(writer: W, reader: R, on_notification: NotificationHandler) -> Arc<Self>
     where
         R: AsyncRead + Unpin + Send + 'static,
     {
@@ -35,6 +39,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             next_id: AtomicU64::new(1),
             closed: AtomicBool::new(false),
             call_timeout: std::sync::Mutex::new(DEFAULT_CALL_TIMEOUT),
+            on_notification,
         });
         let spawned = transport.clone();
         tokio::spawn(async move {
@@ -87,7 +92,7 @@ where
     let mut lines = BufReader::new(reader).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Ok(msg) = serde_json::from_str::<Value>(&line) {
-            dispatch_response(msg, &transport.pending).await;
+            dispatch_message(msg, &transport).await;
         }
     }
     {
@@ -97,16 +102,18 @@ where
         }
     }
     transport.closed.store(true, Ordering::Relaxed);
+    // The sessions that the sidecar held are gone. The frontend must know that no more events come.
+    (transport.on_notification)(serde_json::json!({ "method": SIDECAR_EXIT_METHOD, "params": {} }));
 }
 
-async fn dispatch_response(
-    msg: Value,
-    pending: &PendingCalls,
-) {
+async fn dispatch_message<W>(msg: Value, transport: &SidecarTransport<W>) {
     let Some(id) = msg.get("id").and_then(Value::as_u64) else {
+        if msg.get("method").is_some_and(Value::is_string) {
+            (transport.on_notification)(msg);
+        }
         return;
     };
-    let Some(tx) = pending.lock().await.remove(&id) else {
+    let Some(tx) = transport.pending.lock().await.remove(&id) else {
         return;
     };
     if let Some(error) = msg.get("error").filter(|e| !e.is_null()) {
@@ -165,7 +172,10 @@ pub struct SidecarClient {
 }
 
 impl SidecarClient {
-    pub fn spawn(resources_dir: Option<&PathBuf>) -> Result<Self, String> {
+    pub fn spawn(
+        resources_dir: Option<&PathBuf>,
+        on_notification: NotificationHandler,
+    ) -> Result<Self, String> {
         let java = resolve_java(resources_dir);
         let jar = resolve_jar(resources_dir).ok_or("sidecar jar not found")?;
         let mut child = Command::new(java)
@@ -183,7 +193,7 @@ impl SidecarClient {
             tokio::spawn(forward_stderr(stderr));
         }
         Ok(Self {
-            transport: SidecarTransport::new(stdin, stdout),
+            transport: SidecarTransport::new(stdin, stdout, on_notification),
             child: Mutex::new(child),
         })
     }
@@ -214,18 +224,43 @@ mod tests {
     use serde_json::json;
     use tokio::io::DuplexStream;
 
-    fn transport_pair() -> (
-        Arc<SidecarTransport<DuplexStream>>,
-        DuplexStream,
-        DuplexStream,
-    ) {
+    type Transport = Arc<SidecarTransport<DuplexStream>>;
+
+    fn transport_pair() -> (Transport, DuplexStream, DuplexStream) {
+        transport_pair_with(Arc::new(|_| {}))
+    }
+
+    fn transport_pair_with(
+        on_notification: NotificationHandler,
+    ) -> (Transport, DuplexStream, DuplexStream) {
         let (client_writer, server_reader) = tokio::io::duplex(4096);
         let (server_writer, client_reader) = tokio::io::duplex(4096);
         (
-            SidecarTransport::new(client_writer, client_reader),
+            SidecarTransport::new(client_writer, client_reader, on_notification),
             server_reader,
             server_writer,
         )
+    }
+
+    #[tokio::test]
+    async fn a_message_with_a_method_and_no_id_goes_to_the_notification_handler() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_transport, server_reader, mut server_writer) =
+            transport_pair_with(Arc::new(move |msg| {
+                let _ = tx.send(msg);
+            }));
+        server_writer
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"zeppelin.live.event\",\"params\":{\"op\":\"PROGRESS\"}}\n")
+            .await
+            .unwrap();
+        let event = rx.recv().await.unwrap();
+        assert_eq!(event["method"], "zeppelin.live.event");
+        assert_eq!(event["params"]["op"], "PROGRESS");
+
+        drop(server_writer);
+        drop(server_reader);
+        let exit = rx.recv().await.unwrap();
+        assert_eq!(exit["method"], SIDECAR_EXIT_METHOD);
     }
 
     #[test]

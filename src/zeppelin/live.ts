@@ -1,0 +1,140 @@
+import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
+import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
+
+const EVENT_METHOD = "zeppelin.live.event";
+const DEFAULT_OUTPUT_TYPE = "TEXT";
+
+export type LiveEvent =
+  | { op: "NOTE"; data: { note: ZeppelinNote | null } }
+  | { op: "PARAGRAPH"; data: { paragraph: ZeppelinParagraph } }
+  | { op: "PARAGRAPH_ADDED"; data: { paragraph: ZeppelinParagraph; index: number } }
+  | { op: "PARAGRAPH_REMOVED"; data: { id: string } }
+  | { op: "PARAGRAPH_MOVED"; data: { id: string; index: number } }
+  | { op: "PARAGRAPH_APPEND_OUTPUT"; data: { paragraphId: string; index: number; data: string } }
+  | { op: "PARAGRAPH_UPDATE_OUTPUT"; data: { paragraphId: string; index: number; type: string; data: string } }
+  | { op: "PROGRESS"; data: { id: string; progress: number } }
+  | { op: "NOTE_RUNNING_STATUS"; data: { status: boolean } }
+  | { op: "ERROR_INFO" | "AUTH_INFO" | "SESSION_LOGOUT"; data: { info?: string } }
+  | { op: "CLOSED"; data: { reason?: string } };
+
+export interface ZeppelinCompletion {
+  name: string;
+  value: string;
+  meta?: string | null;
+}
+
+export interface LiveSession {
+  close(): void;
+  complete(paragraphId: string, buffer: string, cursor: number): Promise<ZeppelinCompletion[]>;
+}
+
+type SidecarApi = <T>(method: string, extra?: Record<string, unknown>) => Promise<T>;
+
+function withOutput(p: ZeppelinParagraph, index: number, change: (old: ZeppelinMsg | undefined) => ZeppelinMsg): ZeppelinParagraph {
+  const msg = [...(p.results?.msg ?? [])];
+  msg[index] = change(msg[index]);
+  for (let i = 0; i < index; i++) msg[i] ??= { type: DEFAULT_OUTPUT_TYPE, data: "" };
+  return { ...p, results: { ...p.results, msg } };
+}
+
+function patchById(paragraphs: ZeppelinParagraph[], id: string, change: (p: ZeppelinParagraph) => ZeppelinParagraph): ZeppelinParagraph[] {
+  return paragraphs.map((p) => (p.id === id ? change(p) : p));
+}
+
+/** Applies one server event to the paragraphs. `keepsLocalEdit` tells which paragraphs have text that is not saved. */
+export function applyLiveEvent(
+  paragraphs: ZeppelinParagraph[],
+  event: LiveEvent,
+  keepsLocalEdit: (id: string) => boolean,
+): ZeppelinParagraph[] {
+  switch (event.op) {
+    case "PARAGRAPH": {
+      const server = event.data.paragraph;
+      return patchById(paragraphs, server.id, (local) =>
+        keepsLocalEdit(local.id) ? { ...server, title: local.title, text: local.text } : server);
+    }
+    case "PARAGRAPH_ADDED": {
+      const { paragraph, index } = event.data;
+      if (paragraphs.some((p) => p.id === paragraph.id)) return paragraphs;
+      return [...paragraphs.slice(0, index), paragraph, ...paragraphs.slice(index)];
+    }
+    case "PARAGRAPH_REMOVED":
+      return paragraphs.filter((p) => p.id !== event.data.id);
+    case "PARAGRAPH_MOVED": {
+      const moved = paragraphs.find((p) => p.id === event.data.id);
+      if (!moved) return paragraphs;
+      const rest = paragraphs.filter((p) => p !== moved);
+      return [...rest.slice(0, event.data.index), moved, ...rest.slice(event.data.index)];
+    }
+    case "PARAGRAPH_APPEND_OUTPUT": {
+      const { paragraphId, index, data } = event.data;
+      return patchById(paragraphs, paragraphId, (p) => withOutput(p, index, (old) => ({
+        type: old?.type ?? DEFAULT_OUTPUT_TYPE, data: (old?.data ?? "") + data,
+      })));
+    }
+    case "PARAGRAPH_UPDATE_OUTPUT": {
+      const { paragraphId, index, type, data } = event.data;
+      return patchById(paragraphs, paragraphId, (p) => withOutput(p, index, () => ({ type, data })));
+    }
+    default:
+      return paragraphs;
+  }
+}
+
+interface EventParams {
+  sessionId: string;
+  op: string;
+  data: unknown;
+}
+
+/** Opens the WebSocket session of a note in the sidecar. Returns null when the server gives no live connection. */
+export async function openLiveSession(
+  api: SidecarApi,
+  noteId: string,
+  onEvent: (event: LiveEvent) => void,
+): Promise<LiveSession | null> {
+  let sessionId: string | undefined;
+  // The first events can arrive before the answer that carries the session id.
+  const early: EventParams[] = [];
+  const deliver = (params: EventParams) => onEvent({ op: params.op, data: params.data } as LiveEvent);
+  const offEvents = onSidecarNotification<EventParams>(EVENT_METHOD, (params) => {
+    if (sessionId === undefined) early.push(params);
+    else if (params.sessionId === sessionId) deliver(params);
+  });
+  const offExit = onSidecarNotification(SIDECAR_EXIT_METHOD, () => {
+    if (sessionId !== undefined) onEvent({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
+  });
+  const stopListening = () => { offEvents(); offExit(); };
+
+  try {
+    await listenToSidecar();
+    const opened = await api<{ sessionId?: string } | null>("zeppelin.live.open", { noteId });
+    if (!opened?.sessionId) {
+      stopListening();
+      return null;
+    }
+    sessionId = opened.sessionId;
+  } catch (e) {
+    console.warn("no live connection to Zeppelin, the app polls", e);
+    stopListening();
+    return null;
+  }
+  const session: LiveSession = {
+    close() {
+      stopListening();
+      void api("zeppelin.live.close", { sessionId }).catch(() => undefined);
+    },
+    complete: (paragraphId, buffer, cursor) =>
+      api<ZeppelinCompletion[]>("zeppelin.live.complete", { sessionId, paragraphId, buf: buffer, cursor }),
+  };
+  for (const params of early) {
+    if (params.sessionId !== sessionId) continue;
+    deliver(params);
+    if (["CLOSED", "SESSION_LOGOUT", "AUTH_INFO"].includes(params.op)) {
+      session.close();
+      return null;
+    }
+  }
+  early.length = 0;
+  return session;
+}

@@ -3,6 +3,26 @@
 Central Data is a macOS desktop app for looking into big-data services.
 It can preview local files and query remote services.
 
+## Zeppelin notebooks
+
+Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
+The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
+Python uses basedpyright. Scala uses Metals with Scala CLI and JDK 21.
+The first Scala build downloads Spark dependencies. This can take several minutes.
+The local type information uses Spark 4.3.0 by default. It can differ from your cluster.
+Use Scala analysis only with trusted notes. Metals compiles a local copy in the app cache.
+
+- Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.
+  This can start the interpreter. Typing alone does not send a completion request to Zeppelin.
+- SQL uses local Spark SQL keywords, tables and views from the note, and columns from successful `SELECT * FROM table` results.
+  It needs no server installation. It does not scan the cluster catalog.
+- Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
+  Local analysis uses cell order, not execution order.
+- Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
+  Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
+
+The app uses a WebSocket for output and progress. It polls the REST API if the connection fails.
+
 ## Architecture
 
 The app has three parts.
@@ -15,6 +35,7 @@ The Rust shell starts the sidecar as a child process.
 They talk over stdin and stdout.
 The protocol is newline-delimited JSON-RPC 2.0.
 One request is one line. One response is one line.
+The sidecar also sends one line per live notification. A notification has no request id.
 Logs go to stderr only.
 
 The frontend calls the Rust command `sidecar_call`.
@@ -29,6 +50,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | Method | Description |
 | --- | --- |
 | `system.ping` | Sidecar and Java versions |
+| `zeppelin.live.open`, `zeppelin.live.close` | Start or stop a notebook WebSocket session |
+| `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
+| `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `file.preview` | Preview parquet, avro, orc, or csv files |
 | `spark.applications` | List applications from a Spark History Server |
 | `yarn.applications` | List applications from a YARN ResourceManager |

@@ -17,7 +17,7 @@ import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { parseInterpreter } from "../zeppelin/helpers";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
-export { isolateHistory } from "@codemirror/commands";
+export { historyField, isolateHistory } from "@codemirror/commands";
 export { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 export { EditorView, keymap } from "@codemirror/view";
 export { languageExtension } from "./languages";

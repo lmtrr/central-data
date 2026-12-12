@@ -1,10 +1,11 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { Compartment, Extension } from "@codemirror/state";
+import type { Compartment, EditorSelection, Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 const DEBOUNCE_SAVE_MS = 800;
 // An editor is made before it scrolls into view, so the user does not see the plain text.
 const LAZY_MOUNT_MARGIN = "800px 0px";
+const RELEASE_DELAY_MS = 750;
 const SAME_ROW_TOLERANCE_PX = 1;
 
 type Kit = typeof import("../editor/kit");
@@ -56,6 +57,9 @@ export default function CodeEditor(props: Props) {
   let kit: Kit | undefined;
   let creating: Promise<void> | undefined;
   let observer: IntersectionObserver | undefined;
+  let nearby = true;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let snapshot: { text: string; history: unknown; selection: EditorSelection; top: number; left: number } | undefined;
   let disposed = false;
   let replacing = false;
   let language: Compartment;
@@ -67,6 +71,29 @@ export default function CodeEditor(props: Props) {
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void flush(), DEBOUNCE_SAVE_MS);
+  }
+
+  function scheduleRelease() {
+    clearTimeout(releaseTimer);
+    if (nearby || !view || disposed) return;
+    releaseTimer = setTimeout(() => {
+      if (!view || !kit || nearby || disposed || view.hasFocus || view.composing) return;
+      const { state, scrollDOM } = view;
+      const text = state.doc.toString();
+      if (text !== savedText) {
+        scheduleRelease();
+        return;
+      }
+      // Keep undo and selection, not the syntax tree, DOM or language server plugin.
+      snapshot = {
+        text, selection: state.selection, history: state.field(kit.historyField),
+        top: scrollDOM.scrollTop, left: scrollDOM.scrollLeft,
+      };
+      view.destroy();
+      view = undefined;
+      creating = undefined;
+      setReady(false);
+    }, RELEASE_DELAY_MS);
   }
 
   async function flush() {
@@ -105,11 +132,15 @@ export default function CodeEditor(props: Props) {
       extra = new loaded.Compartment();
       shownLanguage = languageExt;
       savedText = props.value;
+      const previous = snapshot?.text === savedText ? snapshot : undefined;
+      snapshot = undefined;
       view = new loaded.EditorView({
         parent: host!,
         state: loaded.EditorState.create({
           doc: props.value,
+          selection: previous?.selection,
           extensions: [
+            previous ? loaded.historyField.init(() => previous.history) : [],
             loaded.keymap.of([
               { key: "Shift-Enter", run },
               { key: "Mod-Enter", run },
@@ -129,13 +160,18 @@ export default function CodeEditor(props: Props) {
               scheduleSave();
             }),
             loaded.EditorView.domEventHandlers({
-              blur: () => { void flush(); },
+              blur: () => { void flush(); scheduleRelease(); },
               focus: () => { props.onFocus?.(); },
             }),
           ],
         }),
       });
       setReady(true);
+      if (previous) {
+        view.scrollDOM.scrollTop = previous.top;
+        view.scrollDOM.scrollLeft = previous.left;
+      }
+      scheduleRelease();
     })();
     return creating;
   }
@@ -146,9 +182,11 @@ export default function CodeEditor(props: Props) {
       return;
     }
     observer = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      observer?.disconnect();
-      void createView();
+      nearby = entries.at(-1)?.isIntersecting ?? false;
+      if (nearby) {
+        clearTimeout(releaseTimer);
+        void createView();
+      } else scheduleRelease();
     }, { rootMargin: LAZY_MOUNT_MARGIN });
     observer.observe(host!);
   });
@@ -192,6 +230,7 @@ export default function CodeEditor(props: Props) {
 
   onCleanup(() => {
     disposed = true;
+    clearTimeout(releaseTimer);
     observer?.disconnect();
     props.handleRef?.(null);
     void flush();

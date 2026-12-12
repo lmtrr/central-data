@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "fake-indexeddb/auto";
 import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { headerActions } from "../../breadcrumb";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
+import { archiveRevision, clearRevisions, revisions } from "../../zeppelin/history";
 import { queryClient } from "../spark/query";
 import ZeppelinView from "./ZeppelinView";
 
@@ -69,6 +71,37 @@ it("jumps to a symbol in a different cell and lists failed cells and recent visi
   expect(container.querySelector(".note-hit")?.textContent).toContain("Cell 2");
   fireEvent.click(getByText("Problems"));
   expect(container.querySelector(".note-hit")?.textContent).toContain("Execution failed");
+});
+
+it("archives the previous version after a successful save when enabled", async () => {
+  const key = "zeppelin.history:test:n";
+  setState("settings", key, true);
+  try {
+    const { editor, save } = await draftNote();
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "changed" } });
+    fireEvent.blur(editor.contentDOM);
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    await waitFor(async () => expect(await revisions("test:n", "a")).toMatchObject([{ text: "original" }]));
+  } finally {
+    setState("settings", key, false);
+    await clearRevisions("test:n", "a");
+  }
+});
+
+it("previews the diff and restores only code as a draft without saving to Zeppelin", async () => {
+  await archiveRevision("test:n", "a", { title: "Old title", text: "old code", replacedAt: 1 });
+  const { editor, container, findByText, getByLabelText, save } = await draftNote();
+  fireEvent.click(container.querySelector(".para-menu-btn")!);
+  fireEvent.click(await findByText("Local history"));
+  await waitFor(() => expect(document.querySelector(".cell-history ins")?.textContent).toContain("Old title"));
+  fireEvent.change(getByLabelText("Restore fields"), { target: { value: "code" } });
+  expect(document.querySelector(".cell-history ins")?.textContent).toContain("old code");
+  fireEvent.click(await findByText("Restore as draft"));
+  expect(editor.state.doc.toString()).toBe("old code");
+  expect(container.querySelector<HTMLInputElement>(".para-title")?.value).toBe("");
+  expect(container.querySelector(".draft-review")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+  await clearRevisions("test:n", "a");
 });
 
 it("restores an interrupted draft but does not upload it until Save local", async () => {

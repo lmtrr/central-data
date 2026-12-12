@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -43,6 +43,7 @@ import { setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
+const CellHistory = lazy(() => import("./CellHistory"));
 
 interface Props {
   conn: Connection;
@@ -90,6 +91,8 @@ export default function ZeppelinView(props: Props) {
   const saveQueues = new Map<string, () => Promise<void>>();
   const handles = new Map<string, EditorHandle>();
   const drafts = notebookDrafts(props.conn.id, props.noteId, reportError);
+  const historyKey = `zeppelin.history:${props.tabKey}`;
+  const [historyCell, setHistoryCell] = createSignal<string>();
   const [navigator, setNavigator] = createSignal<Mode>();
   const [recent, setRecent] = createSignal<string[]>([]);
   const [revision, setRevision] = createSignal(0);
@@ -148,12 +151,16 @@ export default function ZeppelinView(props: Props) {
     if (!p || drafts.reviews().has(pid) || rev(pid) === savedRev(pid)) return;
     const sentRev = rev(pid);
     pendingSaves.add(pid);
-    drafts.sending(p);
+    const previous = drafts.sending(p);
     try {
       await api("zeppelin.paragraph.update", {
         noteId: props.noteId, paragraphId: pid, title: p.title ?? "", text: p.text ?? "",
       });
       savedRevs.set(pid, sentRev);
+      if (previous && setting(historyKey, false)) {
+        const version = { ...previous, replacedAt: Date.now() };
+        void import("../../zeppelin/history").then(h => h.archiveRevision(props.tabKey, pid, version)).catch(reportError);
+      }
     } catch (e) {
       if (handleParagraphError(pid, e)) return;
       reportError(e);
@@ -723,6 +730,7 @@ export default function ZeppelinView(props: Props) {
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     return [
+      { label: "Local history", onClick: () => setHistoryCell(p.id) },
       { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move down", onClick: () => void moveParagraph(p.id, 1) },
       { label: hidden()[p.id]?.code ? "Show code" : "Hide code",
@@ -880,6 +888,22 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={historyCell()} keyed>{pid =>
+        <Show when={byId().get(pid)}>{cell =>
+          <CellHistory note={props.tabKey} cell={cell()} enabled={setting(historyKey, false)}
+            enable={enabled => setSetting(historyKey, enabled)}
+            close={() => setHistoryCell(undefined)}
+            restore={(title, text) => {
+              if (dirtyIds().has(pid) || !drafts.restore(cell(), { title, text })) {
+                return reportInfo("Save or resolve the current edits first.");
+              }
+              handles.get(pid)?.replace(text);
+              patchParagraph({ id: pid, title, text });
+              setHistoryCell(undefined);
+              reveal(pid);
+            }} />
+        }</Show>
+      }</Show>
       <Show when={navigator()} keyed>{mode =>
         <NotebookNavigator mode={mode} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}

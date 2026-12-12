@@ -101,6 +101,16 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   function sending(p: ZeppelinParagraph) {
     const draft = drafts.get(p.id);
     if (draft) draft.sending = content(p);
+    return draft?.base;
+  }
+
+  function restore(p: ZeppelinParagraph, local: Content) {
+    if (drafts.has(p.id)) return false;
+    const base = content(p);
+    drafts.set(p.id, { base, local });
+    setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true }));
+    persist(p.id);
+    return true;
   }
 
   function settled(id: string, success: boolean) {
@@ -113,7 +123,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   }
 
   return {
-    edit, recover, observe, reviews, discard, sending, settled,
+    edit, recover, restore, observe, reviews, discard, sending, settled,
     has: (id: string) => drafts.has(id),
     flush: () => timers.forEach((_, id) => persist(id)),
     acceptLocal(id: string) {

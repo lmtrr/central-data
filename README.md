@@ -38,6 +38,11 @@ a different server edit. Compare the server copy with the editor. **Save local**
 **Use server** discards the local draft. A successful save removes the saved draft.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
+Open **Paragraph actions > Local history** to enable revision history for a notebook.
+After a successful cell edit, the app keeps the previous code and title in local IndexedDB, up to 20 revisions per cell.
+History is off by default. It is not encrypted by the app. Disabling history stops new entries but retains existing ones.
+Compare a revision and restore the title, the code, or both as a draft. **Clear cell history** removes that cell's revisions.
+
 For failed Spark cells, the notebook shows the last reported cause above the original output.
 When the text includes one application ID, use the links for the matching Spark History server to open jobs and stages.
 

@@ -1357,6 +1357,13 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 }
 .modal-overlay.top { z-index: 95; }
 .modal.dialog { width: 380px; }
+.modal.cell-history { width: 760px; }
+.cell-history p { color: var(--muted); font-size: 12px; }
+.cell-history select { max-width: 65%; margin-right: var(--s-2); }
+.cell-history pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.cell-history del, .cell-history ins { display: block; text-decoration: none; padding-inline: var(--s-2); }
+.cell-history del { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.cell-history ins { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
 .dialog .modal-body { padding-bottom: var(--s-4); }
 .dialog-message { margin: 0 0 var(--s-3); color: var(--muted); line-height: 1.5; }
 .dialog-message:last-child { margin-bottom: 0; }

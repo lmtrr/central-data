@@ -117,6 +117,7 @@ export default function CodeEditor(props: Props) {
               { key: "ArrowDown", run: () => leave(1) },
             ]),
             extra.of(props.extensions ?? []),
+            loaded.cellActions(() => props.interpreter),
             loaded.baseExtensions,
             loaded.keymap.of([{ key: "Escape", run: escape }]),
             language.of(languageExt),

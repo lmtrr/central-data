@@ -13,12 +13,28 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { directiveHighlight } from "./directive";
+import { formatSparkSql, importSparkSymbol } from "./cellActions";
+import { parseInterpreter } from "../zeppelin/helpers";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
 export { isolateHistory } from "@codemirror/commands";
 export { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 export { EditorView, keymap } from "@codemirror/view";
 export { languageExtension } from "./languages";
+
+export function cellActions(interpreter: () => string | null) {
+  const language = (view: EditorView) => parseInterpreter(view.state.doc.toString()) ?? interpreter();
+  return keymap.of([
+    { key: "Mod-Alt-l", run(view) {
+      if (!["sql", "spark.sql"].includes(language(view) ?? "")) return false;
+      void formatSparkSql(view);
+      return true;
+    } },
+    { key: "Alt-Enter", run(view) {
+      return ["pyspark", "spark.pyspark"].includes(language(view) ?? "") && importSparkSymbol(view);
+    } },
+  ]);
+}
 
 // The note view uses these keys to select the paragraph above or below.
 const NOTE_NAVIGATION_KEYS = new Set(["Alt-ArrowUp", "Alt-ArrowDown"]);

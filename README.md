@@ -26,6 +26,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
+  Use Command+Option+L in a `%sql` or `%spark.sql` cell to format SQL.
+  In a PySpark cell, press Option+Enter on an undefined `F`, `T`, `Window`, `Row`, `col` or `lit` to insert its import.
+  The import action requires a language server diagnostic.
   Use the arrow keys to choose a match. Press Enter to jump to it. Replace selected changes one match and supports Undo.
   Recent lists visited cells. Problems lists failed cells and diagnostics from open editors.
 

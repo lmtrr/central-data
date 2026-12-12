@@ -2,6 +2,7 @@ import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../
 import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
 
 const EVENT_METHOD = "zeppelin.live.event";
+const FIRST_NOTE_TIMEOUT_MS = 15_000;
 const DEFAULT_OUTPUT_TYPE = "TEXT";
 
 export type LiveEvent =
@@ -94,9 +95,18 @@ export async function openLiveSession(
   onEvent: (event: LiveEvent) => void,
 ): Promise<LiveSession | null> {
   let sessionId: string | undefined;
+  let firstNoteTimer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
   // The first events can arrive before the answer that carries the session id.
   const early: EventParams[] = [];
-  const deliver = (params: EventParams) => onEvent({ op: params.op, data: params.data } as LiveEvent);
+  const deliver = (params: EventParams) => {
+    const event = { op: params.op, data: params.data } as LiveEvent;
+    if (event.op === "NOTE") {
+      if (event.data.note?.id !== noteId) return;
+      clearTimeout(firstNoteTimer);
+    }
+    onEvent(event);
+  };
   const offEvents = onSidecarNotification<EventParams>(EVENT_METHOD, (params) => {
     if (sessionId === undefined) early.push(params);
     else if (params.sessionId === sessionId) deliver(params);
@@ -121,12 +131,20 @@ export async function openLiveSession(
   }
   const session: LiveSession = {
     close() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(firstNoteTimer);
       stopListening();
       void api("zeppelin.live.close", { sessionId }).catch(() => undefined);
     },
     complete: (paragraphId, buffer, cursor) =>
       api<ZeppelinCompletion[]>("zeppelin.live.complete", { sessionId, paragraphId, buf: buffer, cursor }),
   };
+  // A successful WebSocket handshake does not confirm that GET_NOTE succeeded.
+  firstNoteTimer = setTimeout(() => {
+    session.close();
+    onEvent({ op: "CLOSED", data: { reason: "Zeppelin did not send the requested note" } });
+  }, FIRST_NOTE_TIMEOUT_MS);
   for (const params of early) {
     if (params.sessionId !== sessionId) continue;
     deliver(params);

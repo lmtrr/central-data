@@ -21,7 +21,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 
-The app uses a WebSocket for output and progress. It polls the REST API if the connection fails.
+The app uses a WebSocket for output and progress. It polls the REST API if the connection fails
+or if the server does not send the requested note within 15 seconds.
 
 ## Architecture
 

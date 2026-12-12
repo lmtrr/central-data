@@ -1419,6 +1419,9 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 }
 .paragraph-result { border-top: 1px solid var(--border); padding: var(--s-2) var(--s-2) var(--s-2) var(--cm-text-inset); }
 .paragraph-result.error { box-shadow: inset 2px 0 0 var(--error); }
+.note-failure { padding: var(--s-2); margin-bottom: var(--s-2); background: var(--fill); overflow-wrap: anywhere; user-select: text; }
+.note-failure strong { color: var(--error); margin-right: var(--s-2); }
+.note-failure button { margin-left: var(--s-2); color: var(--accent); }
 .result-text {
   margin: 0;
   font-family: var(--mono);

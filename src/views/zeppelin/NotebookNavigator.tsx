@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
+import { failureDetails } from "../../zeppelin/failure";
 
 const modes = ["Find", "Symbols", "Recent", "Problems"] as const;
 export type Mode = typeof modes[number];
@@ -35,7 +36,7 @@ function matches(props: Props, mode: Mode, query: string) {
       }
     };
     if (mode === "Problems") {
-      if (p.status === "ERROR") add(0, 0, p.results?.msg?.[0]?.data?.split("\n", 1)[0] || "Execution failed");
+      if (p.status === "ERROR") add(0, 0, failureDetails(p.results)?.cause ?? "Execution failed");
       for (const d of handle?.problems() ?? []) add(d.from, d.to, d.message);
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
       add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");

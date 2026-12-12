@@ -1,5 +1,9 @@
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { AnsiUp } from "ansi_up";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { state } from "../../store";
+import { reportError } from "../../status";
+import { failureDetails, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col } from "../../components/DataTable";
 import { parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinResults } from "../../zeppelin/types";
@@ -131,6 +135,8 @@ function TableResult(props: { data: string; tableKey: string }) {
 export default function ResultView(props: Props) {
   const code = () => props.results?.code;
   const msgs = () => props.results?.msg ?? [];
+  const failure = createMemo(() => failureDetails(props.results));
+  const servers = createMemo(() => state.connections.filter(c => c.type === "spark-history" && c.enabled !== false && c.url));
 
   // The frame is a separate document, so it gets the colors and the fonts of the theme as plain values.
   function htmlDoc(data: string): string {
@@ -152,6 +158,20 @@ export default function ResultView(props: Props) {
 
   return (
     <div class={`paragraph-result ${code() === "ERROR" ? "error" : ""}`}>
+      <Show when={failure()}>{details =>
+        <aside class="note-failure">
+          <strong>Cause</strong> {details().cause}
+          <Show when={details().application}>
+            <For each={servers()}>{server =>
+              <div>{server.name}
+                <For each={historyLinks(server.url!, details())}>{link =>
+                  <button title={link.url} onClick={() => void openUrl(link.url).catch(reportError)}>{link.label}</button>
+                }</For>
+              </div>
+            }</For>
+          </Show>
+        </aside>
+      }</Show>
       <For each={msgs()}>
         {(msg, i) => (
           <div>

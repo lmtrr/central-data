@@ -1,0 +1,26 @@
+// @vitest-environment jsdom
+import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { afterEach, expect, it, vi } from "vitest";
+import App from "./App";
+import { setState } from "./store";
+
+const mount = vi.hoisted(() => vi.fn());
+vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
+vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
+afterEach(cleanup);
+
+it("waits for the first visit to mount a restored note and keeps it mounted after a switch", async () => {
+  const key = "note:local:one";
+  setState({
+    connections: [{ id: "local", name: "Local", type: "zeppelin", authType: "none" }],
+    tabs: [{ key, title: "One", kind: "note", connectionId: "local", noteId: "one" }],
+    activeTab: null,
+  });
+  const { queryByText } = render(() => <App />);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(mount).not.toHaveBeenCalled();
+  setState("activeTab", key);
+  await waitFor(() => expect(mount).toHaveBeenCalledOnce());
+  setState("activeTab", null);
+  expect(queryByText("Open note")).toBeTruthy();
+});

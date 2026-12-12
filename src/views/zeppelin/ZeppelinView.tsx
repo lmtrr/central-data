@@ -33,7 +33,6 @@ import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } fro
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
-import ZeppelinSettingsDialog from "./ZeppelinSettingsDialog";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
 import { formatTime, formatDuration } from "../../format";
@@ -44,6 +43,7 @@ import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
 const CellHistory = lazy(() => import("./CellHistory"));
+const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 
 interface Props {
   conn: Connection;

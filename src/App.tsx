@@ -1,4 +1,4 @@
-import { createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
@@ -47,6 +47,8 @@ const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;
 
 function EditorPane(props: { tab: OpenTab }) {
+  // Restored notes must not open a socket until first use. Keep the editor alive after that.
+  const visited = createMemo<boolean>(previous => previous || state.activeTab === props.tab.key, false);
   const conn = () => (props.tab.kind === "connection" ? connectionById(props.tab.key.slice(5)) : undefined);
   return (
     <div class={`editor-pane ${state.activeTab === props.tab.key ? "active" : ""}`}>
@@ -87,7 +89,7 @@ function EditorPane(props: { tab: OpenTab }) {
       <Show when={props.tab.kind === "settings"}>
         <SettingsView />
       </Show>
-      <Show when={props.tab.kind === "note" && connectionById(props.tab.connectionId ?? "")}>
+      <Show when={props.tab.kind === "note" && visited() && connectionById(props.tab.connectionId ?? "")}>
         {(c) => (
           <ZeppelinView
             conn={c()}

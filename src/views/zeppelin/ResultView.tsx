@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -91,31 +91,28 @@ function TableResult(props: { data: string; tableKey: string }) {
     return table().rows.filter(row => index < 0 ? row.some(includes) : includes(row[index] ?? ""));
   });
 
-  createEffect(on(themeName, () => { if (mode() !== "Table") void drawChart(); }, { defer: true }));
-
-  async function drawChart() {
-    if (!chartHost) return;
-    const echarts = await import("echarts");
+  createEffect(() => {
+    const m = mode();
+    if (m === "Table") return;
     const theme = themeName();
-    // A chart keeps the theme that it started with, so a change of the theme needs a new chart.
-    if (chartHost.dataset.theme !== theme) echarts.getInstanceByDom(chartHost)?.dispose();
-    chartHost.dataset.theme = theme;
-    const chart = echarts.getInstanceByDom(chartHost)
-      ?? echarts.init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
     const xs = rows().map((r) => r[xCol()] ?? "");
     const ys = rows().map((r) => Number(r[yCol()] ?? 0));
-    const m = mode();
-    chart.setOption({
-      backgroundColor: "transparent",
-      xAxis: m === "Pie" ? { show: false } : { type: "category", data: xs },
-      yAxis: m === "Pie" ? { show: false } : { type: "value" },
-      series: [
-        m === "Pie"
+    let cancelled = false;
+    let chart: import("echarts/core").ECharts | undefined;
+    onCleanup(() => { cancelled = true; chart?.dispose(); });
+    void import("./charts").then(({ init }) => {
+      if (cancelled || !chartHost) return;
+      chart = init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
+      chart.setOption({
+        backgroundColor: "transparent",
+        xAxis: m === "Pie" ? { show: false } : { type: "category", data: xs },
+        yAxis: m === "Pie" ? { show: false } : { type: "value" },
+        series: [m === "Pie"
           ? { type: "pie", data: xs.map((x, i) => ({ name: x, value: ys[i] })) }
-          : { type: m === "Bar" ? "bar" : "line", data: ys },
-      ],
-    }, true);
-  }
+          : { type: m === "Bar" ? "bar" : "line", data: ys }],
+      });
+    }).catch(reportError);
+  });
 
   return (
     <div class="result-table">
@@ -123,7 +120,7 @@ function TableResult(props: { data: string; tableKey: string }) {
         <div class="segmented">
           <For each={CHART_MODES}>
             {(m) => (
-              <button class={mode() === m ? "active" : ""} onClick={() => { setMode(m); if (m !== "Table") requestAnimationFrame(drawChart); }}>
+              <button class={mode() === m ? "active" : ""} onClick={() => setMode(m)}>
                 {m}
               </button>
             )}
@@ -138,10 +135,10 @@ function TableResult(props: { data: string; tableKey: string }) {
         </Show>
         <Show when={mode() !== "Table"}>
           <Show when={query().trim()}><span>Filtered: {rows().length} rows</span></Show>
-          <select value={xCol()} onChange={(e) => { setXCol(Number(e.currentTarget.value)); drawChart(); }}>
+          <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
           </select>
-          <select value={yCol()} onChange={(e) => { setYCol(Number(e.currentTarget.value)); drawChart(); }}>
+          <select value={yCol()} onChange={(e) => setYCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
           </select>
         </Show>

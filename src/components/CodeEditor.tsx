@@ -1,8 +1,6 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Compartment, Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
-import { isolateHistory } from "@codemirror/commands";
 
 const DEBOUNCE_SAVE_MS = 800;
 // An editor is made before it scrolls into view, so the user does not see the plain text.
@@ -124,7 +122,7 @@ export default function CodeEditor(props: Props) {
             language.of(languageExt),
             wrapping.of(props.wrap ? loaded.EditorView.lineWrapping : []),
             loaded.EditorView.updateListener.of((u) => {
-              if (u.transactions.some(t => t.effects.some(e => e.is(setDiagnosticsEffect)))) props.onDiagnostics?.();
+              if (u.transactions.some(t => t.effects.some(e => e.is(loaded.setDiagnosticsEffect)))) props.onDiagnostics?.();
               if (!u.docChanged || replacing) return;
               props.onEdit?.(u.state.doc.toString(), savedText);
               scheduleSave();
@@ -158,16 +156,16 @@ export default function CodeEditor(props: Props) {
     text: () => view?.state.doc.toString() ?? props.value,
     problems() {
       const problems: ReturnType<EditorHandle["problems"]> = [];
-      if (view) forEachDiagnostic(view.state, (d, from, to) => problems.push({ from, to, message: d.message }));
+      if (view) kit?.forEachDiagnostic(view.state, (d, from, to) => problems.push({ from, to, message: d.message }));
       return problems;
     },
     async select(from, to, expected, replacement) {
       await createView();
-      if (!view || disposed || view.state.doc.toString() !== expected) return false;
+      if (!view || !kit || disposed || view.state.doc.toString() !== expected) return false;
       view.focus();
       view.dispatch({
         changes: replacement === undefined ? undefined : { from, to, insert: replacement },
-        annotations: replacement === undefined ? undefined : isolateHistory.of("full"),
+        annotations: replacement === undefined ? undefined : kit.isolateHistory.of("full"),
         selection: { anchor: from, head: replacement === undefined ? to : from + replacement.length },
         scrollIntoView: true,
       });

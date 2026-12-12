@@ -1,21 +1,14 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import {
-  findReferences, findReferencesKeymap, hoverTooltips, jumpToDefinition, jumpToDefinitionKeymap, LSPClient,
-  renameKeymap, renameSymbol, serverCompletion, serverDiagnostics, showSignatureHelp, signatureHelp, type Transport,
-} from "@codemirror/lsp-client";
+import type { LSPClient, Transport } from "@codemirror/lsp-client";
 import type { Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
-import DOMPurify from "dompurify";
 import { createSignal } from "solid-js";
 import { setting } from "../store";
 import { reportError } from "../status";
 import { DEFAULT_SPARK_VERSION, notebookLanguage, pythonPackages, type ServerKind } from "./languages";
-import { NotebookProxy, type NotebookCell } from "./notebookProxy";
-import { NotebookWorkspace } from "./workspace";
+import type { NotebookCell } from "./notebookProxy";
+import type { NotebookWorkspace } from "./workspace";
 
 const SERVER_EXIT_METHOD = "$/serverExit";
-// Metals compiles a note before it answers the first requests.
-const REQUEST_TIMEOUT_MS = 15000;
 const RESTART_WAIT_MS = 30000;
 export const SPARK_VERSION_SETTING = "lsp.sparkVersion";
 
@@ -78,25 +71,6 @@ export function registerCellRevealer(uri: string, reveal: () => Promise<void>): 
   return () => { if (revealers.get(uri) === reveal) revealers.delete(uri); };
 }
 
-// The keys of IntelliJ IDEA, in addition to the keys of the LSP client (F12, F2, Shift-F12).
-const intellijKeymap = keymap.of([
-  { key: "Mod-b", run: jumpToDefinition },
-  { key: "Shift-F6", run: renameSymbol },
-  { key: "Alt-F7", run: findReferences },
-  { key: "Mod-p", run: showSignatureHelp },
-  ...jumpToDefinitionKeymap, ...renameKeymap, ...findReferencesKeymap,
-]);
-
-const jumpOnCommandClick = EditorView.domEventHandlers({
-  mousedown(event, view) {
-    if (!event.metaKey || event.button !== 0) return false;
-    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-    if (pos === null) return false;
-    view.dispatch({ selection: { anchor: pos } });
-    return jumpToDefinition(view);
-  },
-});
-
 async function processTransport(kind: ServerKind, version: string, onExit: () => void): Promise<Transport & { stop(): Promise<void> }> {
   const handlers = new Set<(message: string) => void>();
   const fromServer = new Channel<string>();
@@ -121,6 +95,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
   const version = sparkVersion();
   const status = await lspStatus(kind);
   if (!status?.installed) return null;
+  const { connect, NotebookProxy } = await import("./client");
   let exited = false;
   let client: LSPClient | undefined;
   const transport = await processTransport(kind, version, () => {
@@ -142,16 +117,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
     pythonPath: status.pythonPath,
     saveDocument: (name, text) => invoke("lsp_write_file", { kind, version, name, text }),
   }), status.workspace);
-  client = new LSPClient({
-    rootUri: status.workspace,
-    timeout: REQUEST_TIMEOUT_MS,
-    sanitizeHTML: (html) => DOMPurify.sanitize(html),
-    workspace: (c) => new NotebookWorkspace(c, (uri) => revealers.get(uri)?.() ?? Promise.resolve()),
-    extensions: [
-      { clientCapabilities: { workspace: { configuration: true } } },
-      serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), intellijKeymap, jumpOnCommandClick,
-    ],
-  }).connect(proxy.transport);
+  client = connect(status.workspace, proxy.transport, uri => revealers.get(uri)?.() ?? Promise.resolve());
   try {
     await client.initializing;
   } catch (error) {

@@ -1553,6 +1553,8 @@ img.menu-icon { object-fit: contain; }
 /* ---------- Zeppelin note editor ---------- */
 .pg-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .run-queue { padding: var(--s-2) var(--page-inset); border-bottom: 1px solid var(--hairline); }
+.spark-activity select { max-width: 100%; }
+.spark-summary { flex-basis: 100%; max-height: 20vh; overflow: auto; line-height: 1.7; color: var(--text); user-select: text; }
 .para-head-row input[type=checkbox] { cursor: pointer; accent-color: var(--accent); }
 .pblocks { display: flex; flex-direction: column; padding: var(--s-2) calc(var(--page-inset) + var(--s-3)) var(--s-8) var(--page-inset); }
 .cell-placeholder { flex: none; height: 155px; }

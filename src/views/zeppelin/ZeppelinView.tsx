@@ -47,6 +47,7 @@ const INITIAL_CELLS = 12;
 const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
+const SparkActivity = lazy(() => import("./SparkActivity"));
 
 interface Props {
   conn: Connection;
@@ -64,6 +65,7 @@ export default function ZeppelinView(props: Props) {
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [activity, setActivity] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   let scrollEl: HTMLDivElement | undefined;
   const blockEls = new Map<string, HTMLDivElement>();
@@ -855,6 +857,7 @@ export default function ZeppelinView(props: Props) {
       { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
       { label: "Language servers", submenu: intelligence.menu() },
+      { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "Open in browser", onClick: () => void openUrl(`${props.conn.url}/#/notebook/${props.noteId}`) },
     ];
   }
@@ -972,6 +975,7 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={activity()}><SparkActivity active={props.active !== false} close={() => setActivity(false)} /></Show>
       <Show when={batch() || checkedCells().length}>
         <div class="note-nav-controls run-queue">
           <Show when={batch()} fallback={

@@ -53,6 +53,9 @@ Compare a revision and restore the title, the code, or both as a draft. **Clear 
 
 For failed Spark cells, the notebook shows the last reported cause above the original output.
 When the text includes one application ID, use the links for the matching Spark History server to open jobs and stages.
+Open **More > Spark activity** and choose a Spark History server and a running application.
+The panel refreshes every 10 seconds while the notebook tab is active. It shows data for the whole application,
+not only this notebook. Updates depend on the event logs available to the History server.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
 Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.

@@ -142,11 +142,11 @@ export default function App() {
       if (closing || disposed) return event.preventDefault();
       closing = true;
       try {
-        window.dispatchEvent(new Event("central-data:flush-drafts"));
-        await flushState();
-      } catch {
+        const draftsSaved = window.dispatchEvent(new Event("central-data:flush-drafts", { cancelable: true }));
+        const settingsSaved = await flushState().then(() => true, () => false);
+        if (draftsSaved && settingsSaved) return;
         const discard = await confirmDialog({
-          title: "Could not save connections and settings.",
+          title: draftsSaved ? "Could not save connections and settings." : "Could not save all notebook drafts.",
           message: "Cancel to retry, or close without saving the latest changes.",
           confirmLabel: "Close without saving", danger: true,
         });

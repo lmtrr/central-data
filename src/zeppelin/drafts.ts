@@ -18,6 +18,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   const drafts = new Map<string, Draft>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const written = new Map<string, string>();
+  const failedWrites = new Set<string>();
   const [reviews, setReviews] = createSignal(new Map<string, Review>());
   const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
   const prefix = `zeppelin.draft:${JSON.stringify([connection, note]).slice(0, -1)},`;
@@ -43,7 +44,11 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
         if (written.get(id) === localStorage.getItem(key(id))) localStorage.removeItem(key(id));
         written.delete(id);
       }
-    } catch { storageError(); }
+      failedWrites.delete(id);
+    } catch {
+      failedWrites.add(id);
+      storageError();
+    }
   }
 
   function release(id: string) {
@@ -152,7 +157,11 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   return {
     edit, recover, restore, observe, reviews, discard, sending, settled, missing,
     has: (id: string) => drafts.has(id),
-    flush: () => timers.forEach((_, id) => persist(id)),
+    flush(event?: Event) {
+      const pending = new Set([...failedWrites, ...timers.keys()]);
+      pending.forEach(persist);
+      if (failedWrites.size && event?.cancelable) event.preventDefault();
+    },
     acceptLocal(id: string) {
       const draft = drafts.get(id);
       const review = reviews().get(id);

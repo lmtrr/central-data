@@ -6,6 +6,32 @@ const cell = { id: "a", title: "Title", text: "original" };
 const open = (connection = "local") => notebookDrafts(connection, "note", vi.fn());
 afterEach(() => { localStorage.clear(); });
 
+it("retries failed draft storage on flush even without another edit", () => {
+  const drafts = open();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("unavailable"); });
+  try {
+    drafts.edit(cell, { text: "unsaved" });
+    drafts.flush();
+    expect(localStorage.length).toBe(0);
+    drafts.flush();
+    expect(open().recover(cell).text).toBe("unsaved");
+  } finally { write.mockRestore(); }
+});
+
+it("reports a failed close write until the draft reaches storage", () => {
+  const drafts = open();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  try {
+    drafts.edit(cell, { text: "unsaved" });
+    const first = new Event("central-data:flush-drafts", { cancelable: true });
+    drafts.flush(first);
+    expect(first.defaultPrevented).toBe(true);
+    const retry = new Event("central-data:flush-drafts", { cancelable: true });
+    drafts.flush(retry);
+    expect(retry.defaultPrevented).toBe(false);
+  } finally { write.mockRestore(); }
+});
+
 it("preserves a newer draft when the previous tab finishes its save", () => {
   const first = open();
   first.edit(cell, { text: "one" });

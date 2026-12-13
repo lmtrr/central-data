@@ -3,7 +3,7 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { saveState, setState } from "./store";
-import { resolveDialog } from "./dialogs";
+import { dialogRequest, resolveDialog } from "./dialogs";
 
 type Close = (event: { preventDefault(): void }) => Promise<void>;
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
@@ -64,6 +64,19 @@ it("lets the user cancel close and retry a failed settings write", async () => {
   expect(event.preventDefault).toHaveBeenCalledOnce();
   await close(event);
   expect(store.save).toHaveBeenCalledTimes(2);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+});
+
+it("allows window close to be cancelled when a notebook cannot persist a draft", async () => {
+  render(() => <App />);
+  await vi.dynamicImportSettled();
+  window.addEventListener("central-data:flush-drafts", event => event.preventDefault(), { once: true });
+  const event = { preventDefault: vi.fn() };
+  const pending = hooks.close.mock.calls[0][0](event);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(dialogRequest()?.title).toContain("draft");
+  resolveDialog(null);
+  await pending;
   expect(event.preventDefault).toHaveBeenCalledOnce();
 });
 

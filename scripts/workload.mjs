@@ -67,7 +67,13 @@ async function notebook() {
       intervals.push(performance.now() - t);
     }
     await wait(2000);
-    retained.push([count(".pblock"), count(".cm-editor")]);
+    const cards = count(".pblock");
+    const editors = count(".cm-editor");
+    const mountLimit = 24;
+    if (!editors || editors > cards || cards > mountLimit) {
+      throw new Error(`Pass ${pass + 1}: ${cards} cards, ${editors} editors outside the viewport budget`);
+    }
+    retained.push([cards, editors]);
     if (passes > 1) {
       const alive = detached.filter(ref => ref.deref());
       window.webkit.messageHandlers.bench.postMessage(`Pass ${pass + 1}: ${alive.length}/${removed} removed cards not yet collected.`);
@@ -76,7 +82,8 @@ async function notebook() {
     }
   }
   observer.disconnect();
-  return { readyMs, transactionP95: p95(typing), frameP95: p95(intervals), cardsAndEditorsPerPass: retained };
+  return { readyMs, transactionP95: p95(typing), frameP95: p95(intervals), passes,
+    maxCards: Math.max(...retained.map(pair => pair[0])), maxEditors: Math.max(...retained.map(pair => pair[1])) };
 }
 
 async function results() {

@@ -133,6 +133,7 @@ export async function openLiveSession(
   // The first events can arrive before the answer that carries the session id.
   const early: EventParams[] = [];
   const deliver = (params: EventParams) => {
+    if (closed) return;
     const source = (params.data as { noteId?: string } | null)?.noteId;
     if (source && source !== noteId) return;
     const event = { op: params.op, data: params.data } as LiveEvent;
@@ -141,6 +142,7 @@ export async function openLiveSession(
       clearTimeout(firstNoteTimer);
     }
     output.push(event);
+    if (["CLOSED", "SESSION_LOGOUT", "AUTH_INFO"].includes(event.op)) session.close();
   };
   const offEvents = onSidecarNotification<EventParams>(EVENT_METHOD, (params) => {
     if (sessionId === undefined) early.push(params);
@@ -148,7 +150,7 @@ export async function openLiveSession(
   });
   const offExit = onSidecarNotification(SIDECAR_EXIT_METHOD, () => {
     if (sessionId === undefined) stoppedDuringOpen = true;
-    else output.push({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
+    else deliver({ sessionId, op: "CLOSED", data: { reason: "the sidecar stopped" } });
   });
   const stopListening = () => { offEvents(); offExit(); };
 
@@ -185,10 +187,7 @@ export async function openLiveSession(
   for (const params of early) {
     if (params.sessionId !== sessionId) continue;
     deliver(params);
-    if (["CLOSED", "SESSION_LOGOUT", "AUTH_INFO"].includes(params.op)) {
-      session.close();
-      return null;
-    }
+    if (closed) return null;
   }
   early.length = 0;
   return session;

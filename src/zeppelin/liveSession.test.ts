@@ -22,6 +22,18 @@ function sidecar(onOpen?: () => void) {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
+it("releases listeners and stops the handshake timer when the server closes first", async () => {
+  const api = sidecar();
+  const event = vi.fn();
+  const session = await openLiveSession(api.call, "n", event);
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "session", op: "CLOSED", data: {} } });
+  sendNote("n");
+  vi.advanceTimersByTime(16000);
+  session?.close();
+  expect(event.mock.calls.map(([e]) => e.op)).toEqual(["CLOSED"]);
+  expect(api.close).toHaveBeenCalledOnce();
+});
+
 it("merges a burst of output before the final status without mixing blocks", async () => {
   const event = vi.fn();
   const session = await openLiveSession(sidecar().call, "n", event);

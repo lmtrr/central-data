@@ -1,5 +1,26 @@
 import type { ZeppelinResults } from "./types";
 
+const checks: Record<string, string> = {
+  UNRESOLVED_COLUMN: "Check column names against the schema after the last projection.",
+  AMBIGUOUS_REFERENCE: "Use a table alias to qualify the column after a join.",
+  TABLE_OR_VIEW_NOT_FOUND: "Check the current catalog and database. Confirm that the view exists in this session.",
+  DATATYPE_MISMATCH: "Compare the input types with the types that the expression requires.",
+  DIVIDE_BY_ZERO: "Check the denominator for zero values before division.",
+};
+
+function errorText(results: ZeppelinResults) {
+  return (results.msg ?? []).filter(m => !m.type || m.type === "TEXT")
+    .map(m => m.data ?? "").join("\n").replace(/\x1b\[[\d;]*m/g, "").replace(/\r\n/g, "\n");
+}
+
+function scalaLine(text: string, source: string) {
+  const snippet = /^<console>:\d+: error:.*\n([^\n]+)\n[ \t]*\^/m.exec(text)?.[1].trim();
+  if (!snippet) return;
+  const lines = source.split("\n").map(line => line.trim());
+  const index = lines.indexOf(snippet);
+  if (index >= 0 && index === lines.lastIndexOf(snippet)) return index + 1;
+}
+
 function sqlLine(text: string, source: string) {
   const sql = /Error happens in sql: ?([\s\S]*?)\n[^\n]*?\bline (\d+)[ ,]+pos \d+/i.exec(text);
   if (!sql) return;
@@ -15,9 +36,9 @@ function sqlLine(text: string, source: string) {
 
 export function failureLine(results: ZeppelinResults | null | undefined, source: string) {
   if (results?.code !== "ERROR") return;
-  const text = results.msg?.filter(m => !m.type || m.type === "TEXT").map(m => m.data).join("\n") ?? "";
+  const text = errorText(results);
   const python = /^Fail to execute line (\d+): (.+)$/m.exec(text);
-  const number = python ? Number(python[1]) : sqlLine(text, source);
+  const number = python ? Number(python[1]) : sqlLine(text, source) ?? scalaLine(text, source);
   if (!number) return;
   const lines = source.split("\n");
   if (number < 1 || number > lines.length) return;
@@ -28,18 +49,22 @@ export function failureLine(results: ZeppelinResults | null | undefined, source:
 
 export function failureDetails(results: ZeppelinResults | null | undefined) {
   if (results?.code !== "ERROR") return null;
-  const text = (results.msg ?? []).filter(m => !m.type || m.type === "TEXT")
-    .map(m => m.data ?? "").join("\n").replace(/\x1b\[[\d;]*m/g, "");
+  const text = errorText(results);
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
-    ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|\[[A-Z_]+\])[:\s]/.test(line))
+    ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]/.test(line))
     ?? lines[0];
   if (!cause) return null;
   const apps = new Set(text.match(/\b(?:application_\d+_\d+|app-\d+-\d+)\b/g));
-  const job = /\bjob\s+(\d+)\b/i.exec(text)?.[1];
-  const stage = /\bstage\s+(\d+)(?:\.(\d+))?\b/i.exec(text);
+  const jobs = new Set<string>();
+  const stages = new Set<string>();
+  for (const m of text.matchAll(/\bjob\s+(\d+)\b/gi)) jobs.add(m[1]);
+  for (const m of text.matchAll(/\bstage\s+(\d+)(?:\.(\d+))?\b/gi)) stages.add(`${m[1]}.${m[2] ?? "0"}`);
+  const [stage, attempt = "0"] = stages.size === 1 ? [...stages][0].split(".") : [];
+  const errorClass = /\[([A-Z_]+)(?:\.[A-Z_]+)*\]/.exec(cause)?.[1];
   return {
-    cause, job, stage: stage?.[1], attempt: stage?.[2] ?? "0",
+    cause, stage, attempt, job: jobs.size === 1 ? [...jobs][0] : undefined,
+    check: errorClass && checks[errorClass],
     application: apps.size === 1 ? [...apps][0] : undefined,
   };
 }

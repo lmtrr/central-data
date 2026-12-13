@@ -13,6 +13,29 @@ function failure(data: string) {
   return failureDetails({ code: "ERROR", msg: [{ type: "TEXT", data }] })!;
 }
 
+it("omits ambiguous job and stage links while keeping the application", () => {
+  const details = failure("application_1_2 Job 2 Stage 7.0\nJob 4 Stage 7.1");
+  expect(historyLinks("https://spark.test", details).map(link => link.label)).toEqual(["application_1_2"]);
+});
+
+it("keeps repeated references to the same stage and job", () => {
+  const details = failure("application_1_2 Job 2 Stage 7\nJob 2 Stage 7.0");
+  expect(historyLinks("https://spark.test", details).map(link => link.label)).toEqual(["application_1_2", "Job 2", "Stage 7.0"]);
+});
+
+it("maps a Scala console error by unique source text, not the wrapper line number", () => {
+  const results = { code: "ERROR", msg: [{ data: "<console>:57: error: not found: value x\n       val y = x\n               ^" }] };
+  const source = "%spark\nval y = x";
+  expect(failureLine(results, source)).toEqual({ number: 2, from: 7, to: 16 });
+  expect(failureLine(results, source + "\nval y = x")).toBeUndefined();
+  expect(failureLine(results, "%spark\nval y = 1")).toBeUndefined();
+});
+
+it("handles colored Python failures and Windows line endings", () => {
+  expect(failureLine({ code: "ERROR", msg: [{ data: "\x1b[31mFail to execute line 2: bad()\x1b[0m\r\n" }] },
+    "%pyspark\nbad()")?.number).toBe(2);
+});
+
 it("shows the deepest cause and builds Spark History links with the stage attempt", () => {
   const details = failure("application_123_0042 Job 2 failed in stage 7.3\nCaused by: SparkException\nCaused by: bad column\n  at stack");
   expect(details.cause).toBe("bad column");

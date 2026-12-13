@@ -169,6 +169,18 @@ it.each([
   expect(source.slice(from, to)).toBe(source.split("\n")[2]);
 });
 
+it.each([
+  ["UNRESOLVED_COLUMN.WITH_SUGGESTION", "column names"],
+  ["AMBIGUOUS_REFERENCE", "table alias"],
+  ["TABLE_OR_VIEW_NOT_FOUND", "catalog"],
+  ["DATATYPE_MISMATCH.BINARY_OP_DIFF_TYPES", "input types"],
+  ["DIVIDE_BY_ZERO", "denominator"],
+])("shows a specific check for Spark %s", (code, hint) => {
+  const data = `Job failed\nCaused by: org.apache.spark.sql.AnalysisException: [${code}] failure`;
+  const ui = render(() => <ResultView results={{ code: "ERROR", msg: [{ data }] }} noteKey="n" paragraphId="p" />);
+  expect(ui.container.querySelector(".note-failure")?.textContent).toContain(hint);
+});
+
 it("does not link a stale Python error to different code", () => {
   const { queryByText } = render(() => <ResultView results={{ code: "ERROR", msg: [{ data: "Fail to execute line 2: old()" }] }}
     source={"%pyspark\nfixed()"} noteKey="n" paragraphId="p" select={vi.fn()} />);

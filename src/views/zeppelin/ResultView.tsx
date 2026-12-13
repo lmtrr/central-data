@@ -407,6 +407,7 @@ export default function ResultView(props: Props) {
       <Show when={failure()}>{details =>
         <aside class="note-failure">
           <strong>Cause</strong> {details().cause}
+          <Show when={details().check}>{check => <div>{check()}</div>}</Show>
           <Show when={props.select && line()}>{hit =>
             <button onClick={() => props.select?.(hit().from, hit().to, props.source!)}>Go to line {hit().number}</button>
           }</Show>

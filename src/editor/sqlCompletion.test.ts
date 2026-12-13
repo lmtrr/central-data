@@ -48,6 +48,17 @@ it.each([
   ["SELECT * FROM (SELECT s.| FROM sales.orders s) x", ["customer_id", "amount"]],
   ["WITH a AS (SELECT 1 AS id), b AS (SELECT a.| FROM a) SELECT * FROM b", ["id"]],
   ["SELECT q.| FROM (SELECT * FROM (SELECT amount cost FROM sales.orders) x) q", ["cost"]],
+  ["SELECT o.| FROM sales.orders o UNION ALL SELECT o.old_id FROM archive.orders o", ["customer_id", "amount"]],
+  ["SELECT o.amount FROM sales.orders o UNION ALL SELECT o.| FROM archive.orders o", ["old_id"]],
+  ["WITH combined AS (SELECT amount AS price FROM sales.orders UNION SELECT old_id FROM archive.orders) SELECT c.| FROM combined c", ["price"]],
+  ["WITH src AS (SELECT amount FROM sales.orders) SELECT amount FROM src UNION SELECT s.| FROM src s", ["amount"]],
+  ["SELECT sum(coalesce(o.|, 0)) FROM sales.orders o", ["customer_id", "amount"]],
+  ["SELECT row_number() OVER (PARTITION BY o.| ORDER BY o.amount) FROM sales.orders o", ["customer_id", "amount"]],
+  ["SELECT q.| FROM (SELECT row_number() OVER (ORDER BY amount) AS seq FROM sales.orders) q", ["seq"]],
+  ["SELECT * FROM sales.orders o WHERE EXISTS (SELECT 1 FROM archive.orders o WHERE abs(o.|) > 0)", ["old_id"]],
+  ["SELECT coalesce((SELECT max(o.|) FROM archive.orders o), 0) FROM sales.orders o", ["old_id"]],
+  ["SELECT o.amount FROM sales.orders o EXCEPT SELECT o.| FROM archive.orders o", ["old_id"]],
+  ["SELECT o.amount FROM sales.orders o UNION SELECT old_id FROM archive.orders o WHERE o.|", ["old_id"]],
 ])("completes only visible fields in %s", async (sql, expected) => {
   expect((await suggest(sql)).map(o => o.label)).toEqual(expected);
 });

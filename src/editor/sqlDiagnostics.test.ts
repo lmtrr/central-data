@@ -36,4 +36,7 @@ it.each([
   "SELECT id FROM (SELECT id FROM db.people) s",
   "SELECT count(*) AS total, 'literal' FROM db.orders",
   "SELECT o. FROM db.orders o",
+  "SELECT row_number() OVER (PARTITION BY o.id ORDER BY o.amount) AS seq FROM db.orders o",
+  "SELECT amount FROM db.orders UNION ALL SELECT name FROM db.people",
+  "WITH x AS (SELECT amount AS cost FROM db.orders) SELECT cost FROM x",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));

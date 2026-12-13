@@ -27,7 +27,7 @@ function simpleTokens(state: EditorState, node: Node, nested = false) {
     if (part.name.endsWith("Comment")) continue;
     if (part.name === "(" || part.name === ")") continue;
     const text = state.sliceDoc(part.from, part.to).trim();
-    if (part.name === "Keyword" && (/^(union|except|intersect)$/i.test(text) || (!nested && /^with$/i.test(text)))) return;
+    if (!nested && part.name === "Keyword" && /^(union|except|intersect|with)$/i.test(text)) return;
     tokens.push({ name: part.name, text, from: part.from, to: part.to, group: part.name === "Parens" ? part : undefined });
   }
   return tokens;
@@ -93,17 +93,32 @@ function queryScope(state: EditorState, node: Node, pos: number, fields: Map<str
       start++;
     }
   }
-  for (const token of tokens.slice(start)) {
+  // Set operations use the first branch for output names. Each branch has its own aliases.
+  let end = tokens.length;
+  for (let i = start; i < tokens.length; i++) {
+    if (tokens[i].name !== "Keyword" || !/^(union|except|intersect)$/i.test(tokens[i].text)) continue;
+    if (pos <= tokens[i].to || (node.name === "Parens" && pos >= node.to)) {
+      end = i;
+      break;
+    }
+    start = i + 1;
+  }
+  const branch = tokens.slice(start, end);
+  for (const token of branch) {
     if (!token.group) continue;
     const inside = token.from < pos && pos < token.to;
     if (!/^\(\s*(select|with)\b/i.test(token.text)) {
-      if (inside) return;
+      if (inside) {
+        for (let child: Node | null = token.group.resolveInner(pos, -1); child && child.from > token.from; child = child.parent) {
+          if (child.name === "Parens" && /^\(\s*(select|with)\b/i.test(state.sliceDoc(child.from, child.to))) return inner(child);
+        }
+      }
       continue;
     }
     if (inside) return inner(token.group);
     token.projection = projected(inner(token.group), fields);
   }
-  return { tokens: tokens.slice(start), local };
+  return { tokens: branch, local };
 }
 
 function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>) {

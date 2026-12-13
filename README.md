@@ -2,6 +2,9 @@
 
 Central Data is a macOS desktop app for looking into big-data services.
 It can preview local files and query remote services.
+Open a CSV, Parquet, ORC or Avro file to read 200 rows at a time.
+Use **Previous** and **Next** to change pages. Sorting applies to the current page.
+ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Zeppelin notebooks
 
@@ -10,6 +13,9 @@ name, type and partition flag. **Queries** shows up to 50 successful Spark SQL r
 finish times and at most 32,768 characters each. This history stays in the open tab.
 In **Catalog**, **Definition** prepares `SHOW CREATE TABLE`. **Plan** explains the 20-row
 preview. Check the generated SQL before you select **Add and run**.
+The plan view flags joins, exchanges and single partitions for review. These are not measured costs.
+Run `orders.printSchema()` in a separate Spark or PySpark cell. Type `orders.select("`
+to see top-level column suggestions from that saved output. Run the schema cell again if the frame changes.
 
 On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook or
 `node scripts/benchmark.mjs results` for a 100,000-row grid. Keep the WebView visible.
@@ -17,7 +23,7 @@ Times are in milliseconds. These tests use Vite, not a release build. The RSS es
 uses a new WebContent process. Close other WebViews before measuring memory.
 Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
 Run `node scripts/benchmark.mjs million` to render and sort one million rows.
-The grid test checks the last page and a filter that matches one row.
+The grid test checks the last page, ten filters and a reset. It samples CodeMirror edits while sorting.
 It measures when rows enter the DOM, not when they appear on screen. The endurance test
 reports removed cards that WebKit has not yet collected. This count can fall after garbage collection.
 For results with at least one million characters, a worker indexes the text and sorts and filters
@@ -81,8 +87,11 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   The list shows assignments, not verified live DataFrames. The variable must exist in the current Spark session.
   Check the generated code before you run it. Statistics can scan the full dataset.
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
+  Review the first 12 proposed edits before you apply a rename. If a target changes, start again.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
+  In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
+  The queue retries status checks, not submissions. It stops after three consecutive failed checks.
   Command+Shift+D selects the next occurrence. Command+Shift+E expands a syntax selection.
   Command+Option+J toggles a code fold. Add Shift to unfold all blocks. Folding depends on the language parser.
   **More > Copied text** copies a previous editor selection again. It keeps up to ten selections of
@@ -90,7 +99,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
   Option+Shift+U finds whole-name text matches for the word at the cursor, including declarations
-  and comments. Switch to Symbols to find declarations. Use the notebook arrows to return to the
+  and comments. Switch to Symbols to find declarations. **Open notes** searches declarations in loaded tabs.
+  Use the notebook arrows to return to the
   previous or next code location. The last 50 locations stay in the open tab.
   Use Command+Option+L in a `%sql` or `%spark.sql` cell to format SQL.
   In a Python or Scala cell, use Command+Option+H to show or hide inline hints, or Command+Option+L to format the cell.
@@ -163,6 +173,8 @@ Use **Freeze columns** to keep the first columns visible as you scroll.
 and text values in `rows`, so two columns with the same name keep both values.
 Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.
 The export adds an apostrophe before potential spreadsheet formulas.
+For more than 10,000 rows, the app sends batches to a temporary file in the chosen folder.
+Select **Cancel export** to stop before the final write. The old file stays in place until the new file is ready.
 
 ## Architecture
 

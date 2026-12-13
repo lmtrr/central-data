@@ -51,7 +51,9 @@ class FilePreviewTest {
         file.writeText("id,name\n001,\"a\nb\"\n002,second\n003,third")
         val response = dispatcher.dispatch(
             """{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"${file.absolutePath}","offset":1,"limit":1}}""")
-        assertEquals("""[["002","second"]]""", mapper.valueToTree<JsonNode>(response)["result"]["rows"].toString())
+        val page = mapper.valueToTree<JsonNode>(response)["result"]
+        assertEquals("""[["002","second"]]""", page["rows"].toString())
+        assertEquals(true, page["hasMore"].asBoolean())
     }
 
     private fun avroSchema(): Schema = SchemaBuilder.record("r").fields()

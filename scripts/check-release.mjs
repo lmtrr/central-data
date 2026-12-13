@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createReadStream, readFileSync } from "node:fs";
+import { createReadStream, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,10 +39,21 @@ const server = createServer((req, res) => {
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
+const folder = mkdtempSync(join(tmpdir(), "central-data-check-"));
+const csv = join(folder, "page.csv");
 try {
+  writeFileSync(csv, "id,name\r\n" + '001,"one\r\ntwo"\r\n'.repeat(200) + "002,last");
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const checks = [
     ["system.ping", {}, result => assert.match(result.javaVersion, /^21(?:\.|$)/)],
+    ["file.preview", { path: csv, offset: 0, limit: 200 }, result => {
+      assert.equal(result.rows.length, 200);
+      assert.equal(result.hasMore, true);
+    }],
+    ["file.preview", { path: csv, offset: 200, limit: 200 }, result => {
+      assert.deepEqual(result.rows, [["002", "last"]]);
+      assert.equal(result.hasMore, false);
+    }],
     ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
     ["zeppelin.notes", { url: baseUrl }, notes => assert.ok(notes.some(note => note.id === "2N9M2K968"))],
     ["zeppelin.note.get", { url: baseUrl, noteId: "2N9M2K968" }, note => {
@@ -73,4 +85,8 @@ try {
     check(reply.result);
     console.log(`${method}: OK`);
   });
-} finally { server.close(); }
+} finally {
+  server.close();
+  unlinkSync(csv);
+  rmdirSync(folder);
+}

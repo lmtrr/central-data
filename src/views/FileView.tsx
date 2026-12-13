@@ -21,15 +21,15 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
     setLoading(true);
     setError(null);
     try {
-      const result = await callSidecar<PreviewResult>("file.preview", {
+      const result = await callSidecar<PreviewResult & { hasMore?: boolean }>("file.preview", {
         path: props.filePath,
         offset: start,
-        limit: PREVIEW_ROW_LIMIT + 1,
+        limit: PREVIEW_ROW_LIMIT,
       });
       if (n !== request) return;
       setOffset(start);
-      setMore((result.rows?.length ?? 0) > PREVIEW_ROW_LIMIT);
-      setData({ ...result, rows: result.rows?.slice(0, PREVIEW_ROW_LIMIT) });
+      setMore(result.hasMore === true);
+      setData(result);
     } catch (e) {
       if (n === request) setError(String(e));
     } finally {

@@ -557,6 +557,7 @@ pub fn run() {
             result_files::append_csv,
             result_files::finish_csv,
             result_pages::snapshot_result,
+            result_pages::inspect_tables,
             result_pages::result_page,
             result_pages::close_result,
             secret_set,

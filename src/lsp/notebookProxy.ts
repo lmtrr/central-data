@@ -383,7 +383,7 @@ export class NotebookProxy {
         return;
       }
       if (!this.validRename(place.note, message.result)) {
-        this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "Rename stopped. An edit is outside the current cell boundaries or document version." } });
+        this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "Rename stopped. Edits overlap or fall outside the current cells or document version." } });
         return;
       }
     }
@@ -457,10 +457,15 @@ export class NotebookProxy {
       });
     };
     const documents = result.documentChanges ?? [];
-    return Array.isArray(documents) && documents.every(change =>
+    const validDocuments = Array.isArray(documents) && documents.every(change =>
       change?.textDocument?.uri === note.uri && (change.textDocument.version == null || change.textDocument.version === note.version) &&
       Array.isArray(change.edits) && change.edits.every(valid)) &&
       Object.entries(result.changes ?? {}).every(([uri, edits]) => uri === note.uri && Array.isArray(edits) && edits.every(valid));
+    if (!validDocuments) return false;
+    const edits: TextEdit[] = [...(result.changes?.[note.uri] ?? []), ...documents.flatMap(change => change.edits)];
+    const compare = (a: Position, b: Position) => a.line - b.line || a.character - b.character;
+    edits.sort((a, b) => compare(a.range.start, b.range.start));
+    return edits.every((edit, i) => i === 0 || compare(edits[i - 1].range.end, edit.range.start) <= 0);
   }
 
   private editsToClient(editsByUri: [string, TextEdit[]][]): Record<string, TextEdit[]> {

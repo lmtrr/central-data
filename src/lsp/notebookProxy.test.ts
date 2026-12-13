@@ -241,6 +241,18 @@ describe("notebook LSP proxy", () => {
     expect(toClient.at(-1)?.result).toBeUndefined();
   });
 
+  it("rejects overlapping rename edits rather than sending them to the editor", () => {
+    const { proxy, client, fromServer, start, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    client({ id: 8, method: "textDocument/rename", params: {
+      textDocument: { uri: proxy.cellUri("note:1", "a") }, position: { line: 1, character: 1 }, newName: "frame",
+    } });
+    const edit = { range: { start: { line: 3, character: 0 }, end: { line: 3, character: 2 } }, newText: "frame" };
+    fromServer({ id: 8, result: { changes: { [NOTE_URI]: [edit, edit] } } });
+    expect(toClient.at(-1)?.error?.code).toBe(-32602);
+  });
+
   it("splits the edits of a rename by cell", () => {
     const { proxy, client, fromServer, start, toClient } = setup();
     proxy.setCells("note:1", CELLS);

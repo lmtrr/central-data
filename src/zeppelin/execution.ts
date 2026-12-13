@@ -58,7 +58,6 @@ export function executionTime(cell: ZeppelinParagraph) {
 export function watchRun(before: ZeppelinParagraph, check: () => Promise<ZeppelinParagraph>) {
   let resolve!: (status: string) => void;
   const promise = new Promise<string>(done => { resolve = done; });
-  const started = Date.now();
   let active = false;
   let latestStart = timestamp(before.dateStarted);
   function timestamp(value?: string | null) {
@@ -69,8 +68,10 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   let revision = 0;
   let done = false;
   let timer = setTimeout(poll, CHECK_MS);
+  const startDeadline = setTimeout(() => finish("UNKNOWN"), START_TIMEOUT_MS);
   function finish(status: string) {
     done = true;
+    clearTimeout(startDeadline);
     clearTimeout(timer);
     resolve(status);
   }
@@ -82,6 +83,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     revision++;
     failedChecks = 0;
     if (isExecuting(cell.status)) {
+      clearTimeout(startDeadline);
       active = true;
       if (before.dateStarted && cell.dateStarted && before.dateStarted !== cell.dateStarted) newerStart = true;
     }
@@ -101,7 +103,6 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
       if (!done && requested === revision && ++failedChecks >= MAX_FAILED_CHECKS) finish("UNKNOWN");
     }
     if (done) return;
-    if (!active && Date.now() - started >= START_TIMEOUT_MS) return finish("UNKNOWN");
     timer = setTimeout(poll, CHECK_MS);
   }
   return { promise, observe, cancel: () => finish("ABORT") };

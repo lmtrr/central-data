@@ -95,6 +95,14 @@ it("ignores an earlier attempt even when it differs from the last known attempt"
   expect(await run.promise).toBe("ERROR");
 });
 
+it("stops waiting for a start when the first status call stalls", async () => {
+  vi.useFakeTimers();
+  const run = watchRun({ id: "a" }, () => new Promise(() => {}));
+  await vi.advanceTimersByTimeAsync(61000);
+  run.cancel();
+  expect(await run.promise).toBe("UNKNOWN");
+});
+
 it("shows elapsed time only for finished attempts with valid dates", () => {
   const cell = { id: "a", status: "FINISHED", dateStarted: "2026-12-12 20:08:37.311", dateFinished: "2026-12-12 20:08:44.568" };
   expect(executionTime(cell)).toBe(7257);

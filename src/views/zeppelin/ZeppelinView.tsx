@@ -371,8 +371,8 @@ export default function ZeppelinView(props: Props) {
     const res = noteQuery.data();
     if (res && (!untrack(note) || res.revision === liveRevision)) {
       const d = res.d;
-      if (d.id !== props.noteId) {
-        setError("The server returned a different notebook.");
+      if (!d || d.id !== props.noteId || !Array.isArray(d.paragraphs)) {
+        setError("The server did not return the requested notebook.");
         return;
       }
       const n = untrack(note);
@@ -456,7 +456,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function is404(e: unknown): boolean {
-    return String(e).includes("404");
+    return /\bHTTP 404\b/i.test(String(e));
   }
 
   function dropRemoved(pid: string) {
@@ -529,7 +529,7 @@ export default function ZeppelinView(props: Props) {
     const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);
     const byId = new Map(jobs.paragraphs.map((j) => [j.id, j]));
     for (const pid of polled.keys()) if (!byId.has(pid)) polled.delete(pid);
-    const before = new Map(n.paragraphs.map((p) => [p.id, p.status]));
+    const before = new Map(n.paragraphs.map((p) => [p.id, p]));
     setNote({
       ...n,
       paragraphs: n.paragraphs.map((p) => {
@@ -550,9 +550,13 @@ export default function ZeppelinView(props: Props) {
       // A short run can start and finish between two polls with no status change.
       const stamp = `${j.status}:${j.started ?? ""}:${j.finished ?? ""}`;
       let run = polled.get(j.id);
-      const changed = j.status !== before.get(j.id);
+      const previous = before.get(j.id);
+      const changed = j.status !== previous?.status;
       if (!run || run.stamp !== stamp || changed) {
-        run = { stamp, loading: false, needsResult: changed || !!run };
+        const last = previous?.dateFinished;
+        const newer = !!last && !!j.finished &&
+          (parseZeppelinDate(j.finished) ?? Date.parse(j.finished)) > (parseZeppelinDate(last) ?? Date.parse(last));
+        run = { stamp, loading: false, needsResult: changed || !!run || newer };
         polled.set(j.id, run);
       }
       if (run.needsResult && !run.loading) void fetchResult(j.id, run);
@@ -841,7 +845,8 @@ export default function ZeppelinView(props: Props) {
       if (batch()?.id === pid) {
         stopping = true;
         if (!watcher) return;
-        await submission;
+        await submission?.catch(() => undefined);
+        if (stoppingAll) return;
       }
       await api("zeppelin.paragraph.cancel", { noteId: props.noteId, paragraphId: pid });
       void load();

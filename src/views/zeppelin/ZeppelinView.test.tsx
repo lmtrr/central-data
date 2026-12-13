@@ -159,11 +159,11 @@ it.each([true, false])("cuts the first cell only after the second is confirmed (
   else expect(save).not.toHaveBeenCalled();
 });
 
-it("does not open a different notebook under the requested draft key", async () => {
-  api.mockImplementation(async method => method === "zeppelin.note.get" ?
-    { id: "wrong", name: "Another", paragraphs: [{ id: "a", text: "wrong" }] } : null);
+it.each([null, { id: "n" }, { id: "wrong", name: "Another", paragraphs: [{ id: "a", text: "wrong" }] }])(
+  "rejects invalid notebook responses before draft recovery: %j", async response => {
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? response : null);
   const ui = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
-  await ui.findByText(/server returned a different notebook/);
+  await ui.findByText(/server did not return the requested notebook/);
   expect(ui.container.querySelector(".pblock")).toBeNull();
 });
 
@@ -322,6 +322,19 @@ it.each([["above", 3, "a"], ["below", 0, "c"]] as const)("runs %s without the an
   expect(runs).toEqual([first]);
 });
 
+it("still sends a requested stop when submission loses its reply", async () => {
+  const ui = await queueNote();
+  const pending = Promise.withResolvers<void>();
+  api.mockImplementation(async method => method === "zeppelin.paragraph.run" ? pending.promise : null);
+  fireEvent.click(ui.getByLabelText("Select cell 1 for execution"));
+  fireEvent.click(ui.getByText("Run selected (1)"));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.run", expect.anything(), connection.id));
+  fireEvent.click(ui.getByText("Stop queue"));
+  pending.reject(new Error("lost reply"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(api).toHaveBeenCalledWith("zeppelin.paragraph.cancel", expect.objectContaining({ paragraphId: "a" }), connection.id);
+});
+
 it("does not start a range with an unresolved draft", async () => {
   const drafts = notebookDrafts(connection.id, "n", vi.fn());
   drafts.edit({ id: "c", text: "c" }, { text: "unsaved" });
@@ -381,6 +394,17 @@ it("jumps to a symbol in a different cell and lists failed cells and recent visi
   expect(container.querySelector(".note-hit")?.textContent).toContain("Cell 2");
   fireEvent.click(getByText("Problems"));
   expect(container.querySelector(".note-hit")?.textContent).toContain("Execution failed");
+});
+
+it("keeps the editor and draft when the connection to port 4040 fails", async () => {
+  const { editor, save, container } = await draftNote();
+  save.mockImplementation(() => { throw new Error("Cannot reach localhost:4040"); });
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(container.querySelector(".cm-content") === editor.contentDOM).toBe(true);
+  expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).text).toBe("new original");
 });
 
 it("archives the previous version after a successful save when enabled", async () => {
@@ -517,16 +541,17 @@ it("recovers a short run missed before the first fallback poll and keeps unsaved
   expect(editor.state.doc.toString()).toBe("my original");
 });
 
-it.each(["missed run", "failed fetch"])("recovers a finished result after a %s during REST polling", async scenario => {
+it.each(["missed run", "failed fetch", "first poll"])("recovers a finished result after a %s during REST polling", async scenario => {
   let tick!: () => void;
   const original = globalThis.setInterval;
   const interval = vi.spyOn(globalThis, "setInterval").mockImplementation((fn, delay, ...args) => {
     if (delay === 3000) tick = fn as () => void;
     return original(fn, delay, ...args);
   });
-  let stamp = "first";
+  let stamp = scenario === "first poll" ? "2026-01-01T01:00:00Z" : "first";
   let requests = 0;
-  const cell = { id: "a", text: "1", status: scenario === "missed run" ? "FINISHED" : "RUNNING" };
+  const cell = { id: "a", text: "1", status: scenario === "failed fetch" ? "RUNNING" : "FINISHED",
+    dateFinished: scenario === "first poll" ? "2026-01-01T00:00:00Z" : null };
   api.mockImplementation(async method => {
     if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [cell] };
     if (method === "zeppelin.note.jobs") return { isRunning: false, paragraphs: [{ id: "a", status: "FINISHED", finished: stamp }] };
@@ -546,7 +571,7 @@ it.each(["missed run", "failed fetch"])("recovers a finished result after a %s d
     await poll();
     expect(container.textContent).toContain("new output");
     await poll();
-    expect(requests).toBe(scenario === "missed run" ? 1 : 2);
+    expect(requests).toBe(scenario === "failed fetch" ? 2 : 1);
   } finally {
     interval.mockRestore();
   }

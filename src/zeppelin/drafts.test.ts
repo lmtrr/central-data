@@ -20,6 +20,16 @@ it("keeps the same review when another client repeats the same conflicting snaps
   drafts.discard(cell.id);
 });
 
+it("recovers a draft after restart while the first save is still in flight", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "pending" });
+  drafts.sending({ ...cell, text: "pending" });
+  const reopened = open();
+  expect(reopened.recover(cell).text).toBe("pending");
+  expect(reopened.reviews().get(cell.id)?.recovered).toBe(true);
+  drafts.discard(cell.id);
+});
+
 it("retries failed draft storage on flush even without another edit", () => {
   const drafts = open();
   const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("unavailable"); });

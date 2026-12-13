@@ -134,8 +134,10 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
 
   function sending(p: ZeppelinParagraph) {
     const draft = drafts.get(p.id);
-    if (draft) draft.sending = content(p);
-    return draft?.base;
+    if (!draft) return;
+    if (timers.has(p.id) || failedWrites.has(p.id)) persist(p.id);
+    draft.sending = content(p);
+    return draft.base;
   }
 
   function restore(p: ZeppelinParagraph, local: Content) {

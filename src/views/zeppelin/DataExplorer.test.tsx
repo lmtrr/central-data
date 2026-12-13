@@ -157,6 +157,22 @@ it("does not replace Spark results with metadata from a different SQL interprete
   expect(data("SHOW DATABASES")?.rows).toEqual([["sales"]]);
 });
 
+it("shows checks for operators in a saved Spark plan without running another job", () => {
+  const plan = result("EXPLAIN FORMATTED SELECT * FROM `spark_catalog`.`default`.`orders` LIMIT 20",
+    "plan\nExchange SinglePartition\nExchange\nCartesianProduct");
+  const run = vi.fn();
+  const app = render(() => <DataExplorer busy={false} close={vi.fn()} run={run}
+    note={{ id: "n", name: "Example", paragraphs: [...paragraphs, plan] }} />);
+  for (const [field, value] of [["Catalog", "spark_catalog"], ["Database", "default"], ["Table", "`spark_catalog`.`default`.`orders`"]]) {
+    fireEvent.change(app.getByLabelText(field), { target: { value } });
+  }
+  fireEvent.click(app.getByText("Plan"));
+  expect(app.getByText(/Cartesian product:/)).toBeTruthy();
+  expect(app.getByText(/Single partition:/)).toBeTruthy();
+  expect(app.getAllByText(/Exchange:/)).toHaveLength(1);
+  expect(run).not.toHaveBeenCalled();
+});
+
 it("browses saved metadata without running a job and qualifies a preview only on request", () => {
   const run = vi.fn();
   const { getByText, getByLabelText } = render(() =>

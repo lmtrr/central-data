@@ -3,6 +3,17 @@ import type { ZeppelinParagraph } from "./types";
 
 export const quote = (name: string) => "`" + name.replaceAll("`", "``") + "`";
 
+export function planChecks(plan: string) {
+  const checks = [
+    [/\bCartesianProduct\b/i, "Cartesian product: check the join condition."],
+    [/\bBroadcastNestedLoopJoin\b/i, "Nested loop join: check input sizes and join keys."],
+    [/\bSinglePartition\b/i, "Single partition: check for a serial stage."],
+    [/\b(?:Exchange|ShuffleExchange)\b/i, "Exchange: check shuffle volume in Spark activity."],
+    [/\bSortMergeJoin\b/i, "Sort merge join: check key skew and spill."],
+  ] as const;
+  return checks.filter(([pattern]) => pattern.test(plan)).map(([, message]) => message);
+}
+
 const normalize = (sql: string) => sql.trim().replace(/;$/, "").trimEnd()
   .replace(/`([\w$]+)`/g, "$1").replace(/\s+/g, " ").toLowerCase();
 

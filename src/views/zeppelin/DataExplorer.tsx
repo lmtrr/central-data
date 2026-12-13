@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { copyText } from "../../contextmenu";
 import { reportError } from "../../status";
-import { catalogResults, catalogTables, quote } from "../../zeppelin/catalog";
+import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
@@ -204,7 +204,12 @@ export default function DataExplorer(props: Props) {
           </Show>
         </div>
         <Show when={result()(query())}>{data =>
-          <div class="spark-summary"><For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For></div>
+          <div class="spark-summary">
+            <Show when={action() === "Plan"}>
+              <For each={planChecks(data().rows.map(row => row.join(" ")).join("\n"))}>{check => <div>{check}</div>}</For>
+            </Show>
+            <For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For>
+          </div>
         }</Show>
       </Show>
       </Show>

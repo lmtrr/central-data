@@ -12,18 +12,24 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
   const [data, setData] = createSignal<PreviewResult | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
+  const [offset, setOffset] = createSignal(0);
+  const [more, setMore] = createSignal(false);
   let request = 0;
 
-  async function refresh() {
+  async function refresh(start = offset()) {
     const n = ++request;
     setLoading(true);
     setError(null);
     try {
       const result = await callSidecar<PreviewResult>("file.preview", {
         path: props.filePath,
-        limit: PREVIEW_ROW_LIMIT,
+        offset: start,
+        limit: PREVIEW_ROW_LIMIT + 1,
       });
-      if (n === request) setData(result);
+      if (n !== request) return;
+      setOffset(start);
+      setMore((result.rows?.length ?? 0) > PREVIEW_ROW_LIMIT);
+      setData({ ...result, rows: result.rows?.slice(0, PREVIEW_ROW_LIMIT) });
     } catch (e) {
       if (n === request) setError(String(e));
     } finally {
@@ -38,7 +44,10 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
       <div class="toolbar">
         <span class="badge">{format()}</span>
         <span>{data()?.rows?.length ?? 0} rows</span>
-        <button class="icon-btn" title="Refresh" onClick={refresh}><RefreshCw /></button>
+        <button disabled={loading() || !offset()} onClick={() => void refresh(offset() - PREVIEW_ROW_LIMIT)}>Previous</button>
+        <span>Page {offset() / PREVIEW_ROW_LIMIT + 1}</span>
+        <button disabled={loading() || !more()} onClick={() => void refresh(offset() + PREVIEW_ROW_LIMIT)}>Next</button>
+        <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw /></button>
       </div>
       <SplitPane
         direction="horizontal"

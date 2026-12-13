@@ -19,9 +19,11 @@ class FilePreviewHandler(private val mapper: ObjectMapper) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         val path = params.requireText("path")
         val limit = params?.get("limit")?.takeIf { it.isInt }?.asInt() ?: DEFAULT_LIMIT
+        val offset = params?.get("offset")?.asInt(-1) ?: 0
+        if (offset < 0) throw InvalidParamsException("Invalid row offset")
         val file = File(path)
         if (!file.isFile) throw InvalidParamsException("File not found: $path")
-        return previewFormat(file.extension).preview(file, limit, mapper)
+        return previewFormat(file.extension).preview(file, limit, mapper, offset)
     }
 
     companion object {

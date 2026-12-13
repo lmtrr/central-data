@@ -45,6 +45,15 @@ class FilePreviewTest {
         return mapper.readTree(mapper.writeValueAsString(response)).get("result")
     }
 
+    @Test
+    fun `CSV paging counts records instead of physical lines`() {
+        val file = File(dir, "page.csv")
+        file.writeText("id,name\n001,\"a\nb\"\n002,second\n003,third")
+        val response = dispatcher.dispatch(
+            """{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"${file.absolutePath}","offset":1,"limit":1}}""")
+        assertEquals("""[["002","second"]]""", mapper.valueToTree<JsonNode>(response)["result"]["rows"].toString())
+    }
+
     private fun avroSchema(): Schema = SchemaBuilder.record("r").fields()
         .name("name").type().stringType().noDefault()
         .name("age").type().intType().noDefault()

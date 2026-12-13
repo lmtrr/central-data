@@ -37,7 +37,7 @@ import java.time.LocalDate
 import java.util.Base64
 
 interface PreviewFormat {
-    fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode
+    fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int = 0): JsonNode
 
     fun result(format: String, schema: List<Pair<String, String>>, rows: List<List<Any?>>, mapper: ObjectMapper): JsonNode {
         val schemaNode = mapper.createArrayNode()
@@ -56,18 +56,18 @@ interface PreviewFormat {
 
 object ParquetPreview : PreviewFormat {
     @Suppress("DEPRECATION")
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         // Parquet permits names that Avro rejects. Avro 1.12 keeps this validator per thread.
         val previous = Schema.getNameValidator()
         try {
             Schema.setNameValidator(NameValidator.NO_VALIDATION)
-            return readParquet(file, limit, mapper)
+            return readParquet(file, limit, mapper, offset)
         } finally {
             Schema.setNameValidator(previous)
         }
     }
 
-    private fun readParquet(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+    private fun readParquet(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
         val conf = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
         val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)
@@ -75,6 +75,7 @@ object ParquetPreview : PreviewFormat {
         val rows = mutableListOf<List<Any?>>()
         var schema: List<Pair<String, String>> = emptyList()
         reader.use { r ->
+            for (i in 0 until offset) if (r.read() == null) break
             var record = r.read()
             while (record != null && rows.size < limit) {
                 if (schema.isEmpty()) schema = avroSchema(record.schema)
@@ -91,9 +92,10 @@ object ParquetPreview : PreviewFormat {
 }
 
 object AvroPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val rows = mutableListOf<List<Any?>>()
         DataFileReader(file, GenericDatumReader<GenericRecord>()).use { r ->
+            for (i in 0 until offset) if (r.hasNext()) r.next() else break
             while (r.hasNext() && rows.size < limit) rows.add(avroRecordFields(r.next()))
             return result("avro", avroSchema(r.schema), rows, mapper)
         }
@@ -133,12 +135,12 @@ private fun int96Timestamp(bytes: ByteArray): String {
 }
 
 object CsvPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         FileReader(file).use { reader ->
             val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build().parse(reader)
             val headers = parser.headerNames
             val schema = headers.map { it to "string" }
-            val rows = parser.asSequence().take(limit)
+            val rows = parser.asSequence().drop(offset).take(limit)
                 .map { rec -> headers.indices.map { i -> if (i < rec.size()) rec.get(i) else null } }
                 .toList()
             return result("csv", schema, rows, mapper)
@@ -147,12 +149,14 @@ object CsvPreview : PreviewFormat {
 }
 
 object OrcPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val conf = Configuration()
         val reader = OrcFile.createReader(Path(file.toURI()), OrcFile.readerOptions(conf))
         val typeDescription = reader.schema
         val rows = mutableListOf<List<Any?>>()
         reader.rows().use { records ->
+            if (offset >= reader.numberOfRows) return@use
+            if (offset > 0) records.seekToRow(offset.toLong())
             val batch = typeDescription.createRowBatch()
             while (records.nextBatch(batch) && rows.size < limit) {
                 for (i in 0 until batch.size) {

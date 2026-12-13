@@ -50,6 +50,7 @@ const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 const SparkActivity = lazy(() => import("./SparkActivity"));
 const DataExplorer = lazy(() => import("./DataExplorer"));
+const TemplatePanel = lazy(() => import("./TemplatePanel"));
 const RunHistory = lazy(() => import("./RunHistory"));
 
 interface Props {
@@ -70,6 +71,7 @@ export default function ZeppelinView(props: Props) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [activity, setActivity] = createSignal(false);
   const [explorer, setExplorer] = createSignal(false);
+  const [templates, setTemplates] = createSignal(false);
   const [historyOpen, setHistoryOpen] = createSignal(false);
   const [inspecting, setInspecting] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
@@ -1031,6 +1033,7 @@ export default function ZeppelinView(props: Props) {
       { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
       { label: "Language servers", submenu: intelligence.menu() },
+      { label: "Cell templates", checked: templates(), onClick: () => setTemplates(!templates()) },
       { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
       { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
@@ -1151,6 +1154,7 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
         <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)} />
       </Show>

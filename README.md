@@ -22,6 +22,13 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   SQL: `zselect` previews rows, `zgroup` counts by key, and `zcte` creates a common table expression.
   PySpark and Scala: `zread` reads a Spark table, `zshow` previews a DataFrame, `zgroup` counts by key,
   and `zview` registers a temporary view. Inserting a template does not run the cell.
+  Open **More > Cell templates** to create, edit or delete local templates. Use lowercase shortcuts
+  that start with `z`. Use `${1:name}` for a field and `${0}` for the final cursor.
+  Templates are shared across notebooks on this device. Do not put secrets in them.
+- In Python, PySpark or Scala, select one expression and press Command+Option+V to extract it
+  above the current line. Type to change both names. Command+Option+T wraps the selected lines in
+  an `if` block and selects its condition. These are text edits. Check indentation and evaluation
+  order before you run the code. Command+Z undoes the edit.
 - SQL uses local Spark SQL keywords, tables and views from the note, and columns from successful `SELECT * FROM table` results.
   Run `SHOW DATABASES`, `SHOW TABLES`, `SHOW VIEWS`, `SHOW FUNCTIONS`, `SHOW COLUMNS` or `DESCRIBE` in a SQL cell
   to add those names to completion. For example, after `DESCRIBE db.orders`, type `o.` in `SELECT o. FROM db.orders AS o`.

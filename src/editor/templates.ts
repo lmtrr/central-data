@@ -2,6 +2,7 @@ import { snippetCompletion, type CompletionSource } from "@codemirror/autocomple
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { parseInterpreter } from "../zeppelin/helpers";
+import { setting, setSetting } from "../store";
 
 function template(label: string, detail: string, code: string) {
   return snippetCompletion(code, { label, detail, type: "snippet", section: "Cell templates" });
@@ -30,6 +31,14 @@ const templates = new Map([
   ["spark", scala], ["spark.spark", scala], ["scala", scala],
 ]);
 
+export type CustomTemplate = { language: string; label: string; code: string };
+const KEY = "zeppelin.templates";
+export const customTemplates = () => setting<CustomTemplate[]>(KEY, []);
+export const saveTemplates = (items: CustomTemplate[]) => setSetting(KEY, items);
+export function reserved(language: string, label: string) {
+  return templates.get(language)?.some(t => t.label === label);
+}
+
 export function cellTemplates(interpreter: () => string | null) {
   const autocomplete: CompletionSource = context => {
     const { state, pos } = context;
@@ -45,8 +54,11 @@ export function cellTemplates(interpreter: () => string | null) {
       if (!node.parent) break;
       node = node.parent;
     }
-    const options = templates.get(parseInterpreter(state.doc.toString()) ?? interpreter() ?? "");
-    return options ? { from: word.from, options } : null;
+    const builtins = templates.get(parseInterpreter(state.doc.toString()) ?? interpreter() ?? "");
+    if (!builtins) return null;
+    const custom = customTemplates().filter(t => templates.get(t.language) === builtins)
+      .map(t => template(t.label, "My template", t.code));
+    return { from: word.from, options: [...builtins, ...custom] };
   };
   return EditorState.languageData.of(() => [{ autocomplete }]);
 }

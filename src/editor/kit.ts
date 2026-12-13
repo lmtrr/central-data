@@ -14,6 +14,7 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { directiveHighlight } from "./directive";
 import { cellTemplates } from "./templates";
+import { refactor } from "./refactor";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { parseInterpreter } from "../zeppelin/helpers";
 
@@ -26,6 +27,8 @@ export { languageExtension } from "./languages";
 export function cellActions(interpreter: () => string | null) {
   const language = (view: EditorView) => parseInterpreter(view.state.doc.toString()) ?? interpreter();
   return [cellTemplates(interpreter), keymap.of([
+    { key: "Mod-Alt-v", run: view => refactor(view, language(view), false) },
+    { key: "Mod-Alt-t", run: view => refactor(view, language(view), true) },
     { key: "Mod-Alt-l", run(view) {
       if (!["sql", "spark.sql"].includes(language(view) ?? "")) return false;
       void formatSparkSql(view);

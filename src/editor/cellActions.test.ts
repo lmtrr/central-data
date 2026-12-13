@@ -4,7 +4,8 @@ import { setDiagnostics } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it } from "vitest";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
-import { baseExtensions } from "./kit";
+import { baseExtensions, cellActions } from "./kit";
+import { refactor } from "./refactor";
 
 let view: EditorView;
 function editor(doc: string) {
@@ -12,6 +13,41 @@ function editor(doc: string) {
   return view;
 }
 afterEach(() => view.destroy());
+
+it.each([["pyspark", ""], ["spark", "val "]])("extracts and selects both names for %s", (language, prefix) => {
+  const doc = `%${language}\n    print(value + 1)`;
+  editor(doc);
+  view.dispatch({ selection: { anchor: doc.indexOf("value"), head: doc.length - 1 } });
+  refactor(view, language, false);
+  expect(view.state.doc.toString()).toBe(`%${language}\n    ${prefix}value2 = value + 1\n    print(value2)`);
+  expect(view.state.selection.ranges).toHaveLength(2);
+  undo(view);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it.each([["python", "if True:\n  a()\n  b()"], ["scala", "if (true) {\n  a()\n  b()\n}"]])("wraps lines for %s", (language, expected) => {
+  editor("a()\nb()\nc()");
+  view.dispatch({ selection: { anchor: 0, head: 8 } });
+  refactor(view, language, true);
+  expect(view.state.doc.toString()).toBe(expected + "\nc()");
+  expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to).toLowerCase()).toBe("true");
+});
+
+it("leaves the interpreter directive untouched", () => {
+  editor("%spark\nfoo()");
+  view.dispatch({ selection: { anchor: 0, head: 6 } });
+  refactor(view, "spark", false);
+  refactor(view, "spark", true);
+  expect(view.state.doc.toString()).toBe("%spark\nfoo()");
+});
+
+it("uses the current directive for the extract shortcut", () => {
+  const doc = "%spark\nprint(42)";
+  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(() => "sql"), baseExtensions],
+    selection: { anchor: doc.indexOf("42"), head: doc.length - 1 } });
+  view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, altKey: true, bubbles: true }));
+  expect(view.state.doc.toString()).toBe("%spark\nval value = 42\nprint(value)");
+});
 
 it("formats Spark SQL without changing the directive or quoted values and supports undo", async () => {
   const source = "%spark.sql\nselect 'lower case' as name from db.t\n";

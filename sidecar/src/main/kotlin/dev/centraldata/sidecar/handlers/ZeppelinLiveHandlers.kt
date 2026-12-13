@@ -93,8 +93,7 @@ class ZeppelinLiveSession(
     }
 
     fun close() {
-        if (!ended.compareAndSet(false, true)) return
-        ZeppelinLiveSessions.remove(id)
+        if (!finish()) return
         socket?.sendClose(WebSocket.NORMAL_CLOSURE, "")
     }
 
@@ -122,10 +121,16 @@ class ZeppelinLiveSession(
         end(error.message ?: error.javaClass.simpleName)
     }
 
-    private fun end(reason: String) {
-        if (!ended.compareAndSet(false, true)) return
+    private fun finish(): Boolean {
+        if (!ended.compareAndSet(false, true)) return false
         ZeppelinLiveSessions.remove(id)
         completions.values.forEach { it.complete(mapper.createArrayNode()) }
+        return true
+    }
+
+    private fun end(reason: String) {
+        if (!finish()) return
+        socket?.abort()
         emit(CLOSED_OP, mapper.createObjectNode().put("reason", reason))
     }
 
@@ -193,9 +198,15 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         val noteId = params.requireText("noteId")
         val session = ZeppelinLiveSession(UUID.randomUUID().toString(), ticket(params), mapper, modelMapper, notifier)
         session.attach(connect(params, session))
-        ZeppelinLiveSessions.add(session)
-        session.send("GET_NOTE", mapper.createObjectNode().put("id", noteId))
-        if (session.isEnded) throw RuntimeException("The live connection to Zeppelin closed during the start")
+        try {
+            session.send("GET_NOTE", mapper.createObjectNode().put("id", noteId))
+            ZeppelinLiveSessions.add(session)
+            if (session.isEnded) throw RuntimeException("The live connection to Zeppelin closed during the start")
+        } catch (e: Exception) {
+            ZeppelinLiveSessions.remove(session.id)
+            session.close()
+            throw e
+        }
         return mapper.createObjectNode().put("sessionId", session.id)
     }
 

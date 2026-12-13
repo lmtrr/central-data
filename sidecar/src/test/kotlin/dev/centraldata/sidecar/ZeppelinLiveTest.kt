@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.nio.ByteBuffer
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.eclipse.jetty.server.Handler
@@ -50,6 +51,7 @@ class ZeppelinLiveTest {
             val node = mapper.readTree(message)
             received.add(node)
             if (node.get("op").asText() != "COMPLETION") return
+            if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
                 "completions":[{"name":"createDataFrame","value":"createDataFrame","meta":"method"}]}}""")
         }
@@ -138,6 +140,18 @@ class ZeppelinLiveTest {
         assertEquals("RUNNING", paragraph.get("status").asText())
         assertEquals("1", paragraph.get("results").get("msg").get(0).get("data").asText())
         assertEquals(false, paragraph.has("jobName"))
+    }
+
+    @Test
+    fun `closing a tab releases an unanswered completion immediately`() {
+        val sessionId = open()
+        val result = CompletableFuture.supplyAsync {
+            call("zeppelin.live.complete", mapOf("sessionId" to sessionId, "paragraphId" to "pending",
+                "buf" to "spark.", "cursor" to 6, "timeoutMs" to 10000))
+        }
+        generateSequence { received.poll(WAIT_SECONDS, TimeUnit.SECONDS) }.first { it["op"].asText() == "COMPLETION" }
+        call("zeppelin.live.close", mapOf("sessionId" to sessionId))
+        assertEquals("[]", result.get(1, TimeUnit.SECONDS)["result"].toString())
     }
 
     @Test

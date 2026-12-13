@@ -3,7 +3,18 @@ import { CompletionContext, type CompletionSource } from "@codemirror/autocomple
 import { EditorState } from "@codemirror/state";
 import { languageExtension } from "../editor/languages";
 import { sqlTables } from "../editor/sqlCompletion";
-import { interpreterCompletion, resultColumns, sqlCatalog, tablesMadeIn } from "./completion";
+import { frameColumns, interpreterCompletion, resultColumns, sqlCatalog, tablesMadeIn } from "./completion";
+
+it.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("uses %s printSchema output for DataFrame columns", async (language, kind) => {
+  const source = frameColumns([{ id: "1", status: "FINISHED", text: `%${kind}\norders.printSchema()`,
+    results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "root\n |-- cost: double (nullable = true)\n |    |-- nested: int (nullable = true)" }] } }], language);
+  const suggest = (doc: string) => source(new CompletionContext(EditorState.create({ doc }), doc.length, false));
+  const doc = 'orders.select("co';
+  const result = await suggest(doc);
+  expect(result?.from).toBe(doc.length - 2);
+  expect(result?.options.map(o => o.label)).toEqual(["cost"]);
+  expect(await suggest('another.select("')).toBeNull();
+});
 
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";

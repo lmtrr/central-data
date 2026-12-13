@@ -6,7 +6,7 @@ import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
 import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer, watchServer } from "../lsp/service";
 import { setSetting } from "../store";
 import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
-import { interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
+import { frameColumns, interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
 import { languageFor, parseInterpreter } from "./helpers";
 import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
@@ -88,6 +88,11 @@ export function notebookIntelligence(
   });
   const defaultInterpreter = createMemo(() => note()?.defaultInterpreterGroup);
   const workspace = sparkWorkspace(key, finished, defaultInterpreter);
+  const frameHints = (kind: ServerKind) => createMemo(() => {
+    const autocomplete = frameColumns(workspace.verified(), kind);
+    return EditorState.languageData.of(() => [{ autocomplete }]);
+  });
+  const frames = { python: frameHints("python"), scala: frameHints("scala") };
   const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), defaultInterpreter()));
   const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions, catalog().relations));
   const sparkTables = createMemo(() => {
@@ -150,7 +155,7 @@ export function notebookIntelligence(
     const remote = EditorState.languageData.of(() => [{ autocomplete }]);
     const extensions = createMemo<Extension>(() => {
       const kind = serverKindFor(interpreter());
-      if (kind) return [remote, attached[kind]()?.cellExtension(key, id) ?? []];
+      if (kind) return [remote, frames[kind](), attached[kind]()?.cellExtension(key, id) ?? []];
       if (interpreter() === "spark.sql") return [remote, sparkTables()];
       return languageFor(interpreter()) === "sql" ? [remote, tables()] : remote;
     });

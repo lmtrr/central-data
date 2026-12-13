@@ -7,6 +7,27 @@ const IDENTIFIER = /[\w$]*/;
 // Below the answers of a language server, which has more detail.
 const INTERPRETER_BOOST = -1;
 
+export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "scala"): CompletionSource {
+  const frames = new Map<string, Completion[]>();
+  for (const cell of cells) {
+    const kind = parseInterpreter(cell.text);
+    if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
+    const code = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+    const name = code.match(/^(\w+)\.printSchema\(\)\s*;?$/)?.[1];
+    if (!name) continue;
+    const text = cell.results?.msg?.filter(m => m.type === "TEXT").map(m => m.data).join("\n") ?? "";
+    const fields = [...text.matchAll(/^\s*\|-- ([\w$]+): (.+?) \(nullable = (?:true|false)\)\s*$/gm)];
+    frames.set(name, fields.map(([, label, type]) => ({ label, detail: `${name}: ${type}`, type: "property" })));
+  }
+  return context => {
+    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*["'][\w$]*$/);
+    if (!match) return null;
+    const options = frames.get(match.text.split(".")[0]);
+    if (!options?.length) return null;
+    return { from: match.from + Math.max(match.text.lastIndexOf('"'), match.text.lastIndexOf("'")) + 1, options };
+  };
+}
+
 const TYPE_BY_META: Record<string, string> = {
   keyword: "keyword", function: "function", method: "method", table: "class", view: "class",
   column: "property", schema: "namespace", database: "namespace", variable: "variable",

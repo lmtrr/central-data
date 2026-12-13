@@ -44,6 +44,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   if both schemas contain that name. This is a name match, not a verified relationship.
   Check the key before running the query. The local join helper targets simple statements,
   not subqueries, common table expressions or unions.
+  In `%spark.sql`, the editor checks simple SELECT lists for unknown aliases and missing or ambiguous
+  columns. It checks table names only for namespaces with a `SHOW TABLES IN` result in this note.
+  These local warnings do not block execution. A partial or old schema can cause a false warning.
   In **DataFrame**, select PySpark or Scala. Enter a variable name or choose one from a finished cell.
   The list shows assignments, not verified live DataFrames. The variable must exist in the current Spark session.
   Check the generated code before you run it. Statistics can scan the full dataset.

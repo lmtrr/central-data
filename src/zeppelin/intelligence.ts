@@ -1,7 +1,7 @@
 import { EditorState, type Extension } from "@codemirror/state";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { promptDialog } from "../dialogs";
-import { sqlTables } from "../editor/sqlCompletion";
+import { sqlDiagnostics, sqlTables } from "../editor/sqlCompletion";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
 import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer } from "../lsp/service";
 import { setSetting } from "../store";
@@ -79,7 +79,9 @@ export function notebookIntelligence(
   }, [], { equals: (a, b) => a.length === b.length && a.every((c, i) =>
     c.id === b[i].id && c.text === b[i].text && c.interpreter === b[i].interpreter) });
   const byId = createMemo(() => new Map(cells().map(c => [c.id, c])));
-  const names = createMemo(() => tablesMadeIn(cells().map(c => c.text)));
+  const names = createMemo(() => tablesMadeIn(cells().map(c => c.text)), [] as string[], {
+    equals: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]),
+  });
   const finished = createMemo(() => note()?.paragraphs.filter(p => p.status === "FINISHED") ?? [], [], {
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.text === b[i].text &&
       p.dateFinished === b[i].dateFinished && p.dateUpdated === b[i].dateUpdated && p.results === b[i].results),
@@ -110,7 +112,8 @@ export function notebookIntelligence(
       relations.add(table.path);
       columns.set(table.path, table.fields.map(f => f.name));
     }
-    return sqlTables(names(), columns, functions, relations);
+    for (const name of names()) if (!columns.has(name)) columns.set(name, []);
+    return [sqlTables(names(), columns, functions, relations), sqlDiagnostics(columns, workspace.listed())];
   });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));
 

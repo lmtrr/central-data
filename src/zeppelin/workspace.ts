@@ -150,7 +150,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     return [...tables.values()];
   });
   const current = createMemo(() => metadata(verified(), interpreter()));
-  const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(Boolean)));
+  const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(ns => ns !== undefined)));
   const tables = createMemo(() => {
     if (invalid()) return [];
     const all = new Map(saved()?.tables.map(t => [t.path.toLowerCase(), t]));

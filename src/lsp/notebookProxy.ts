@@ -358,11 +358,15 @@ export class NotebookProxy {
       this.toClient(message);
       return;
     }
-    if (request.method === "textDocument/rename" && (!place || place.note.version !== request.version ||
-      message.result.documentChanges?.some(({ textDocument }: Json) =>
-        textDocument?.version != null && textDocument.version !== request.version))) {
-      this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32801, message: "The notebook changed. Try the rename again." } });
-      return;
+    if (request.method === "textDocument/rename") {
+      if (!place || place.note.version !== request.version) {
+        this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32801, message: "The notebook changed. Try the rename again." } });
+        return;
+      }
+      if (!this.validRename(place.note, message.result)) {
+        this.toClient({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "Rename stopped. An edit is outside the current cell boundaries or document version." } });
+        return;
+      }
     }
     if (request.method === "textDocument/rangeFormatting" || request.method === "textDocument/inlayHint") {
       if (!place || place.note.version !== request.version || !Array.isArray(message.result)) {
@@ -419,6 +423,25 @@ export class NotebookProxy {
     if (!note) return null;
     const cell = this.cellAtLine(note, range.start.line);
     return cell ? { uri: cell.uri, range: this.rangeInCell(range, cell) } : DROPPED;
+  }
+
+  private validRename(note: NoteDocument, result: Json) {
+    const valid = (edit: TextEdit) => {
+      const { start, end } = edit?.range ?? {};
+      if (!isPosition(start) || !isPosition(end) || typeof edit.newText !== "string") return false;
+      if (start.line > end.line || (start.line === end.line && start.character > end.character)) return false;
+      const cell = this.cellAtLine(note, start.line);
+      if (!cell) return false;
+      return [start, end].every(pos => {
+        const line = cell.lines[pos.line - cell.start];
+        return line !== undefined && Number.isInteger(pos.character) && pos.character >= 0 && pos.character <= line.length;
+      });
+    };
+    const documents = result.documentChanges ?? [];
+    return Array.isArray(documents) && documents.every(change =>
+      change?.textDocument?.uri === note.uri && (change.textDocument.version == null || change.textDocument.version === note.version) &&
+      Array.isArray(change.edits) && change.edits.every(valid)) &&
+      Object.entries(result.changes ?? {}).every(([uri, edits]) => uri === note.uri && Array.isArray(edits) && edits.every(valid));
   }
 
   private editsToClient(editsByUri: [string, TextEdit[]][]): Record<string, TextEdit[]> {

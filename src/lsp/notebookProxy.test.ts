@@ -219,6 +219,28 @@ describe("notebook LSP proxy", () => {
     expect(toClient.at(-1)!.error.code).toBe(-32801);
   });
 
+  it.each([
+    ["another cell", NOTE_URI, 3, 4, 1],
+    ["the prelude", NOTE_URI, 0, 0, 2],
+    ["an invalid column", NOTE_URI, 3, 3, 300],
+    ["another file", "file:///ws/external.py", 3, 3, 2],
+    ["a reversed range", NOTE_URI, 3, 3, 0],
+  ] as const)("rejects the entire rename when one edit reaches %s", (_, uri, line, endLine, character) => {
+    const { proxy, client, fromServer, start, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    client({ id: 12, method: "textDocument/rename", params: {
+      textDocument: { uri: proxy.cellUri("note:1", "a") }, position: { line: 1, character: 0 }, newName: "frame",
+    } });
+    const valid = { range: { start: { line: 5, character: 6 }, end: { line: 5, character: 8 } }, newText: "frame" };
+    const other = { range: { start: { line, character: 1 }, end: { line: endLine, character } }, newText: "frame" };
+    fromServer({ id: 12, result: { documentChanges: [
+      { textDocument: { uri: NOTE_URI }, edits: [valid] }, { textDocument: { uri }, edits: [other] },
+    ] } });
+    expect(toClient.at(-1)?.error?.message).toContain("outside");
+    expect(toClient.at(-1)?.result).toBeUndefined();
+  });
+
   it("splits the edits of a rename by cell", () => {
     const { proxy, client, fromServer, start, toClient } = setup();
     proxy.setCells("note:1", CELLS);

@@ -38,6 +38,8 @@ interface DataTableProps<T> {
   columns: Col<T>[];
   rowKey: (row: T, index: number) => string;
   pageSize?: number;
+  indexRows?: { length: number; slice(start?: number, end?: number): T[] };
+  onSort?: (sort: SortingState) => void;
   onExport?: (rows: T[], columns: Col<T>[]) => void;
   onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
   selectionSummary?: (cells: string[][]) => string;
@@ -155,8 +157,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   const [page, setPage] = createSignal(0);
   const [sorting, setSorting] = createSignal<SortingState>(props.initialSorting ?? []);
+  createEffect(() => props.onSort?.(sorting()));
   // Build TanStack row objects only for the visible page. Exports use the full sorted result.
   const ordered = createMemo(() => {
+    if (props.indexRows) return props.indexRows;
     const rows = visibleData();
     if (!props.pageSize || !sorting().length) return rows;
     const keys = sorting().flatMap(sort => {
@@ -173,7 +177,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   });
   const windowRows = createMemo(() => {
     const size = props.pageSize;
-    return size ? ordered().slice(page() * size, (page() + 1) * size) : ordered();
+    return size ? ordered().slice(page() * size, (page() + 1) * size) : visibleData();
   });
   const table = createSolidTable<T>({
     get data() { return windowRows(); },
@@ -202,7 +206,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   const flatRows = () => table.getRowModel().rows;
   const pages = () => props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1;
   const displayed = createMemo(flatRows);
-  const exportRows = () => props.pageSize ? ordered() : flatRows().map(r => r.original);
+  const exportRows = () => {
+    if (!props.pageSize) return flatRows().map(r => r.original);
+    const data = ordered();
+    return Array.isArray(data) ? data : data.slice();
+  };
   if (props.pageSize) createEffect(on(ordered, () => setPage(0)));
 
   function scrollVertically(container: HTMLElement, el: HTMLElement): void {
@@ -362,7 +370,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     <div class="table-wrap" ref={wrap}>
       <Show when={props.pageSize}>
         <div class="result-paging">
-          <span>{ordered().length} rows</span>
+          <span>{props.loading ? "Preparing rows..." : `${ordered().length} rows`}</span>
           <Show when={pages() > 1}>
             <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
             <span>{page() + 1} / {pages()}</span>

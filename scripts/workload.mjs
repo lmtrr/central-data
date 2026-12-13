@@ -67,15 +67,26 @@ async function notebook() {
 }
 
 async function results() {
+  async function ready() {
+    if (count("tbody tr")) return;
+    await new Promise(resolve => {
+      const changes = new MutationObserver(() => {
+        if (!count("tbody tr")) return;
+        changes.disconnect();
+        resolve();
+      });
+      changes.observe(root, { childList: true, subtree: true });
+    });
+  }
   const length = location.search === "?million" ? 1000000 : 100000;
   const data = "id\tvalue\n" + Array.from({ length }, (_, i) => `${i}\trow_${i}`).join("\n");
   const start = performance.now();
   render(() => ResultView({ noteKey: "bench", paragraphId: "a", results: { msg: [{ type: "TABLE", data }] } }), root);
-  await frame();
+  await ready();
   const readyMs = Math.round(performance.now() - start);
   const t = performance.now();
   root.querySelector("th").click();
-  await frame();
+  await ready();
   const sortMs = Math.round(performance.now() - t);
   const page = root.querySelector(".result-page");
   page.value = page.max;
@@ -85,11 +96,11 @@ async function results() {
   const beforeFilter = performance.now();
   filter.value = `row_${length - 2}`;
   filter.dispatchEvent(new Event("input", { bubbles: true }));
-  await frame();
+  await ready();
   const filterMs = Math.round(performance.now() - beforeFilter);
   if (count("tbody tr") !== 1 || root.querySelector("td").textContent !== String(length - 2)) throw new Error("Wrong filtered row");
   await wait(1500);
-  return { length, readyMs, sortMs, filterMs };
+  return { length, visibility: document.visibilityState, domReadyMs: readyMs, sortMs, filterMs };
 }
 
 const metrics = await (["?results", "?million"].includes(location.search) ? results() : notebook());

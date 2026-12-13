@@ -1,0 +1,57 @@
+import type { SortingState } from "@tanstack/solid-table";
+
+export type IndexRequest = { revision: number; data?: string; query: string; column: number; sorting: SortingState };
+export type IndexResponse = { revision: number; offsets: Uint32Array };
+const order = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
+
+export function indexResult(data: string, { query, column, sorting }: IndexRequest) {
+  const offsets: number[] = [];
+  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as string[] }));
+  const header = data.indexOf("\n");
+  let start = header < 0 ? data.length : header + 1;
+  const needle = query.trim().toLowerCase();
+  while (start < data.length) {
+    const newline = data.indexOf("\n", start);
+    const end = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");
+    const line = needle || keys.length ? data.slice(start, end) : "";
+    const cells = needle && column >= 0 ? line.split("\t") : undefined;
+    if (!needle || (!needle.includes("\t") && (cells ? cells[column] ?? "" : line).toLowerCase().includes(needle))) {
+      offsets.push(start, end);
+      if (keys.length) {
+        const fields = cells ?? line.split("\t");
+        for (const key of keys) key.values.push(fields[key.column] ?? "");
+      }
+    }
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  if (!keys.length) return new Uint32Array(offsets);
+  const indices = keys[0].values.map((_, i) => i);
+  indices.sort((a, b) => {
+    for (const key of keys) {
+      const diff = order.compare(key.values[a], key.values[b]);
+      if (diff) return diff * key.direction;
+    }
+    return 0;
+  });
+  const sorted = new Uint32Array(offsets.length);
+  indices.forEach((i, n) => {
+    sorted[n * 2] = offsets[i * 2];
+    sorted[n * 2 + 1] = offsets[i * 2 + 1];
+  });
+  return sorted;
+}
+
+export function indexedRows(data: string, offsets: Uint32Array) {
+  const length = offsets.length / 2;
+  return {
+    length,
+    slice(start = 0, end = length) {
+      const rows: string[][] = [];
+      for (let i = start; i < Math.min(length, end); i++) {
+        rows.push(data.slice(offsets[2 * i], offsets[2 * i + 1]).split("\t"));
+      }
+      return rows;
+    },
+  };
+}

@@ -16,6 +16,32 @@ function mount(data: string) {
   return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
 }
 
+it("ignores outdated grid replies and releases the worker when the result closes", () => {
+  const postMessage = vi.fn();
+  const terminate = vi.fn();
+  let reply!: (revision: number, offsets: number[]) => void;
+  vi.stubGlobal("Worker", class {
+    postMessage = postMessage;
+    terminate = terminate;
+    onmessage!: (event: unknown) => void;
+    constructor() {
+      reply = (revision, offsets) => this.onmessage({ data: { revision, offsets: new Uint32Array(offsets) } });
+    }
+  });
+  try {
+    const app = mount("id\nold\nnew\n" + "x".repeat(1_000_000));
+    const first = postMessage.mock.lastCall![0];
+    fireEvent.input(app.getByLabelText("Filter results"), { target: { value: "new" } });
+    const latest = postMessage.mock.lastCall![0];
+    expect(latest.data).toBeUndefined();
+    reply(latest.revision, [7, 10]);
+    reply(first.revision, [3, 6]);
+    expect(app.container.querySelector("td")?.textContent).toBe("new");
+    app.unmount();
+    expect(terminate).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("copies a rectangle in display order and ignores empty cells and text in decimal statistics", () => {
   const { container, getByText } = mount("a\tb\tc\nx\t0.1\t\nz\tna\t0.2");
   const cells = container.querySelectorAll("td");

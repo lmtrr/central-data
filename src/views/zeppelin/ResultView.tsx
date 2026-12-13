@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
+import type { SortingState } from "@tanstack/solid-table";
+import { indexedRows, type IndexResponse } from "../../zeppelin/resultIndex";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { state } from "../../store";
@@ -63,6 +65,7 @@ interface Props {
 }
 
 const PAGE_SIZE = 100;
+const WORKER_THRESHOLD = 1_000_000;
 type Row = string[];
 
 function SelectionExport(props: { headers: string[]; rows: Row[] }) {
@@ -134,10 +137,47 @@ function TableResult(props: { data: string; tableKey: string }) {
   const [mode, setMode] = createSignal<(typeof CHART_MODES)[number]>("Table");
   const [xCol, setXCol] = createSignal(0);
   const [yCol, setYCol] = createSignal(1);
-  const table = createMemo(() => parseTsv(props.data));
+  const [fallback, setFallback] = createSignal(false);
+  const [index, setIndex] = createSignal<Uint32Array>();
+  const large = () => props.data.length >= WORKER_THRESHOLD && typeof Worker !== "undefined" && !fallback() && mode() === "Table";
+  const table = createMemo(() => {
+    const data = props.data;
+    if (!large()) return parseTsv(data);
+    const end = data.indexOf("\n");
+    return parseTsv(end < 0 ? data : data.slice(0, end + 1));
+  });
   const [query, setQuery] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(-1);
   let chartHost: HTMLDivElement | undefined;
+  let worker: Worker | undefined;
+  let revision = 0;
+  let source: string | undefined;
+  function release() {
+    worker?.terminate();
+    worker = undefined;
+    source = undefined;
+    revision++;
+  }
+  onCleanup(release);
+  createEffect(() => { if (!large()) { release(); setIndex(undefined); } });
+  const requestIndex = (sorting: SortingState) => {
+    const data = props.data;
+    const request = { query: query(), column: filterColumn(), sorting, revision: ++revision };
+    const fail = () => { release(); setFallback(true); };
+    try {
+      worker ??= new Worker(new URL("../../zeppelin/result.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data: result }: MessageEvent<IndexResponse>) => {
+        if (result.revision === revision) setIndex(result.offsets);
+      };
+      worker.onerror = fail;
+      worker.postMessage(source === data ? request : { ...request, data });
+      source = data;
+      setIndex(undefined);
+    } catch { fail(); }
+  };
+  const [sort, setSort] = createSignal<SortingState>([]);
+  createEffect(() => { if (large()) requestIndex(sort()); });
+  const indexed = createMemo(() => indexedRows(props.data, index() ?? new Uint32Array()));
 
   const columns = createMemo<Col<Row>[]>(() =>
     table().headers.map((h, i) => ({ id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160 })),
@@ -209,6 +249,9 @@ function TableResult(props: { data: string; tableKey: string }) {
           columns={columns()}
           rowKey={(_, index) => String(index)}
           pageSize={PAGE_SIZE}
+          loading={large() && !index()}
+          indexRows={large() ? indexed() : undefined}
+          onSort={setSort}
           onExport={exportCsv}
           onCopyJson={copyJson}
           selectionSummary={selectionSummary}

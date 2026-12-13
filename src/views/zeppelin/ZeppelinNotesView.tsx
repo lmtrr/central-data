@@ -1,16 +1,77 @@
-import { createMemo } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { cachedQuery, NOTES_STALE_MS } from "../spark/query";
 import DataTable, { type Col } from "../../components/DataTable";
 import type { Connection } from "../../connections/types";
-import type { ZeppelinNoteInfo } from "../../zeppelin/types";
+import type { ZeppelinNote, ZeppelinNoteInfo } from "../../zeppelin/types";
+import { declarations } from "./NotebookNavigator";
 import { openTab } from "../../store";
 
 const COLUMNS: Col<ZeppelinNoteInfo>[] = [
   { id: "path", header: "Path", accessor: (n) => n.path ?? n.name, width: 420 },
   { id: "id", header: "ID", accessor: (n) => n.id, width: 140 },
 ];
+
+const MAX_HITS = 100;
+type SymbolHit = { note: ZeppelinNoteInfo; name: string; cell: number };
+
+export function NoteIndex(props: { notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<ZeppelinNote>; open: (note: ZeppelinNoteInfo) => void }) {
+  const [hits, setHits] = createSignal<SymbolHit[]>([]);
+  const [query, setQuery] = createSignal("");
+  const [running, setRunning] = createSignal(false);
+  const [status, setStatus] = createSignal("");
+  const visible = createMemo(() => {
+    const needle = query().trim().toLowerCase();
+    return hits().filter(hit => hit.name.toLowerCase().includes(needle)).slice(0, MAX_HITS);
+  });
+  let generation = 0;
+  onCleanup(() => { generation++; });
+  function clear() {
+    generation++;
+    setRunning(false);
+    setHits([]);
+    setStatus("");
+  }
+  async function scan() {
+    clear();
+    const current = generation;
+    const notes = props.notes;
+    let failures = 0;
+    const found: SymbolHit[] = [];
+    setRunning(true);
+    for (const [i, note] of notes.entries()) {
+      setStatus(`Reading ${i + 1} of ${notes.length}`);
+      try {
+        const data = await props.read(note.id);
+        if (current !== generation) return;
+        data.paragraphs.forEach((p, cell) => {
+          for (const match of (p.text ?? "").matchAll(declarations)) found.push({ note, name: match[1], cell: cell + 1 });
+        });
+      } catch { failures++; }
+      if (current !== generation) return;
+    }
+    setHits(found);
+    setStatus(`${found.length} declarations, ${failures} notes unavailable`);
+    setRunning(false);
+  }
+  return <section class="note-nav">
+    <div class="note-nav-controls">
+      <button disabled={!props.notes.length || running()} onClick={() => void scan()}>Index {props.notes.length} notes</button>
+      <span>Reads each note. Names stay in this tab.</span>
+      <Show when={status()}>
+        <span>{status()}</span>
+        <button onClick={clear}>{running() ? "Stop indexing" : "Clear index"}</button>
+      </Show>
+      <Show when={hits().length}>
+        <input aria-label="Search indexed declarations" placeholder="Search declarations" onInput={e => setQuery(e.currentTarget.value)} value={query()} />
+      </Show>
+    </div>
+    <div class="note-hits"><For each={visible()}>{hit =>
+      <button class="note-hit" onClick={() => props.open(hit.note)}>{hit.name} | {hit.note.path ?? hit.note.name} | Cell {hit.cell}</button>
+    }</For></div>
+  </section>;
+}
 
 export default function ZeppelinNotesView(props: { conn: Connection; tabKey: string }) {
   const notes = cachedQuery<ZeppelinNoteInfo[]>(
@@ -24,26 +85,25 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
     [...(notes.data() ?? [])].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)),
   );
 
+  function open(n: ZeppelinNoteInfo) {
+    openTab({ key: `note:${props.conn.id}:${n.id}`, kind: "note", title: (n.path ?? n.name).split("/").pop() ?? n.name,
+      connectionType: "zeppelin", connectionId: props.conn.id, noteId: n.id });
+  }
   return (
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
       <div class="toolbar">
         <span class="muted">Notes on {props.conn.name}</span>
       </div>
+      <Show when={props.conn} keyed>{conn =>
+        <NoteIndex notes={rows()} open={open} read={noteId => callSidecar<ZeppelinNote>("zeppelin.note.get",
+          { url: conn.url, ...connExtras(conn), noteId }, conn.id)} />
+      }</Show>
       <div
         class="notes-grid"
         onDblClick={(e) => {
           const id = (e.target as HTMLElement).closest("tr.row")?.getAttribute("data-row");
           const n = rows().find((x) => x.id === id);
-          if (n) {
-            openTab({
-              key: `note:${props.conn.id}:${n.id}`,
-              kind: "note",
-              title: (n.path ?? n.name).split("/").pop() ?? n.name,
-              connectionType: "zeppelin",
-              connectionId: props.conn.id,
-              noteId: n.id,
-            });
-          }
+          if (n) open(n);
         }}
       >
         <DataTable

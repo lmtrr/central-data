@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
+import { selectionExport } from "../../zeppelin/selectionExport";
 
 const invoke = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -24,6 +25,40 @@ it("copies a rectangle in display order and ignores empty cells and text in deci
   expect(getByText("2 × 2 | Numbers 2 | Sum 0.3 | Average 0.15")).toBeTruthy();
   fireEvent.click(getByText("Copy selection"));
   expect(copy).toHaveBeenLastCalledWith("0.1\t\nna\t0.2");
+});
+
+it("copies only selected headers and rows and preserves duplicate JSON keys", () => {
+  const { container, getByLabelText } = mount("skip\tid\tid\tid_2\nx\t001\tnull\t\ny\t2\t3\t4");
+  const cells = container.querySelectorAll("td");
+  fireEvent.mouseDown(cells[3]);
+  fireEvent.mouseDown(cells[1], { shiftKey: true });
+  const menu = getByLabelText("Copy selection as") as HTMLSelectElement;
+  expect(menu.value).toBe("");
+  fireEvent.change(menu, { target: { value: "JSON objects" } });
+  expect(JSON.parse(copy.mock.calls.at(-1)![0])).toEqual([{ id: "001", id_3: "null", id_2: "" }]);
+  expect(menu.value).toBe("");
+  fireEvent.change(menu, { target: { value: "Python list" } });
+  expect(JSON.parse(copy.mock.calls.at(-1)![0])).toEqual([["001", "null", ""]]);
+});
+
+it.each([["id", "ID"], ["id", ""], ["id", "${name}"]])("rejects invalid Spark INSERT headers %s and %s", (a, b) => {
+  expect(() => selectionExport("Spark SQL INSERT", [a, b], [["1", "2"]])).toThrow(/distinct/);
+});
+
+it("escapes pipe characters and markup in Markdown", () => {
+  const { container, getByLabelText } = mount("a|b\n<x>*");
+  fireEvent.mouseDown(container.querySelector("td")!);
+  fireEvent.change(getByLabelText("Copy selection as"), { target: { value: "Markdown" } });
+  expect(copy).toHaveBeenLastCalledWith("| a\\|b |\n| --- |\n| &lt;x&gt;\\* |");
+});
+
+it("copies Spark INSERT text without running it", () => {
+  const { container, getByLabelText } = mount("a`b\tcode\nO'Brien\t001");
+  const cells = container.querySelectorAll("td");
+  fireEvent.mouseDown(cells[0]);
+  fireEvent.mouseDown(cells[1], { shiftKey: true });
+  fireEvent.change(getByLabelText("Copy selection as"), { target: { value: "Spark SQL INSERT" } });
+  expect(copy).toHaveBeenLastCalledWith("INSERT INTO `target_table` (`a``b`, `code`) VALUES\n(decode(unhex('4f27427269656e'), 'UTF-8'), '001');");
 });
 
 it("extends by keyboard and shift-click and clears stale selection after sorting", () => {

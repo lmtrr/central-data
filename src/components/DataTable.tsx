@@ -40,6 +40,7 @@ interface DataTableProps<T> {
   onExport?: (rows: T[], columns: Col<T>[]) => void;
   onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
   selectionSummary?: (cells: string[][]) => string;
+  selectionActions?: (headers: string[], cells: string[][]) => JSX.Element;
   emptyText?: string;
   loading?: boolean;
   error?: string | null;
@@ -233,10 +234,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const b = bounds();
     return !!b && row >= b.top && row <= b.bottom && col >= b.left && col <= b.right;
   };
+  const selectedColumns = createMemo(() => {
+    const b = bounds();
+    return b ? visibleCols().slice(b.left, b.right + 1) : [];
+  });
   const cells = createMemo(() => {
     const b = bounds();
     if (!b) return [];
-    const cols = visibleCols().slice(b.left, b.right + 1);
+    const cols = selectedColumns();
     return displayed().slice(b.top, b.bottom + 1).map(r => cols.map(c => String(c.accessor(r.original) ?? "")));
   });
   function copyRange() {
@@ -470,6 +475,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         <div class="range-status">
           <span>{props.selectionSummary?.(cells())}</span>
           <button onClick={copyRange}>Copy selection</button>
+          {props.selectionActions?.(selectedColumns().map(c => c.header), cells())}
           <button onClick={() => setRange(undefined)}>Clear selection</button>
         </div>
       </Show>

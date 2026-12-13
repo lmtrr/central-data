@@ -9,6 +9,7 @@ import { reportError, reportSuccess } from "../../status";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col } from "../../components/DataTable";
 import { parseTsv } from "../../zeppelin/helpers";
+import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
 import type { ZeppelinResults } from "../../zeppelin/types";
 import { themeName, type ThemeName } from "../../appearance";
 
@@ -63,6 +64,23 @@ interface Props {
 
 const PAGE_SIZE = 100;
 type Row = string[];
+
+function SelectionExport(props: { headers: string[]; rows: Row[] }) {
+  async function copy(format: Format) {
+    try {
+      await copyText(selectionExport(format, props.headers, props.rows));
+      reportSuccess(format === "Spark SQL INSERT" ? "Copied INSERT. Replace target_table before use." : `Copied ${format}`);
+    } catch (error) { reportError(error); }
+  }
+  return <select aria-label="Copy selection as" onChange={event => {
+    const format = event.currentTarget.value as Format;
+    event.currentTarget.value = "";
+    if (format) void copy(format);
+  }}>
+    <option value="" disabled selected>Copy as...</option>
+    <For each={formats}>{format => <option>{format}</option>}</For>
+  </select>;
+}
 
 const decimalLiteral = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const MAX_SUM_DIGITS = 1000;
@@ -194,6 +212,7 @@ function TableResult(props: { data: string; tableKey: string }) {
           onExport={exportCsv}
           onCopyJson={copyJson}
           selectionSummary={selectionSummary}
+          selectionActions={(headers, rows) => <SelectionExport headers={headers} rows={rows} />}
           emptyText="Empty result"
         />
       </Show>

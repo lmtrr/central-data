@@ -117,6 +117,9 @@ Table results show 100 rows per page. Filter one column or the whole result and 
 Drag across cells on one page to select a rectangle. Or focus the table and press an arrow key.
 Shift-click or use Shift+Arrow to extend the selection.
 Command+C copies the selected values as tab-separated text without headers. Escape clears the selection.
+Use **Copy as** for JSON objects, a Python list of rows, Markdown or Spark SQL INSERT text.
+All cell values stay strings. JSON adds suffixes to duplicate names. INSERT requires unique column names.
+Replace `target_table` and check column types before use. Copying SQL does not run it.
 The summary shows the range size, numeric count, sum and average. It ignores empty cells and nonnumeric text.
 Shift-click another header to add a sort. The numbers show the sort order.
 Use **Freeze columns** to keep the first columns visible as you scroll.

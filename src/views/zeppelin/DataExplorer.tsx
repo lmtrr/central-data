@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { diffLines } from "diff";
 import { copyText } from "../../contextmenu";
 import { reportError } from "../../status";
 import { formatDuration } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
+import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
@@ -15,9 +17,9 @@ interface Props {
   close: () => void;
 }
 
-function PlanTree(props: { rows: string[][] }) {
+function PlanTree(props: { text: string }) {
   const nodes = createMemo(() => {
-    const lines = props.rows.flatMap(row => row.join(" ").split("\n"));
+    const lines = props.text.split("\n");
     const details = lines.findIndex(line => /^\s*\(\d+\)\s/.test(line));
     return lines.slice(0, details < 0 ? lines.length : details).flatMap(line => {
       const match = /^([ :|+-]*)(?:\*\s*)?([A-Za-z].*)$/.exec(line);
@@ -25,11 +27,70 @@ function PlanTree(props: { rows: string[][] }) {
     });
   });
   return <>
-    <For each={planChecks(props.rows.map(row => row.join(" ")).join("\n"))}>{check => <div>{check}</div>}</For>
+    <For each={planChecks(props.text)}>{check => <div>{check}</div>}</For>
     <ol class="plan-tree" aria-label="Physical plan"><For each={nodes()}>{node =>
       <li style={{ "margin-left": `${node.depth * 18}px` }}><code>{node.label}</code></li>
     }</For></ol>
-    <details><summary>Full plan</summary><pre>{props.rows.map(row => row.join(" ")).join("\n")}</pre></details>
+    <details><summary>Full plan</summary><pre>{props.text}</pre></details>
+  </>;
+}
+
+function PlanDiff(props: { base: string; target: string }) {
+  const changes = createMemo(() => diffLines(`${props.base}\n`, `${props.target}\n`, { timeout: 100 }));
+  const before = createMemo(() => planChecks(props.base));
+  const after = createMemo(() => planChecks(props.target));
+  return <Show when={props.base !== props.target} fallback="Plan text matches.">
+    <For each={after().filter(check => !before().includes(check))}>{check => <div>New check: {check}</div>}</For>
+    <For each={before().filter(check => !after().includes(check))}>{check => <div>Base only: {check}</div>}</For>
+    <small>Base to target. Changes to plan text or IDs do not measure run time.</small>
+    <Show when={changes()} fallback={<div>Plan comparison timed out.</div>}>{diff =>
+      <pre aria-label="Plan changes"><For each={diff()}>{part =>
+        part.added ? <ins>+ {part.value}</ins> : part.removed ? <del>- {part.value}</del> : part.value
+      }</For></pre>
+    }</Show>
+  </Show>;
+}
+
+function Plans(props: { workspace: SparkWorkspace; note: ZeppelinNote }) {
+  const [base, setBase] = createSignal("");
+  const [target, setTarget] = createSignal("");
+  const plans = createMemo(() => {
+    const results = new Map<string, { label: string; text: string }>();
+    if (props.workspace.invalid()) return results;
+    const positions = new Map(props.note.paragraphs.map((cell, i) => [cell.id, i + 1]));
+    for (const cell of props.workspace.verified()) {
+      if (cell.results?.code === "ERROR" || (parseInterpreter(cell.text) ?? props.note.defaultInterpreterGroup) !== "spark.sql") continue;
+      const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+      if (!/^explain\s+formatted\s+/i.test(sql)) continue;
+      const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
+      if (!data) continue;
+      const { headers, rows } = parseTsv(data);
+      const text = rows.map(row => row.join("\t")).join("\n");
+      if (headers.length !== 1 || headers[0].toLowerCase() !== "plan" || !text.trim()) continue;
+      results.set(cell.id, { label: `Cell ${positions.get(cell.id)}: ${sql.slice(0, 80)}`, text });
+    }
+    return results;
+  });
+  return <>
+    <div class="note-nav-controls">
+      <For each={["Base plan", "Target plan"]}>{label =>
+        <select aria-label={label} value={label === "Base plan" ? base() : target()}
+          onChange={e => (label === "Base plan" ? setBase : setTarget)(e.currentTarget.value)}>
+          <option value="">{label}</option>
+          <For each={[...plans().keys()]}>{id => <option value={id}>{plans().get(id)?.label}</option>}</For>
+        </select>
+      }</For>
+      Choose a base plan to inspect it. Choose a second plan to compare.
+    </div>
+    <div class="spark-summary">
+      <Show when={plans().size} fallback="No Spark SQL EXPLAIN FORMATTED plan tables in this note.">
+        <Show when={plans().get(base())}>{left =>
+          <Show when={base() !== target() && plans().get(target())} fallback={<PlanTree text={left().text} />}>{right =>
+            <PlanDiff base={left().text} target={right().text} />
+          }</Show>
+        }</Show>
+      </Show>
+    </div>
   </>;
 }
 
@@ -190,7 +251,7 @@ export default function DataExplorer(props: Props) {
       <div class="note-nav-controls">
         <strong>Data explorer</strong>
         <div class="segmented">
-          <For each={props.workspace ? ["Catalog", "Workspace", "Compare", "Queries", "DataFrame"] : ["Catalog", "DataFrame"]}>{name =>
+          <For each={props.workspace ? ["Catalog", "Workspace", "Compare", "Queries", "Plans", "DataFrame"] : ["Catalog", "DataFrame"]}>{name =>
             <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
           }</For>
         </div>
@@ -199,6 +260,7 @@ export default function DataExplorer(props: Props) {
       </div>
       <Show when={tab() === "Compare" && props.workspace}>{workspace => <Compare workspace={workspace()} />}</Show>
       <Show when={tab() === "Queries" && props.workspace}>{workspace => <Queries workspace={workspace()} />}</Show>
+      <Show when={tab() === "Plans" && props.workspace}>{workspace => <Plans workspace={workspace()} note={props.note} />}</Show>
       <Show when={tab() === "Workspace" && props.workspace}>{workspace =>
         <Workspace {...props} workspace={workspace()} />
       }</Show>
@@ -237,7 +299,7 @@ export default function DataExplorer(props: Props) {
         <Show when={result()(query())}>{data =>
           <div class="spark-summary">
             <Show when={action() === "Plan"} fallback={<For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For>}>
-              <PlanTree rows={data().rows} />
+              <PlanTree text={data().rows.map(row => row.join(" ")).join("\n")} />
             </Show>
           </div>
         }</Show>

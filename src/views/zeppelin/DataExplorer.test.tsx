@@ -167,6 +167,44 @@ it("does not replace Spark results with metadata from a different SQL interprete
   expect(data("SHOW DATABASES")?.rows).toEqual([["sales"]]);
 });
 
+it("inspects only current Spark SQL plan tables without a catalog selection", () => {
+  const plan = result("EXPLAIN FORMATTED SELECT count(*) FROM sales", "plan\nExchange\n+- Scan sales");
+  const app = browse("note:a:n", [
+    { ...plan, id: "failed", status: "ERROR" },
+    { ...plan, id: "edited", dateFinished: "2026-01-01T12:00:00Z", dateUpdated: "2026-01-01T12:01:00Z" },
+    { ...plan, id: "other", text: plan.text.replace("spark.sql", "other.sql") },
+    { ...plan, id: "error", results: { ...plan.results, code: "ERROR" } },
+    result("SELECT 'Exchange' AS plan", "plan\nExchange"),
+    plan,
+  ]);
+  fireEvent.click(app.getByText("Plans"));
+  const base = app.getByLabelText("Base plan");
+  expect(base.querySelectorAll("option")).toHaveLength(2);
+  expect(base.textContent).toContain("Cell 6: EXPLAIN FORMATTED");
+  fireEvent.change(base, { target: { value: plan.id } });
+  expect(app.getByLabelText("Physical plan").children).toHaveLength(2);
+  expect(app.getByText(/Exchange: check/)).toBeTruthy();
+  expect(app.run).not.toHaveBeenCalled();
+});
+
+it("compares plan lines and checks by cell even for identical SQL", () => {
+  const plan = result("EXPLAIN FORMATTED SELECT * FROM sales", "plan\nExchange\n+- Scan sales");
+  const other = result(plan.id, "plan\nCartesianProduct\n+- Scan sales");
+  const app = browse("note:a:n", [plan, { ...other, id: "second" }, { ...plan, id: "third" }]);
+  fireEvent.click(app.getByText("Plans"));
+  fireEvent.change(app.getByLabelText("Base plan"), { target: { value: plan.id } });
+  fireEvent.change(app.getByLabelText("Target plan"), { target: { value: "second" } });
+  const diff = app.getByLabelText("Plan changes");
+  expect(diff.querySelector("del")?.textContent).toBe("- Exchange\n");
+  expect(diff.querySelector("ins")?.textContent).toBe("+ CartesianProduct\n");
+  expect(app.getByText(/New check: Cartesian product/)).toBeTruthy();
+  expect(app.getByText(/Base only: Exchange/)).toBeTruthy();
+  fireEvent.change(app.getByLabelText("Target plan"), { target: { value: "third" } });
+  expect(app.getByText("Plan text matches.")).toBeTruthy();
+  expect(app.run).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+
 it("shows checks for operators in a saved Spark plan without running another job", () => {
   const plan = result("EXPLAIN FORMATTED SELECT * FROM `spark_catalog`.`default`.`orders` LIMIT 20",
     "plan\nExchange SinglePartition\n+- Exchange\n   +- CartesianProduct\n(1) Exchange\nDetails");

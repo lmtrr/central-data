@@ -4,6 +4,7 @@ import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
 const EVENT_METHOD = "zeppelin.live.event";
 const FIRST_NOTE_TIMEOUT_MS = 15_000;
 const OUTPUT_INTERVAL_MS = 32;
+const MAX_OUTPUT_BLOCKS = 10_000;
 const DEFAULT_OUTPUT_TYPE = "TEXT";
 
 export type LiveEvent =
@@ -137,8 +138,12 @@ export async function openLiveSession(
     const source = (params.data as { noteId?: string } | null)?.noteId;
     if (source && source !== noteId) return;
     const event = { op: params.op, data: params.data } as LiveEvent;
+    if (event.op === "PARAGRAPH_APPEND_OUTPUT" || event.op === "PARAGRAPH_UPDATE_OUTPUT") {
+      if (!Number.isInteger(event.data?.index) || event.data.index < 0 ||
+        event.data.index >= MAX_OUTPUT_BLOCKS || typeof event.data.data !== "string") return;
+    }
     if (event.op === "NOTE") {
-      if (event.data.note?.id !== noteId) return;
+      if (event.data?.note?.id !== noteId || !Array.isArray(event.data.note.paragraphs)) return;
       clearTimeout(firstNoteTimer);
     }
     output.push(event);
@@ -176,8 +181,11 @@ export async function openLiveSession(
       stopListening();
       void api("zeppelin.live.close", { sessionId }).catch(() => undefined);
     },
-    complete: (paragraphId, buffer, cursor) =>
-      api<ZeppelinCompletion[]>("zeppelin.live.complete", { sessionId, paragraphId, buf: buffer, cursor }),
+    async complete(paragraphId, buffer, cursor) {
+      if (closed) return [];
+      const answers = await api<ZeppelinCompletion[]>("zeppelin.live.complete", { sessionId, paragraphId, buf: buffer, cursor });
+      return closed ? [] : answers;
+    },
   };
   // A successful WebSocket handshake does not confirm that GET_NOTE succeeded.
   firstNoteTimer = setTimeout(() => {

@@ -371,6 +371,10 @@ export default function ZeppelinView(props: Props) {
     const res = noteQuery.data();
     if (res && (!untrack(note) || res.revision === liveRevision)) {
       const d = res.d;
+      if (d.id !== props.noteId) {
+        setError("The server returned a different notebook.");
+        return;
+      }
       const n = untrack(note);
       const next = untrack(() => n ? applyFetchedNote(n.paragraphs, d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
       setNote({ ...d, paragraphs: next });
@@ -595,6 +599,12 @@ export default function ZeppelinView(props: Props) {
           needsSnapshot = false;
           liveRevision++;
           polled.clear();
+          const queued = batch();
+          if (queued && watcher) {
+            const current = event.data.note.paragraphs.find(cell => cell.id === queued.id);
+            if (current) watcher.observe(current);
+            else watcher.cancel();
+          }
           applyServerNote(event.data.note, dirtyIds());
           setError(null);
           if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
@@ -1045,12 +1055,15 @@ export default function ZeppelinView(props: Props) {
       message: "The results of all paragraphs in this note are removed.",
       confirmLabel: "Clear",
     });
-    if (!confirmed) return;
-    setNote({ ...n, paragraphs: n.paragraphs.map((p) => ({ ...p, results: null })) });
+    if (!confirmed || disposed) return;
+    if (note() !== n) return reportInfo("The notebook changed. Check the outputs before clearing them.");
     try {
       await api("zeppelin.note.clear", { noteId: props.noteId });
+      if (disposed) return;
+      const cleared = new Set(n.paragraphs);
+      setNote(current => current && { ...current, paragraphs: current.paragraphs.map(p =>
+        cleared.has(p) ? { ...p, results: null } : p) });
     } catch (e) {
-      setNote(n);
       reportError(e);
     }
   }
@@ -1088,6 +1101,7 @@ export default function ZeppelinView(props: Props) {
           const current = watcher;
           const revision = liveRevision;
           const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: id });
+          if (p.id !== id) throw new Error("The server returned another paragraph.");
           if (current === watcher && !stopping && revision === liveRevision) {
             patchParagraph({ id, status: p.status, results: p.results, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
           }

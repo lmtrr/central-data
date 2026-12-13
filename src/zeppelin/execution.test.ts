@@ -78,6 +78,23 @@ it("does not continue when the server never acknowledges a new run", async () =>
   expect(await run.promise).toBe("UNKNOWN");
 });
 
+it("stops after repeated replies for a different paragraph", async () => {
+  vi.useFakeTimers();
+  const check = vi.fn().mockResolvedValue({ id: "b", status: "FINISHED" });
+  const run = watchRun({ id: "a" }, check);
+  run.observe({ id: "a", status: "RUNNING" });
+  await vi.advanceTimersByTimeAsync(13000);
+  run.cancel();
+  expect(await run.promise).toBe("UNKNOWN");
+});
+
+it("ignores an earlier attempt even when it differs from the last known attempt", async () => {
+  const run = watchRun({ id: "a", status: "FINISHED", dateStarted: "2026-01-02T00:00:00Z" }, vi.fn());
+  run.observe({ id: "a", status: "FINISHED", dateStarted: "2026-01-01T00:00:00Z" });
+  run.observe({ id: "a", status: "ERROR", dateStarted: "2026-01-03T00:00:00Z" });
+  expect(await run.promise).toBe("ERROR");
+});
+
 it("shows elapsed time only for finished attempts with valid dates", () => {
   const cell = { id: "a", status: "FINISHED", dateStarted: "2026-12-12 20:08:37.311", dateFinished: "2026-12-12 20:08:44.568" };
   expect(executionTime(cell)).toBe(7257);

@@ -60,6 +60,10 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   const promise = new Promise<string>(done => { resolve = done; });
   const started = Date.now();
   let active = false;
+  let latestStart = timestamp(before.dateStarted);
+  function timestamp(value?: string | null) {
+    return value ? parseZeppelinDate(value) ?? Date.parse(value) : NaN;
+  }
   let newerStart = false;
   let failedChecks = 0;
   let revision = 0;
@@ -72,6 +76,9 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   }
   function observe(cell: ZeppelinParagraph) {
     if (done || cell.id !== before.id) return;
+    const start = timestamp(cell.dateStarted);
+    if (start < latestStart) return;
+    if (Number.isFinite(start)) latestStart = start;
     revision++;
     failedChecks = 0;
     if (isExecuting(cell.status)) {
@@ -88,6 +95,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     const requested = revision;
     try {
       const cell = await check();
+      if (cell.id !== before.id) throw new Error("Unexpected paragraph");
       if (!done && requested === revision) observe(cell);
     } catch {
       if (!done && requested === revision && ++failedChecks >= MAX_FAILED_CHECKS) finish("UNKNOWN");

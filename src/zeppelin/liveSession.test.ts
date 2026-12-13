@@ -54,6 +54,28 @@ it("merges a burst of output before the final status without mixing blocks", asy
   session?.close();
 });
 
+it("drops delayed completion answers and skips new requests after close", async () => {
+  const request = vi.fn(async () => [{ name: "old", value: "old" }]);
+  const api = async <T>(method: string) => (method === "zeppelin.live.complete" ? await request() : { sessionId: "s" }) as T;
+  const session = await openLiveSession(api, "n", vi.fn());
+  const pending = session!.complete("a", "o", 1);
+  session!.close();
+  expect(await pending).toEqual([]);
+  expect(await session!.complete("a", "o", 1)).toEqual([]);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("ignores invalid output positions without replacing a buffered chunk", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  for (const index of [0, -1, 0.5, "1", Number.MAX_SAFE_INTEGER]) dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "session", op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "a", index, data: "x" } },
+  });
+  vi.advanceTimersByTime(50);
+  session?.close();
+  expect(event).toHaveBeenCalledOnce();
+});
+
 it("returns to polling when the socket opens but the requested note never arrives", async () => {
   const api = sidecar();
   const event = vi.fn();

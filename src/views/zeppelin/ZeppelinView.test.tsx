@@ -159,6 +159,52 @@ it.each([true, false])("cuts the first cell only after the second is confirmed (
   else expect(save).not.toHaveBeenCalled();
 });
 
+it("does not open a different notebook under the requested draft key", async () => {
+  api.mockImplementation(async method => method === "zeppelin.note.get" ?
+    { id: "wrong", name: "Another", paragraphs: [{ id: "a", text: "wrong" }] } : null);
+  const ui = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await ui.findByText(/server returned a different notebook/);
+  expect(ui.container.querySelector(".pblock")).toBeNull();
+});
+
+it.each(["confirm", "failure"])("keeps new output received during clear: %s", async phase => {
+  const pending = Promise.withResolvers<void>();
+  const cell = (data: string) => ({ id: "a", text: "a", status: "FINISHED", results: { msg: [{ type: "TEXT", data }] } });
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [cell("old output")] };
+    if (method === "zeppelin.live.open") return { sessionId: "clear" };
+    if (method === "zeppelin.note.clear") return pending.promise;
+  });
+  setState({ activeTab: "test:n" });
+  const ui = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  await ui.findByText("old output");
+  fireEvent.click(ui.getByTitle("Clear all outputs"));
+  const update = () => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "clear", op: "PARAGRAPH", data: { paragraph: cell("new output") },
+  } });
+  if (phase === "confirm") update();
+  resolveDialog(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  if (phase === "failure") {
+    update();
+    pending.reject(new Error("offline"));
+  } else pending.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.queryByText("new output")).toBeTruthy();
+});
+
+it("stops the queue when a full live snapshot reports a failed cell", async () => {
+  const ui = await queueNote();
+  fireEvent.click(ui.getByLabelText("Select cell 1 for execution"));
+  fireEvent.click(ui.getByText("Run selected (1)"));
+  await waitFor(() => expect(ui.runs).toEqual(["a"]));
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "queue", op: "NOTE", data: { note: { id: "n", paragraphs: [{ id: "a", text: "a", status: "ERROR" }] } },
+  } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.container.querySelector(".run-queue [role=status]")).toBeNull();
+});
+
 it("warns about an interrupted queue on reopen without replaying any submissions", async () => {
   const first = await queueNote();
   fireEvent.click(first.getByLabelText("Select cell 1 for execution"));

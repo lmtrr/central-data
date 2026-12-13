@@ -1,17 +1,65 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { catalogResults, catalogTables, quote } from "../../zeppelin/catalog";
 import type { ZeppelinNote } from "../../zeppelin/types";
+import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
 
 interface Props {
   note: ZeppelinNote;
+  workspace?: SparkWorkspace;
   busy: boolean;
   run: (text: string) => void;
   close: () => void;
 }
 
+function Workspace(props: Props & { workspace: SparkWorkspace }) {
+  const [filter, setFilter] = createSignal("");
+  const groups = createMemo(() => {
+    const search = filter().trim().toLowerCase();
+    const tables = props.workspace.tables();
+    const grouped = new Map<string, typeof tables>();
+    for (const t of tables) {
+      if (!t.path.toLowerCase().includes(search) && !t.fields.some(f => f.name.toLowerCase().includes(search))) continue;
+      const db = t.path.slice(0, t.path.lastIndexOf("."));
+      if (!grouped.has(db)) grouped.set(db, []);
+      grouped.get(db)!.push(t);
+    }
+    return [...grouped];
+  });
+  return <>
+    <div class="note-nav-controls">
+      <input type="search" aria-label="Find tables or columns" placeholder="Find tables or columns" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+      <button disabled={!props.workspace.tables().length} onClick={props.workspace.save}>Save metadata</button>
+      <Show when={props.workspace.savedAt()}>{at => <>
+        <span>Local copy: {new Date(at()).toLocaleString()}</span>
+        <button onClick={props.workspace.clear}>Clear local copy</button>
+      </>}</Show>
+    </div>
+    <div class="workspace-tree">
+      <small>Save stores names, types and partition keys on this device without encryption. Saved metadata can be out of date.</small>
+      <For each={groups()} fallback={<p>{props.workspace.invalid() ? "Connection changed. Reopen this notebook." :
+        filter() ? "No matches." : "Run SHOW TABLES or DESCRIBE TABLE db.table in a Spark SQL cell to see tables here."}</p>}>
+        {([db, tables]) => <details open={!!filter()}>
+          <summary>{db} ({tables.length})</summary>
+          <For each={tables}>{table => {
+            const path = table.path.split(".").map(quote).join(".");
+            const sql = `DESCRIBE TABLE ${path}`;
+            return <details open={!!filter()}>
+              <summary>{table.path.slice(db.length + 1)}</summary>
+              <For each={table.fields}>{field =>
+                <div><code>{field.name}</code> {field.type} {field.partition && <strong>Partition key</strong>}</div>
+              }</For>
+              <div><code>{sql}</code> <button disabled={props.busy} onClick={() => props.run(`%spark.sql\n${sql}`)}>Add and run</button></div>
+            </details>;
+          }}</For>
+        </details>}
+      </For>
+    </div>
+  </>;
+}
+
 export default function DataExplorer(props: Props) {
-  const [frames, setFrames] = createSignal(false);
+  const [tab, setTab] = createSignal("Catalog");
   const [catalog, setCatalog] = createSignal("");
   const [database, setDatabase] = createSignal("");
   const [table, setTable] = createSignal("");
@@ -21,7 +69,7 @@ export default function DataExplorer(props: Props) {
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.text === b[i].text && p.results === b[i].results),
   });
   const interpreter = createMemo(() => props.note.defaultInterpreterGroup);
-  const result = createMemo(() => catalogResults(finished(), interpreter()));
+  const result = createMemo(() => catalogResults(props.workspace?.verified() ?? finished(), interpreter()));
   const catalogQuery = "SHOW CATALOGS";
   const dbQuery = () => "SHOW DATABASES" + (catalog() ? ` IN ${quote(catalog())}` : "");
   const namespace = () => [catalog(), database()].filter(Boolean).map(quote).join(".");
@@ -49,16 +97,20 @@ export default function DataExplorer(props: Props) {
       <div class="note-nav-controls">
         <strong>Data explorer</strong>
         <div class="segmented">
-          <button classList={{ active: !frames() }} onClick={() => setFrames(false)}>Catalog</button>
-          <button classList={{ active: frames() }} onClick={() => setFrames(true)}>DataFrame</button>
+          <For each={props.workspace ? ["Catalog", "Workspace", "DataFrame"] : ["Catalog", "DataFrame"]}>{name =>
+            <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
+          }</For>
         </div>
         <span>Queries add and run a new Spark cell.</span>
         <button onClick={props.close}>Close</button>
       </div>
-      <Show when={frames()}>
+      <Show when={tab() === "Workspace" && props.workspace}>{workspace =>
+        <Workspace {...props} workspace={workspace()} />
+      }</Show>
+      <Show when={tab() === "DataFrame"}>
         <FrameInspector cells={finished()} interpreter={interpreter()} busy={props.busy} run={props.run} />
       </Show>
-      <Show when={!frames()}>
+      <Show when={tab() === "Catalog"}>
       <div class="note-nav-controls">
         {load(() => catalogQuery)}
         <select aria-label="Catalog" value={catalog()} onChange={e => { setCatalog(e.currentTarget.value); setDatabase(""); resetTable(); }}>

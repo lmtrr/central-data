@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
 import { reportError } from "./status";
+import { forgetWorkspaces } from "./zeppelin/workspace";
 
 export type TabKind = "connection" | "file" | "settings" | "note";
 
@@ -128,6 +129,12 @@ const connectionTabKey = (id: string) => `conn:${id}`;
 
 export function upsertConnection(conn: Connection): void {
   const index = state.connections.findIndex((c) => c.id === conn.id);
+  const old = state.connections[index];
+  if (old?.type === "zeppelin" && (old.url !== conn.url || old.type !== conn.type ||
+      old.authType !== conn.authType || old.username !== conn.username || old.zeppelinUser !== conn.zeppelinUser ||
+      old.zeppelinAnonymous !== conn.zeppelinAnonymous || old.tunnel?.sshHost !== conn.tunnel?.sshHost)) {
+    forgetWorkspaces(conn.id);
+  }
   if (index >= 0) setState("connections", index, conn);
   else setState("connections", state.connections.length, conn);
   // The tab of a connection shows the name of the connection.
@@ -195,6 +202,7 @@ export function removeGroup(id: string): void {
 }
 
 export function removeConnection(id: string): void {
+  forgetWorkspaces(id);
   setState("connections", state.connections.filter((c) => c.id !== id));
   const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
   for (const t of owned) closeTab(t.key);

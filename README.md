@@ -29,6 +29,11 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Open **More > Data explorer** to browse these results. The `SHOW` buttons and **Add and run** each
   append a visible `%spark.sql` cell and execute it. Choose a catalog, database and table to inspect
   its schema, list partitions or preview 20 rows. Generated cells remain in the notebook and participate in Run All.
+  Open **Workspace** to search tables and columns from completed `%spark.sql` metadata queries.
+  Expand a database and a table to see column types and partition keys. **Save metadata** keeps a local
+  snapshot for this connection and note. It includes qualified table names and schema fields, not preview
+  rows, comments, partition values or temporary views. The limit is 512 KiB. The app does not encrypt it.
+  **Clear local copy** removes the snapshot. Current notebook results remain available.
   In **DataFrame**, select PySpark or Scala. Enter a variable name or choose one from a finished cell.
   The list shows assignments, not verified live DataFrames. The variable must exist in the current Spark session.
   Check the generated code before you run it. Statistics can scan the full dataset.

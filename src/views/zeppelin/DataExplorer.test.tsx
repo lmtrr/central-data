@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
+import { createRoot, createSignal } from "solid-js";
+import { upsertConnection } from "../../store";
 import { sqlCatalog } from "../../zeppelin/completion";
 import { catalogResults, catalogTables } from "../../zeppelin/catalog";
+import { sparkWorkspace } from "../../zeppelin/workspace";
+import type { ZeppelinParagraph } from "../../zeppelin/types";
 import DataExplorer from "./DataExplorer";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 function result(sql: string, data: string) {
   return { id: sql, status: "FINISHED", text: `%spark.sql\n${sql}`, results: { msg: [{ type: "TABLE", data }] } };
@@ -17,6 +21,99 @@ const paragraphs = [
   result("SHOW TABLES IN `spark_catalog`.`default`", "namespace\ttableName\tisTemporary\ndefault\torders\tfalse\n\tdemo\ttrue\n"),
   result("DESCRIBE TABLE `spark_catalog`.`default`.`orders`", "col_name\tdata_type\tcomment\nprice\tbigint\tnull\n"),
 ];
+
+function browse(key: string, cells: ZeppelinParagraph[] = paragraphs) {
+  const run = vi.fn();
+  const app = render(() => {
+    const workspace = sparkWorkspace(key, () => cells, () => "spark.sql");
+    return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells }} workspace={workspace}
+      run={run} busy={false} close={vi.fn()} />;
+  });
+  fireEvent.click(app.getByText("Workspace"));
+  return { ...app, run };
+}
+
+it("saves only schema metadata on request and separates connections and notes", () => {
+  const app = browse("note:a:n", [...paragraphs,
+    result("DESCRIBE TABLE spark_catalog.default.orders", "col_name\tdata_type\tcomment\nprice\tbigint\tprivate_comment\nday\tdate\t\n# Partition Information\n# col_name\tdata_type\nday\tdate"),
+    result("SELECT * FROM spark_catalog.default.orders", "name\nprivate_row"),
+    result("SHOW PARTITIONS spark_catalog.default.orders", "partition\nday=private_day"),
+  ]);
+  expect(app.getByText("Partition key")).toBeTruthy();
+  expect(app.run).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+  fireEvent.click(app.getByText("Save metadata"));
+  const stored = localStorage.getItem(localStorage.key(0)!)!;
+  expect(stored).not.toMatch(/private_|demo|SELECT|DESCRIBE|PARTITIONS/);
+  app.unmount();
+  for (const key of ["note:b:n", "note:a:other"]) {
+    const other = browse(key, []);
+    expect(other.queryByText("price")).toBeNull();
+    other.unmount();
+  }
+  const restored = browse("note:a:n", []);
+  fireEvent.input(restored.getByLabelText("Find tables or columns"), { target: { value: "PRICE" } });
+  expect(restored.getByText("price")).toBeTruthy();
+  expect(restored.run).not.toHaveBeenCalled();
+  fireEvent.click(restored.getByText("Add and run"));
+  expect(restored.run).toHaveBeenCalledExactlyOnceWith("%spark.sql\nDESCRIBE TABLE `spark_catalog`.`default`.`orders`");
+  fireEvent.click(restored.getByText("Clear local copy"));
+  expect(restored.queryByText("price")).toBeNull();
+  expect(localStorage.length).toBe(0);
+});
+
+it("prefers current Spark schemas and excludes failed and non-Spark metadata", () => {
+  const app = browse("note:a:n");
+  fireEvent.click(app.getByText("Save metadata"));
+  app.unmount();
+  const sql = "DESCRIBE TABLE spark_catalog.default.orders";
+  const next = browse("note:a:n", [
+    result(sql, "col_name\tdata_type\nnew_price\tdouble"),
+    { ...result(sql, "col_name\tdata_type\nbad\tint"), status: "ERROR" },
+    { ...result(sql, "col_name\tdata_type\nwrong\tint"), text: `%other.sql ${sql}` },
+  ]);
+  expect(next.getByText("new_price")).toBeTruthy();
+  expect(next.queryByText("price")).toBeNull();
+  next.unmount();
+  const empty = browse("note:a:n", [result("SHOW TABLES IN spark_catalog.default", "namespace\ttableName\tisTemporary\n")]);
+  expect(empty.queryByText("orders")).toBeNull();
+});
+
+it("keeps a newer description even when an older table list appears later in the note", () => {
+  const app = browse("note:a:n", [
+    { ...result("DESCRIBE db.orders", "col_name\tdata_type\namount\tdecimal"), dateFinished: "2026-01-01T12:00:10Z" },
+    { ...result("SHOW TABLES IN db", "namespace\ttableName\tisTemporary\n"), dateFinished: "2026-01-01T12:00:00Z" },
+  ]);
+  expect(app.getByText("amount")).toBeTruthy();
+});
+
+it("does not attach old results to edited SQL until the new query finishes", () => {
+  const original = { ...result("DESCRIBE db.orders", "col_name\tdata_type\namount\tdecimal"), dateFinished: "2026-01-01T12:00:00Z" };
+  const [cells, setCells] = createSignal([original]);
+  createRoot(dispose => {
+    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    expect(workspace.tables()[0].path).toBe("db.orders");
+    const edit = { ...original, text: "%spark.sql DESCRIBE db.other" };
+    setCells([edit]);
+    expect(workspace.tables()).toEqual([]);
+    setCells([{ ...edit, dateFinished: "2026-01-01T12:01:00Z" }]);
+    expect(workspace.tables()[0].path).toBe("db.other");
+    dispose();
+  });
+});
+
+it.each(["url", "username", "zeppelinUser"])("drops local snapshots after a change to %s", field => {
+  const connection = { id: "a", type: "zeppelin", name: "Test", authType: "basic", url: "http://first" } as const;
+  upsertConnection(connection);
+  const app = browse("note:a:n");
+  fireEvent.click(app.getByText("Save metadata"));
+  app.unmount();
+  const reopened = browse("note:a:n", []);
+  expect(reopened.getByText("price")).toBeTruthy();
+  upsertConnection({ ...connection, [field]: "different" });
+  expect(reopened.queryByText("price")).toBeNull();
+  expect(localStorage.length).toBe(0);
+});
 
 it("keeps the saved database after the active database changes", () => {
   const data = catalogResults([result("SHOW TABLES", "namespace\ttableName\tisTemporary\nsales\torders\tfalse")]);

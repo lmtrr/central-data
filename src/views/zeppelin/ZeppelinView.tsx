@@ -1155,7 +1155,7 @@ export default function ZeppelinView(props: Props) {
         <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)} />
       </Show>
       <Show when={explorer() && note()}>{current =>
-        <DataExplorer note={current()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
+        <DataExplorer note={current()} workspace={intelligence.workspace} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
       }</Show>
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />

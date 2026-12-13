@@ -10,6 +10,7 @@ import { interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
 import { languageFor, parseInterpreter } from "./helpers";
 import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
+import { sparkWorkspace } from "./workspace";
 
 const labels = { python: "Python / PySpark", scala: "Scala / Spark" };
 const [installing, setInstalling] = createSignal<ServerKind | null>(null);
@@ -80,11 +81,21 @@ export function notebookIntelligence(
   const byId = createMemo(() => new Map(cells().map(c => [c.id, c])));
   const names = createMemo(() => tablesMadeIn(cells().map(c => c.text)));
   const finished = createMemo(() => note()?.paragraphs.filter(p => p.status === "FINISHED") ?? [], [], {
-    equals: (a, b) => a.length === b.length && a.every((p, i) => p.text === b[i].text && p.results === b[i].results),
+    equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.text === b[i].text &&
+      p.dateFinished === b[i].dateFinished && p.dateUpdated === b[i].dateUpdated && p.results === b[i].results),
   });
   const defaultInterpreter = createMemo(() => note()?.defaultInterpreterGroup);
-  const catalog = createMemo(() => sqlCatalog(finished(), defaultInterpreter()));
+  const workspace = sparkWorkspace(key, finished, defaultInterpreter);
+  const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), defaultInterpreter()));
   const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions));
+  const sparkTables = createMemo(() => {
+    const spark = workspace.verified().filter(p => (parseInterpreter(p.text) ?? defaultInterpreter()) === "spark.sql");
+    const { columns, functions } = sqlCatalog(workspace.invalid() ? [] : spark, defaultInterpreter());
+    for (const table of workspace.tables()) {
+      if (table.fields.length || !columns.has(table.path)) columns.set(table.path, table.fields.map(f => f.name));
+    }
+    return sqlTables(names(), columns, functions);
+  });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));
 
   createEffect(() => {
@@ -117,6 +128,7 @@ export function notebookIntelligence(
     const extensions = createMemo<Extension>(() => {
       const kind = serverKindFor(interpreter());
       if (kind) return [remote, attached[kind]()?.cellExtension(key, id) ?? []];
+      if (interpreter() === "spark.sql") return [remote, sparkTables()];
       return languageFor(interpreter()) === "sql" ? [remote, tables()] : remote;
     });
     return { interpreter, extensions, focus: () => setFocused(id) };
@@ -124,6 +136,7 @@ export function notebookIntelligence(
 
   return {
     editor,
+    workspace,
     menu: () => [
       ...SERVER_KINDS.map(kind => {
         const phase = installing() === kind ? "Setting up" : serverState(kind)?.phase;

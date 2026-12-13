@@ -1,0 +1,141 @@
+import { createMemo, createSignal, onCleanup } from "solid-js";
+import { reportError } from "../status";
+import { parseInterpreter, parseTsv, parseZeppelinDate } from "./helpers";
+import type { ZeppelinParagraph } from "./types";
+
+type Field = { name: string; type: string; partition: boolean };
+type Table = { path: string; fields: Field[] };
+type Snapshot = { saved: number; tables: Table[] };
+const MAX_BYTES = 512 * 1024;
+const identifier = /^[\w$]+$/;
+const qualified = /^[\w$]+(?:\.[\w$]+){1,2}$/;
+const PREFIX = "zeppelin.workspace.v1:";
+const resets = new Map<string, Set<() => void>>();
+
+export function forgetWorkspaces(connection: string) {
+  const prefix = `${PREFIX}note:${connection}:`;
+  for (const [key, handlers] of resets) if (key.startsWith(prefix)) handlers.forEach(reset => reset());
+  if (typeof localStorage === "undefined") return;
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+  } catch { reportError("Could not clear saved Spark metadata for this connection."); }
+}
+
+function time(value?: string | null) {
+  return parseZeppelinDate(value) ?? (value ? Date.parse(value) || 0 : 0);
+}
+
+function verifiedResults(cells: () => ZeppelinParagraph[]) {
+  let previous = new Map<string, { text?: string | null; finished?: string | null }>();
+  return createMemo(() => {
+    const next = new Map<string, { text?: string | null; finished?: string | null }>();
+    const valid = cells().filter(cell => {
+      if (cell.status !== "FINISHED") return false;
+      const before = previous.get(cell.id);
+      const source = before && before.finished === cell.dateFinished ? before : { text: cell.text, finished: cell.dateFinished };
+      next.set(cell.id, source);
+      const finished = time(cell.dateFinished);
+      return source.text === cell.text && !(finished && time(cell.dateUpdated) > finished);
+    });
+    previous = next;
+    return valid;
+  });
+}
+
+function read(key: string): Snapshot | undefined {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const snapshot: Snapshot = JSON.parse(raw);
+    if (Number.isFinite(snapshot.saved) && Array.isArray(snapshot.tables) && snapshot.tables.every(t =>
+      typeof t.path === "string" && qualified.test(t.path) && Array.isArray(t.fields) &&
+      t.fields.every(f => typeof f.name === "string" && typeof f.type === "string" && typeof f.partition === "boolean")
+    )) return snapshot;
+  } catch { reportError("Could not read the local Spark workspace."); }
+}
+
+function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
+  const events: { at: number; apply: (tables: Map<string, Table>) => void }[] = [];
+  for (const cell of cells) {
+    if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
+        (parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
+    const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
+    const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
+    const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
+    if (!show && !describe) continue;
+    const data = cell.results?.msg?.find(m => m.type === "TABLE")?.data;
+    if (!data) continue;
+    const { headers, rows } = parseTsv(data);
+    const header = headers.map(h => h.toLowerCase()).join(",");
+    if (show && /^(namespace|database),tablename,istemporary$/.test(header)) {
+      const names = new Map<string, string>();
+      for (const [db, name, temp] of rows) {
+        const ns = show[1] || db;
+        if (temp?.toLowerCase() !== "false" || !name || !identifier.test(name) || !qualified.test(`${ns}.${name}`)) continue;
+        const path = `${ns}.${name}`;
+        names.set(path.toLowerCase(), path);
+      }
+      const ns = show[1]?.toLowerCase();
+      events.push({ at: time(cell.dateFinished), apply(tables) {
+        if (ns) for (const id of tables.keys()) {
+          if (id.slice(0, id.lastIndexOf(".")) === ns && !names.has(id)) tables.delete(id);
+        }
+        for (const [id, path] of names) if (!tables.has(id)) tables.set(id, { path, fields: [] });
+      } });
+    }
+    if (!describe || !qualified.test(describe[1]) || !/^col_name,data_type(?:,comment)?$/.test(header)) continue;
+    const fields = new Map<string, Field>();
+    let partitions = false;
+    for (const [name, type] of rows) {
+      if (name === "# Partition Information") { partitions = true; continue; }
+      if (name.startsWith("# col_name")) continue;
+      if (!name || name.startsWith("#")) break;
+      if (type && identifier.test(name)) fields.set(name, { name, type, partition: partitions });
+    }
+    const path = describe[1];
+    events.push({ at: time(cell.dateFinished), apply(tables) {
+      tables.set(path.toLowerCase(), { path, fields: [...fields.values()] });
+    } });
+  }
+  return events.sort((a, b) => a.at - b.at);
+}
+
+export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], interpreter: () => string | null | undefined) {
+  const storageKey = PREFIX + key;
+  const [saved, setSaved] = createSignal(read(storageKey));
+  const [invalid, setInvalid] = createSignal(false);
+  const reset = () => { setSaved(undefined); setInvalid(true); };
+  const handlers = resets.get(storageKey) ?? new Set();
+  handlers.add(reset);
+  resets.set(storageKey, handlers);
+  onCleanup(() => {
+    handlers.delete(reset);
+    if (!handlers.size) resets.delete(storageKey);
+  });
+  const verified = verifiedResults(cells);
+  const current = createMemo(() => metadata(verified(), interpreter()));
+  const tables = createMemo(() => {
+    if (invalid()) return [];
+    const all = new Map(saved()?.tables.map(t => [t.path.toLowerCase(), t]));
+    for (const event of current()) event.apply(all);
+    return [...all.values()].sort((a, b) => a.path.localeCompare(b.path));
+  });
+  function save() {
+    const snapshot = { saved: Date.now(), tables: tables() };
+    const raw = JSON.stringify(snapshot);
+    if (new Blob([raw]).size > MAX_BYTES) return reportError("The workspace exceeds the 512 KiB local limit.");
+    try {
+      localStorage.setItem(storageKey, raw);
+      setSaved(snapshot);
+    } catch { reportError("Could not save the local Spark workspace."); }
+  }
+  function clear() {
+    try {
+      localStorage.removeItem(storageKey);
+      setSaved(undefined);
+    } catch { reportError("Could not clear the local Spark workspace."); }
+  }
+  return { tables, save, clear, invalid, verified, savedAt: () => saved()?.saved };
+}
+
+export type SparkWorkspace = ReturnType<typeof sparkWorkspace>;

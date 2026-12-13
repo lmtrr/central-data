@@ -7,6 +7,8 @@ type Field = { name: string; type: string; partition: boolean };
 type Table = { path: string; fields: Field[] };
 type Snapshot = { saved: number; tables: Table[]; shared?: boolean };
 const MAX_BYTES = 512 * 1024;
+const QUERY_LIMIT = 50;
+const MAX_QUERY_LENGTH = 32768;
 const identifier = /^[\w$]+$/;
 const qualified = /^[\w$]+(?:\.[\w$]+){1,2}$/;
 const PREFIX = "zeppelin.workspace.v1:";
@@ -136,6 +138,20 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     if (!handlers.size) resets.delete(storageKey);
   });
   const verified = verifiedResults(cells);
+  type Query = { id: string; sql: string; finished: number };
+  const queries = createMemo<Query[]>(previous => {
+    if (invalid()) return [];
+    const history = new Map(previous.map(q => [q.id, q]));
+    for (const cell of verified()) {
+      if (!cell.text || cell.text.length > MAX_QUERY_LENGTH || cell.results?.code === "ERROR" ||
+          (parseInterpreter(cell.text) ?? interpreter()) !== "spark.sql") continue;
+      const finished = time(cell.dateFinished);
+      if (!finished) continue;
+      const id = JSON.stringify([cell.id, finished]);
+      if (!history.has(id)) history.set(id, { id, finished, sql: cell.text.replace(/^\s*%spark\.sql\s+/i, "") });
+    }
+    return [...history.values()].sort((a, b) => b.finished - a.finished).slice(0, QUERY_LIMIT);
+  }, []);
   const shared = createMemo(() => {
     const match = /^note:([^:]+):(.+)$/.exec(key);
     if (!match || invalid()) return [];
@@ -174,7 +190,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
       changed(n => n + 1);
     } catch { reportError("Could not clear the local Spark workspace."); }
   }
-  return { tables, shared, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
+  return { tables, shared, queries, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
 }
 
 export type SparkWorkspace = ReturnType<typeof sparkWorkspace>;

@@ -12,7 +12,7 @@ export function catalogResults(cells: ZeppelinParagraph[], interpreter?: string 
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR") continue;
     if ((parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
     const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
-    if (!/^(show|describe|desc)\s/i.test(sql)) continue;
+    if (!/^(show|describe|desc|explain formatted select \* from)\s/i.test(sql)) continue;
     const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
     if (data) results.set(normalize(sql), parseTsv(data));
   }

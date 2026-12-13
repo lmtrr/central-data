@@ -33,6 +33,37 @@ function browse(key: string, cells: ZeppelinParagraph[] = paragraphs) {
   return { ...app, run };
 }
 
+it("compares local fields and partition keys without running queries", () => {
+  const app = browse("note:a:n", [
+    result("DESCRIBE db.a", "col_name\tdata_type\nid\tint\nold\tstring\nday\tdate"),
+    result("DESCRIBE db.b", "col_name\tdata_type\nid\tbigint\ncost\tdouble\nday\tdate\n# Partition Information\n# col_name\tdata_type\nday\tdate"),
+  ]);
+  fireEvent.click(app.getByText("Compare"));
+  fireEvent.change(app.getByLabelText("Base schema"), { target: { value: "db.a" } });
+  fireEvent.change(app.getByLabelText("Target schema"), { target: { value: "db.b" } });
+  for (const change of ["Changed id: int to bigint", "Changed day: date to date (partition)", "Removed old: string", "Added cost: double"]) {
+    expect(app.getByText(change)).toBeTruthy();
+  }
+  expect(app.run).not.toHaveBeenCalled();
+});
+
+it("keeps executed SQL across edits and reruns only in the open workspace", () => {
+  const first = { ...result("SELECT 1", "id\n1"), dateFinished: "2026-01-01T12:00:00Z" };
+  const [cells, setCells] = createSignal([first]);
+  const app = render(() => {
+    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells() }} workspace={workspace} run={vi.fn()} busy={false} close={vi.fn()} />;
+  });
+  fireEvent.click(app.getByText("Queries"));
+  setCells([{ ...first, text: "%spark.sql\nSELECT 2" }]);
+  expect(app.container.textContent).not.toContain("SELECT 2");
+  setCells([{ ...first, text: "%spark.sql\nSELECT 2", dateFinished: "2026-01-01T12:01:00Z" }]);
+  expect([...app.container.querySelectorAll("pre")].map(p => p.textContent)).toEqual(["SELECT 2", "SELECT 1"]);
+  fireEvent.input(app.getByLabelText("Filter query history"), { target: { value: "select 1" } });
+  expect(app.container.querySelectorAll("pre")).toHaveLength(1);
+  expect(localStorage.length).toBe(0);
+});
+
 it("saves only schema metadata on request and separates connections and notes", () => {
   const app = browse("note:a:n", [...paragraphs,
     result("DESCRIBE TABLE spark_catalog.default.orders", "col_name\tdata_type\tcomment\nprice\tbigint\tprivate_comment\nday\tdate\t\n# Partition Information\n# col_name\tdata_type\nday\tdate"),
@@ -139,6 +170,13 @@ it("browses saved metadata without running a job and qualifies a preview only on
   expect(run).not.toHaveBeenCalled();
   fireEvent.click(getByText("Add and run"));
   expect(run).toHaveBeenCalledExactlyOnceWith("%spark.sql\nSELECT * FROM `spark_catalog`.`default`.`orders` LIMIT 20");
+  for (const [action, sql] of [["Plan", "EXPLAIN FORMATTED SELECT * FROM `spark_catalog`.`default`.`orders` LIMIT 20"],
+    ["Definition", "SHOW CREATE TABLE `spark_catalog`.`default`.`orders`"]]) {
+    fireEvent.click(getByText(action));
+    expect(getByText(sql)).toBeTruthy();
+    fireEvent.click(getByText("Add and run"));
+    expect(run).toHaveBeenLastCalledWith(`%spark.sql\n${sql}`);
+  }
   select("Table", "`demo`");
   fireEvent.click(getByText("Partitions"));
   fireEvent.click(getByText("Add and run"));

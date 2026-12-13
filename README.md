@@ -5,6 +5,12 @@ It can preview local files and query remote services.
 
 ## Zeppelin notebooks
 
+Under **More > Data explorer**, use **Compare** to check two local schemas by exact column
+name, type and partition flag. **Queries** shows up to 50 successful Spark SQL runs with
+finish times and at most 32,768 characters each. This history stays in the open tab.
+In **Catalog**, **Definition** prepares `SHOW CREATE TABLE`. **Plan** explains the 20-row
+preview. Check the generated SQL before you select **Add and run**.
+
 On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook or
 `node scripts/benchmark.mjs results` for a 100,000-row grid. Keep the WebView visible.
 Times are in milliseconds. These tests use Vite, not a release build. The RSS estimate

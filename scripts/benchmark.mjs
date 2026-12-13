@@ -7,7 +7,7 @@ function processes() {
   return lines.filter(line => line.includes("WebContent")).map(line => line.trim().split(/\s+/, 2).map(Number));
 }
 
-const mode = process.argv[2] === "results" ? "results" : "notebook";
+const mode = ["results", "endurance"].includes(process.argv[2]) ? process.argv[2] : "notebook";
 const server = await createServer({ server: { host: "127.0.0.1", port: 14752 }, plugins: [{
   name: "local-benchmark",
   configureServer(vite) {

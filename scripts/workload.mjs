@@ -38,14 +38,20 @@ async function notebook() {
   }
   const scroll = root.querySelector(".pg-scroll");
   const intervals = [];
-  for (let step = 0; step <= 200; step++) {
-    const t = performance.now();
-    scroll.scrollTop = (scroll.scrollHeight - scroll.clientHeight) * step / 200;
-    await frame();
-    intervals.push(performance.now() - t);
+  const passes = location.search === "?endurance" ? 10 : 1;
+  const retained = [];
+  for (let pass = 0; pass < passes; pass++) {
+    for (let step = 0; step <= 200; step++) {
+      const t = performance.now();
+      const fraction = pass % 2 ? 1 - step / 200 : step / 200;
+      scroll.scrollTop = (scroll.scrollHeight - scroll.clientHeight) * fraction;
+      await frame();
+      intervals.push(performance.now() - t);
+    }
+    await wait(2000);
+    retained.push([count(".pblock"), count(".cm-editor")]);
   }
-  await wait(2000);
-  return { readyMs, transactionP95: p95(typing), frameP95: p95(intervals), cards: count(".pblock"), editors: count(".cm-editor") };
+  return { readyMs, transactionP95: p95(typing), frameP95: p95(intervals), cardsAndEditorsPerPass: retained };
 }
 
 async function results() {

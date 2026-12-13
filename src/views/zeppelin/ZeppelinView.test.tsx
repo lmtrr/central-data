@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { headerActions } from "../../breadcrumb";
+import { resolveDialog } from "../../dialogs";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
@@ -317,6 +318,30 @@ it("restores an interrupted draft but does not upload it until Save local", asyn
   fireEvent.click(getByText("Save local"));
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ title: "Work", text: "draft" })));
   await waitFor(() => expect(localStorage.length).toBe(0));
+});
+
+it.each(["PARAGRAPH_REMOVED", "NOTE"])("keeps pending text accessible after a remote removal via %s", async op => {
+  const { editor, container, save, unmount } = await draftNote();
+  editor.dispatch({ changes: { from: 0, insert: "unsaved " } });
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op, data: op === "NOTE" ? { note: { id: "n", name: "Test", paragraphs: [] } } : { id: "a" },
+  } });
+  expect(container.querySelector(".pblock")).toBeNull();
+  expect(container.querySelector(".draft-review")?.textContent).toContain("unsaved original");
+  unmount();
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs: [] } : null);
+  const reopened = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await reopened.findByText("Discard draft");
+  expect(reopened.getByText("unsaved original")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(reopened.getByText("Discard draft"));
+  resolveDialog(null);
+  await Promise.resolve();
+  expect(reopened.getByText("unsaved original")).toBeTruthy();
+  fireEvent.click(reopened.getByText("Discard draft"));
+  resolveDialog(true);
+  await waitFor(() => expect(reopened.queryByText("unsaved original")).toBeNull());
+  expect(localStorage.length).toBe(0);
 });
 
 it("holds a remote conflict before debounce and lets the user keep the server copy", async () => {

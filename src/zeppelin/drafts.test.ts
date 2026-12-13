@@ -19,6 +19,20 @@ it("preserves a newer draft when the previous tab finishes its save", () => {
   expect(open("other").recover(cell).text).toBe("original");
 });
 
+it("limits removed drafts to this note and keeps a newer copy on discard", () => {
+  const first = open();
+  first.edit(cell, { text: "before" });
+  expect(first.missing([])).toEqual([{ id: "a", title: "Title", text: "before" }]);
+  const second = open();
+  expect(second.missing(["a"])).toEqual([]);
+  expect(open("other").missing([])).toEqual([]);
+  expect(notebookDrafts("local", "n", vi.fn()).missing([])).toEqual([]);
+  second.edit(cell, { text: "after" });
+  second.flush();
+  first.discard("a");
+  expect(open().missing([])[0].text).toBe("after");
+});
+
 it("keeps the latest edits through an echo and a failed follow-up save", () => {
   const drafts = open();
   const sent = { ...cell, text: "one" };

@@ -15,6 +15,7 @@ On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook o
 `node scripts/benchmark.mjs results` for a 100,000-row grid. Keep the WebView visible.
 Times are in milliseconds. These tests use Vite, not a release build. The RSS estimate
 uses a new WebContent process. Close other WebViews before measuring memory.
+Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
 
 Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
@@ -96,6 +97,8 @@ The app uses a WebSocket for output and progress. It polls the REST API if the c
 or if the server does not send the requested note within 15 seconds.
 
 Unsaved cell text and titles are stored locally in the app's WebView storage. This storage is not encrypted by the app.
+If a cell disappears from the server, open the note to inspect its local draft.
+**Copy draft** copies the code without adding a new cell. **Discard draft** removes the local copy after confirmation.
 After a crash, reopen the note to review the draft. The app also pauses saves and runs for a cell if it detects
 a different server edit. Compare the server copy with the editor. **Save local** writes your version to Zeppelin.
 **Use server** discards the local draft. A successful save removes the saved draft.

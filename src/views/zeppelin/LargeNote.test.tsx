@@ -40,6 +40,38 @@ it("releases untouched cards outside the viewport and keeps interactive cards", 
   expect(container.querySelectorAll(".pblock")).toHaveLength(cards.length);
 });
 
+it("keeps the number of cards bounded across repeated viewport changes", async () => {
+  let notify!: (entries: unknown[]) => void;
+  const observed = new Set<HTMLElement>();
+  vi.stubGlobal("IntersectionObserver", class {
+    readonly cards: boolean;
+    constructor(callback: typeof notify, options: IntersectionObserverInit) {
+      this.cards = options.rootMargin === "1200px 0px";
+      if (this.cards) notify = callback;
+    }
+    observe(el: HTMLElement) { if (this.cards) observed.add(el); }
+    unobserve(el: HTMLElement) { observed.delete(el); }
+    disconnect() { if (this.cards) observed.clear(); }
+  });
+  const paragraphs = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), text: `value_${i}` }));
+  call.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Big", paragraphs } : null);
+  const { unmount } = render(() =>
+    <ZeppelinView conn={{ type: "zeppelin", authType: "none", id: "local", name: "Local" }} tabKey="test:big" noteId="n" />);
+  await waitFor(() => expect(observed.size).toBe(1000));
+  for (let step = 0; step < 100; step++) {
+    const nodes = [...observed];
+    const visible = nodes.filter(el => el.classList.contains("pblock"));
+    const enter = nodes.filter(el => el.classList.contains("cell-placeholder")).slice(0, 10);
+    notify([...visible, ...enter].map(target => ({
+      target, isIntersecting: enter.includes(target), boundingClientRect: { height: 180 },
+    })));
+    expect(observed.size).toBe(1000);
+    expect(visible.length).toBeLessThanOrEqual(12);
+  }
+  unmount();
+  expect(observed.size).toBe(0);
+}, 20000);
+
 it.each([500, 1000])("limits initial rendering and can jump to the last of %i cells", async count => {
   vi.stubGlobal("IntersectionObserver", class {
     observe() {}

@@ -20,6 +20,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   const written = new Map<string, string>();
   const [reviews, setReviews] = createSignal(new Map<string, Review>());
   const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
+  const prefix = `zeppelin.draft:${JSON.stringify([connection, note]).slice(0, -1)},`;
   let warned = false;
 
   function storageError() {
@@ -69,6 +70,32 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     drafts.set(p.id, draft);
     if (originalText !== undefined && originalText !== p.text) observe(p);
     if (!timers.has(p.id)) timers.set(p.id, setTimeout(() => persist(p.id), WRITE_DELAY_MS));
+  }
+
+  function missing(ids: readonly string[]) {
+    const present = new Set(ids);
+    const copies = new Map<string, Content>();
+    for (const [id, draft] of drafts) {
+      if (present.has(id)) continue;
+      copies.set(id, draft.local);
+      if (timers.has(id)) persist(id);
+    }
+    try {
+      for (const name of Object.keys(localStorage)) {
+        if (!name.startsWith(prefix)) continue;
+        try {
+          const id = JSON.parse(name.slice("zeppelin.draft:".length))[2];
+          if (typeof id !== "string" || key(id) !== name || present.has(id) || copies.has(id)) continue;
+          const raw = localStorage.getItem(name);
+          if (!raw) continue;
+          const copy = JSON.parse(raw);
+          if (typeof copy?.text !== "string" || typeof copy.title !== "string") continue;
+          written.set(id, raw);
+          copies.set(id, { title: copy.title, text: copy.text });
+        } catch { storageError(); }
+      }
+    } catch { storageError(); }
+    return [...copies].map(([id, copy]) => ({ id, ...copy }));
   }
 
   function recover(p: ZeppelinParagraph): ZeppelinParagraph {
@@ -123,7 +150,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   }
 
   return {
-    edit, recover, restore, observe, reviews, discard, sending, settled,
+    edit, recover, restore, observe, reviews, discard, sending, settled, missing,
     has: (id: string) => drafts.has(id),
     flush: () => timers.forEach((_, id) => persist(id)),
     acceptLocal(id: string) {

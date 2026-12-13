@@ -384,6 +384,12 @@ export default function ZeppelinView(props: Props) {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
   const selectedIndex = createMemo(() => ids().indexOf(selected() ?? ""));
+  const loaded = createMemo(() => !!note());
+  const [draftRevision, refreshDrafts] = createSignal(0);
+  const missingDrafts = createMemo(() => {
+    draftRevision();
+    return loaded() ? drafts.missing(ids()) : [];
+  });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
 
@@ -1301,7 +1307,22 @@ export default function ZeppelinView(props: Props) {
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
-      <For each={[...drafts.reviews().keys()]}>
+      <For each={missingDrafts()}>{draft =>
+        <div class="error-banner draft-review">
+          <details class="msg">
+            <summary>Cell no longer in this note. Local draft: {draft.title || draft.id}</summary>
+            <pre>{draft.text}</pre>
+          </details>
+          <button onClick={() => void copyText(draft.text).catch(reportError)}>Copy draft</button>
+          <button onClick={async () => {
+            if (!await confirmDialog({ title: "Discard this local draft?", confirmLabel: "Discard", danger: true })) return;
+            if (disposed || !missingDrafts().includes(draft)) return;
+            drafts.discard(draft.id);
+            refreshDrafts(n => n + 1);
+          }}>Discard draft</button>
+        </div>
+      }</For>
+      <For each={[...drafts.reviews().keys()].filter(id => ids().includes(id))}>
         {pid => <Show when={drafts.reviews().get(pid)}>
           {review => <div class="error-banner draft-review">
             <details class="msg">

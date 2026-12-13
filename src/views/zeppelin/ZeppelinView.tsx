@@ -252,15 +252,30 @@ export default function ZeppelinView(props: Props) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || drafts.reviews().has(pid) || rev(pid) === savedRev(pid)) return;
     const sentRev = rev(pid);
-    pendingSaves.add(pid);
-    const previous = drafts.sending(p);
-    try {
-      await api("zeppelin.paragraph.update", {
-        noteId: props.noteId, paragraphId: pid, title: p.title ?? "", text: p.text ?? "",
-      });
+    const pending = drafts.sending(p);
+    if (!pending) {
       savedRevs.set(pid, sentRev);
-      if (previous && setting(historyKey, false)) {
-        const version = { ...previous, replacedAt: Date.now() };
+      return;
+    }
+    const { expected, local } = pending;
+    if (local.text !== (p.text ?? "")) {
+      const editor = handles.get(pid);
+      if (editor?.text() === local.text) editor.replace(local.text);
+      patchParagraph({ id: pid, text: local.text });
+    }
+    pendingSaves.add(pid);
+    try {
+      const result = await api<{ saved?: boolean; conflict?: ZeppelinParagraph } | null>("zeppelin.paragraph.update", {
+        noteId: props.noteId, paragraphId: pid, ...local, expected,
+      });
+      if (result?.saved === false) {
+        if (result.conflict?.id !== pid) throw new Error("Cannot verify the server copy.");
+        drafts.observe(result.conflict);
+        return;
+      }
+      savedRevs.set(pid, sentRev);
+      if (setting(historyKey, false)) {
+        const version = { ...expected, replacedAt: Date.now() };
         void import("../../zeppelin/history").then(h => h.archiveRevision(props.tabKey, pid, version)).catch(reportError);
       }
     } catch (e) {
@@ -280,6 +295,31 @@ export default function ZeppelinView(props: Props) {
     await handles.get(pid)?.flush();
     if (before === rev(pid) && rev(pid) !== savedRev(pid)) await saveParagraph(pid);
     return !drafts.reviews().has(pid) && rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
+  }
+
+  async function prepareMerge(pid: string) {
+    const review = drafts.reviews().get(pid);
+    if (!review?.base || pendingSaves.has(pid)) return;
+    const { mergeLines } = await import("../../zeppelin/merge");
+    if (disposed || drafts.reviews().get(pid) !== review || !byId().has(pid)) return;
+    const { base, local, remote } = review;
+    const text = mergeLines(base.text, local.text, remote.text);
+    const title = mergeLines(base.title, local.title, remote.title);
+    if (text === undefined || title === undefined) return reportInfo("Cannot combine these edits. Review both copies.");
+    const merged = { text, title };
+    if (text === local.text && title === local.title) return reportInfo("The local draft already contains these changes.");
+    if (!await confirmDialog({ title: "Use this combined draft?", confirmLabel: "Use draft",
+      edits: [{ label: "Title", before: local.title, after: title }, { label: "Code", before: local.text, after: text }],
+    })) return;
+    const cell = byId().get(pid);
+    if (disposed || !cell || drafts.reviews().get(pid) !== review || pendingSaves.has(pid)) return;
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.delete(pid);
+    bumpRev(pid);
+    handles.get(pid)?.replace(text);
+    drafts.edit(cell, merged);
+    drafts.flush();
+    patchParagraph({ id: pid, ...merged });
   }
 
   async function resolveDraft(pid: string, local: boolean) {
@@ -1474,6 +1514,13 @@ export default function ZeppelinView(props: Props) {
           </details>
           <button onClick={() => void copyText(draft.text).catch(reportError)}>Copy draft</button>
           <button onClick={async () => {
+            if (!await confirmDialog({ title: "Add this draft as a new cell?", confirmLabel: "Add cell" })) return;
+            if (disposed || !missingDrafts().includes(draft)) return;
+            if (await insertCells([{ title: draft.title, text: draft.text }])) {
+              reportInfo("Cell added. Check it before discarding the local draft.");
+            }
+          }}>Restore as new cell</button>
+          <button onClick={async () => {
             if (!await confirmDialog({ title: "Discard this local draft?", confirmLabel: "Discard", danger: true })) return;
             if (disposed || !missingDrafts().includes(draft)) return;
             drafts.discard(draft.id);
@@ -1486,9 +1533,13 @@ export default function ZeppelinView(props: Props) {
           {review => <div class="error-banner draft-review">
             <details class="msg">
               <summary>Paragraph {ids().indexOf(pid) + 1}: {review().recovered ? "Recovered local draft" : "Server text changed"}. Compare before saving.</summary>
-              <strong>Server</strong><pre>{review().remote.title}{"\n"}{review().remote.text}</pre>
+              <div class="draft-copies">
+                <div><strong>Local</strong><pre>{review().local.title}{"\n"}{review().local.text}</pre></div>
+                <div><strong>Server</strong><pre>{review().remote.title}{"\n"}{review().remote.text}</pre></div>
+              </div>
             </details>
             <button onClick={() => selectParagraph(pid)}>View local</button>
+            <Show when={review().base}><button onClick={() => void prepareMerge(pid).catch(reportError)}>Combine edits</button></Show>
             <button onClick={() => resolveDraft(pid, false)}>Use server</button>
             <button onClick={() => resolveDraft(pid, true)}>Save local</button>
           </div>}

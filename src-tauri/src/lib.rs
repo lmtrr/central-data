@@ -236,7 +236,20 @@ async fn sidecar_call(
     params: Value,
     connection_id: Option<String>,
 ) -> Result<Value, String> {
-    call_sidecar(&state, &method, params, connection_id.as_deref()).await
+    let checked_save = method == "zeppelin.paragraph.update" && params.get("expected").is_some();
+    let result = call_sidecar(&state, &method, params, connection_id.as_deref()).await?;
+    if checked_save {
+        validate_save_reply(&result)?;
+    }
+    Ok(result)
+}
+
+fn validate_save_reply(result: &Value) -> Result<(), String> {
+    match result["saved"].as_bool() {
+        Some(true) => Ok(()),
+        Some(false) if ["id", "text", "title"].iter().all(|key| result["conflict"][*key].is_string()) => Ok(()),
+        _ => Err("The sidecar did not confirm the save. Check the server copy.".into()),
+    }
 }
 
 async fn call_sidecar(
@@ -597,6 +610,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn checked_saves_require_confirmation_or_a_complete_server_copy() {
+        use serde_json::json;
+        for reply in [json!(null), json!({}), json!({"saved":false,"conflict":{"id":"a"}})] {
+            assert!(super::validate_save_reply(&reply).is_err());
+        }
+        assert!(super::validate_save_reply(&json!({"saved":true})).is_ok());
+        assert!(super::validate_save_reply(&json!({"saved":false,"conflict":{"id":"a","title":"","text":"two"}})).is_ok());
+    }
+
     use super::*;
     use serde_json::json;
 

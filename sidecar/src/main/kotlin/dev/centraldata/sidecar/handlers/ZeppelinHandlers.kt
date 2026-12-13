@@ -174,9 +174,27 @@ class ZeppelinParagraphAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper
 class ZeppelinParagraphUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return unwrap("PUT", params,
-            "/notebook/${params.requireText("noteId")}/paragraph/${params.requireText("paragraphId")}",
-            mapper.paragraphBody(params))
+        val id = params.requireText("paragraphId")
+        val path = "/notebook/${params.requireText("noteId")}/paragraph/$id"
+        val body = mapper.paragraphBody(params)
+        val expected = params.get("expected") ?: return unwrap("PUT", params, path, body)
+        require(expected.path("title").isTextual && expected.path("text").isTextual)
+        // Zeppelin does not offer an atomic conditional update. Check the last known copy before PUT.
+        val current = unwrap("GET", params, path)
+        require(current.path("id").asText() == id) { "The server returned another paragraph." }
+        val remote = mapper.createObjectNode().put("id", id)
+        for (field in listOf("title", "text")) {
+            val value = current.get(field)
+            require(value == null || value.isNull || value.isTextual) { "Invalid paragraph $field" }
+            remote.put(field, value?.asText("").orEmpty())
+        }
+        val reply = mapper.createObjectNode()
+        if (remote["title"] == body["title"] && remote["text"] == body["text"]) return reply.put("saved", true)
+        if (remote["title"] != expected["title"] || remote["text"] != expected["text"]) {
+            return reply.put("saved", false).set("conflict", remote)
+        }
+        unwrap("PUT", params, path, body)
+        return reply.put("saved", true)
     }
 }
 

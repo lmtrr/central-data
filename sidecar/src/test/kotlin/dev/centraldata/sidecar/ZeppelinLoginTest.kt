@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.HttpGetHandler
+import dev.centraldata.sidecar.handlers.Methods
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
 import java.net.URI
@@ -25,6 +26,30 @@ class ZeppelinLoginTest {
         mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
             mapper.writeValueAsString(mapOf(
                 "jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params)))))
+
+    @Test
+    fun `checked saves only write when the original still matches`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val writes = java.util.concurrent.ConcurrentLinkedQueue<JsonNode>()
+        server.createContext("/api/notebook/n/paragraph/a") { exchange ->
+            if (exchange.requestMethod == "PUT") writes.add(mapper.readTree(exchange.requestBody))
+            val bytes = """{"status":"OK","body":{"id":"a","text":"one","title":null}}""".toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        servers.add(server)
+        fun save(base: String, text: String, title: String = "") = call(Methods.ZEPPELIN_PARAGRAPH_UPDATE, mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "paragraphId" to "a",
+            "title" to "", "text" to text, "expected" to mapOf("title" to title, "text" to base)
+        )).path("result")
+        assertEquals("one", save("old", "two").path("conflict").path("text").asText())
+        assertEquals("a", save("one", "two", "old title").path("conflict").path("id").asText())
+        assertTrue(save("old", "one").path("saved").asBoolean())
+        assertTrue(writes.isEmpty())
+        assertTrue(save("one", "two").path("saved").asBoolean())
+        assertEquals(mapper.readTree("""{"title":"","text":"two"}"""), writes.single())
+    }
 
     @Test
     fun `proxy params map to a ProxySelector`() {

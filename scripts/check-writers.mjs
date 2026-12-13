@@ -20,6 +20,7 @@ function client() {
   return {
     read: async () => (await call("get")).text,
     write: text => call("update", { text, title: "" }),
+    checked: (base, text) => call("update", { expected: { title: "", text: base }, title: "", text }),
     stop: () => child.stdin.end(),
   };
 }
@@ -34,6 +35,13 @@ try {
   assert.equal(first, second);
   assert.ok(edits.includes(first));
   console.log("Both clients see one winning edit. The server accepted both submissions.");
+  const latest = first + " checked";
+  assert.equal((await a.checked(first, latest)).saved, true);
+  const stale = await b.checked(first, first + " stale");
+  assert.equal(stale.saved, false);
+  assert.equal(stale.conflict.text, latest);
+  assert.equal(await a.read(), latest);
+  console.log("A checked save rejected the stale client and kept the newer copy.");
 } finally {
   a.stop();
   b.stop();

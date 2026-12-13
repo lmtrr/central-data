@@ -3,7 +3,7 @@ import type { ZeppelinParagraph } from "./types";
 
 type Content = { title: string; text: string };
 type Draft = { base: Content; local: Content; sending?: Content };
-type Review = { remote: Content; recovered: boolean };
+type Review = { remote: Content; recovered: boolean; local: Content; base?: Content };
 const WRITE_DELAY_MS = 150;
 
 function content(p: ZeppelinParagraph): Content {
@@ -36,7 +36,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     try {
       const draft = drafts.get(id);
       if (draft) {
-        const raw = JSON.stringify(draft.local);
+        const raw = JSON.stringify({ ...draft.local, base: draft.base });
         localStorage.setItem(key(id), raw);
         written.set(id, raw);
       } else {
@@ -73,7 +73,9 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     draft.local = { ...draft.local, ...change };
     if (!draft.sending && !reviews().has(p.id) && same(draft.local, draft.base)) return discard(p.id);
     drafts.set(p.id, draft);
-    if (originalText !== undefined && originalText !== p.text) observe(p);
+    const active = reviews().get(p.id);
+    if (active) setReviews(prev => new Map(prev).set(p.id, { ...active, local: draft.local }));
+    if (originalText !== undefined && originalText !== p.text && !active) observe(p);
     if (!timers.has(p.id)) timers.set(p.id, setTimeout(() => persist(p.id), WRITE_DELAY_MS));
   }
 
@@ -107,16 +109,19 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     try {
       const raw = localStorage.getItem(key(p.id));
       if (!raw) return p;
-      const local = JSON.parse(raw) as Content;
-      if (typeof local?.title !== "string" || typeof local.text !== "string") return p;
+      const saved = JSON.parse(raw);
+      if (typeof saved?.title !== "string" || typeof saved.text !== "string") return p;
+      const local = { title: saved.title, text: saved.text };
       written.set(p.id, raw);
       const base = content(p);
       if (same(local, base)) {
         discard(p.id);
         return p;
       }
-      drafts.set(p.id, { base, local });
-      setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true }));
+      const original = typeof saved.base?.title === "string" && typeof saved.base.text === "string" ?
+        { title: saved.base.title as string, text: saved.base.text as string } : undefined;
+      drafts.set(p.id, { base: original ?? base, local });
+      setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true, local, base: original }));
       return { ...p, ...local };
     } catch { storageError(); return p; }
   }
@@ -129,22 +134,22 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     const review = reviews().get(p.id);
     if (review && same(remote, review.remote)) return;
     if (!review && (same(remote, draft.base) || same(remote, draft.local))) return;
-    setReviews(prev => new Map(prev).set(p.id, { remote, recovered: same(remote, draft.base) }));
+    setReviews(prev => new Map(prev).set(p.id, { remote, recovered: same(remote, draft.base), local: draft.local, base: draft.base }));
   }
 
   function sending(p: ZeppelinParagraph) {
     const draft = drafts.get(p.id);
     if (!draft) return;
     if (timers.has(p.id) || failedWrites.has(p.id)) persist(p.id);
-    draft.sending = content(p);
-    return draft.base;
+    draft.sending = draft.local;
+    return { expected: draft.base, local: draft.sending };
   }
 
   function restore(p: ZeppelinParagraph, local: Content) {
     if (drafts.has(p.id)) return false;
     const base = content(p);
     drafts.set(p.id, { base, local });
-    setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true }));
+    setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true, local }));
     persist(p.id);
     return true;
   }

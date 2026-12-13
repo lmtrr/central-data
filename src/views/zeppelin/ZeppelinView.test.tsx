@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { headerActions } from "../../breadcrumb";
-import { resolveDialog } from "../../dialogs";
+import { dialogRequest, resolveDialog } from "../../dialogs";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
@@ -457,6 +457,18 @@ it.each(["visibilitychange", "central-data:flush-drafts"])("writes the last keys
   expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).text).toBe("new original");
 });
 
+it("sends the latest editor text when a title save runs before the text timer", async () => {
+  const { container, editor, save } = await draftNote();
+  const title = container.querySelector(".para-title")!;
+  fireEvent.input(title, { target: { value: "current" } });
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(title);
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0]).toMatchObject({
+    title: "current", text: "new original", expected: { title: "", text: "original" },
+  });
+});
+
 it("keeps an unsaved title on close without a delayed write from the closed tab", async () => {
   const { container, save, unmount } = await draftNote();
   vi.useFakeTimers();
@@ -503,6 +515,52 @@ it.each(["PARAGRAPH_REMOVED", "NOTE"])("keeps pending text accessible after a re
   resolveDialog(true);
   await waitFor(() => expect(reopened.queryByText("unsaved original")).toBeNull());
   expect(localStorage.length).toBe(0);
+});
+
+it("keeps an ordinary save as a draft when the server reports a conflict", async () => {
+  const ui = await draftNote();
+  api.mockResolvedValueOnce({ saved: false, conflict: { id: "a", text: "remote" } });
+  ui.editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await ui.findByText("Save local");
+  expect(api).toHaveBeenCalledWith("zeppelin.paragraph.update", expect.objectContaining({
+    expected: { title: "", text: "original" }, text: "my original",
+  }), connection.id);
+  expect([...ui.container.querySelectorAll(".draft-copies pre")].map(el => el.textContent?.trim())).toEqual(["my original", "remote"]);
+  expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a" }).text).toBe("my original");
+});
+
+it.each([true, false])("reviews a merge after restart and checks for new edits: changed %s", async changed => {
+  const drafts = notebookDrafts(connection.id, "n", vi.fn());
+  drafts.edit({ id: "a", text: "first\nlast" }, { text: "mine\nlast" });
+  drafts.flush();
+  const ui = await draftNote();
+  const remote = (text: string) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "PARAGRAPH", data: { paragraph: { id: "a", text } },
+  } });
+  remote("first\ntheirs");
+  fireEvent.click(ui.getByText("Combine edits"));
+  await waitFor(() => expect(dialogRequest()?.edits?.[1].after).toBe("mine\ntheirs"));
+  if (changed) remote("first\nnewer");
+  resolveDialog(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.editor.state.doc.toString()).toBe(changed ? "mine\nlast" : "mine\ntheirs");
+  expect(ui.save).not.toHaveBeenCalled();
+});
+
+it("restores a deleted cell only on request and retains the backup", async () => {
+  const ui = await draftNote();
+  ui.editor.dispatch({ changes: { from: 0, insert: "my " } });
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "PARAGRAPH_REMOVED", data: { id: "a" },
+  } });
+  api.mockImplementation(async method => method === "zeppelin.paragraph.add" ? "new" :
+    { id: "n", name: "Test", paragraphs: [{ id: "new", text: "my original" }] });
+  fireEvent.click(ui.getByText("Restore as new cell"));
+  resolveDialog(true);
+  await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add",
+    expect.objectContaining({ text: "my original" }), connection.id));
+  expect(ui.getByText("Discard draft")).toBeTruthy();
 });
 
 it("holds a remote conflict before debounce and lets the user keep the server copy", async () => {

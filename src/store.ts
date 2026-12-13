@@ -270,11 +270,14 @@ export function closeTab(key: string): void {
   const index = state.tabs.findIndex((t) => t.key === key);
   if (index < 0) return;
   setState("tabs", state.tabs.filter((t) => t.key !== key));
-  setState("backStack", state.backStack.filter((k) => k !== key));
-  setState("forwardStack", state.forwardStack.filter((k) => k !== key));
   if (state.activeTab === key) {
     const next = state.tabs[Math.min(index, state.tabs.length - 1)];
     setState("activeTab", next?.key ?? null);
+  }
+  for (const stack of ["backStack", "forwardStack"] as const) {
+    const remaining = state[stack].filter(k => k !== key);
+    while (remaining.length && remaining.at(-1) === state.activeTab) remaining.pop();
+    setState(stack, remaining);
   }
   saveState();
 }

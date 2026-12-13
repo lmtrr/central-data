@@ -29,6 +29,8 @@ it("releases untouched cards outside the viewport and keeps interactive cards", 
   const { container } = render(() =>
     <ZeppelinView conn={{ type: "zeppelin", authType: "none", id: "local", name: "Local" }} tabKey="test:big" noteId="n" />);
   await waitFor(() => expect(container.querySelector(".pblock")).toBeTruthy());
+  const entering = [...container.querySelectorAll(".cell-placeholder")].slice(0, 2);
+  notify(entering.map(target => ({ target, isIntersecting: true })));
   const cards = container.querySelectorAll(".pblock");
   fireEvent.pointerDown(cards[2]);
   notify([cards[1], cards[2]].map(target => ({ target, isIntersecting: false, boundingClientRect: { height: 220 } })));

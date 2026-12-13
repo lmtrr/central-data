@@ -1561,7 +1561,8 @@ export default function ZeppelinView(props: Props) {
             <div class="pblocks">
               <For each={ids()}>
                 {(pid, i) => {
-                  const [mounted, setMounted] = createSignal(!observer || i() < INITIAL_CELLS || pid === pendingFocus);
+                  const initial = ids().length >= RECYCLE_THRESHOLD ? 1 : INITIAL_CELLS;
+                  const [mounted, setMounted] = createSignal(!observer || i() < initial || pid === pendingFocus);
                   let height: string | undefined;
                   let interacted = false;
                   const mount = () => setMounted(true);

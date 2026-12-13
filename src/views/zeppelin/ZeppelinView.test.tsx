@@ -27,6 +27,27 @@ afterEach(() => {
 
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 
+it("defers large notebook cards until they approach the viewport", async () => {
+  const observers = new Map<Element, (entries: Partial<IntersectionObserverEntry>[]) => void>();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+    observe(el: Element) { observers.set(el, this.callback); }
+    unobserve(el: Element) { observers.delete(el); }
+    disconnect() {}
+  });
+  const paragraphs = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, text: `print(${i})` }));
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);
+  try {
+    const ui = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+    await waitFor(() => expect(ui.container.querySelector(".pblock")).toBeTruthy());
+    expect(ui.container.querySelectorAll(".pblock")).toHaveLength(1);
+    const target = ui.container.querySelector('.cell-placeholder[data-cell="p5"]')!;
+    observers.get(target)!([{ target, isIntersecting: true }]);
+    expect(ui.container.querySelectorAll(".pblock")).toHaveLength(2);
+    ui.unmount();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it.each([true, false])("checks the generated query before submitting an explorer cell (unchanged: %s)", async unchanged => {
   const text = "%spark.sql\nSHOW CATALOGS";
   const run = vi.fn();

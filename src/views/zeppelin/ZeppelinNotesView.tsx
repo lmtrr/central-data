@@ -17,10 +17,11 @@ const COLUMNS: Col<ZeppelinNoteInfo>[] = [
 ];
 
 const MAX_HITS = 100;
+const INDEX_REFRESH_MS = 200;
 type SymbolHit = { note: ZeppelinNoteInfo; name: string; cell: number };
 
 export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<string[]>; open: (note: ZeppelinNoteInfo) => void }) {
-  const [hits, setHits] = createSignal<SymbolHit[]>([]);
+  const [hits, setHits] = createSignal<SymbolHit[]>([], { equals: false });
   const [query, setQuery] = createSignal("");
   const [running, setRunning] = createSignal(false);
   const [unavailable, setUnavailable] = createSignal<ZeppelinNoteInfo[]>([]);
@@ -53,6 +54,8 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
     const current = generation;
     const failures: ZeppelinNoteInfo[] = [];
     const found = [...hits()];
+    let nextRefresh = 0;
+    let published = found.length;
     setRunning(true);
     for (const [i, note] of notes.entries()) {
       setStatus(`Reading ${i + 1} of ${notes.length}`);
@@ -62,6 +65,12 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
         data.forEach((text, cell) => {
           for (const match of text.matchAll(declarations)) found.push({ note, name: match[1], cell: cell + 1 });
         });
+        if (found.length !== published && performance.now() >= nextRefresh) {
+          // Publish the growing list without copying every earlier declaration on each read.
+          setHits(found);
+          published = found.length;
+          nextRefresh = performance.now() + INDEX_REFRESH_MS;
+        }
       } catch { failures.push(note); }
       if (current !== generation) return;
     }

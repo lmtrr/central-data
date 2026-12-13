@@ -6,6 +6,20 @@ import { invalidateIndex } from "../../zeppelin/indexEvents";
 
 const notes = [{ id: "a", name: "Sales" }, { id: "b", name: "Totals" }];
 
+it("lets the user search completed notes before the last read returns", async () => {
+  const pending = Promise.withResolvers<string[]>();
+  const read = vi.fn().mockResolvedValueOnce(["def subtotal():"]).mockReturnValueOnce(pending.promise);
+  const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);
+  fireEvent.click(app.getByText("Index 2 notes"));
+  await app.findByText(/Reading 2 of 2/);
+  expect(app.getByText(/subtotal \| Sales/)).toBeTruthy();
+  fireEvent.input(app.getByLabelText("Search indexed declarations"), { target: { value: "final" } });
+  pending.resolve(["final_total = 2"]);
+  await app.findByText(/final_total \| Totals/);
+  expect(app.queryByText(/subtotal \| Sales/)).toBeNull();
+  app.unmount();
+});
+
 it("reads unopened notes only on request and can clear the index", async () => {
   const read = vi.fn().mockResolvedValueOnce(["def calculate():"]).mockRejectedValueOnce(Error());
   const open = vi.fn();

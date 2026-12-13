@@ -80,6 +80,31 @@ it("saves pending text before release and restores selection and undo after scro
   expect(second.state.doc.toString()).toBe("original");
 });
 
+it("applies a remote change on blur without saving the old text", async () => {
+  const { show, setText, save } = await mount();
+  const view = await show();
+  view.focus();
+  setText("remote");
+  expect(view.state.doc.toString()).toBe("original");
+  view.contentDOM.blur();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(view.state.doc.toString()).toBe("remote");
+  expect(save).not.toHaveBeenCalled();
+  expect(undo(view)).toBe(false);
+});
+
+it("saves an edit made after a remote change instead of replacing the edit on blur", async () => {
+  const { show, setText, save } = await mount();
+  const view = await show();
+  view.focus();
+  setText("remote");
+  view.dispatch({ changes: { from: 0, insert: "my " } });
+  view.contentDOM.blur();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(save).toHaveBeenCalledExactlyOnceWith("my original");
+  expect(view.state.doc.toString()).toBe("my original");
+});
+
 it("keeps a focused editor alive and drops obsolete undo after a remote edit", async () => {
   const { show, hide, container, setText } = await mount();
   const first = await show();

@@ -167,7 +167,14 @@ export default function CodeEditor(props: Props) {
                 const ranges = state.selection.ranges.filter(r => !r.empty);
                 if (ranges.length) props.onCopySelection?.(ranges.map(r => state.sliceDoc(r.from, r.to)).join("\n"));
               },
-              blur: () => { void flush(); scheduleRelease(); },
+              blur: (_, editor) => {
+                const clean = editor.state.doc.toString() === savedText;
+                void flush();
+                if (clean) queueMicrotask(() => {
+                  if (!disposed && view === editor) syncRemoteText();
+                });
+                scheduleRelease();
+              },
               focus: () => { props.onFocus?.(); },
             }),
           ],
@@ -267,7 +274,7 @@ export default function CodeEditor(props: Props) {
     });
   });
 
-  createEffect(() => {
+  function syncRemoteText() {
     const v = props.value;
     const current = ready() ? view : undefined;
     if (v == null) return;
@@ -290,7 +297,8 @@ export default function CodeEditor(props: Props) {
         annotations: kit.Transaction.addToHistory.of(false),
       });
     } finally { replacing = false; }
-  });
+  }
+  createEffect(syncRemoteText);
 
   return (
     <div class="code-editor">

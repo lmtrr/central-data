@@ -15,7 +15,7 @@ import { tags as t } from "@lezer/highlight";
 import { directiveHighlight } from "./directive";
 import { cellTemplates } from "./templates";
 import { refactor } from "./refactor";
-import { formatSparkSql, importSparkSymbol } from "./cellActions";
+import { formatSparkSql, importSparkSymbol, organizeSparkImports } from "./cellActions";
 import { parseInterpreter } from "../zeppelin/helpers";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
@@ -27,6 +27,12 @@ export { languageExtension } from "./languages";
 
 export function cellActions(interpreter: () => string | null) {
   const language = (view: EditorView) => parseInterpreter(view.state.doc.toString()) ?? interpreter();
+  function imports(view: EditorView, action: "one" | "all" | "organize") {
+    const kind = language(view) ?? "";
+    const scala = ["spark", "spark.spark", "scala"].includes(kind);
+    if (!scala && !["pyspark", "spark.pyspark"].includes(kind)) return false;
+    return action === "organize" ? organizeSparkImports(view, scala) : importSparkSymbol(view, scala, action === "all");
+  }
   return [cellTemplates(interpreter), keymap.of([
     { key: "Mod-Alt-v", run: view => refactor(view, language(view), false) },
     { key: "Mod-Alt-t", run: view => refactor(view, language(view), true) },
@@ -35,11 +41,9 @@ export function cellActions(interpreter: () => string | null) {
       void formatSparkSql(view);
       return true;
     } },
-    { key: "Alt-Enter", run(view) {
-      const kind = language(view) ?? "";
-      if (["spark", "spark.spark", "scala"].includes(kind)) return importSparkSymbol(view, true);
-      return ["pyspark", "spark.pyspark"].includes(kind) && importSparkSymbol(view);
-    } },
+    { key: "Alt-Enter", run: view => imports(view, "one") },
+    { key: "Mod-Alt-i", run: view => imports(view, "all") },
+    { key: "Mod-Alt-o", run: view => imports(view, "organize") },
   ])];
 }
 

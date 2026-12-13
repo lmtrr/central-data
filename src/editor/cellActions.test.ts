@@ -14,6 +14,57 @@ function editor(doc: string) {
 }
 afterEach(() => view.destroy());
 
+function shortcut(doc: string, key: string, missing: string[] = []) {
+  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(() => null), baseExtensions] });
+  view.dispatch(setDiagnostics(view.state, missing.map(name => ({
+    from: doc.lastIndexOf(name), to: doc.lastIndexOf(name) + name.length,
+    message: doc.startsWith("%spark\n") ? `not found: value ${name}` : "Undefined variable", severity: "error",
+  }))));
+  view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true, bubbles: true }));
+  return view.state.doc.toString();
+}
+
+it.each([
+  ["%spark.pyspark", "from pyspark.sql.functions import lit", "from pyspark.sql.functions import col"],
+  ["%spark", "import org.apache.spark.sql.functions.lit", "import org.apache.spark.sql.functions.col"],
+])("organizes only the leading Spark import block in %s and supports undo", (directive, last, first) => {
+  const rest = "\n\nrun()\n" + last;
+  const doc = `${directive}\n${last}\n${first}\n${last}${rest}`;
+  expect(shortcut(doc, "o")).toBe(`${directive}\n${first}\n${last}${rest}`);
+  undo(view);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it.each([
+  "%spark.pyspark\nfrom pyspark.sql import Row as X\nfrom pyspark.sql import Window as X",
+  "%spark.sql\nselect 1",
+  "%spark\nimport org.apache.spark.sql.functions._\nimport org.apache.spark.sql.Row",
+  "%spark.pyspark\ns = '''\nfrom pyspark.sql import Window\nfrom pyspark.sql import Row\n'''",
+])("does not reorganize unsafe or unsupported blocks: %s", doc => {
+  expect(shortcut(doc, "o")).toBe(doc);
+});
+
+it("adds missing PySpark imports together after the directive and future imports", () => {
+  const header = "%spark.pyspark(conf=x)\n# setup\nfrom __future__ import annotations\n";
+  const code = "F.col('x')\nwhen(flag, lit(1))\nunknown()";
+  const doc = header + code;
+  expect(shortcut(doc, "i", ["F", "when", "lit", "unknown"])).toBe(
+    header + "from pyspark.sql import functions as F\nfrom pyspark.sql.functions import lit\nfrom pyspark.sql.functions import when\n" + code);
+  undo(view);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it("adds missing Scala names once and skips existing imports", () => {
+  const doc = "%spark\nimport org.apache.spark.sql.Row\nRow(col(\"id\"), lit(1))";
+  expect(shortcut(doc, "i", ["Row", "col", "lit", "lit"])).toBe(
+    '%spark\nimport org.apache.spark.sql.functions.col\nimport org.apache.spark.sql.functions.lit\nimport org.apache.spark.sql.Row\nRow(col("id"), lit(1))');
+});
+
+it("does not import a name reported on a member access", () => {
+  const doc = "%pyspark\nother.col('x')";
+  expect(shortcut(doc, "i", ["col"])).toBe(doc);
+});
+
 it.each([["pyspark", ""], ["spark", "val "]])("extracts and selects both names for %s", (language, prefix) => {
   const doc = `%${language}\n    print(value + 1)`;
   editor(doc);

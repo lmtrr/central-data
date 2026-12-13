@@ -27,26 +27,69 @@ function scalaImport(name: string) {
   if (python?.includes(".types import")) return `import org.apache.spark.sql.types.${name}`;
 }
 
-export function importSparkSymbol(view: EditorView, scala = false) {
+function importStart(text: string, scala: boolean) {
+  let offset = /^\s*%[\w.]+(?:\([^\n]*\))?[ \t]*\n/.exec(text)?.[0].length ?? 0;
+  if (parseInterpreter(text) && !offset) return;
+  for (const line of text.slice(offset).split("\n")) {
+    const value = line.trim();
+    if (value && !value.startsWith(scala ? "//" : "#") &&
+      (scala || !/^from __future__ import \w+(?:,\s*\w+)*$/.test(line))) break;
+    offset += line.length + 1;
+  }
+  if (offset >= text.length) return;
+  if (!scala && (/^\s*from __future__ import/m.test(text.slice(offset)) || /^[rRuU]?['"]/.test(text.slice(offset)))) return;
+  return offset;
+}
+
+export function organizeSparkImports(view: EditorView, scala: boolean) {
+  if (view.state.readOnly) return false;
+  const text = view.state.doc.toString();
+  const from = importStart(text, scala);
+  if (from === undefined) return false;
+  const names = new Map<string, string>();
+  const block: string[] = [];
+  for (const line of text.slice(from).split("\n")) {
+    if (!/^(?:import|from)\s/.test(line)) break;
+    const match = scala ? /^import org\.apache\.spark\.sql\.(?:\w+\.)*([a-zA-Z]\w*)$/.exec(line)
+      : /^from pyspark\.sql(?:\.\w+)* import (\w+)(?: as (\w+))?$/.exec(line);
+    if (!match) return false;
+    const name = match[2] ?? match[1];
+    if (names.has(name) && names.get(name) !== line) return false;
+    names.set(name, line);
+    block.push(line);
+  }
+  const before = block.join("\n");
+  const insert = [...names.values()].sort().join("\n");
+  if (before !== insert) view.dispatch({
+    changes: { from, to: from + before.length, insert }, annotations: isolateHistory.of("full"),
+  });
+  return true;
+}
+
+export function importSparkSymbol(view: EditorView, scala = false, all = false) {
   const { state } = view;
   if (state.readOnly) return false;
   const cursor = state.selection.main.head;
   const text = state.doc.toString();
-  const first = /^\s*%[\w.]+[ \t]*\n/.exec(text)?.[0] ?? "";
-  if ((parseInterpreter(text) && !first) || /^\s*from __future__ import/m.test(text)) return false;
-  let statement: string | undefined;
+  const start = importStart(text, scala);
+  if (start === undefined) return false;
+  const existing = new Set(text.split("\n").map(line => line.trim()));
+  const statements = new Set<string>();
   forEachDiagnostic(state, (d, from, to) => {
-    if (from > cursor || cursor > to) return;
+    if (!all && (from > cursor || cursor > to)) return;
+    if (from < start || text[from - 1] === ".") return;
     const name = state.sliceDoc(from, to);
+    let statement: string | undefined;
     if (scala && /not found:|not found\b|cannot find symbol/i.test(d.message)) statement = scalaImport(name);
     if (!scala && /is not defined|undefined variable/i.test(d.message)) statement = imports.get(name);
+    if (statement && !existing.has(statement)) statements.add(statement);
   });
-  if (!statement || text.split("\n").some(line => line.trim() === statement)) {
-    reportInfo("Place the cursor on an undefined Spark function, type or alias.");
+  if (!statements.size) {
+    reportInfo(all ? "No missing Spark imports found." : "Place the cursor on an undefined Spark function, type or alias.");
     return true;
   }
   view.dispatch({
-    changes: { from: first.length, insert: `${statement}\n` },
+    changes: { from: start, insert: [...statements].sort().join("\n") + "\n" },
     annotations: isolateHistory.of("full"),
   });
   return true;

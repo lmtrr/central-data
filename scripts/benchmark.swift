@@ -4,6 +4,10 @@ import WebKit
 class Receiver: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         print(message.body)
+        if String(describing: message.body).hasPrefix("Pass ") {
+            fflush(stdout)
+            return
+        }
         exit(String(describing: message.body).hasPrefix("Error:") ? 1 : 0)
     }
 }

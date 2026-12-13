@@ -40,6 +40,13 @@ async function notebook() {
   const intervals = [];
   const passes = location.search === "?endurance" ? 10 : 1;
   const retained = [];
+  const detached = [];
+  const observer = new MutationObserver(records => {
+    for (const record of records) for (const node of record.removedNodes) {
+      if (node.classList?.contains("pblock")) detached.push(new WeakRef(node));
+    }
+  });
+  if (passes > 1) observer.observe(root.querySelector(".pblocks"), { childList: true });
   for (let pass = 0; pass < passes; pass++) {
     for (let step = 0; step <= 200; step++) {
       const t = performance.now();
@@ -50,7 +57,12 @@ async function notebook() {
     }
     await wait(2000);
     retained.push([count(".pblock"), count(".cm-editor")]);
+    if (passes > 1) {
+      const alive = detached.filter(ref => ref.deref()).length;
+      window.webkit.messageHandlers.bench.postMessage(`Pass ${pass + 1}: ${alive}/${detached.length} removed cards not yet collected.`);
+    }
   }
+  observer.disconnect();
   return { readyMs, transactionP95: p95(typing), frameP95: p95(intervals), cardsAndEditorsPerPass: retained };
 }
 

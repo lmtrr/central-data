@@ -27,18 +27,23 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 14752 }, 
 await server.listen();
 try {
   const existing = new Set(processes().map(([pid]) => pid));
-  const child = spawn("swift", ["scripts/benchmark.swift", `http://127.0.0.1:14752/benchmark.html?${mode}`], { stdio: "inherit" });
+  const child = spawn("swift", ["scripts/benchmark.swift", `http://127.0.0.1:14752/benchmark.html?${mode}`], { stdio: ["ignore", "pipe", "inherit"] });
   let peak = 0;
   let last = 0;
+  let tracked;
+  child.stdout.on("data", chunk => {
+    const text = chunk.toString().trim();
+    console.log(text, text.startsWith("Pass ") && last ? `RSS ${Math.round(last / 1024)} MiB` : "");
+  });
   const sampler = setInterval(() => {
     const fresh = processes().filter(([pid]) => !existing.has(pid));
-    if (fresh.length !== 1) return;
-    last = fresh[0][1];
+    if (!tracked && fresh.length === 1) tracked = fresh[0][0];
+    last = fresh.find(([pid]) => pid === tracked)?.[1] ?? 0;
     peak = Math.max(peak, last);
   }, 500);
   const [status] = await once(child, "exit");
   clearInterval(sampler);
-  if (peak) console.log("New WebContent process RSS (MiB), peak / last:", Math.round(peak / 1024), Math.round(last / 1024));
+  if (peak) console.log("New WebContent process peak sampled RSS (MiB):", Math.round(peak / 1024));
   else console.log("WebContent process could not be isolated. No RSS measurement.");
   process.exitCode = status ?? 1;
 } finally { await server.close(); }

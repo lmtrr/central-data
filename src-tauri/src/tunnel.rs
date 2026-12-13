@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,23 +27,9 @@ impl Tunnel {
 }
 
 #[derive(Default)]
-struct OpenGate {
-    lock: Mutex<()>,
-    closed_during_open: AtomicBool,
-}
-
-impl OpenGate {
-    fn mark_closed_if_opening(&self) {
-        if self.lock.try_lock().is_err() {
-            self.closed_during_open.store(true, Ordering::SeqCst);
-        }
-    }
-}
-
-#[derive(Default)]
 pub struct TunnelState {
     map: Mutex<HashMap<String, Tunnel>>,
-    open_gates: Mutex<HashMap<String, Arc<OpenGate>>>,
+    open_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl TunnelState {
@@ -76,10 +61,20 @@ impl TunnelState {
             .entry(connection_id.to_string())
             .or_default()
             .clone();
-        let _open = gate.lock.lock().expect("tunnel gate");
-        gate.closed_during_open.store(false, Ordering::SeqCst);
+        let _open = gate.lock().expect("tunnel gate");
+        // Close removes the gate. A later open gets a new gate for the same connection.
+        let still_open = || {
+            self.open_gates
+                .lock()
+                .expect("tunnel gates")
+                .get(connection_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &gate))
+        };
         {
             let mut map = self.map.lock().expect("tunnel map");
+            if !still_open() {
+                return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
+            }
             if let Some(t) = map.get_mut(connection_id) {
                 if t.ssh_host == ssh_host
                     && t.remote_host == remote_host
@@ -95,13 +90,15 @@ impl TunnelState {
         let local_port = free_port()?;
         let mut child = spawn(local_port).map_err(|e| format!("cannot start ssh: {e}"))?;
         let opened = wait_for_port(local_port, &mut child);
-        if opened && gate.closed_during_open.swap(false, Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
-        }
         if opened {
-            self.map.lock().expect("tunnel map").insert(
+            let mut map = self.map.lock().expect("tunnel map");
+            if !still_open() {
+                drop(map);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
+            }
+            map.insert(
                 connection_id.to_string(),
                 Tunnel {
                     ssh_host: ssh_host.to_string(),
@@ -133,19 +130,16 @@ impl TunnelState {
     }
 
     pub fn close(&self, connection_id: &str) {
-        if let Some(gate) = self.open_gates.lock().expect("tunnel gates").get(connection_id) {
-            gate.mark_closed_if_opening();
-        }
-        if let Some(mut t) = self.map.lock().expect("tunnel map").remove(connection_id) {
+        let mut map = self.map.lock().expect("tunnel map");
+        self.open_gates.lock().expect("tunnel gates").remove(connection_id);
+        if let Some(mut t) = map.remove(connection_id) {
             t.kill();
         }
     }
 
     pub fn close_all(&self) {
-        for gate in self.open_gates.lock().expect("tunnel gates").values() {
-            gate.mark_closed_if_opening();
-        }
         let mut map = self.map.lock().expect("tunnel map");
+        self.open_gates.lock().expect("tunnel gates").clear();
         for (_, mut t) in map.drain() {
             t.kill();
         }
@@ -264,6 +258,45 @@ mod tests {
         state.close_all();
         assert_eq!(spawned.load(Ordering::SeqCst), 1);
         assert_eq!(ports[0], ports[1]);
+    }
+
+    #[test]
+    fn closing_a_connection_cancels_queued_opens_too() {
+        let state = Arc::new(TunnelState::default());
+        let listeners = Arc::new(Mutex::new(Vec::new()));
+        let entered = Arc::new(std::sync::Barrier::new(2));
+        let release = Arc::new(std::sync::Barrier::new(2));
+        let open = |first: bool| {
+            let state = state.clone();
+            let listeners = listeners.clone();
+            let entered = entered.clone();
+            let release = release.clone();
+            std::thread::spawn(move || {
+                state.open_with("queued", "local-test", "remote", 80, |port| {
+                    if first {
+                        entered.wait();
+                        release.wait();
+                    }
+                    listeners.lock().unwrap().push(TcpListener::bind(("127.0.0.1", port))?);
+                    Command::new("sleep").arg("30").spawn()
+                })
+            })
+        };
+        let first = open(true);
+        entered.wait();
+        let second = open(false);
+        let start = Instant::now();
+        while Arc::strong_count(&state.open_gates.lock().unwrap()["queued"]) < 3 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        state.close("queued");
+        release.wait();
+        let results = [first.join().unwrap(), second.join().unwrap()];
+        let registered = state.info("queued");
+        state.close_all();
+        assert!(results.iter().all(Result::is_err), "{results:?}");
+        assert!(registered.is_none());
     }
 
     #[test]

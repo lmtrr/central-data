@@ -21,6 +21,10 @@ export interface StageData {
   numCompleteTasks: number;
   numFailedTasks?: number;
   diskBytesSpilled?: number;
+  jvmGcTime?: number;
+  shuffleFetchWaitTime?: number;
+  shuffleWriteTime?: number;
+  failureReason?: string;
   submissionTime?: number | null;
   firstTaskLaunchedTime?: number | null;
   completionTime?: number | null;
@@ -61,6 +65,11 @@ export interface ExecutorSummary {
   maxMemory: number;
   diskUsed: number;
   executorLogs?: Record<string, string>;
+  totalGCTime?: number;
+  totalDuration?: number;
+  totalShuffleRead?: number;
+  totalShuffleWrite?: number;
+  removeReason?: string;
   [k: string]: unknown;
 }
 

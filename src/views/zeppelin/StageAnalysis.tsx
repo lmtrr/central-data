@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Connection } from "../../connections/types";
-import { formatBytes, formatDuration, type SparkApplication } from "../../format";
+import { formatBytes, formatDuration, formatDurationNs, type SparkApplication } from "../../format";
 import type { StageData, TaskData } from "../../spark/types";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 
@@ -11,6 +11,9 @@ const metrics = {
   "Executor time": (s: StageData) => s.executorRunTime,
   "Shuffle read": (s: StageData) => s.shuffleReadBytes,
   "Shuffle write": (s: StageData) => s.shuffleWriteBytes,
+  "Shuffle fetch wait": (s: StageData) => s.shuffleFetchWaitTime ?? 0,
+  "Shuffle write time": (s: StageData) => s.shuffleWriteTime ?? 0,
+  "GC time": (s: StageData) => s.jvmGcTime ?? 0,
   "Disk spill": (s: StageData) => s.diskBytesSpilled ?? 0,
   "Failed tasks": (s: StageData) => s.numFailedTasks ?? 0,
 };
@@ -79,7 +82,10 @@ export default function StageAnalysis(props: Source) {
             onClick={() => setSelected(selected() === key(stage) ? "" : key(stage))}>Stage {key(stage)}</button>
           {" "}{stage.name} | {stage.status} | Executor time {formatDuration(stage.executorRunTime)}
           {" | "}Shuffle read {formatBytes(stage.shuffleReadBytes)} / write {formatBytes(stage.shuffleWriteBytes)}
+          {" | "}Fetch wait {formatDuration(stage.shuffleFetchWaitTime)} | Write time {formatDurationNs(stage.shuffleWriteTime)}
+          {" | "}GC {formatDuration(stage.jvmGcTime)}
           {" | "}Disk spill {formatBytes(stage.diskBytesSpilled)} | Failed tasks {stage.numFailedTasks ?? 0}
+          <Show when={stage.failureReason}><div class="error-banner">{stage.failureReason}</div></Show>
           <Show when={selected() === key(stage)}><TaskTiming {...props} stage={stage} /></Show>
         </div>
       }</For>

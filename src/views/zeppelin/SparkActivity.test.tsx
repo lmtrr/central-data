@@ -11,6 +11,36 @@ const call = vi.hoisted(() => vi.fn());
 vi.mock("../../sidecar", () => ({ callSidecar: call }));
 afterEach(() => { cleanup(); queryClient.clear(); vi.useRealTimers(); });
 
+it("ranks workers without the driver and distinguishes removed executors from failed tasks", async () => {
+  vi.useFakeTimers();
+  setState("connections", [{ id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" }]);
+  call.mockImplementation(async method => {
+    if (method === "spark.applications") return [{ id: "a", name: "Test", attempts: [] }];
+    if (method !== "spark.executors") return [];
+    return [
+      { id: "driver", active: true, failedTasks: 99 },
+      { id: "1", active: true, failedTasks: 0, memoryUsed: 90, maxMemory: 100, totalGCTime: 350 },
+      { id: "2", active: false, failedTasks: 2, maxMemory: 0, removeReason: "Idle timeout" },
+    ];
+  });
+  const { getByText, getByLabelText, container } = render(() =>
+    <SparkActivity noteId="n" ids={[]} select={vi.fn()} active close={vi.fn()} />);
+  fireEvent.change(getByLabelText("Spark History server"), { target: { value: "s" } });
+  await vi.advanceTimersByTimeAsync(50);
+  fireEvent.change(getByLabelText("Running application"), { target: { value: "a" } });
+  await vi.advanceTimersByTimeAsync(50);
+  fireEvent.click(getByText("Executors"));
+  const first = () => container.querySelector(".stage-analysis")?.textContent;
+  expect(first()).toContain("Executor 2");
+  expect(container.textContent).not.toContain("Executor driver");
+  fireEvent.change(getByLabelText(/Rank executors/), { target: { value: "Storage used" } });
+  expect(first()).toContain("90%");
+  expect(first()).toContain("GC 350 ms");
+  fireEvent.click(getByLabelText("Removed only"));
+  expect(first()).toContain("Idle timeout");
+  expect(container.querySelectorAll(".stage-analysis")).toHaveLength(1);
+});
+
 it("keeps a slow stage refresh in flight across the next poll", async () => {
   vi.useFakeTimers();
   const slow = Promise.withResolvers<unknown>();
@@ -37,7 +67,8 @@ it("ranks stage attempts on demand and compares successful tasks from the select
     if (method === "spark.applications") return [{ id: "a", name: "Example", attempts: [{ attemptId: "4" }] }];
     if (method === "spark.stages") return [
       { id: 3, attemptId: 0, executorRunTime: 2000, diskBytesSpilled: 0 },
-      { id: 3, attemptId: 1, executorRunTime: 1500, diskBytesSpilled: 2048 },
+      { id: 3, attemptId: 1, executorRunTime: 1500, diskBytesSpilled: 2048, jvmGcTime: 250,
+        shuffleFetchWaitTime: 100, shuffleWriteTime: 35000000, failureReason: "Fetch failed" },
     ];
     if (method === "spark.stage.tasks") return [
       ...[10, 20, 30, 40, 50, 350].map((duration, id) => ({ duration, id, status: "SUCCESS", executorId: "e1" })),
@@ -55,6 +86,12 @@ it("ranks stage attempts on demand and compares successful tasks from the select
   fireEvent.click(getByText("Performance"));
   await vi.advanceTimersByTimeAsync(50);
   expect(container.querySelector(".stage-analysis")?.textContent).toContain("Stage 3.0");
+  for (const value of ["GC time", "Shuffle fetch wait", "Shuffle write time"]) {
+    fireEvent.change(getByLabelText(/Rank stages/), { target: { value } });
+    expect(container.querySelector(".stage-analysis")?.textContent).toContain("Stage 3.1");
+  }
+  expect(container.textContent).toContain("Fetch wait 100 ms | Write time 35 ms | GC 250 ms");
+  expect(getByText("Fetch failed")).toBeTruthy();
   fireEvent.change(getByLabelText(/Rank stages/), { target: { value: "Disk spill" } });
   expect(queryByText("Stage 3.0")).toBeNull();
   expect(call.mock.calls.some(([m]) => m === "spark.stage.tasks")).toBe(false);

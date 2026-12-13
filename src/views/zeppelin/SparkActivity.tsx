@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Connection } from "../../connections/types";
-import { formatBytes, type SparkApplication } from "../../format";
+import { formatBytes, formatDuration, type SparkApplication } from "../../format";
 import type { ExecutorSummary, JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
@@ -12,14 +12,49 @@ interface Notebook {
   select: (id: string) => void;
 }
 const MAX_RECENT_JOBS = 30;
+const MAX_EXECUTORS = 20;
+const rankings = {
+  "Failed tasks": (e: ExecutorSummary) => e.failedTasks,
+  "Storage used": (e: ExecutorSummary) => e.maxMemory > 0 ? e.memoryUsed / e.maxMemory : -1,
+  "GC time": (e: ExecutorSummary) => e.totalGCTime ?? 0,
+  "Shuffle read": (e: ExecutorSummary) => e.totalShuffleRead ?? 0,
+  "Shuffle write": (e: ExecutorSummary) => e.totalShuffleWrite ?? 0,
+};
+
+function Executors(props: { data: ExecutorSummary[] }) {
+  const [rank, setRank] = createSignal<keyof typeof rankings>("Failed tasks");
+  const [removed, setRemoved] = createSignal(false);
+  const workers = createMemo(() => {
+    const value = rankings[rank()];
+    return props.data.filter(e => e.id !== "driver" && (!removed() || !e.active)).sort((a, b) => value(b) - value(a));
+  });
+  return <div>
+    <label>Rank executors by <select value={rank()} onChange={e => setRank(e.currentTarget.value as keyof typeof rankings)}>
+      <For each={Object.keys(rankings)}>{key => <option>{key}</option>}</For>
+    </select></label>
+    <label><input type="checkbox" checked={removed()} onChange={e => setRemoved(e.currentTarget.checked)} /> Removed only</label>
+    <div>Showing {Math.min(workers().length, MAX_EXECUTORS)} of {workers().length} workers. Storage is not total heap use.</div>
+    <For each={workers().slice(0, MAX_EXECUTORS)}>{e =>
+      <div class="stage-analysis">
+        <strong>Executor {e.id}</strong> {e.address} | {e.active ? "Active" : "Removed"} | Failed tasks {e.failedTasks}
+        {" | "}Storage {formatBytes(e.memoryUsed)} / {formatBytes(e.maxMemory)}
+        {e.maxMemory > 0 && ` (${Math.round(100 * e.memoryUsed / e.maxMemory)}%)`}
+        {" | "}GC {formatDuration(e.totalGCTime)} | Task time {formatDuration(e.totalDuration)}
+        {" | "}Shuffle read {formatBytes(e.totalShuffleRead)} / write {formatBytes(e.totalShuffleWrite)}
+        <Show when={!e.active && e.removeReason}><div>Reason: {e.removeReason}</div></Show>
+      </div>
+    }</For>
+  </div>;
+}
 
 function Application(props: { server: Connection; app: SparkApplication; active: boolean; notebook: Notebook }) {
   const params = () => appParams(props.app);
   const jobs = sparkQuery<JobData[]>(() => props.server, "spark.jobs", params, RUNNING_STALE_MS);
   const executors = sparkQuery<ExecutorSummary[]>(() => props.server, "spark.executors", params, RUNNING_STALE_MS);
   const active = createMemo(() => (executors.data() ?? []).filter(e => e.active && e.id !== "driver"));
-  const [onlyNote, setOnlyNote] = createSignal(false);
-  const [performance, setPerformance] = createSignal(false);
+  const [tab, setTab] = createSignal("Running jobs");
+  const noteTab = `This note: last ${MAX_RECENT_JOBS}`;
+  const onlyNote = () => tab() === noteTab;
   const positions = createMemo(() => new Map(props.notebook.ids.map((id, i) => [id, i + 1])));
   const linked = createMemo(() => (jobs.data() ?? []).map(job => {
     const fields = job.jobGroup?.split("|");
@@ -46,14 +81,15 @@ function Application(props: { server: Connection; app: SparkApplication; active:
           {" | "}{formatBytes(active().reduce((n, e) => n + e.memoryUsed, 0))} storage used</div>
       </Show>
       <div class="segmented">
-        <button classList={{ active: !performance() && !onlyNote() }} onClick={() => { setPerformance(false); setOnlyNote(false); }}>Running jobs</button>
-        <button classList={{ active: !performance() && onlyNote() }} onClick={() => { setPerformance(false); setOnlyNote(true); }}>This note: last {MAX_RECENT_JOBS}</button>
-        <button classList={{ active: performance() }} onClick={() => setPerformance(true)}>Performance</button>
+        <For each={["Running jobs", noteTab, "Performance", "Executors"]}>{name =>
+          <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
+        }</For>
       </div>
-      <Show when={performance()}>
+      <Show when={tab() === "Executors" && executors.data()}>{data => <Executors data={data()} />}</Show>
+      <Show when={tab() === "Performance"}>
         <div><StageAnalysis server={props.server} app={props.app} active={props.active} /></div>
       </Show>
-      <Show when={!performance() && jobs.data()}>
+      <Show when={(onlyNote() || tab() === "Running jobs") && jobs.data()}>
         <For each={displayed()} fallback={<div>{onlyNote() ? "No jobs matched this notebook." : "No running jobs reported."}</div>}>{({ job, id, number }) =>
           <div>
             <Show when={number}><button class="note-status-link" onClick={() => props.notebook.select(id!)}>Cell {number}</button>{" "}</Show>

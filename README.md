@@ -121,6 +121,10 @@ shuffle reads or writes, disk spill, or failed tasks. Select a stage to request 
 The panel compares positive durations of successful attempts. It flags the slowest task if its duration
 is at least three times the median of five or more timed successes. This does not prove data skew.
 Select **Refresh tasks** to update the sample.
+Rank stages by GC time, shuffle fetch wait or shuffle write time to inspect delays.
+**Executors** ranks up to 20 workers by failures, storage use, GC or shuffle bytes.
+Use **Removed only** to read reported removal reasons. A removal does not always mean a failure.
+Storage use is the share of Spark storage capacity, not total JVM heap use.
 
 Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
 The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.

@@ -55,3 +55,28 @@ it("uses qualified names for persistent tables but not temporary views in comple
   expect(columns.has("demo")).toBe(true);
   expect(columns.has("spark_catalog.default.demo")).toBe(false);
 });
+
+it.each([
+  ["PySpark", "%spark.pyspark", "orders = spark.range(3)", "True"],
+  ["Scala", "%spark", "val orders = spark.range(3)", "true"],
+])("builds %s inspections without running code on selection", (language, directive, assignment, flag) => {
+  const run = vi.fn();
+  const cell = { id: "x", status: "FINISHED", text: `${directive}\n${assignment}` };
+  const { getByText, getByLabelText, queryByText } = render(() =>
+    <DataExplorer busy={false} close={vi.fn()} run={run} note={{ id: "n", name: "Test", paragraphs: [cell] }} />);
+  fireEvent.click(getByText("DataFrame"));
+  fireEvent.change(getByLabelText("DataFrame language"), { target: { value: language } });
+  fireEvent.change(getByLabelText("Saved assignments"), { target: { value: "orders" } });
+  expect(run).not.toHaveBeenCalled();
+  for (const [mode, statement] of [
+    ["Schema", "orders.printSchema()"], ["Preview", "z.show(orders.limit(20))"],
+    ["Statistics", "z.show(orders.describe())"], ["Plan", `orders.explain(${flag})`],
+  ]) {
+    fireEvent.click(getByText(mode));
+    if (mode === "Statistics") expect(getByText(/full dataset/)).toBeTruthy();
+    fireEvent.click(getByText("Add and run"));
+    expect(run).toHaveBeenLastCalledWith(`${directive}\n${statement}`);
+  }
+  fireEvent.input(getByLabelText("DataFrame name"), { target: { value: "orders.count()" } });
+  expect(queryByText("Add and run")).toBeNull();
+});

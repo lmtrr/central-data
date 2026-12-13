@@ -24,6 +24,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Open **More > Data explorer** to browse these results. The `SHOW` buttons and **Add and run** each
   append a visible `%spark.sql` cell and execute it. Choose a catalog, database and table to inspect
   its schema, list partitions or preview 20 rows. Generated cells remain in the notebook and participate in Run All.
+  In **DataFrame**, select PySpark or Scala. Enter a variable name or choose one from a finished cell.
+  The list shows assignments, not verified live DataFrames. The variable must exist in the current Spark session.
+  Check the generated code before you run it. Statistics can scan the full dataset.
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.

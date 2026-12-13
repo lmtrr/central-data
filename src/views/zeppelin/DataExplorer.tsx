@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { catalogResults, catalogTables, quote } from "../../zeppelin/catalog";
 import type { ZeppelinNote } from "../../zeppelin/types";
+import FrameInspector from "./FrameInspector";
 
 interface Props {
   note: ZeppelinNote;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export default function DataExplorer(props: Props) {
+  const [frames, setFrames] = createSignal(false);
   const [catalog, setCatalog] = createSignal("");
   const [database, setDatabase] = createSignal("");
   const [table, setTable] = createSignal("");
@@ -46,9 +48,17 @@ export default function DataExplorer(props: Props) {
     <section class="note-nav data-explorer" aria-label="Data explorer">
       <div class="note-nav-controls">
         <strong>Data explorer</strong>
-        <span>Queries add and run a new Spark SQL cell.</span>
+        <div class="segmented">
+          <button classList={{ active: !frames() }} onClick={() => setFrames(false)}>Catalog</button>
+          <button classList={{ active: frames() }} onClick={() => setFrames(true)}>DataFrame</button>
+        </div>
+        <span>Queries add and run a new Spark cell.</span>
         <button onClick={props.close}>Close</button>
       </div>
+      <Show when={frames()}>
+        <FrameInspector cells={finished()} interpreter={interpreter()} busy={props.busy} run={props.run} />
+      </Show>
+      <Show when={!frames()}>
       <div class="note-nav-controls">
         {load(() => catalogQuery)}
         <select aria-label="Catalog" value={catalog()} onChange={e => { setCatalog(e.currentTarget.value); setDatabase(""); resetTable(); }}>
@@ -80,6 +90,7 @@ export default function DataExplorer(props: Props) {
         <Show when={result()(query())}>{data =>
           <div class="spark-summary"><For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For></div>
         }</Show>
+      </Show>
       </Show>
     </section>
   );

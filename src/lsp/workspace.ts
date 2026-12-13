@@ -1,6 +1,11 @@
 import { LSPPlugin, Workspace, type LSPClient, type WorkspaceFile } from "@codemirror/lsp-client";
 import { EditorState, Text, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { confirmDialog } from "../dialogs";
+import { reportInfo } from "../status";
+
+const PREVIEW_LINES = 12;
+type RenameEdit = { range: { start: { line: number; character: number } }; newText: string };
 
 type WorkspaceFileUpdate = ReturnType<Workspace["syncFiles"]>[number];
 
@@ -53,6 +58,37 @@ export class NotebookWorkspace extends Workspace {
 
   connected(): void {
     for (const file of this.files) if (file.view) this.client.didOpen(file);
+  }
+
+  async reviewRename(response: { changes: Record<string, RenameEdit[]> }) {
+    const snapshots = new Map<string, Text>();
+    const lines: string[] = [];
+    let count = 0;
+    for (const [uri, edits] of Object.entries(response.changes)) {
+      const file = this.getFile(uri);
+      if (!file) return false;
+      const doc = file.getView()?.state.doc ?? file.doc;
+      snapshots.set(uri, doc);
+      count += edits.length;
+      for (const edit of edits.slice(0, PREVIEW_LINES - lines.length)) {
+        const { line, character } = edit.range.start;
+        if (line >= doc.lines) return false;
+        const text = doc.line(line + 1).text;
+        const excerpt = text.slice(Math.max(0, character - 40), character + 60).trim();
+        lines.push(`${uri.split("/").pop()}:${line + 1}  ${excerpt} -> ${edit.newText}`);
+      }
+    }
+    if (!count) return false;
+    if (count > lines.length) lines.push(`${count - lines.length} more changes`);
+    if (!await confirmDialog({ title: `Rename: ${count} edits in ${snapshots.size} cells`, message: lines.join("\n"), confirmLabel: "Apply rename" })) return false;
+    for (const [uri, doc] of snapshots) {
+      const file = this.getFile(uri);
+      if ((file?.getView()?.state.doc ?? file?.doc) !== doc) {
+        reportInfo("The notebook changed. Try the rename again.");
+        return false;
+      }
+    }
+    return true;
   }
 
   updateFile(uri: string, update: TransactionSpec): void {

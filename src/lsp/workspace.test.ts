@@ -3,6 +3,17 @@ import { LSPClient } from "@codemirror/lsp-client";
 import { EditorView } from "@codemirror/view";
 import { expect, it, vi } from "vitest";
 import { NotebookWorkspace } from "./workspace";
+import { dialogRequest, resolveDialog } from "../dialogs";
+
+it.each(["apply", "cancel", "edited"])("previews rename changes before accepting them: %s", async action => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  workspace.register("cell:a", "python", "print(df)", vi.fn());
+  const pending = workspace.reviewRename({ changes: { "cell:a": [{ range: { start: { line: 0, character: 6 } }, newText: "orders" }] } });
+  expect(dialogRequest()?.message).toContain("print(df) -> orders");
+  if (action === "edited") workspace.register("cell:a", "python", "print(other)", vi.fn());
+  resolveDialog(action === "cancel" ? null : true);
+  expect(await pending).toBe(action === "apply");
+});
 
 it("applies a rename to a cell that has no editor", () => {
   const write = vi.fn();

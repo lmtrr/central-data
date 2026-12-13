@@ -1365,7 +1365,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .cell-history del { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 .cell-history ins { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
 .dialog .modal-body { padding-bottom: var(--s-4); }
-.dialog-message { margin: 0 0 var(--s-3); color: var(--muted); line-height: 1.5; }
+.dialog-message { margin: 0 0 var(--s-3); color: var(--muted); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 .dialog-message:last-child { margin-bottom: 0; }
 .dialog input { width: 100%; }
 .modal-title {

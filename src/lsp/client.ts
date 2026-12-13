@@ -32,7 +32,7 @@ const jumpOnCommandClick = EditorView.domEventHandlers({
 });
 
 export function connect(workspace: string, transport: Transport, reveal: (uri: string) => Promise<void>) {
-  return new LSPClient({
+  return new NotebookClient({
     rootUri: workspace,
     timeout: REQUEST_TIMEOUT_MS,
     sanitizeHTML: (html) => DOMPurify.sanitize(html),
@@ -43,4 +43,14 @@ export function connect(workspace: string, transport: Transport, reveal: (uri: s
       serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), intellijKeymap, jumpOnCommandClick,
     ],
   }).connect(transport);
+}
+
+class NotebookClient extends LSPClient {
+  override async request<P, R>(method: string, params: P): Promise<R> {
+    const response = await super.request<P, R>(method, params);
+    if (method !== "textDocument/rename" || !response) return response;
+    const workspace = this.workspace as NotebookWorkspace;
+    const rename: unknown = response;
+    return await workspace.reviewRename(rename as Parameters<NotebookWorkspace["reviewRename"]>[0]) ? response : null as R;
+  }
 }

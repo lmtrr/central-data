@@ -114,6 +114,17 @@ export default function ZeppelinView(props: Props) {
   let submittingAll = false;
   let stopRevision = 0;
   const [marked, setMarked] = createSignal(new Set<string>());
+  const queueKey = `zeppelin.queue:${props.tabKey}`;
+  const [interrupted, setInterrupted] = createSignal<string>();
+  try { setInterrupted(localStorage.getItem(queueKey) ?? undefined); }
+  catch { /* Draft storage reports unavailable local storage. */ }
+  function checkpoint(id?: string) {
+    try {
+      if (id) localStorage.setItem(queueKey, id);
+      else localStorage.removeItem(queueKey);
+    } catch { reportInfo("Could not save the queue status on this device."); }
+    setInterrupted(undefined);
+  }
   const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
   let dragged: string | undefined;
@@ -1050,11 +1061,13 @@ export default function ZeppelinView(props: Props) {
           }
           return p;
         });
+        checkpoint(id);
         submission = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: id });
         await submission;
         submission = undefined;
         const status = await watcher.promise;
         if (stopping || disposed) return;
+        if (status !== "UNKNOWN") checkpoint();
         if (status !== "FINISHED") return reportError(`Queue stopped at cell ${ids().indexOf(id) + 1}: ${status}`);
         watcher = undefined;
       }
@@ -1312,6 +1325,13 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={interrupted() && note()}><div class="note-nav-controls run-queue">
+        A previous queue lost confirmation. Check the last submission before running again.
+        <Show when={byId().has(interrupted()!)}>
+          <button onClick={() => selectParagraph(interrupted()!)}>Review last submission</button>
+        </Show>
+        <button onClick={() => checkpoint()}>Dismiss queue warning</button>
+      </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
         <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)} />

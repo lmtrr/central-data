@@ -159,6 +159,20 @@ it.each([true, false])("cuts the first cell only after the second is confirmed (
   else expect(save).not.toHaveBeenCalled();
 });
 
+it("warns about an interrupted queue on reopen without replaying any submissions", async () => {
+  const first = await queueNote();
+  fireEvent.click(first.getByLabelText("Select cell 1 for execution"));
+  fireEvent.click(first.getByText("Run selected (1)"));
+  await waitFor(() => expect(first.runs).toEqual(["a"]));
+  first.unmount();
+  queryClient.clear();
+  const reopened = await queueNote();
+  expect(reopened.getByText("Review last submission")).toBeTruthy();
+  fireEvent.click(reopened.getByText("Dismiss queue warning"));
+  expect(reopened.queryByText("Review last submission")).toBeNull();
+  expect(reopened.runs).toEqual([]);
+});
+
 it("runs through the anchor in order and skips disabled cells", async () => {
   const { runs, status, container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[2]);

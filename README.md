@@ -16,6 +16,8 @@ On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook o
 Times are in milliseconds. These tests use Vite, not a release build. The RSS estimate
 uses a new WebContent process. Close other WebViews before measuring memory.
 Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
+Run `node scripts/benchmark.mjs million` to render and sort one million rows.
+The grid test checks the last page and a filter that matches one row.
 
 Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.

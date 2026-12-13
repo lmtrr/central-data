@@ -55,7 +55,8 @@ async function notebook() {
 }
 
 async function results() {
-  const data = "id\tvalue\n" + Array.from({ length: 100000 }, (_, i) => `${i}\trow_${i}`).join("\n");
+  const length = location.search === "?million" ? 1000000 : 100000;
+  const data = "id\tvalue\n" + Array.from({ length }, (_, i) => `${i}\trow_${i}`).join("\n");
   const start = performance.now();
   render(() => ResultView({ noteKey: "bench", paragraphId: "a", results: { msg: [{ type: "TABLE", data }] } }), root);
   await frame();
@@ -64,9 +65,20 @@ async function results() {
   root.querySelector("th").click();
   await frame();
   const sortMs = Math.round(performance.now() - t);
+  const page = root.querySelector(".result-page");
+  page.value = page.max;
+  page.dispatchEvent(new Event("change", { bubbles: true }));
+  if (root.querySelector("tbody tr:last-child td").textContent !== String(length - 1)) throw new Error("Missing last row");
+  const filter = root.querySelector('[aria-label="Filter results"]');
+  const beforeFilter = performance.now();
+  filter.value = `row_${length - 2}`;
+  filter.dispatchEvent(new Event("input", { bubbles: true }));
+  await frame();
+  const filterMs = Math.round(performance.now() - beforeFilter);
+  if (count("tbody tr") !== 1 || root.querySelector("td").textContent !== String(length - 2)) throw new Error("Wrong filtered row");
   await wait(1500);
-  return { readyMs, sortMs, rows: count("tbody tr") };
+  return { length, readyMs, sortMs, filterMs };
 }
 
-const metrics = await (location.search === "?results" ? results() : notebook());
+const metrics = await (["?results", "?million"].includes(location.search) ? results() : notebook());
 window.webkit.messageHandlers.bench.postMessage(JSON.stringify(metrics));

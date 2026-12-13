@@ -54,11 +54,19 @@ export interface TsvTable {
 }
 
 export function parseTsv(data: string): TsvTable {
-  const lines = data.split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
-  if (lines.length === 0) return { headers: [], rows: [] };
-  const split = (l: string) => l.split("\t");
-  return { headers: split(lines[0]), rows: lines.slice(1).map(split) };
+  const table: TsvTable = { headers: [], rows: [] };
+  // Do not keep a second array of all lines while building the rows.
+  let start = 0;
+  while (start < data.length) {
+    const newline = data.indexOf("\n", start);
+    const end = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");
+    const cells = data.slice(start, end).split("\t");
+    if (start === 0) table.headers = cells;
+    else table.rows.push(cells);
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  return table;
 }
 
 const LANGUAGE_BY_INTERPRETER: Record<string, string> = {

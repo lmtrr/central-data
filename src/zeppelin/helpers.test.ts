@@ -54,6 +54,11 @@ describe("parseTsv", () => {
   it("returns an empty table for empty input", () => {
     expect(parseTsv("")).toEqual({ headers: [], rows: [] });
   });
+  it("preserves blank rows, trailing fields and literal carriage returns", () => {
+    expect(parseTsv("a\tb\r\n1\t\r\n\n\t2\n3\tend\r")).toEqual({
+      headers: ["a", "b"], rows: [["1", ""], [""], ["", "2"], ["3", "end\r"]],
+    });
+  });
 });
 
 describe("languageFor", () => {

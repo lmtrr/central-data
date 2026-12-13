@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.registerHandlers
+import dev.centraldata.sidecar.handlers.ParquetPreview
 import org.apache.avro.Schema
 import org.apache.avro.SchemaBuilder
 import org.apache.avro.file.DataFileWriter
@@ -182,6 +183,26 @@ class FilePreviewTest {
         assertEquals("alice", rows[0][0].asText())
         assertEquals(true, rows[0][2].isNull)
         assertEquals("paris", rows[1][2].asText())
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `preview preserves Spark column names outside the Avro alphabet`() {
+        val schema = MessageTypeParser.parseMessageType(
+            "message spark_schema { required binary a`b (UTF8); required binary code (UTF8); }")
+        val validator = Schema.getNameValidator()
+        for (empty in listOf(false, true)) {
+            val file = File(dir, "quoted-$empty.parquet")
+            ExampleParquetWriter.builder(HadoopOutputFile.fromPath(Path(file.toURI()), Configuration()))
+                .withType(schema).build().use { writer ->
+                    if (!empty) writer.write(SimpleGroupFactory(schema).newGroup()
+                        .append("a`b", "O'Brien").append("code", "001"))
+                }
+            val data = ParquetPreview.preview(file, 10, mapper)
+            assertEquals(listOf("a`b", "code"), data["schema"].map { it["name"].asText() })
+            if (!empty) assertEquals(listOf("O'Brien", "001"), data["rows"][0].map { it.asText() })
+            assertEquals(validator, Schema.getNameValidator())
+        }
     }
 
     @Test

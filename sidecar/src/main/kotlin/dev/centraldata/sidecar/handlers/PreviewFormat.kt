@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import org.apache.avro.NameValidator
 import org.apache.avro.Schema
 import org.apache.avro.file.DataFileReader
 import org.apache.avro.generic.GenericDatumReader
@@ -54,7 +55,19 @@ interface PreviewFormat {
 }
 
 object ParquetPreview : PreviewFormat {
+    @Suppress("DEPRECATION")
     override fun preview(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
+        // Parquet permits names that Avro rejects. Avro 1.12 keeps this validator per thread.
+        val previous = Schema.getNameValidator()
+        try {
+            Schema.setNameValidator(NameValidator.NO_VALIDATION)
+            return readParquet(file, limit, mapper)
+        } finally {
+            Schema.setNameValidator(previous)
+        }
+    }
+
+    private fun readParquet(file: File, limit: Int, mapper: ObjectMapper): JsonNode {
         // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
         val conf = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
         val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)

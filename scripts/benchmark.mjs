@@ -1,0 +1,44 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "vite";
+
+function processes() {
+  const lines = execFileSync("ps", ["-axo", "pid,rss,comm"], { encoding: "utf8" }).split("\n");
+  return lines.filter(line => line.includes("WebContent")).map(line => line.trim().split(/\s+/, 2).map(Number));
+}
+
+const mode = process.argv[2] === "results" ? "results" : "notebook";
+const server = await createServer({ server: { host: "127.0.0.1", port: 14752 }, plugins: [{
+  name: "local-benchmark",
+  configureServer(vite) {
+    vite.middlewares.use("/benchmark.html", (_, res) => {
+      res.setHeader("Content-Type", "text/html");
+      res.end(`<div id="root" style="display:flex;height:100vh"></div>
+        <script>
+          const fail = message => window.webkit.messageHandlers.bench.postMessage("Error: " + message);
+          window.onerror = (message, file, line) => fail(message + " " + file + ":" + line);
+          window.onunhandledrejection = event => fail(event.reason);
+          setTimeout(() => { if (!document.querySelector(".cm-content, tbody")) fail(document.body.innerText.slice(0, 250)); }, 8000);
+        </script>
+        <script type="module" src="/scripts/workload.mjs"></script>`);
+    });
+  },
+}] });
+await server.listen();
+try {
+  const existing = new Set(processes().map(([pid]) => pid));
+  const child = spawn("swift", ["scripts/benchmark.swift", `http://127.0.0.1:14752/benchmark.html?${mode}`], { stdio: "inherit" });
+  let peak = 0;
+  let last = 0;
+  const sampler = setInterval(() => {
+    const fresh = processes().filter(([pid]) => !existing.has(pid));
+    if (fresh.length !== 1) return;
+    last = fresh[0][1];
+    peak = Math.max(peak, last);
+  }, 500);
+  const [status] = await once(child, "exit");
+  clearInterval(sampler);
+  if (peak) console.log("New WebContent process RSS (MiB), peak / last:", Math.round(peak / 1024), Math.round(last / 1024));
+  else console.log("WebContent process could not be isolated. No RSS measurement.");
+  process.exitCode = status ?? 1;
+} finally { await server.close(); }

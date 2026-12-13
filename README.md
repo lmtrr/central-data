@@ -5,6 +5,11 @@ It can preview local files and query remote services.
 
 ## Zeppelin notebooks
 
+On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook or
+`node scripts/benchmark.mjs results` for a 100,000-row grid. Keep the WebView visible.
+Times are in milliseconds. These tests use Vite, not a release build. The RSS estimate
+uses a new WebContent process. Close other WebViews before measuring memory.
+
 Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
 Python uses basedpyright. Scala uses Metals with Scala CLI and JDK 21.

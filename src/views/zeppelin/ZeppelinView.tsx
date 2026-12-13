@@ -45,6 +45,7 @@ import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
 const INITIAL_CELLS = 12;
+const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
@@ -78,9 +79,12 @@ export default function ZeppelinView(props: Props) {
   let scrollEl: HTMLDivElement | undefined;
   const blockEls = new Map<string, HTMLDivElement>();
   const mountCells = new Map<string, () => void>();
+  const recycle = new WeakMap<Element, (height: number) => void>();
   const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
     for (const entry of entries) {
+      if (!entry.target.isConnected) continue;
       if (entry.isIntersecting) mountCells.get((entry.target as HTMLElement).dataset.cell!)?.();
+      else if (entry.boundingClientRect.height) recycle.get(entry.target)?.(entry.boundingClientRect.height);
     }
   }, { rootMargin: PREFETCH_MARGIN });
   let syncTimer: ReturnType<typeof setInterval> | undefined;
@@ -1258,11 +1262,13 @@ export default function ZeppelinView(props: Props) {
               <For each={ids()}>
                 {(pid, i) => {
                   const [mounted, setMounted] = createSignal(!observer || i() < INITIAL_CELLS || pid === pendingFocus);
+                  let height: string | undefined;
+                  let interacted = false;
                   const mount = () => setMounted(true);
                   mountCells.set(pid, mount);
                   onCleanup(() => { mountCells.delete(pid); blockEls.delete(pid); });
                   return <Show when={mounted()} fallback={
-                    <div data-cell={pid} class="cell-placeholder" ref={el => {
+                    <div data-cell={pid} class="cell-placeholder" style={{ height }} ref={el => {
                       observer?.observe(el);
                       onCleanup(() => observer?.unobserve(el));
                     }} />
@@ -1309,7 +1315,24 @@ export default function ZeppelinView(props: Props) {
                         classList={{ "drop-before": dropIndex() === i(), "drop-after": dropIndex() === i() + 1 }}
                         onDragOver={e => dragOver(e, i())}
                         onDrop={dropCell}
-                        ref={(el) => blockEls.set(p().id, el)}
+                        ref={el => {
+                          blockEls.set(pid, el);
+                          observer?.observe(el);
+                          recycle.set(el, measured => {
+                            if (interacted || selected() === pid || ids().length < RECYCLE_THRESHOLD || drafts.has(pid) ||
+                              rev(pid) || isExecuting(p().status) || el.contains(document.activeElement) ||
+                              p().results?.msg?.some(m => m.type !== "TEXT")) return;
+                            height = `calc(${measured}px + var(--s-6))`;
+                            setMounted(false);
+                          });
+                          onCleanup(() => {
+                            observer?.unobserve(el);
+                            recycle.delete(el);
+                            blockEls.delete(pid);
+                          });
+                        }}
+                        onFocusIn={() => { interacted = true; }}
+                        onPointerDown={() => { interacted = true; }}
                         tabindex="-1"
                         onClick={() => setSelected(p().id)}
                         onContextMenu={(e) => {
@@ -1388,7 +1411,7 @@ export default function ZeppelinView(props: Props) {
                                   value={p().text ?? ""}
                                   interpreter={editor.interpreter()}
                                   extensions={editor.extensions()}
-                                  onEdit={(text, original) => { drafts.edit(p(), { text }, original); refreshNavigator(); }}
+                                  onEdit={(text, original) => { interacted = true; drafts.edit(p(), { text }, original); refreshNavigator(); }}
                                   onDiagnostics={refreshNavigator}
                                   wrap={wrap()}
                                   onSave={(text) => editText(pid, text)}

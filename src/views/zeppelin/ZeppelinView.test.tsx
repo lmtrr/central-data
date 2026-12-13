@@ -163,6 +163,7 @@ async function draftNote() {
   api.mockImplementation(async (method, params) => {
     if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ id: "a", text: "original" }] };
     if (method === "zeppelin.live.open") return { sessionId: "live" };
+    if (method === "zeppelin.paragraph.get") return { id: "a", text: "original" };
     if (method === "zeppelin.paragraph.update") save(params);
     return null;
   });
@@ -235,6 +236,38 @@ it("previews the diff and restores only code as a draft without saving to Zeppel
   expect(container.querySelector(".draft-review")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
   await clearRevisions("test:n", "a");
+});
+
+it("checks the latest server copy before replacing it with a recovered draft", async () => {
+  const drafts = notebookDrafts(connection.id, "n", vi.fn());
+  drafts.edit({ id: "a", text: "original" }, { text: "mine" });
+  drafts.flush();
+  const { getByText, save, container } = await draftNote();
+  api.mockResolvedValueOnce({ id: "a", text: "new remote" });
+  fireEvent.click(getByText("Save local"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(save).not.toHaveBeenCalled();
+  expect(container.querySelector(".draft-review")?.textContent).toContain("new remote");
+});
+
+it("writes the last keystroke to draft storage on visibility change", async () => {
+  const { editor } = await draftNote();
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).text).toBe("new original");
+});
+
+it("keeps an unsaved title on close without a delayed write from the closed tab", async () => {
+  const { container, save, unmount } = await draftNote();
+  vi.useFakeTimers();
+  try {
+    fireEvent.input(container.querySelector(".para-title")!, { target: { value: "work" } });
+    unmount();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(save).not.toHaveBeenCalled();
+    expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).title).toBe("work");
+  } finally { vi.useRealTimers(); }
 });
 
 it("restores an interrupted draft but does not upload it until Save local", async () => {

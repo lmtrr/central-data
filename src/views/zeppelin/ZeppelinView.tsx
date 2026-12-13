@@ -208,10 +208,29 @@ export default function ZeppelinView(props: Props) {
     return !drafts.reviews().has(pid) && rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
   }
 
-  function resolveDraft(pid: string, local: boolean) {
+  async function resolveDraft(pid: string, local: boolean) {
     const review = drafts.reviews().get(pid);
     if (!review || !byId().has(pid)) return;
     if (pendingSaves.has(pid)) return reportInfo("Wait for the current save to finish.");
+    if (local) {
+      const text = handles.get(pid)?.text();
+      const revision = rev(pid);
+      pendingSaves.add(pid);
+      try {
+        const fresh = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
+        if (disposed || drafts.reviews().get(pid) !== review || !byId().has(pid)) return;
+        if (fresh?.id !== pid) return reportInfo("Cannot verify this paragraph. The draft was not sent.");
+        if ((fresh.text ?? "") !== review.remote.text || (fresh.title ?? "") !== review.remote.title) {
+          drafts.observe(fresh);
+          return reportInfo("The server copy changed. Compare it again before saving.");
+        }
+        if (rev(pid) !== revision || handles.get(pid)?.text() !== text) return reportInfo("The draft changed. Check it before saving.");
+      } catch (error) {
+        return reportError(error);
+      } finally {
+        pendingSaves.delete(pid);
+      }
+    }
     const choice = local ? drafts.acceptLocal(pid) : review.remote;
     if (!choice) return;
     clearTimeout(titleTimers.get(pid));
@@ -293,6 +312,7 @@ export default function ZeppelinView(props: Props) {
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
   onMount(() => {
     window.addEventListener("pagehide", drafts.flush);
+    document.addEventListener("visibilitychange", drafts.flush);
     syncTimer = setInterval(() => void syncTick(), SYNC_MS);
     void connectLive();
   });
@@ -302,6 +322,9 @@ export default function ZeppelinView(props: Props) {
     stopping = true;
     watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
+    document.removeEventListener("visibilitychange", drafts.flush);
+    titleTimers.forEach(timer => clearTimeout(timer));
+    titleTimers.clear();
     drafts.flush();
     live?.close();
     live = null;

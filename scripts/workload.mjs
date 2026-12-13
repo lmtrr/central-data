@@ -112,9 +112,22 @@ async function results() {
   await ready();
   const filterMs = Math.round(performance.now() - beforeFilter);
   if (count("tbody tr") !== 1 || root.querySelector("td").textContent !== String(length - 2)) throw new Error("Wrong filtered row");
+  const filterRuns = [filterMs];
+  for (let i = 3; i <= 11; i++) {
+    const start = performance.now();
+    filter.value = `row_${length - i}`;
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+    await ready();
+    filterRuns.push(Math.round(performance.now() - start));
+    if (count("tbody tr") !== 1 || root.querySelector("td").textContent !== String(length - i)) throw new Error("Stale filter response");
+  }
+  filter.value = "";
+  filter.dispatchEvent(new Event("input", { bubbles: true }));
+  await ready();
+  if (count("tbody tr") !== 100 || root.querySelector("td").textContent !== "0") throw new Error("Grid did not reset");
   await wait(1500);
   const typing = samples.length ? { transactionP95: p95(samples), intervalP95: p95(intervals) } : {};
-  return { length, visibility: document.visibilityState, domReadyMs: readyMs, sortMs, filterMs, samples: samples.length, ...typing };
+  return { length, visibility: document.visibilityState, domReadyMs: readyMs, sortMs, filterRuns, samples: samples.length, ...typing };
 }
 
 const metrics = await (["?results", "?million"].includes(location.search) ? results() : notebook());

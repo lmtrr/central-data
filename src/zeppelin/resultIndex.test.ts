@@ -1,9 +1,21 @@
 import { expect, it } from "vitest";
-import { indexedRows, indexResult } from "./resultIndex";
+import { indexedRows, indexResult, resultIndexer } from "./resultIndex";
 import { parseTsv } from "./helpers";
 
 const data = "name\tcode\r\nA\t10\r\na\t2\r\nB\t\r\nA\t2";
 const request = { revision: 1, query: "", column: -1, sorting: [] };
+
+it("restores sorted pages after a transfer and invalidates them on sort and source changes", () => {
+  const index = resultIndexer();
+  const sorted = { ...request, sorting: [{ id: "c0", desc: false }] };
+  const text = "id\n10\n2";
+  const initial = index({ ...sorted, data: text });
+  structuredClone(initial, { transfer: [initial.buffer] });
+  expect(indexedRows(text, index({ ...sorted, query: "10" })).slice()).toEqual([["10"]]);
+  expect(indexedRows(text, index(sorted)).slice()).toEqual([["2"], ["10"]]);
+  expect(indexedRows(text, index({ ...request, sorting: [{ id: "c0", desc: true }] })).slice()).toEqual([["10"], ["2"]]);
+  expect(index({ ...sorted, data: "id\n1" })).toHaveLength(2);
+});
 
 it.each(["", "id", "id\n", "id\r\n01\r\n\r\n3", "a\tb\n1\t\n\n2\t3\n"])("indexes the same records as the small grid: %j", text => {
   expect(indexedRows(text, indexResult(text, request)).slice()).toEqual(parseTsv(text).rows);

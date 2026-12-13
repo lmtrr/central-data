@@ -4,6 +4,23 @@ export type IndexRequest = { revision: number; data?: string; query: string; col
 export type IndexResponse = { revision: number; offsets: Uint32Array };
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
+export function resultIndexer() {
+  let data = "";
+  let sorted: { key: string; offsets: Uint32Array } | undefined;
+  return (request: IndexRequest) => {
+    if (request.data !== undefined) {
+      data = request.data;
+      sorted = undefined;
+    }
+    const key = JSON.stringify(request.sorting);
+    if (sorted?.key !== key) sorted = undefined;
+    if (request.query.trim() || !request.sorting.length) return indexResult(data, request);
+    sorted ??= { key, offsets: indexResult(data, request) };
+    // The worker transfers the returned buffer. Keep the full sort for filter resets.
+    return sorted.offsets.slice();
+  };
+}
+
 export function indexResult(data: string, { query, column, sorting }: IndexRequest) {
   const header = data.indexOf("\n");
   let start = header < 0 ? data.length : header + 1;
@@ -36,8 +53,13 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
     if (!needle || (!needle.includes("\t") && (cells ? cells[column] ?? "" : line).toLowerCase().includes(needle))) {
       offsets.push(start, end);
       if (keys.length) {
-        const fields = cells ?? line.split("\t");
-        for (const key of keys) key.values.push(fields[key.column] ?? "");
+        if (!cells && keys.length === 1 && keys[0].column === 0) {
+          const tab = line.indexOf("\t");
+          keys[0].values.push(tab < 0 ? line : line.slice(0, tab));
+        } else {
+          const fields = cells ?? line.split("\t");
+          for (const key of keys) key.values.push(fields[key.column] ?? "");
+        }
       }
     }
     if (newline < 0) break;

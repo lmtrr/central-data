@@ -1,8 +1,7 @@
-import { indexResult, type IndexRequest } from "./resultIndex";
+import { resultIndexer, type IndexRequest } from "./resultIndex";
 
-let data = "";
+const index = resultIndexer();
 self.onmessage = ({ data: request }: MessageEvent<IndexRequest>) => {
-  data = request.data ?? data;
-  const offsets = indexResult(data, request);
+  const offsets = index(request);
   self.postMessage({ revision: request.revision, offsets }, { transfer: [offsets.buffer] });
 };

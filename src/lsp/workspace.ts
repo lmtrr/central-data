@@ -5,7 +5,8 @@ import { confirmDialog } from "../dialogs";
 import { reportInfo } from "../status";
 
 const PREVIEW_LINES = 12;
-type RenameEdit = { range: { start: { line: number; character: number } }; newText: string };
+type Point = { line: number; character: number };
+type RenameEdit = { range: { start: Point; end: Point }; newText: string };
 
 type WorkspaceFileUpdate = ReturnType<Workspace["syncFiles"]>[number];
 
@@ -29,6 +30,7 @@ export class NotebookWorkspace extends Workspace {
   files: CellFile[] = [];
   private readonly versions = new Map<string, number>();
   private readonly writers = new Map<string, (text: string) => void>();
+  private readonly renamed = new Map<string, { before: Text; after: Text }>();
 
   constructor(client: LSPClient, private readonly reveal: (uri: string) => Promise<void>) {
     super(client);
@@ -51,6 +53,7 @@ export class NotebookWorkspace extends Workspace {
   }
 
   unregister(uri: string): void {
+    if (this.renamed.has(uri)) this.renamed.clear();
     this.writers.delete(uri);
     this.versions.delete(uri);
     this.files = this.files.filter(file => file.uri !== uri || file.view);
@@ -78,7 +81,7 @@ export class NotebookWorkspace extends Workspace {
 
   async reviewRename(response: { changes: Record<string, RenameEdit[]> }) {
     const snapshots = new Map<string, Text>();
-    const lines: string[] = [];
+    const lines: { label: string; before: string; after: string }[] = [];
     let count = 0;
     for (const [uri, edits] of Object.entries(response.changes)) {
       const file = this.getFile(uri);
@@ -89,14 +92,17 @@ export class NotebookWorkspace extends Workspace {
       for (const edit of edits.slice(0, PREVIEW_LINES - lines.length)) {
         const { line, character } = edit.range.start;
         if (line >= doc.lines) return false;
-        const text = doc.line(line + 1).text;
-        const excerpt = text.slice(Math.max(0, character - 40), character + 60).trim();
-        lines.push(`${uri.split("/").pop()}:${line + 1}  ${excerpt} -> ${edit.newText}`);
+        const start = doc.line(line + 1);
+        const end = doc.line(edit.range.end.line + 1);
+        const prefix = start.text.slice(0, character);
+        const suffix = end.text.slice(edit.range.end.character);
+        lines.push({ label: `${uri.split("/").pop()}:${line + 1}`, before: doc.sliceString(start.from, end.to),
+          after: prefix + edit.newText + suffix });
       }
     }
     if (!count) return false;
-    if (count > lines.length) lines.push(`${count - lines.length} more changes`);
-    if (!await confirmDialog({ title: `Rename: ${count} edits in ${snapshots.size} cells`, message: lines.join("\n"), confirmLabel: "Apply rename" })) return false;
+    const message = count > lines.length ? `${count - lines.length} more changes` : undefined;
+    if (!await confirmDialog({ title: `Rename: ${count} edits in ${snapshots.size} cells`, edits: lines, message, confirmLabel: "Apply rename" })) return false;
     for (const [uri, doc] of snapshots) {
       const file = this.getFile(uri);
       if ((file?.getView()?.state.doc ?? file?.doc) !== doc) {
@@ -104,13 +110,37 @@ export class NotebookWorkspace extends Workspace {
         return false;
       }
     }
+    this.renamed.clear();
+    return true;
+  }
+
+  undoRename(uri: string) {
+    if (!this.renamed.has(uri)) return false;
+    for (const [key, change] of this.renamed) {
+      const file = this.getFile(key);
+      const doc = file?.getView()?.state.doc ?? file?.doc;
+      if (!doc?.eq(change.after)) {
+        reportInfo("A renamed cell changed. Use Undo in that cell instead.");
+        return true;
+      }
+    }
+    const edits = [...this.renamed];
+    this.renamed.clear();
+    for (const [key, change] of edits) {
+      this.updateFile(key, { changes: { from: 0, to: change.after.length, insert: change.before }, userEvent: "undo.rename" });
+    }
     return true;
   }
 
   updateFile(uri: string, update: TransactionSpec): void {
     const file = this.getFile(uri);
-    if (!file || file.getView()) return super.updateFile(uri, update);
-    const next = EditorState.create({ doc: file.doc }).update(update).newDoc;
+    if (!file) return;
+    const view = file.getView();
+    const before = view?.state.doc ?? file.doc;
+    const next = EditorState.create({ doc: before }).update(update).newDoc;
+    if (update.userEvent === "rename") this.renamed.set(uri, { before, after: next });
+    if (view) return super.updateFile(uri, update);
+    file.doc = next;
     this.writers.get(uri)?.(next.toString());
   }
 

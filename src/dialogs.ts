@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
 interface DialogOptions {
+  edits?: { label: string; before: string; after: string }[];
   title: string;
   message?: string;
   confirmLabel?: string;

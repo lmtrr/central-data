@@ -1357,6 +1357,11 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 }
 .modal-overlay.top { z-index: 95; }
 .modal.dialog { width: 380px; }
+.modal.dialog.rename-review { width: min(900px, 92vw); }
+.rename-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1); max-height: 50vh; overflow: auto; }
+.rename-lines strong { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.rename-lines code { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--s-2); background: #db56561a; }
+.rename-lines code + code { background: #33b67520; }
 .modal.cell-history { width: 760px; }
 .cell-history p { color: var(--muted); font-size: 12px; }
 .cell-history select { max-width: 65%; margin-right: var(--s-2); }

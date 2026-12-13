@@ -1,4 +1,4 @@
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { dialogRequest, resolveDialog, type DialogRequest } from "../dialogs";
 
 function DialogView(props: { request: DialogRequest }) {
@@ -25,10 +25,15 @@ function DialogView(props: { request: DialogRequest }) {
 
   return (
     <div class="modal-overlay top" onMouseDown={(e) => { if (e.target === e.currentTarget) resolveDialog(null); }}>
-      <div class="modal dialog" role="alertdialog" aria-label={request.title} onKeyDown={onKeyDown}>
+      <div class="modal dialog" classList={{ "rename-review": !!request.edits }} role="alertdialog" aria-label={request.title} onKeyDown={onKeyDown}>
         <div class="modal-title">{request.title}</div>
         <div class="modal-body">
           <Show when={request.message}><p class="dialog-message">{request.message}</p></Show>
+          <Show when={request.edits}>{edits =>
+            <div class="rename-lines"><For each={edits()}>{edit => <>
+              <strong>{edit.label}</strong><code>{edit.before}</code><code>{edit.after}</code>
+            </>}</For></div>
+          }</Show>
           <Show when={request.kind === "prompt"}>
             <input
               ref={input}

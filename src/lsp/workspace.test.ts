@@ -8,11 +8,24 @@ import { dialogRequest, resolveDialog } from "../dialogs";
 it.each(["apply", "cancel", "edited"])("previews rename changes before accepting them: %s", async action => {
   const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
   workspace.register("cell:a", "python", "print(df)", vi.fn());
-  const pending = workspace.reviewRename({ changes: { "cell:a": [{ range: { start: { line: 0, character: 6 } }, newText: "orders" }] } });
-  expect(dialogRequest()?.message).toContain("print(df) -> orders");
+  const pending = workspace.reviewRename({ changes: { "cell:a": [{ range: { start: { line: 0, character: 6 }, end: { line: 0, character: 8 } }, newText: "orders" }] } });
+  expect(dialogRequest()?.edits).toEqual([{ label: "cell:a:1", before: "print(df)", after: "print(orders)" }]);
   if (action === "edited") workspace.register("cell:a", "python", "print(other)", vi.fn());
   resolveDialog(action === "cancel" ? null : true);
   expect(await pending).toBe(action === "apply");
+});
+
+it.each([true, false])("reverts a rename only if all target cells match (changed: %s)", changed => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  const write = vi.fn();
+  for (const uri of ["a", "b"]) {
+    workspace.register(uri, "python", "df", write);
+    workspace.updateFile(uri, { changes: { from: 0, to: 2, insert: "orders" }, userEvent: "rename" });
+  }
+  if (changed) workspace.register("b", "python", "newer", write);
+  write.mockClear();
+  workspace.undoRename("a");
+  expect(write.mock.calls).toEqual(changed ? [] : [["df"], ["df"]]);
 });
 
 it("applies a rename to a cell that has no editor", () => {

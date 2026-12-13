@@ -36,6 +36,10 @@ const intellijKeymap = keymap.of([
     return true;
   } },
   { key: "Shift-F6", run: renameSymbol },
+  { key: "Mod-Alt-z", run(view) {
+    const plugin = LSPPlugin.get(view);
+    return !!plugin && (plugin.client.workspace as NotebookWorkspace).undoRename(plugin.uri);
+  } },
   { key: "Alt-F7", run: findReferences },
   { key: "Mod-p", run: showSignatureHelp },
   ...jumpToDefinitionKeymap, ...renameKeymap, ...findReferencesKeymap,

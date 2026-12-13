@@ -11,7 +11,7 @@ import java.net.URLEncoder
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
+import java.nio.file.StandardCopyOption
 
 private const val DIRECTORY = "DIRECTORY"
 
@@ -64,12 +64,19 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun download(params: JsonNode, dest: Path): Long {
         val request = request("GET", dataUrl(params), basicCredentials(params), null, params)
-        val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofFile(dest, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
-        if (response.statusCode() !in 200..299) {
-            Files.deleteIfExists(dest)
-            throw HttpStatusException(response.statusCode(), request.uri().toString())
+        // Keep the old file until the DataNode has sent a complete response.
+        val temp = Files.createTempFile(dest.toAbsolutePath().parent, ".central-data-", ".part")
+        try {
+            val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofFile(temp))
+            if (response.statusCode() != java.net.HttpURLConnection.HTTP_OK) {
+                throw HttpStatusException(response.statusCode(), request.uri().toString())
+            }
+            val size = Files.size(temp)
+            Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            return size
+        } finally {
+            Files.deleteIfExists(temp)
         }
-        return Files.size(dest)
     }
 
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")

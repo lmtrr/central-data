@@ -3,7 +3,7 @@ import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
 
-const modes = ["Find", "Symbols", "Recent", "Problems"] as const;
+const modes = ["Find", "Symbols", "Usages", "Recent", "Problems"] as const;
 export type Mode = typeof modes[number];
 const MAX_RESULTS = 200;
 const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
@@ -11,6 +11,7 @@ interface Hit { id: string; index: number; text: string; from: number; to: numbe
 
 interface Props {
   mode: Mode;
+  symbol?: string;
   paragraphs: ZeppelinParagraph[];
   recent: string[];
   revision: number;
@@ -24,6 +25,7 @@ function matches(props: Props, mode: Mode, query: string) {
   const cells = props.paragraphs;
   const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
   const needle = query.toLowerCase();
+  if (mode === "Usages" && !query) return results;
   const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
   for (const index of indices) {
     const p = cells[index];
@@ -47,6 +49,8 @@ function matches(props: Props, mode: Mode, query: string) {
       for (const m of text.matchAll(mode === "Symbols" ? declarations : literal)) {
         const name = m[1] ?? m[0];
         const from = m.index + m[0].length - name.length;
+        if (mode === "Usages" && (name !== query || /[\w$]/.test(text[from - 1] ?? "") ||
+          /[\w$]/.test(text[from + name.length] ?? ""))) continue;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
         add(from, from + name.length, mode === "Symbols" ? name : line.trim());
@@ -60,7 +64,7 @@ function matches(props: Props, mode: Mode, query: string) {
 
 export default function NotebookNavigator(props: Props) {
   const [mode, setMode] = createSignal<Mode>(props.mode);
-  const [query, setQuery] = createSignal("");
+  const [query, setQuery] = createSignal(props.symbol ?? "");
   const [replacement, setReplacement] = createSignal("");
   const [selected, setSelected] = createSignal(0);
   let input!: HTMLInputElement;
@@ -86,7 +90,10 @@ export default function NotebookNavigator(props: Props) {
     }}>
       <div class="note-nav-controls">
         <div class="segmented"><For each={modes}>{m =>
-          <button classList={{ active: mode() === m }} onClick={() => { setMode(m); setQuery(""); setSelected(0); input.focus(); }}>{m}</button>
+          <button classList={{ active: mode() === m }} onClick={() => {
+            if (m !== "Symbols" && m !== "Usages") setQuery("");
+            setMode(m); setSelected(0); input.focus();
+          }}>{m}</button>
         }</For></div>
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
           value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />

@@ -63,6 +63,29 @@ async function queueNote() {
   return { ...ui, runs, status };
 }
 
+it("finds whole-name usages and visits the previous and next cursor locations", async () => {
+  const paragraphs = ["total = 1", "print(total)", "subtotal = Total"].map((text, i) => ({ id: String(i), text }));
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);
+  setState({ activeTab: "test:n" });
+  const { container, getByTitle, getByLabelText } = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  await waitFor(() => expect(container.querySelectorAll(".cm-content")).toHaveLength(3));
+  const editor = (i: number) => EditorView.findFromDOM(container.querySelectorAll<HTMLElement>(".cm-content")[i])!;
+  editor(0).focus();
+  editor(0).dispatch({ selection: { anchor: 2 } });
+  fireEvent.keyDown(editor(0).contentDOM, { altKey: true, shiftKey: true, code: "KeyU", key: "U" });
+  expect((getByLabelText("Search notebook") as HTMLInputElement).value).toBe("total");
+  const hits = container.querySelectorAll(".note-hit");
+  expect(hits).toHaveLength(2);
+  fireEvent.click(hits[1]);
+  await waitFor(() => expect(editor(1).state.selection.main.head).toBe(11));
+  fireEvent.click(getByTitle("Previous code location"));
+  await waitFor(() => expect(editor(0).hasFocus).toBe(true));
+  expect(editor(0).state.selection.main.head).toBe(2);
+  fireEvent.click(getByTitle("Next code location"));
+  await waitFor(() => expect(editor(1).hasFocus).toBe(true));
+  expect(editor(1).state.selection.main.head).toBe(11);
+});
+
 it("duplicates the current buffer without results or execution state", async () => {
   const { editor, container, getByText } = await draftNote();
   editor.dispatch({ changes: { from: 0, insert: "new " } });

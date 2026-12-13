@@ -71,6 +71,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
+  Option+Shift+U finds whole-name text matches for the word at the cursor, including declarations
+  and comments. Switch to Symbols to find declarations. Use the notebook arrows to return to the
+  previous or next code location. The last 50 locations stay in the open tab.
   Use Command+Option+L in a `%sql` or `%spark.sql` cell to format SQL.
   In a Python or Scala cell, use Command+Option+H to show or hide inline hints, or Command+Option+L to format the cell.
   These commands require a server that supports inline hints or range formatting. Edits clear the hints.

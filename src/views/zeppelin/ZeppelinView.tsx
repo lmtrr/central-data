@@ -9,6 +9,8 @@ import Clock from "lucide-solid/icons/clock";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import ArrowLeft from "lucide-solid/icons/arrow-left";
+import ArrowRight from "lucide-solid/icons/arrow-right";
 import Ellipsis from "lucide-solid/icons/ellipsis";
 import SettingsIcon from "lucide-solid/icons/settings";
 import WrapText from "lucide-solid/icons/text-wrap";
@@ -45,6 +47,7 @@ import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
 const INITIAL_CELLS = 12;
+const HISTORY_LIMIT = 50;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
@@ -126,14 +129,44 @@ export default function ZeppelinView(props: Props) {
   const historyKey = `zeppelin.history:${props.tabKey}`;
   const [historyCell, setHistoryCell] = createSignal<string>();
   const [navigator, setNavigator] = createSignal<Mode>();
+  const [symbol, setSymbol] = createSignal("");
+  type Location = { id: string; cursor: number };
+  const [back, setBack] = createSignal<Location[]>([]);
+  const [forward, setForward] = createSignal<Location[]>([]);
+
+  function location() {
+    const id = selected();
+    return id ? { id, cursor: handles.get(id)?.cursor() ?? 0 } : undefined;
+  }
+
+  function travel(previous: boolean) {
+    const stack = previous ? back() : forward();
+    const index = stack.findLastIndex(item => byId().has(item.id));
+    (previous ? setBack : setForward)(stack.slice(0, Math.max(index, 0)));
+    if (index < 0) return;
+    const current = location();
+    if (current) (previous ? setForward : setBack)(items => [...items, current].slice(-HISTORY_LIMIT));
+    const { id, cursor } = stack[index];
+    reveal(id, false);
+    const editor = handles.get(id);
+    if (!editor) return;
+    const text = editor.text();
+    const pos = Math.min(cursor, text.length);
+    void editor.select(pos, pos, text);
+  }
   const [recent, setRecent] = createSignal<string[]>([]);
   const [revision, setRevision] = createSignal(0);
   function refreshNavigator() {
     if (untrack(navigator)) setRevision(n => n + 1);
   }
-  function reveal(id: string) {
+  function reveal(id: string, record = true) {
     const p = paragraphs().find(cell => cell.id === id);
     if (!p) return;
+    const current = location();
+    if (record && current) {
+      setBack(items => [...items, current].slice(-HISTORY_LIMIT));
+      setForward([]);
+    }
     if (isCollapsed(p.config ?? undefined)) void setCollapsed(p, false);
     if (hidden()[id]?.code) toggleHiddenOne(id, "code");
     selectParagraph(id);
@@ -612,7 +645,9 @@ export default function ZeppelinView(props: Props) {
       <>
         <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
         <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
-        <button class="icon-btn" title="Find in notebook" onClick={() => setNavigator(navigator() ? undefined : "Find")}><Search /></button>
+        <button class="icon-btn" title="Previous code location" disabled={!back().length} onClick={() => travel(true)}><ArrowLeft /></button>
+        <button class="icon-btn" title="Next code location" disabled={!forward().length} onClick={() => travel(false)}><ArrowRight /></button>
+        <button class="icon-btn" title="Find in notebook" onClick={() => { setSymbol(""); setNavigator(navigator() ? undefined : "Find"); }}><Search /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
         <button
           class="icon-btn"
@@ -1102,8 +1137,18 @@ export default function ZeppelinView(props: Props) {
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event.
     if (e.defaultPrevented) return;
+    if (e.altKey && e.shiftKey && e.code === "KeyU") {
+      e.preventDefault();
+      const current = location();
+      const text = current && handles.get(current.id)?.text();
+      const pos = current?.cursor ?? 0;
+      setSymbol(text ? (text.slice(0, pos).match(/[\w$]+$/)?.[0] ?? "") + (text.slice(pos).match(/^[\w$]+/)?.[0] ?? "") : "");
+      setNavigator("Usages");
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === "KeyF" || e.code === "KeyO")) {
       e.preventDefault();
+      setSymbol("");
       setNavigator(e.code === "KeyO" ? "Symbols" : "Find");
       return;
     }
@@ -1229,7 +1274,7 @@ export default function ZeppelinView(props: Props) {
         }</Show>
       }</Show>
       <Show when={navigator()} keyed>{mode =>
-        <NotebookNavigator mode={mode} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
+        <NotebookNavigator mode={mode} symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
           navigate={async (hit, replacement) => {
             if (replacement !== undefined && drafts.reviews().has(hit.id)) return reportInfo("Resolve the draft before replacing text.");

@@ -1055,14 +1055,16 @@ export default function ZeppelinView(props: Props) {
     }));
     if (!plan.length) return reportInfo("No enabled cells to run.");
     if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
+    const layout = ids();
     stopping = false;
     try {
       for (const [index, { id, text }] of plan.entries()) {
+        if (ids() !== layout) return reportInfo("Queue stopped. The notebook order changed.");
         setBatch({ index, total: plan.length, id });
         const saved = await flushParagraph(id);
         if (stopping || disposed) return;
         const cell = byId().get(id);
-        if (!saved || !cell || drafts.has(id) || (cell.text ?? "") !== text || cell.config?.enabled === false || isExecuting(cell.status)) {
+        if (ids() !== layout || !saved || !cell || drafts.has(id) || (cell.text ?? "") !== text || cell.config?.enabled === false || isExecuting(cell.status)) {
           return reportInfo("Queue stopped. A cell changed or could not be saved.");
         }
         watcher = watchRun(cell, async () => {

@@ -188,6 +188,21 @@ it("restores a saved selection on request without running cells", async () => {
   expect(next.runs).toEqual([]);
 });
 
+it("stops before submitting another cell after a remote reorder", async () => {
+  const ui = await queueNote();
+  for (const index of [1, 3]) fireEvent.click(ui.getByLabelText(`Select cell ${index} for execution`));
+  fireEvent.click(ui.getByText("Run selected (2)"));
+  await waitFor(() => expect(ui.runs).toEqual(["a"]));
+  ui.status("a", "RUNNING");
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "queue", op: "PARAGRAPH_MOVED", data: { id: "c", index: 0 },
+  } });
+  ui.status("a", "FINISHED");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.runs).toEqual(["a"]);
+  expect(ui.container.querySelector(".run-queue [role=status]")).toBeNull();
+});
+
 it("runs through the anchor in order and skips disabled cells", async () => {
   const { runs, status, container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[2]);

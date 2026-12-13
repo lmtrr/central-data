@@ -8,28 +8,102 @@ import { quote } from "../zeppelin/catalog";
 
 const normalize = (s: string) => s.replace(/`([\w$]+)`/g, "$1").toLowerCase();
 const path = /^[\w$]+(?:\.[\w$]+)*$/;
-type Token = { name: string; text: string; from: number; to: number };
+type Node = ReturnType<typeof syntaxTree>["topNode"];
+type Token = { name: string; text: string; from: number; to: number; group?: Node; projection?: string[] };
 type Source = { ref: string; fields: string[] };
 
-function statement({ state, pos }: CompletionContext) {
+function statement({ state, pos }: CompletionContext, fields: Map<string, string[]>) {
   const tree = syntaxTree(state);
   const at = tree.resolveInner(pos, -1);
   if (/Comment|String/.test(at.name)) return;
   const node = tree.topNode.childBefore(pos);
   if (node?.name !== "Statement" || (node.to < pos && state.sliceDoc(node.to, pos).trim())) return;
-  return simpleTokens(state, node, pos);
+  return queryScope(state, node, pos, fields, new Map(), 0);
 }
 
-function simpleTokens(state: EditorState, node: ReturnType<typeof syntaxTree>["topNode"], pos?: number) {
+function simpleTokens(state: EditorState, node: Node, nested = false) {
   const tokens: Token[] = [];
   for (let part = node.firstChild; part; part = part.nextSibling) {
     if (part.name.endsWith("Comment")) continue;
-    if (pos !== undefined && part.name === "Parens" && part.from < pos && pos < part.to) return;
+    if (part.name === "(" || part.name === ")") continue;
     const text = state.sliceDoc(part.from, part.to).trim();
-    if (part.name === "Keyword" && /^(union|except|intersect|with)$/i.test(text)) return;
-    tokens.push({ name: part.name, text, from: part.from, to: part.to });
+    if (part.name === "Keyword" && (/^(union|except|intersect)$/i.test(text) || (!nested && /^with$/i.test(text)))) return;
+    tokens.push({ name: part.name, text, from: part.from, to: part.to, group: part.name === "Parens" ? part : undefined });
   }
   return tokens;
+}
+
+type Scope = { tokens: Token[]; local: Map<string, string[]> };
+const MAX_QUERY_DEPTH = 12;
+
+function projected(scope: Scope | undefined, fields: Map<string, string[]>) {
+  if (!scope) return [];
+  const { tokens, local } = scope;
+  const select = tokens.findIndex(t => /^select$/i.test(t.text));
+  if (select < 0) return [];
+  const refs = sources(tokens, fields, local);
+  const output = new Set<string>();
+  let item: Token[] = [];
+  for (let i = select + 1; i <= tokens.length; i++) {
+    const t = tokens[i];
+    if (!t) {
+      addItem();
+      break;
+    }
+    if (/^(distinct|all)$/i.test(t.text) && !item.length) continue;
+    if (!/^(,|from|;)$/i.test(t.text)) { item.push(t); continue; }
+    addItem();
+    if (t.text !== ",") break;
+    item = [];
+  }
+  return [...output];
+
+  function addItem() {
+    const end = item.at(-1);
+    if (end?.text === "*") {
+      const ref = normalize(item.slice(0, -1).map(p => p.text).join("")).replace(/\.$/, "");
+      for (const source of refs) if (!ref || normalize(source.ref) === ref) source.fields.forEach(f => output.add(f));
+    } else if (end && (end.name.endsWith("Identifier") || /^(Keyword|Builtin|Type)$/.test(end.name)) &&
+      (item.length === 1 || /^as$/i.test(item.at(-2)!.text) || (item.length === 2 && item[0].name.endsWith("Identifier")))) {
+      const name = end.text.split(".").at(-1)!.replace(/^`|`$/g, "");
+      if (name) output.add(name);
+    }
+  }
+}
+
+function queryScope(state: EditorState, node: Node, pos: number, fields: Map<string, string[]>,
+  inherited: Map<string, string[]>, depth: number): Scope | undefined {
+  if (depth > MAX_QUERY_DEPTH) return;
+  const tokens = simpleTokens(state, node, true);
+  if (!tokens) return;
+  const local = new Map(inherited);
+  const inner = (group: Node) => queryScope(state, group, pos, fields, local, depth + 1);
+  const withIndex = tokens.findIndex(t => /^with$/i.test(t.text));
+  let start = 0;
+  if (withIndex >= 0) {
+    start = withIndex + 1;
+    for (;;) {
+      const name = tokens[start];
+      const group = tokens[start + 2]?.group;
+      if (!name?.name.endsWith("Identifier") || !/^as$/i.test(tokens[start + 1]?.text) || !group) return;
+      if (group.from < pos && pos < group.to) return inner(group);
+      local.set(normalize(name.text), projected(inner(group), fields));
+      start += 3;
+      if (tokens[start]?.text !== ",") break;
+      start++;
+    }
+  }
+  for (const token of tokens.slice(start)) {
+    if (!token.group) continue;
+    const inside = token.from < pos && pos < token.to;
+    if (!/^\(\s*(select|with)\b/i.test(token.text)) {
+      if (inside) return;
+      continue;
+    }
+    if (inside) return inner(token.group);
+    token.projection = projected(inner(token.group), fields);
+  }
+  return { tokens: tokens.slice(start), local };
 }
 
 function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>) {
@@ -89,16 +163,17 @@ export function sqlDiagnostics(columns: Map<string, string[]>, listed: ReadonlyS
   });
 }
 
-function sources(tokens: Token[], schema: Map<string, string[]>) {
+function sources(tokens: Token[], schema: Map<string, string[]>, local?: Map<string, string[]>) {
   const found: Source[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (!/^(from|join)$/i.test(tokens[i].text)) continue;
     const table = tokens[i + 1];
-    if (!table?.name.endsWith("Identifier") || !path.test(normalize(table.text))) return [];
+    if (!table?.projection && (!table?.name.endsWith("Identifier") || !path.test(normalize(table.text)))) return [];
     const alias = tokens[i + (/^as$/i.test(tokens[i + 2]?.text) ? 3 : 2)];
     const ref = alias?.name === "Identifier" || alias?.name === "QuotedIdentifier" ? alias.text : table.text;
     if (found.some(s => normalize(s.ref) === normalize(ref))) return [];
-    found.push({ ref, fields: schema.get(normalize(table.text)) ?? [] });
+    const key = normalize(table.text);
+    found.push({ ref, fields: table.projection ?? local?.get(key) ?? schema.get(key) ?? [] });
   }
   return found;
 }
@@ -125,8 +200,9 @@ export function sqlTables(tables: string[], columns: Map<string, string[]>, func
   const fields = new Map([...columns].map(([key, names]) => [normalize(key), names]));
   const names = [...new Set([...relations, ...tables])].filter(name => path.test(name));
   const autocomplete: CompletionSource = context => {
-    const tokens = statement(context);
-    if (!tokens) return fallback(context);
+    const scope = statement(context, fields);
+    if (!scope) return fallback(context);
+    const { tokens, local } = scope;
     const { pos, state } = context;
     const prefix = context.matchBefore(/(?:(?:`[\w$]+`|[\w$]+)\.)*[\w$]*$/);
     const from = prefix?.from ?? pos;
@@ -138,7 +214,8 @@ export function sqlTables(tables: string[], columns: Map<string, string[]>, func
     const to = pos + (state.sliceDoc(pos, state.doc.lineAt(pos).to).match(/^[\w$]+/)?.[0].length ?? 0);
     if ((keyword === "from" || keyword === "join") && last && from > last.to && !state.sliceDoc(last.to, from).trim()) {
       const parent = normalize(typed.slice(0, dot));
-      const candidates = names.filter(name => name.toLowerCase().startsWith(parent)).map(name => {
+      const available = local.size ? [...local.keys(), ...names.filter(n => !local.has(normalize(n)))] : names;
+      const candidates = available.filter(name => name.toLowerCase().startsWith(parent)).map(name => {
         const label = name.slice(parent.length);
         return { label, apply: label.split(".").map(quote).join("."), type: "class", detail: "Table or view", boost: 40 };
       });
@@ -146,7 +223,7 @@ export function sqlTables(tables: string[], columns: Map<string, string[]>, func
     }
     if (dot) {
       const ref = normalize(typed.slice(0, dot - 1));
-      const source = sources(tokens, fields).find(s => normalize(s.ref) === ref);
+      const source = sources(tokens, fields, local).find(s => normalize(s.ref) === ref);
       if (source?.fields.length) return { from: from + dot, to, options: source.fields.map(label => ({
         label, apply: quote(label), type: "property", detail: source.ref, boost: 40,
       })) };
@@ -154,6 +231,7 @@ export function sqlTables(tables: string[], columns: Map<string, string[]>, func
     const next = tokens.find(t => t.to > pos);
     const emptyCondition = !next || /^(;|where|group|order|limit|join|inner|left|right|full|having)$/i.test(next.text);
     if (keyword === "on" && !dot && emptyCondition && last && !state.sliceDoc(last.to, from).trim() && from > last.to) {
+      if (local.size || before.some(t => t.projection)) return null;
       const joined = sources(before, fields);
       const right = joined.pop();
       const matches = right && joinOptions(joined, right);

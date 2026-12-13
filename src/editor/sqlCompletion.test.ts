@@ -42,6 +42,23 @@ it("resolves aliases before FROM and isolates statements with the same alias", a
 });
 
 it.each([
+  ["WITH a AS (SELECT amount AS total, customer_id FROM sales.orders) SELECT a.| FROM a", ["total", "customer_id"]],
+  ["WITH a AS (SELECT * FROM sales.orders), b AS (SELECT a.* FROM a) SELECT x.| FROM b x", ["customer_id", "amount"]],
+  ["SELECT q.| FROM (SELECT customer_id, sum(amount) AS total FROM sales.orders GROUP BY customer_id) q", ["customer_id", "total"]],
+  ["SELECT * FROM (SELECT s.| FROM sales.orders s) x", ["customer_id", "amount"]],
+  ["WITH a AS (SELECT 1 AS id), b AS (SELECT a.| FROM a) SELECT * FROM b", ["id"]],
+  ["SELECT q.| FROM (SELECT * FROM (SELECT amount cost FROM sales.orders) x) q", ["cost"]],
+])("completes only visible fields in %s", async (sql, expected) => {
+  expect((await suggest(sql)).map(o => o.label)).toEqual(expected);
+});
+
+it("keeps CTE names in their own statement", async () => {
+  const sql = "WITH recent AS (SELECT * FROM sales.orders) SELECT * FROM ";
+  expect((await suggest(sql + "|")).map(o => o.label)).toContain("recent");
+  expect((await suggest(sql + "recent; SELECT * FROM |")).map(o => o.label)).not.toContain("recent");
+});
+
+it.each([
   ["SELECT * FROM sales.cu|stomers", "customers", "SELECT * FROM sales.`customers`"],
   ["SELECT o.am|ount FROM sales.orders o", "amount", "SELECT o.`amount` FROM sales.orders o"],
 ])("replaces the whole identifier in %s", async (sql, label, expected) => {

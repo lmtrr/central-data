@@ -40,6 +40,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Local metadata takes priority. The latest shared snapshot wins for each table. Saving again stops sharing.
   In Spark SQL, type `FROM ` or `JOIN ` to see known tables and views. Type `o.` to see fields
   for `FROM sales.orders AS o`. Use the same qualified names as the metadata queries.
+  Completion also reads CTEs and nested SELECTs. It follows projected columns, aliases and `*`
+  through up to 12 nested queries. Give calculated columns an explicit `AS` name.
   After `JOIN sales.customers c ON `, the editor can suggest `o.customer_id = c.customer_id`
   if both schemas contain that name. This is a name match, not a verified relationship.
   Check the key before running the query. The local join helper targets simple statements,

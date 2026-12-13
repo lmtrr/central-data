@@ -114,6 +114,19 @@ export default function ZeppelinView(props: Props) {
   let submittingAll = false;
   let stopRevision = 0;
   const [marked, setMarked] = createSignal(new Set<string>());
+  const selectionKey = `zeppelin.selection:${props.tabKey}`;
+  const [savedSelection, setSavedSelection] = createSignal<string[]>([]);
+  try {
+    const saved = JSON.parse(localStorage.getItem(selectionKey) ?? "[]");
+    if (Array.isArray(saved) && saved.every(id => typeof id === "string")) setSavedSelection(saved);
+  } catch { reportInfo("Could not restore the saved cell selection."); }
+  function saveSelection(ids: string[]) {
+    try {
+      if (ids.length) localStorage.setItem(selectionKey, JSON.stringify(ids));
+      else localStorage.removeItem(selectionKey);
+      setSavedSelection(ids);
+    } catch { reportInfo("Could not save the cell selection."); }
+  }
   const queueKey = `zeppelin.queue:${props.tabKey}`;
   const [interrupted, setInterrupted] = createSignal<string>();
   try { setInterrupted(localStorage.getItem(queueKey) ?? undefined); }
@@ -1342,10 +1355,20 @@ export default function ZeppelinView(props: Props) {
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
       </Show>
-      <Show when={batch() || checkedCells().length}>
+      <Show when={batch() || checkedCells().length || (note() && savedSelection().length)}>
         <div class="note-nav-controls run-queue">
+          <Show when={!batch() && savedSelection().length}>
+            <button onClick={() => {
+              if (!savedSelection().every(id => byId().has(id))) return reportInfo("A saved cell is missing. Choose a new selection.");
+              setMarked(new Set(savedSelection()));
+            }}>Restore selection ({savedSelection().length})</button>
+            <button onClick={() => saveSelection([])}>Forget selection</button>
+          </Show>
           <Show when={batch()} fallback={
-            <button onClick={() => void runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
+            <Show when={checkedCells().length}>
+              <button onClick={() => void runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
+              <button onClick={() => saveSelection(checkedCells().map(cell => cell.id))}>Save selection</button>
+            </Show>
           }>{job => <>
             <span role="status">Queue {job().index + 1} / {job().total}</span>
             <button onClick={() => selectParagraph(job().id)}>Go to cell</button>

@@ -173,6 +173,21 @@ it("warns about an interrupted queue on reopen without replaying any submissions
   expect(reopened.runs).toEqual([]);
 });
 
+it("restores a saved selection on request without running cells", async () => {
+  const first = await queueNote();
+  fireEvent.click(first.getByLabelText("Select cell 3 for execution"));
+  fireEvent.click(first.getByText("Save selection"));
+  first.unmount();
+  queryClient.clear();
+  const next = await queueNote();
+  expect(next.queryByText("Run selected (1)")).toBeNull();
+  fireEvent.click(next.getByText("Restore selection (1)"));
+  expect((next.getByLabelText("Select cell 3 for execution") as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(next.getByText("Forget selection"));
+  expect(next.queryByText("Restore selection (1)")).toBeNull();
+  expect(next.runs).toEqual([]);
+});
+
 it("runs through the anchor in order and skips disabled cells", async () => {
   const { runs, status, container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[2]);

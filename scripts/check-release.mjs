@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createReadStream, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -9,7 +9,15 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const runtime = join(root, "src-tauri/target/release/bundle/macos/Central Data.app/Contents/Resources/sidecar");
+const contents = join(root, "src-tauri/target/release/bundle/macos/Central Data.app/Contents");
+const config = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(contents, "Info.plist")], { encoding: "utf8" }));
+assert.equal(info.CFBundleIdentifier, config.identifier);
+assert.equal(info.CFBundleShortVersionString, config.version);
+const targets = execFileSync("lipo", ["-archs", join(contents, "MacOS", info.CFBundleExecutable)], { encoding: "utf8" });
+assert.ok(targets.trim().split(/\s+/).includes(process.arch === "x64" ? "x86_64" : process.arch), "Missing host architecture");
+console.log("Bundle:", info.CFBundleIdentifier, config.version, targets.trim());
+const runtime = join(contents, "Resources/sidecar");
 const jar = "central-data-sidecar-all.jar";
 async function checksum(path) {
   const hash = createHash("sha256");

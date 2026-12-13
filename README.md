@@ -8,20 +8,36 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Zeppelin notebooks
 
+In the notebook browser, **Index notes** reads each listed notebook in order.
+This is optional. It reads full notes, including results. The tab keeps declaration names
+and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
+**Stop indexing** ignores the current response and stops further requests.
+
 Under **More > Data explorer**, use **Compare** to check two local schemas by exact column
 name, type and partition flag. **Queries** shows up to 50 successful Spark SQL runs with
 finish times and at most 32,768 characters each. This history stays in the open tab.
 In **Catalog**, **Definition** prepares `SHOW CREATE TABLE`. **Plan** explains the 20-row
 preview. Check the generated SQL before you select **Add and run**.
 The plan view flags joins, exchanges and single partitions for review. These are not measured costs.
+**Queries** compares the duration of identical SQL when both runs have start and finish times.
+**DataFrame** shows a path inferred from simple assignments in notebook order. It is not a runtime graph.
+In **Spark activity > Performance**, select a stage to compare input and shuffle bytes.
+The sample includes up to 500 attempts. The skew check needs five successful partitions.
 Run `orders.printSchema()` in a separate Spark or PySpark cell. Type `orders.select("`
 to see top-level column suggestions from that saved output. Run the schema cell again if the frame changes.
+The editor can follow simple assignments with `select`, `drop` and `withColumnRenamed` and literal column names.
+Option+Enter can insert a missing Spark import in Scala or PySpark when a diagnostic identifies the name.
 
 On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook or
 `node scripts/benchmark.mjs results` for a 100,000-row grid. Keep the WebView visible.
 Times are in milliseconds. These tests use Vite, not a release build. The RSS estimate
 uses a new WebContent process. Close other WebViews before measuring memory.
 Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
+Use `node scripts/benchmark.mjs endurance 20` for twenty passes.
+With Java 21 and the development JAR, run `node scripts/check-local-zeppelin.mjs PORT NOTE_ID`
+against an isolated local Zeppelin server. It compares REST paragraph IDs with ten WebSocket sessions.
+It does not run any cells. Run `node scripts/check-release.mjs` after an app build to check the
+bundle ID, version, architecture, JAR and packaged runtime against local fixtures.
 Run `node scripts/benchmark.mjs million` to render and sort one million rows.
 The grid test checks the last page, ten filters and a reset. It samples CodeMirror edits while sorting.
 It measures when rows enter the DOM, not when they appear on screen. The endurance test
@@ -88,6 +104,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Check the generated code before you run it. Statistics can scan the full dataset.
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
   Review the first 12 proposed edits before you apply a rename. If a target changes, start again.
+  Option+F12 previews the first notebook definition. Command+Option+Z in a renamed cell reverses
+  the last rename in that language workspace if all target cells still match.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
@@ -172,6 +190,10 @@ Use **Freeze columns** to keep the first columns visible as you scroll.
 **Copy JSON** copies all matching rows in sort order. It keeps visible column names in `columns`
 and text values in `rows`, so two columns with the same name keep both values.
 Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.
+For large worker-backed tables, **Disk view** reads 100 rows per page in original order.
+This writes an unencrypted temporary snapshot and releases it when you leave the view.
+The notebook still holds the original result. **Return to grid** starts a new grid without the old filters.
+Large text logs show up to 65,536 UTF-16 code units at first. Select **Show more output** to read the next part.
 The export adds an apostrophe before potential spreadsheet formulas.
 For more than 10,000 rows, the app sends batches to a temporary file in the chosen folder.
 Select **Cancel export** to stop before the final write. The old file stays in place until the new file is ready.

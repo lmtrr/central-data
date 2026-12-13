@@ -30,6 +30,24 @@ export interface NotebookServer {
 const revealers = new Map<string, () => Promise<void>>();
 const servers = new Map<ServerKind, Promise<NotebookServer | null>>();
 const stoppedAt = new Map<ServerKind, number>();
+const retries = new Map<ServerKind, ReturnType<typeof setTimeout>>();
+const retried = new Set<ServerKind>();
+const users = new Map<ServerKind, number>();
+
+function cancelRetry(kind: ServerKind) {
+  clearTimeout(retries.get(kind));
+  retries.delete(kind);
+  retried.delete(kind);
+}
+
+export function watchServer(kind: ServerKind) {
+  users.set(kind, (users.get(kind) ?? 0) + 1);
+  return () => {
+    const remaining = (users.get(kind) ?? 1) - 1;
+    users.set(kind, remaining);
+    if (!remaining) cancelRetry(kind);
+  };
+}
 type Phase = "Starting" | "Active" | "Stopped" | "Not installed" | "Failed" | "Stopping";
 const [states, setStates] = createSignal<Partial<Record<ServerKind, { phase: Phase; server?: NotebookServer }>>>({});
 export const serverState = (kind: ServerKind) => states()[kind];
@@ -39,6 +57,7 @@ function publish(kind: ServerKind, phase: Phase, server?: NotebookServer) {
 }
 
 export async function stopServer(kind: ServerKind) {
+  cancelRetry(kind);
   const running = servers.get(kind);
   stoppedAt.delete(kind);
   publish(kind, "Stopping");
@@ -97,6 +116,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
   if (!status?.installed) return null;
   const { connect, NotebookProxy } = await import("./client");
   let exited = false;
+  let active = false;
   let client: LSPClient | undefined;
   const transport = await processTransport(kind, version, () => {
     if (exited) return;
@@ -106,6 +126,15 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
     client?.disconnect();
     if (client) void transport.stop().catch(reportError);
     publish(kind, "Failed");
+    if (active && users.get(kind) && !retried.has(kind)) {
+      retried.add(kind);
+      retries.set(kind, setTimeout(() => {
+        retries.delete(kind);
+        if (users.get(kind) && serverState(kind)?.phase === "Failed") void notebookServer(kind);
+      }, RESTART_WAIT_MS));
+      reportError(`The ${kind} language server stopped. The app will retry once in 30 seconds.`);
+      return;
+    }
     reportError(`The ${kind} language server stopped. Restart it from More > Language servers.`);
   });
   if (exited) {
@@ -128,6 +157,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
     throw error;
   }
   if (exited) return null;
+  active = true;
   const workspace = client.workspace as NotebookWorkspace;
   const notes = new Map<string, Set<string>>();
   return {

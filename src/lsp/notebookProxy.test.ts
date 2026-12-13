@@ -151,6 +151,20 @@ describe("notebook LSP proxy", () => {
     ]);
   });
 
+  it("does not move cached errors to another cell when lines shift", async () => {
+    const { proxy, client, fromServer, start, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    fromServer({ method: "textDocument/publishDiagnostics", params: { uri: NOTE_URI, version: 1, diagnostics: [
+      { range: { start: { line: 5, character: 0 }, end: { line: 5, character: 2 } }, message: "old" },
+    ] } });
+    const text = CELLS[0].text + "\nmore\nlines";
+    proxy.setCells("note:1", [{ id: "a", text }, CELLS[1]]);
+    client({ method: "textDocument/didOpen", params: { textDocument: { uri: proxy.cellUri("note:1", "a"), text } } });
+    await Promise.resolve();
+    expect(toClient.at(-1)?.params.diagnostics).toEqual([]);
+  });
+
   it("gives the stored diagnostics to a cell that opens later", async () => {
     const { proxy, client, fromServer, start, toClient } = setup();
     proxy.setCells("note:1", CELLS);

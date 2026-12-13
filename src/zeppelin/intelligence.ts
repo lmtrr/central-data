@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, onCleanup, untrack } from "soli
 import { promptDialog } from "../dialogs";
 import { sqlDiagnostics, sqlTables } from "../editor/sqlCompletion";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
-import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer } from "../lsp/service";
+import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer, watchServer } from "../lsp/service";
 import { setSetting } from "../store";
 import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
 import { interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
@@ -126,6 +126,10 @@ export function notebookIntelligence(
 
   for (const kind of SERVER_KINDS) {
     const server = attached[kind];
+    const watching = createMemo(() => requested()[kind]);
+    createEffect(() => {
+      if (watching()) onCleanup(watchServer(kind));
+    });
     createEffect(() => {
       const current = server();
       if (!current) return;

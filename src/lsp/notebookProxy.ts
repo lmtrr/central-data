@@ -223,6 +223,13 @@ export class NotebookProxy {
     if (note.sentText === null) {
       this.notify("textDocument/didOpen", { textDocument: { ...textDocument, languageId: this.language.languageId, text } });
     } else {
+      if (note.diagnostics.length) {
+        note.diagnostics = [];
+        queueMicrotask(() => {
+          if (this.notes.get(note.key) !== note || note.diagnostics.length) return;
+          for (const cell of note.cells) if (this.openTexts.has(cell.uri)) this.publishCell(cell.uri);
+        });
+      }
       const edit = singleEdit(note.sentText, text);
       const change = this.incremental ? { range: edit.range, text: edit.newText } : { text };
       this.notify("textDocument/didChange", { textDocument, contentChanges: [change] });

@@ -114,6 +114,39 @@ function mount() {
   });
 }
 
+it("recovers one crash with current cells and does not loop after the next crash", async () => {
+  const { opened } = mockServer();
+  const { editor, dispose } = mount();
+  editor.focus();
+  await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+  const exit = () => ipc.mock.calls.filter(([method]) => method === "lsp_start").at(-1)![1].onMessage
+    .onmessage(JSON.stringify({ method: "$/serverExit" }));
+  vi.useFakeTimers();
+  try {
+    exit();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(opened.mock.calls[1][0].text).toContain("print(total)");
+    exit();
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(opened).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); dispose(); }
+});
+
+it("cancels the pending crash retry when the last notebook closes", async () => {
+  const { opened } = mockServer();
+  const { editor, dispose } = mount();
+  editor.focus();
+  await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+  vi.useFakeTimers();
+  try {
+    ipc.mock.calls.find(([method]) => method === "lsp_start")![1].onMessage.onmessage(JSON.stringify({ method: "$/serverExit" }));
+    dispose();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(opened).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
 it("starts Python on focus and sends one document with only the Python cells", async () => {
   const { opened, closed } = mockServer();
   const { editor, dispose } = mount();

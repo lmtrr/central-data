@@ -13,6 +13,8 @@ The local type information uses Spark 4.3.0 by default. Use **More > Language se
 to match a Spark 3 or 4 cluster. This changes local analysis for all open notes, not the cluster.
 Each release has a separate Python environment. Select **Set up Python** once for each release.
 The same menu shows server status and lets you restart a server without closing the notebook.
+If an active server exits, the app tries once after 30 seconds while a notebook still uses it.
+After an interrupted installation, run **Set up** again to finish the installation.
 Use Scala analysis only with trusted notes. Metals compiles a local copy in the app cache.
 
 - Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.

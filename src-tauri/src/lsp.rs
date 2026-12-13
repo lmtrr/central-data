@@ -128,9 +128,21 @@ impl Layout {
         home.join("bin/java").exists().then_some(home)
     }
 
-    fn is_installed(&self, kind: ServerKind) -> bool {
+    fn install_marker(&self, kind: ServerKind) -> PathBuf {
+        let root = self.root.join(kind.folder());
         match kind {
-            ServerKind::Python => self.python_server().exists(),
+            ServerKind::Python => root.join(&self.spark),
+            ServerKind::Scala => root,
+        }
+        .join(".installing")
+    }
+
+    fn is_installed(&self, kind: ServerKind) -> bool {
+        if self.install_marker(kind).exists() {
+            return false;
+        }
+        match kind {
+            ServerKind::Python => self.python_server().is_file() && self.python().is_file(),
             ServerKind::Scala => {
                 self.metals().exists() && self.scala_cli().exists() && self.java_home().is_some()
             }
@@ -667,10 +679,13 @@ pub async fn lsp_install(
     let progress = move |line: String| {
         let _ = on_progress.send(line);
     };
+    let marker = layout.install_marker(kind);
+    tokio::fs::write(&marker, b"").await.map_err(|e| e.to_string())?;
     match kind {
         ServerKind::Python => install_python(&layout, &packages, &progress).await,
         ServerKind::Scala => install_scala(&layout, &progress).await,
-    }
+    }?;
+    tokio::fs::remove_file(marker).await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -767,6 +782,18 @@ mod tests {
         assert_ne!(layout.venv(), previous.0);
         assert_ne!(layout.workspace(ServerKind::Scala), previous.1);
         assert!(spark_folder("3.5./other").is_err());
+    }
+
+    #[test]
+    fn interrupted_python_setup_is_not_installed() {
+        let dir = std::env::temp_dir().join(format!("cd-lsp-partial-{}", std::process::id()));
+        let layout = Layout::new(&dir, &dir);
+        std::fs::create_dir_all(layout.python_server().parent().unwrap()).unwrap();
+        std::fs::write(layout.python_server(), "").unwrap();
+        std::fs::write(layout.python(), "").unwrap();
+        assert!(layout.is_installed(ServerKind::Python));
+        std::fs::write(layout.root.join("python/.installing"), "").unwrap();
+        assert!(!layout.is_installed(ServerKind::Python));
     }
 
     #[test]

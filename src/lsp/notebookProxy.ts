@@ -182,7 +182,17 @@ export class NotebookProxy {
     const note = this.notes.get(noteKey);
     if (!note) return;
     this.notes.delete(noteKey);
-    for (const cell of note.cells) this.cellAddresses.delete(cell.uri);
+    for (const cell of note.cells) {
+      this.cellAddresses.delete(cell.uri);
+      this.openTexts.delete(cell.uri);
+    }
+    if (this.lastCompletion?.noteKey === noteKey) this.lastCompletion = null;
+    for (const [id, request] of this.pending) {
+      if (request.address?.noteKey !== noteKey) continue;
+      this.pending.delete(id);
+      this.notify("$/cancelRequest", { id });
+      this.toClient({ jsonrpc: "2.0", id, error: { code: -32800, message: "Notebook closed." } });
+    }
     clearTimeout(note.saveTimer);
     if (note.sentText !== null) this.notify("textDocument/didClose", { textDocument: { uri: note.uri } });
   }
@@ -297,6 +307,12 @@ export class NotebookProxy {
         this.ready = true;
         this.notes.forEach((note) => this.sync(note));
         return;
+      case "$/cancelRequest":
+        this.server.send(raw);
+        if (this.pending.delete(message.params.id)) {
+          this.toClient({ jsonrpc: "2.0", id: message.params.id, error: { code: -32800, message: "Request cancelled." } });
+        }
+        return;
       case "textDocument/didOpen":
         this.setCellText(uri!, message.params.textDocument.text);
         // CodeMirror cannot dispatch diagnostics while it constructs the editor plugin.
@@ -347,14 +363,17 @@ export class NotebookProxy {
       this.toClient(message);
       return;
     }
-    if (message.id === this.initializeId && message.result?.capabilities) {
-      this.toClient({ ...message, result: { ...message.result, capabilities: this.clientCapabilities(message.result.capabilities) } });
+    if (message.id === this.initializeId) {
+      this.initializeId = undefined;
+      if (!message.result?.capabilities) this.toClient(message);
+      else this.toClient({ ...message, result: { ...message.result, capabilities: this.clientCapabilities(message.result.capabilities) } });
       return;
     }
     const request = this.pending.get(message.id);
+    if (!request) return;
     this.pending.delete(message.id);
-    const place = this.locate(request?.address ?? null);
-    if (!request || message.result == null) {
+    const place = this.locate(request.address);
+    if (message.result == null) {
       this.toClient(message);
       return;
     }

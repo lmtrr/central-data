@@ -295,6 +295,43 @@ describe("notebook LSP proxy", () => {
     }
   });
 
+  it("does not reuse the text of a closed editor when the note reopens", () => {
+    const { proxy, start, client, lastToServer } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    const uri = proxy.cellUri("note:1", "a");
+    client({ method: "textDocument/didOpen", params: { textDocument: { uri, text: "previous" } } });
+    proxy.closeNote("note:1");
+    proxy.setCells("note:1", [{ id: "a", text: "new copy" }]);
+    expect(lastToServer("textDocument/didOpen").params.textDocument.text).toBe(PRELUDE + "\nnew copy");
+  });
+
+  it("cancels requests on close and ignores late replies after reopening", () => {
+    const { proxy, start, client, fromServer, toClient, toServer } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    client({ id: 41, method: "textDocument/hover", params: {
+      textDocument: { uri: proxy.cellUri("note:1", "a") }, position: { line: 1, character: 1 },
+    } });
+    proxy.closeNote("note:1");
+    proxy.setCells("note:1", CELLS);
+    fromServer({ id: 41, result: { contents: "stale" } });
+    expect(toServer.find(m => m.method === "$/cancelRequest")?.params).toEqual({ id: 41 });
+    expect(toClient.filter(m => m.id === 41)).toMatchObject([{ error: { code: -32800 } }]);
+  });
+
+  it("settles a cancelled completion once even if the server replies late", () => {
+    const { proxy, start, client, fromServer, toClient } = setup();
+    proxy.setCells("note:1", CELLS);
+    start();
+    client({ id: 42, method: "textDocument/completion", params: {
+      textDocument: { uri: proxy.cellUri("note:1", "a") }, position: { line: 1, character: 1 },
+    } });
+    client({ method: "$/cancelRequest", params: { id: 42 } });
+    fromServer({ id: 42, result: [] });
+    expect(toClient.filter(m => m.id === 42)).toMatchObject([{ error: { code: -32800 } }]);
+  });
+
   it("closes the document of a note that closes", () => {
     const { proxy, start, lastToServer } = setup();
     proxy.setCells("note:1", CELLS);

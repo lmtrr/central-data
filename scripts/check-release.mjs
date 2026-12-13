@@ -23,6 +23,8 @@ console.log("Sidecar SHA-256:", packaged);
 const fixture = name => readFileSync(join(root, "sidecar/src/test/resources", name));
 const routes = new Map([
   ["/api/version", fixture("zeppelin/version.json")],
+  ["/api/notebook", fixture("zeppelin/notes.json")],
+  ["/api/notebook/2N9M2K968", fixture("zeppelin/note.json")],
   ["/api/v1/applications/test/jobs", fixture("spark/jobs.json")],
   ["/ws/v1/cluster/metrics", JSON.stringify({ clusterMetrics: { appsRunning: 2 } })],
   ["/webhdfs/v1/test%20data?op=LISTSTATUS&user.name=local", JSON.stringify({
@@ -41,6 +43,11 @@ try {
   const checks = [
     ["system.ping", {}, result => assert.match(result.javaVersion, /^21(?:\.|$)/)],
     ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
+    ["zeppelin.notes", { url: baseUrl }, notes => assert.ok(notes.some(note => note.id === "2N9M2K968"))],
+    ["zeppelin.note.get", { url: baseUrl, noteId: "2N9M2K968" }, note => {
+      assert.equal(note.paragraphs.length, 4);
+      assert.equal(note.paragraphs[0].results.msg[0].type, "HTML");
+    }],
     ["spark.jobs", { baseUrl, appId: "test" }, result => assert.equal(result[0].status, "SUCCEEDED")],
     ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
     ["hdfs.list", { baseUrl, path: "/test data", hdfsUser: "local" }, result => assert.equal(result[0].path, "/test data/a.csv")],

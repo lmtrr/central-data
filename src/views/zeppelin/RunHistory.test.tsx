@@ -27,6 +27,12 @@ it("compares successful attempts, filters errors and jumps to the slowest cell",
   expect(container.querySelector(".note-hit")?.textContent).toContain("ERROR");
 });
 
+it("does not add a duplicate when a stale snapshot repeats an earlier run", () => {
+  const old = attempt("a", 1, 3);
+  const runs = recordRuns(recordRuns([], [old]), [attempt("a", 10, 2)]);
+  expect(recordRuns(runs, [old])).toHaveLength(2);
+});
+
 it("limits history, ignores repeated status events and removes deleted cells", () => {
   const cells = Array.from({ length: 120 }, (_, i) => attempt(String(i), i, 1));
   const runs = recordRuns([], cells);

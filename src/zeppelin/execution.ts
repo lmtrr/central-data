@@ -15,16 +15,13 @@ export interface RunRecord {
 }
 
 export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
-  const latest = new Map<string, RunRecord>();
-  for (const run of previous) if (!latest.has(run.id)) latest.set(run.id, run);
+  const attempts = new Set(previous.map(run => JSON.stringify([run.id, run.started, run.finished])));
   const records: RunRecord[] = [];
   const ids = new Set<string>();
   for (const cell of cells) {
     ids.add(cell.id);
-    const last = latest.get(cell.id);
     // Polling can report a new status before Zeppelin sends the new timestamps.
-    if (!cell.dateFinished || !cell.dateStarted || (last?.started === cell.dateStarted &&
-      last.finished === cell.dateFinished)) continue;
+    if (!cell.dateFinished || !cell.dateStarted || attempts.has(JSON.stringify([cell.id, cell.dateStarted, cell.dateFinished]))) continue;
     const duration = executionTime(cell);
     if (duration == null) continue;
     records.push({ id: cell.id, status: cell.status!, started: cell.dateStarted, finished: cell.dateFinished, duration });

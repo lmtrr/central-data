@@ -18,6 +18,11 @@ uses a new WebContent process. Close other WebViews before measuring memory.
 Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
 Run `node scripts/benchmark.mjs million` to render and sort one million rows.
 The grid test checks the last page and a filter that matches one row.
+It measures when rows enter the DOM, not when they appear on screen. The endurance test
+reports removed cards that WebKit has not yet collected. This count can fall after garbage collection.
+For results with at least one million characters, a worker indexes the text and sorts and filters
+row positions. The grid reads the visible page from the original text. Charts and clipboard exports
+can still use the full result. CSV export converts batches of rows, then writes one file.
 
 Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
@@ -217,8 +222,11 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21
 npm run sidecar:build      # build the sidecar fat jar
 npm run tauri dev          # run the app in dev mode
 npm run tauri build        # build the .app bundle
-node scripts/check-release.mjs  # check the bundled JVM against local HTTP fixtures
+node scripts/check-release.mjs  # compare JARs and check the bundled JVM against local HTTP fixtures
 ```
+
+Pass local Parquet or ORC file paths to `node scripts/check-release.mjs` to check the preview readers.
+The script compares the release JAR with the last sidecar build. Run it before rebuilding the sidecar.
 
 More commands are in `AGENTS.md`.
 

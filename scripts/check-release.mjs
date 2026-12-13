@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const runtime = join(root, "src-tauri/target/release/bundle/macos/Central Data.app/Contents/Resources/sidecar");
+const jar = "central-data-sidecar-all.jar";
+async function checksum(path) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+const [built, packaged] = await Promise.all([
+  checksum(join(root, "sidecar/build/libs", jar)), checksum(join(runtime, jar)),
+]);
+assert.equal(packaged, built, "The release contains a different sidecar JAR");
+console.log("Sidecar SHA-256:", packaged);
 const fixture = name => readFileSync(join(root, "sidecar/src/test/resources", name));
 const routes = new Map([
   ["/api/version", fixture("zeppelin/version.json")],
@@ -27,7 +39,7 @@ await once(server, "listening");
 try {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const checks = [
-    ["system.ping", {}, result => assert.ok(result.javaVersion)],
+    ["system.ping", {}, result => assert.match(result.javaVersion, /^21(?:\.|$)/)],
     ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
     ["spark.jobs", { baseUrl, appId: "test" }, result => assert.equal(result[0].status, "SUCCEEDED")],
     ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
@@ -36,7 +48,7 @@ try {
   for (const file of process.argv.slice(2)) {
     checks.push(["file.preview", { path: resolve(file) }, result => assert.ok(result.schema.length && Array.isArray(result.rows))]);
   }
-  const child = spawn(join(runtime, "jre/bin/java"), ["-jar", join(runtime, "central-data-sidecar-all.jar")],
+  const child = spawn(join(runtime, "jre/bin/java"), ["-jar", join(runtime, jar)],
     { timeout: 30000, stdio: ["pipe", "pipe", "inherit"] });
   let output = "";
   child.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });

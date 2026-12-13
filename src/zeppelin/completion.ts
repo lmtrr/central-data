@@ -13,6 +13,27 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     const kind = parseInterpreter(cell.text);
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
     const code = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+    const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
+    if (assignment) {
+      const [, target, expression] = assignment;
+      const transform = expression.match(/^(\w+)\.(select|drop|withColumnRenamed)\(([^()]*)\)\s*;?$/);
+      const source = transform && frames.get(transform[1]);
+      frames.delete(target);
+      if (!transform || !source) continue;
+      const args = transform[3].split(",").map(arg => arg.trim().match(/^(["'])([\w$]+)\1$/)?.[2]);
+      if (args.some(arg => !arg)) continue;
+      const operation = transform[2];
+      if (operation === "select" && !args.every(arg => source.some(field => field.label === arg))) continue;
+      if (operation === "withColumnRenamed" && args.length !== 2) continue;
+      const projected = source.flatMap(field => {
+        if (operation === "select" && !args.includes(field.label)) return [];
+        if (operation === "drop" && args.includes(field.label)) return [];
+        const label = operation === "withColumnRenamed" && field.label === args[0] ? args[1]! : field.label;
+        return [{ ...field, label, detail: field.detail?.replace(/^[^:]+:/, `${target}:`) }];
+      });
+      frames.set(target, projected);
+      continue;
+    }
     const name = code.match(/^(\w+)\.printSchema\(\)\s*;?$/)?.[1];
     if (!name) continue;
     const text = cell.results?.msg?.filter(m => m.type === "TEXT").map(m => m.data).join("\n") ?? "";

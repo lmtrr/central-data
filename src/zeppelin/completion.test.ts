@@ -16,6 +16,17 @@ it.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("uses %s pri
   expect(await suggest('another.select("')).toBeNull();
 });
 
+it("tracks field types through simple projections and removes stale suggestions after reassignment", async () => {
+  const cells = ["df.printSchema()", 'a = df.select("id", "cost")', 'b = a.drop("id")', 'c = b.withColumnRenamed("cost", "price")']
+    .map((code, i) => ({ id: String(i), status: "FINISHED", text: `%spark.pyspark\n${code}`,
+      results: { msg: [{ type: "TEXT", data: " |-- id: int (nullable = false)\n |-- cost: double (nullable = true)" }] } }));
+  const doc = 'c.select("';
+  const context = new CompletionContext(EditorState.create({ doc }), doc.length, false);
+  expect((await frameColumns(cells, "python")(context))?.options).toEqual([{ label: "price", type: "property", detail: "c: double" }]);
+  cells.push({ ...cells[0], text: "%spark.pyspark\nc = other()" });
+  expect(await frameColumns(cells, "python")(context)).toBeNull();
+});
+
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
   const state = EditorState.create({ doc });

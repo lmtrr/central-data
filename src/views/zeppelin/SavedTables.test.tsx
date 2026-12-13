@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { expect, it, vi } from "vitest";
 import SavedTables from "./SavedTables";
 
@@ -32,6 +32,7 @@ it("filters the entire snapshot and resets the page after no matches", async () 
   await app.findByText(/No matches/);
   expect(app.getByText("0 of 101 rows")).toBeTruthy();
   expect((app.getByText("Last") as HTMLButtonElement).disabled).toBe(true);
+  expect((app.getByText("Export CSV") as HTMLButtonElement).disabled).toBe(true);
   expect(app.queryByText("001")).toBeNull();
   fireEvent.click(app.getByText("Reset"));
   await app.findByText("001");
@@ -55,21 +56,59 @@ it("jumps to the last page and ignores out-of-range page numbers", async () => {
 
 const table = { id: 4, headers: ["name", "amount"], pages: 3, total: 201, cell: 1 };
 
-it("uses text by default and explains precision and invalid values for numeric sort", async () => {
+it("uses text by default and supports exact numeric sort", async () => {
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
     .mockResolvedValueOnce({ pages: 3, matches: 201 }).mockResolvedValueOnce("b\t2");
   const app = mount();
   await app.findByText("10");
-  const numeric = app.getByLabelText("Numeric sort") as HTMLInputElement;
-  expect(numeric.checked).toBe(false);
   fireEvent.change(app.getByLabelText("Sort column"), { target: { value: "1" } });
-  fireEvent.click(numeric);
-  expect(app.getByText(/64-bit floating point can round values.*invalid numbers sort last/)).toBeTruthy();
+  const mode = app.getByLabelText("Sort type") as HTMLSelectElement;
+  expect(mode.value).toBe("text");
+  fireEvent.change(mode, { target: { value: "numeric" } });
+  expect(app.getByText(/invalid values sort last/)).toBeTruthy();
   fireEvent.click(app.getByText("Apply"));
   await app.findByText("2");
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
-    column: 1, options: { numeric: true, filterColumn: null },
+    column: 1, options: { mode: "numeric", secondary: null, filterColumn: null },
   }));
+  app.unmount();
+});
+
+it("sends the date mode and a separate descending numeric sort for ties", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
+    .mockResolvedValueOnce({ pages: 3, matches: 201 }).mockResolvedValueOnce("b\t2");
+  const app = mount();
+  await app.findByText("10");
+  fireEvent.change(app.getByLabelText("Sort column"), { target: { value: "0" } });
+  fireEvent.change(app.getByLabelText("Sort type"), { target: { value: "date" } });
+  expect(app.getByText(/without an offset use UTC/)).toBeTruthy();
+  fireEvent.change(app.getByLabelText("Secondary sort column"), { target: { value: "1" } });
+  fireEvent.change(app.getByLabelText("Secondary sort type"), { target: { value: "numeric" } });
+  fireEvent.click(app.getByLabelText("Secondary descending"));
+  fireEvent.click(app.getByText("Apply"));
+  await app.findByText("2");
+  expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
+    column: 0, descending: false, options: {
+      mode: "date", secondary: { column: 1, mode: "numeric", descending: true }, filterColumn: null,
+    },
+  }));
+  fireEvent.change(app.getByLabelText("Sort column"), { target: { value: "1" } });
+  expect(app.queryByLabelText("Secondary sort type")).toBeNull();
+  app.unmount();
+});
+
+it("exports the applied query by id without loading pages and unlocks on cancel", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
+    .mockResolvedValueOnce(false);
+  const app = mount();
+  await app.findByText("10");
+  fireEvent.input(app.getByLabelText("Filter all pages"), { target: { value: "not applied" } });
+  const button = app.getByText("Export CSV") as HTMLButtonElement;
+  fireEvent.click(button);
+  expect(button.disabled).toBe(true);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(invoke).toHaveBeenLastCalledWith("export_saved_csv", { id: table.id, headers: table.headers });
   app.unmount();
 });
 
@@ -84,12 +123,12 @@ it("shows the selected column match count and clears the column on reset", async
   fireEvent.click(app.getByText("Apply"));
   await app.findByText("1 of 201 rows");
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
-    filter: "b", options: { numeric: false, filterColumn: 0 },
+    filter: "b", options: { mode: "text", secondary: null, filterColumn: 0 },
   }));
   fireEvent.click(app.getByText("Reset"));
   await app.findByText("201 of 201 rows");
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
-    filter: "", options: { numeric: false, filterColumn: null },
+    filter: "", options: { mode: "text", secondary: null, filterColumn: null },
   }));
   app.unmount();
 });

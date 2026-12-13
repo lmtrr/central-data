@@ -561,6 +561,7 @@ pub fn run() {
             result_pages::notebook_sources,
             result_pages::result_page,
             result_pages::query_result,
+            result_pages::export_saved_csv,
             result_pages::close_result,
             secret_set,
             secret_delete,

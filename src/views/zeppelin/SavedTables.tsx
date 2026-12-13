@@ -9,6 +9,34 @@ import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 type Table = { id: number; cell: number; headers: string[]; pages: number; total: number; matches?: number };
 const ALL_COLUMNS = -1;
 const ORIGINAL_ORDER = -1;
+type Sort = { column: number; mode: "text" | "numeric" | "date"; descending: boolean };
+const NO_SORT: Sort = { column: ORIGINAL_ORDER, mode: "text", descending: false };
+
+function SortFields(props: {
+  headers: string[]; busy: boolean; sort: Sort; change: (sort: Sort) => void; primaryColumn?: number;
+}) {
+  const secondary = props.primaryColumn !== undefined;
+  return <>
+    <select aria-label={secondary ? "Secondary sort column" : "Sort column"} disabled={props.busy}
+      value={props.sort.column} onChange={e => props.change({ ...props.sort, column: Number(e.currentTarget.value) })}>
+      <option value={ORIGINAL_ORDER}>{secondary ? "No secondary sort" : "Original order"}</option>
+      <For each={props.headers}>{(name, i) =>
+        <option disabled={i() === props.primaryColumn} value={i()}>{secondary ? "Then" : "Sort"}: {name}</option>
+      }</For>
+    </select>
+    <Show when={props.sort.column !== ORIGINAL_ORDER}>
+      <select aria-label={secondary ? "Secondary sort type" : "Sort type"} disabled={props.busy}
+        value={props.sort.mode} onChange={e => props.change({ ...props.sort, mode: e.currentTarget.value as Sort["mode"] })}>
+        <option value="text">Text</option>
+        <option value="numeric">Exact number</option>
+        <option value="date">Date or timestamp</option>
+      </select>
+      <label><input type="checkbox" disabled={props.busy} checked={props.sort.descending}
+        onChange={e => props.change({ ...props.sort, descending: e.currentTarget.checked })} />
+        {secondary ? "Secondary descending" : "Descending"}</label>
+    </Show>
+  </>;
+}
 
 export default function SavedTables(props: { conn: Connection; note: ZeppelinNoteInfo; close: () => void }) {
   const [tables, setTables] = createSignal<Table[]>([]);
@@ -18,23 +46,34 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   const [busy, setBusy] = createSignal(true);
   const [filter, setFilter] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(ALL_COLUMNS);
-  const [column, setColumn] = createSignal(ORIGINAL_ORDER);
-  const [numeric, setNumeric] = createSignal(false);
-  const [descending, setDescending] = createSignal(false);
+  const [primary, setPrimary] = createSignal(NO_SORT);
+  const [secondary, setSecondary] = createSignal(NO_SORT);
+  const sorted = () => primary().column !== ORIGINAL_ORDER;
+  const activeMode = (mode: Sort["mode"]) => sorted() && (primary().mode === mode ||
+    (secondary().column !== ORIGINAL_ORDER && secondary().mode === mode));
+
+  async function exportCsv(table: Table) {
+    setBusy(true);
+    try {
+      await invoke("export_saved_csv", { id: table.id, headers: table.headers });
+    } catch (error) { if (!closed) reportError(error); }
+    finally { setBusy(false); }
+  }
+
   async function query(table: Table, reset = false) {
     if (reset) {
       setFilter("");
       setFilterColumn(ALL_COLUMNS);
-      setColumn(ORIGINAL_ORDER);
-      setNumeric(false);
-      setDescending(false);
+      setPrimary(NO_SORT);
+      setSecondary(NO_SORT);
     }
     setBusy(true);
     try {
       const result = await invoke<{ pages: number; matches: number }>("query_result", {
-        id: table.id, filter: filter(), column: column() === ORIGINAL_ORDER ? null : column(),
-        descending: descending(), options: {
-          numeric: numeric() && column() !== ORIGINAL_ORDER,
+        id: table.id, filter: filter(), column: sorted() ? primary().column : null,
+        descending: primary().descending, options: {
+          mode: primary().mode,
+          secondary: sorted() && secondary().column !== ORIGINAL_ORDER ? secondary() : null,
           filterColumn: filterColumn() === ALL_COLUMNS ? null : filterColumn(),
         },
       });
@@ -97,6 +136,8 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
         </Show>
         <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), page() + 1)}>Next</button>
         <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), table().pages - 1)}>Last</button>
+        <button disabled={busy() || !table().pages} onClick={() => void exportCsv(table())}
+          title="Export all pages with the applied filter and sort order">Export CSV</button>
       </>}</Show>
       <button onClick={() => { dispose(); props.close(); }}>Close tables</button>
     </div>
@@ -109,15 +150,20 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
         <option value={ALL_COLUMNS}>All columns</option>
         <For each={table().headers}>{(name, i) => <option value={i()}>{name}</option>}</For>
       </select>
-      <select aria-label="Sort column" disabled={busy()} value={column()} onChange={e => setColumn(Number(e.currentTarget.value))}>
-        <option value={ORIGINAL_ORDER}>Original order</option>
-        <For each={table().headers}>{(name, i) => <option value={i()}>Sort: {name}</option>}</For>
-      </select>
-      <label><input type="checkbox" disabled={busy() || column() === ORIGINAL_ORDER} checked={numeric()} onChange={e => setNumeric(e.currentTarget.checked)} />Numeric sort</label>
-      <Show when={numeric() && column() !== ORIGINAL_ORDER}>
-        <small>64-bit floating point can round values. Blank and invalid numbers sort last.</small>
+      <SortFields headers={table().headers} busy={busy()} sort={primary()} change={sort => {
+        setPrimary(sort);
+        if (!sorted() || sort.column === secondary().column) setSecondary(NO_SORT);
+      }} />
+      <Show when={sorted() && table().headers.length > 1}>
+        <SortFields headers={table().headers} busy={busy()} sort={secondary()} change={setSecondary}
+          primaryColumn={primary().column} />
       </Show>
-      <label><input type="checkbox" disabled={busy() || column() < 0} checked={descending()} onChange={e => setDescending(e.currentTarget.checked)} />Descending</label>
+      <Show when={activeMode("date")}>
+        <small>Use YYYY-MM-DD or an ISO timestamp. Times without an offset use UTC.</small>
+      </Show>
+      <Show when={activeMode("numeric") || activeMode("date")}>
+        <small>Blank and invalid values sort last.</small>
+      </Show>
       <button disabled={busy()}>Apply</button>
       <button type="button" disabled={busy()} onClick={() => void query(table(), true)}>Reset</button>
     </form>}</Show>

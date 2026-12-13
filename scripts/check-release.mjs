@@ -30,10 +30,15 @@ const [built, packaged] = await Promise.all([
 assert.equal(packaged, built, "The release contains a different sidecar JAR");
 console.log("Sidecar SHA-256:", packaged);
 const fixture = name => readFileSync(join(root, "sidecar/src/test/resources", name));
+const largeNote = JSON.parse(fixture("zeppelin/note.json"));
+const table = "id\tname\n" + "001\trow\n".repeat(100000) + "002\tlast";
+largeNote.body.id = "LARGE";
+largeNote.body.paragraphs[0].results.msg = [{ type: "TABLE", data: table }];
 const routes = new Map([
   ["/api/version", fixture("zeppelin/version.json")],
   ["/api/notebook", fixture("zeppelin/notes.json")],
   ["/api/notebook/2N9M2K968", fixture("zeppelin/note.json")],
+  ["/api/notebook/LARGE", JSON.stringify(largeNote)],
   ["/api/v1/applications/test/jobs", fixture("spark/jobs.json")],
   ["/api/v1/applications/test/stages/1/0/taskList?length=500", fixture("spark/stage-tasks.json")],
   ["/ws/v1/cluster/metrics", JSON.stringify({ clusterMetrics: { appsRunning: 2 } })],
@@ -65,6 +70,10 @@ try {
     }],
     ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
     ["zeppelin.notes", { url: baseUrl }, notes => assert.ok(notes.some(note => note.id === "2N9M2K968"))],
+    ["zeppelin.note.get", { url: baseUrl, noteId: "LARGE" }, note => {
+      assert.equal(note.id, "LARGE");
+      assert.ok(note.paragraphs[0].results.msg[0].data === table, "Large result changed in transit");
+    }],
     ["zeppelin.note.get", { url: baseUrl, noteId: "2N9M2K968" }, note => {
       assert.equal(note.paragraphs.length, 4);
       assert.equal(note.paragraphs[0].results.msg[0].type, "HTML");

@@ -38,6 +38,8 @@ it("restores a valid active tab if the saved tab no longer exists", async () => 
 it.each([
   ["unknown version", { schemaVersion: 999, connections: [] }],
   ["invalid state", "broken"],
+  ["duplicate connection IDs", { connections: [{ id: "a", name: "x" }, { id: "a", name: "y" }] }],
+  ["empty connection ID", { connections: [{ id: "", name: "x" }] }],
   ["invalid connections", { connections: [null] }],
   ["invalid groups", { groups: "broken" }],
   ["invalid settings", { settings: [] }],

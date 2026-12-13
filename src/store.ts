@@ -32,6 +32,7 @@ interface UiState {
 const STORE_FILE = "connections.json";
 const STATE_KEY = "state";
 const SCHEMA_VERSION = 1;
+const SAVE_DELAY_MS = 200;
 
 export const [state, setState] = createStore<UiState>({
   connections: [],
@@ -65,7 +66,8 @@ function restoreState(saved: unknown) {
   if (s.schemaVersion !== undefined && s.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported settings version");
   for (const entries of [s.connections, s.groups]) {
     if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry =>
-      !entry || typeof entry.id !== "string" || typeof entry.name !== "string"))) throw new Error("Invalid connection data");
+      !entry || typeof entry.id !== "string" || !entry.id.trim() || typeof entry.name !== "string"))) throw new Error("Invalid connection data");
+    if (entries && new Set(entries.map(entry => entry.id)).size !== entries.length) throw new Error("Duplicate IDs");
   }
   if (s.settings !== undefined && (!s.settings || typeof s.settings !== "object" || Array.isArray(s.settings))) {
     throw new Error("Invalid settings");
@@ -101,12 +103,21 @@ export async function loadState(): Promise<void> {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let pending = false;
+let writing: Promise<void> | undefined;
 
 export function saveState(): void {
+  if (!canSave) return;
+  pending = true;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (!canSave) return;
-    void persistentStore().then(async (s) => {
+  saveTimer = setTimeout(() => void flushState().catch(() => reportError("Could not save connections and settings.")), SAVE_DELAY_MS);
+}
+
+async function writePending() {
+  while (pending && canSave) {
+    pending = false;
+    try {
+      const s = await persistentStore();
       await s.set(STATE_KEY, {
         schemaVersion: SCHEMA_VERSION,
         connections: state.connections,
@@ -118,8 +129,19 @@ export function saveState(): void {
         settings: state.settings,
       });
       await s.save();
-    }).catch(() => reportError("Could not save connections and settings."));
-  }, 200);
+    } catch (error) {
+      pending = true;
+      throw error;
+    }
+  }
+}
+
+export async function flushState() {
+  clearTimeout(saveTimer);
+  while (writing || (pending && canSave)) {
+    writing ??= writePending().finally(() => { writing = undefined; });
+    await writing;
+  }
 }
 
 export function migrateConnection(c: Connection): Connection {

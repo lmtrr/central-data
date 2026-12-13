@@ -13,6 +13,7 @@ import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import X from "lucide-solid/icons/x";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { confirmDialog } from "./dialogs";
 import { callSidecar } from "./sidecar";
 import ToolWindow, { TypeIcon } from "./components/ToolWindow";
 import CommandPalette, { paletteOpen, setPaletteOpen } from "./components/CommandPalette";
@@ -33,7 +34,7 @@ import ZeppelinNotesView from "./views/zeppelin/ZeppelinNotesView";
 import { createEffect } from "solid-js";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  loadState, navBack, navForward, openSettingsTab,
+  flushState, loadState, navBack, navForward, openSettingsTab,
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, upsertConnection,
 } from "./store";
 import { requestRefresh } from "./refresh";
@@ -136,6 +137,24 @@ export default function App() {
     })());
     attach(installFileDrop());
     attach(installDragOutFeedback());
+    let closing = false;
+    attach((async () => getCurrentWindow().onCloseRequested(async event => {
+      if (closing || disposed) return event.preventDefault();
+      closing = true;
+      try {
+        window.dispatchEvent(new Event("central-data:flush-drafts"));
+        await flushState();
+      } catch {
+        const discard = await confirmDialog({
+          title: "Could not save connections and settings.",
+          message: "Cancel to retry, or close without saving the latest changes.",
+          confirmLabel: "Close without saving", danger: true,
+        });
+        if (!discard) event.preventDefault();
+      } finally {
+        closing = false;
+      }
+    }))());
     await loadState();
     if (disposed) return;
     callSidecar("system.ping", {})

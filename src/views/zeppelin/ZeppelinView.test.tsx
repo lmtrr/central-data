@@ -289,10 +289,10 @@ it("checks the latest server copy before replacing it with a recovered draft", a
   expect(container.querySelector(".draft-review")?.textContent).toContain("new remote");
 });
 
-it("writes the last keystroke to draft storage on visibility change", async () => {
+it.each(["visibilitychange", "central-data:flush-drafts"])("writes the last keystroke to draft storage on %s", async event => {
   const { editor } = await draftNote();
   editor.dispatch({ changes: { from: 0, insert: "new " } });
-  document.dispatchEvent(new Event("visibilitychange"));
+  (event === "visibilitychange" ? document : window).dispatchEvent(new Event(event));
   expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).text).toBe("new original");
 });
 

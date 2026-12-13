@@ -357,6 +357,7 @@ export default function ZeppelinView(props: Props) {
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
   onMount(() => {
     window.addEventListener("pagehide", drafts.flush);
+    window.addEventListener("central-data:flush-drafts", drafts.flush);
     document.addEventListener("visibilitychange", drafts.flush);
     syncTimer = setInterval(() => void syncTick(), SYNC_MS);
     void connectLive();
@@ -367,6 +368,7 @@ export default function ZeppelinView(props: Props) {
     stopping = true;
     watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
+    window.removeEventListener("central-data:flush-drafts", drafts.flush);
     document.removeEventListener("visibilitychange", drafts.flush);
     titleTimers.forEach(timer => clearTimeout(timer));
     titleTimers.clear();

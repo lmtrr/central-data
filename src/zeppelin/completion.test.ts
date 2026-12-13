@@ -27,6 +27,18 @@ it("tracks field types through simple projections and removes stale suggestions 
   expect(await frameColumns(cells, "python")(context)).toBeNull();
 });
 
+it("keeps unique join fields and the group key but not ambiguous columns", async () => {
+  const cells = ["left.printSchema()", "right.printSchema()", 'a = left.alias("l")', 'joined = a.join(right, "id")',
+    'totals = joined.groupBy("region").count()'].map((code, i) => ({
+    id: String(i), status: "FINISHED", text: `%spark.pyspark\n${code}`, results: { msg: [{ type: "TEXT",
+      data: ` |-- id: long (nullable = false)\n |-- name: string (nullable = true)\n |-- ${i ? "region" : "amount"}: string (nullable = true)` }] },
+  }));
+  const source = frameColumns(cells, "python");
+  const labels = async (doc: string) => (await source(new CompletionContext(EditorState.create({ doc }), doc.length, false)))?.options.map(o => o.label);
+  expect(await labels('joined.select("')).toEqual(["id", "amount", "region"]);
+  expect(await labels('totals.select("')).toEqual(["region", "count"]);
+});
+
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
   const state = EditorState.create({ doc });

@@ -7,6 +7,29 @@ const IDENTIFIER = /[\w$]*/;
 // Below the answers of a language server, which has more detail.
 const INTERPRETER_BOOST = -1;
 
+function derivedFields(expression: string, frames: Map<string, Completion[]>) {
+  const alias = expression.match(/^(\w+)\.alias\(["']\w+["']\)$/);
+  if (alias) return frames.get(alias[1]);
+  const join = expression.match(/^(\w+)\.join\(\s*(\w+)\s*,\s*["'](\w+)["']\s*\)$/);
+  if (join) {
+    const left = frames.get(join[1]);
+    const right = frames.get(join[2]);
+    if (!left?.some(f => f.label === join[3]) || !right?.some(f => f.label === join[3])) return;
+    const all = [...left, ...right.filter(f => f.label !== join[3])];
+    const labels = new Set<string>();
+    const ambiguous = new Set<string>();
+    for (const { label } of all) {
+      if (labels.has(label)) ambiguous.add(label);
+      labels.add(label);
+    }
+    return all.filter(field => !ambiguous.has(field.label));
+  }
+  const count = expression.match(/^(\w+)\.groupBy\(["'](\w+)["']\)\.count\(\)$/);
+  if (!count || count[2] === "count") return;
+  const key = frames.get(count[1])?.find(field => field.label === count[2]);
+  if (key) return [key, { label: "count", detail: "group: long", type: "property" }];
+}
+
 export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "scala"): CompletionSource {
   const frames = new Map<string, Completion[]>();
   for (const cell of cells) {
@@ -16,6 +39,11 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
     if (assignment) {
       const [, target, expression] = assignment;
+      const derived = derivedFields(expression.replace(/;$/, ""), frames);
+      if (derived) {
+        frames.set(target, derived.map(f => ({ ...f, detail: f.detail?.replace(/^[^:]+:/, `${target}:`) })));
+        continue;
+      }
       const transform = expression.match(/^(\w+)\.(select|drop|withColumnRenamed)\(([^()]*)\)\s*;?$/);
       const source = transform && frames.get(transform[1]);
       frames.delete(target);

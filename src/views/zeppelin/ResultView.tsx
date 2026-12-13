@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { state } from "../../store";
 import { reportError, reportSuccess } from "../../status";
-import { failureDetails, historyLinks } from "../../zeppelin/failure";
+import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col } from "../../components/DataTable";
 import { parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinResults } from "../../zeppelin/types";
@@ -53,6 +53,8 @@ const CHART_MODES = ["Table", "Bar", "Line", "Pie"] as const;
 
 interface Props {
   results: ZeppelinResults | null | undefined;
+  source?: string;
+  select?: (from: number, to: number, source: string) => void;
   noteKey: string;
   paragraphId: string;
 }
@@ -162,6 +164,7 @@ export default function ResultView(props: Props) {
   const code = () => props.results?.code;
   const msgs = () => props.results?.msg ?? [];
   const failure = createMemo(() => failureDetails(props.results));
+  const line = createMemo(() => failureLine(props.results, props.source ?? ""));
   const servers = createMemo(() => state.connections.filter(c => c.type === "spark-history" && c.enabled !== false && c.url));
 
   // The frame is a separate document, so it gets the colors and the fonts of the theme as plain values.
@@ -187,6 +190,9 @@ export default function ResultView(props: Props) {
       <Show when={failure()}>{details =>
         <aside class="note-failure">
           <strong>Cause</strong> {details().cause}
+          <Show when={props.select && line()}>{hit =>
+            <button onClick={() => props.select?.(hit().from, hit().to, props.source!)}>Go to line {hit().number}</button>
+          }</Show>
           <Show when={details().application}>
             <For each={servers()}>{server =>
               <div>{server.name}

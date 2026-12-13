@@ -13,6 +13,25 @@ function mount(data: string) {
   return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
 }
 
+it.each([
+  ["%spark.pyspark\nnumber = 5\nprint(number / 0)", "Fail to execute line 3: print(number / 0)\nZeroDivisionError: division by zero"],
+  ["%spark.sql\nSELECT id,\nmissing\nFROM range(3)", "Error happens in sql: \nSELECT id,\nmissing\nFROM range(3)\norg.apache.spark.sql.AnalysisException: bad column; line 3 pos 0;"],
+])("links an error to the matching line of %s", (source, data) => {
+  const select = vi.fn();
+  const { getByText } = render(() => <ResultView results={{ code: "ERROR", msg: [{ data }] }}
+    source={source} noteKey="n" paragraphId="p" select={select} />);
+  fireEvent.click(getByText("Go to line 3"));
+  const [from, to, expected] = select.mock.calls[0];
+  expect(expected).toBe(source);
+  expect(source.slice(from, to)).toBe(source.split("\n")[2]);
+});
+
+it("does not link a stale Python error to different code", () => {
+  const { queryByText } = render(() => <ResultView results={{ code: "ERROR", msg: [{ data: "Fail to execute line 2: old()" }] }}
+    source={"%pyspark\nfixed()"} noteKey="n" paragraphId="p" select={vi.fn()} />);
+  expect(queryByText(/Go to line/)).toBeNull();
+});
+
 it("draws the filtered series and releases the canvas on return to the table", async () => {
   const { getByText, getByLabelText } = mount("name\tvalue\none\t1\ntwo\t2");
   fireEvent.input(getByLabelText("Filter results"), { target: { value: "two" } });

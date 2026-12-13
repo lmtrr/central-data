@@ -1306,7 +1306,11 @@ export default function ZeppelinView(props: Props) {
                                 />
                               </Show>
                               <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0}>
-                                <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id} />
+                                <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
+                                  source={p().text ?? ""} select={async (from, to, source) => {
+                                    reveal(pid);
+                                    if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");
+                                  }} />
                               </Show>
                             </div>
                           </div>

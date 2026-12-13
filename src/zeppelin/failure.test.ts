@@ -1,5 +1,13 @@
 import { expect, it } from "vitest";
-import { failureDetails, historyLinks } from "./failure";
+import { failureDetails, failureLine, historyLinks } from "./failure";
+
+it.each([
+  ["%spark.sql SELECT id,\nmissing\nFROM range(3)", "SELECT id,\nmissing\nFROM range(3)\norg.apache.spark.sql.AnalysisException: bad column; line 2 pos 0;", 2],
+  ["%spark.sql\nSELECT 1;\nSELECT bad FROM range(3)", "\n\nSELECT bad FROM range(3)\n[UNRESOLVED_COLUMN] bad; line 3 pos 7;", 3],
+  ["%spark.sql\nSELECT bad", "SELECT bad\n[UNRESOLVED_COLUMN] bad; line 1 pos 7;", 2],
+])("maps SQL errors with or without a stack trace: %s", (source, output, number) => {
+  expect(failureLine({ code: "ERROR", msg: [{ data: `Error happens in sql: ${output}` }] }, source)?.number).toBe(number);
+});
 
 function failure(data: string) {
   return failureDetails({ code: "ERROR", msg: [{ type: "TEXT", data }] })!;

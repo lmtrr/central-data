@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { watchIndex } from "../../zeppelin/indexEvents";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { cachedQuery, NOTES_STALE_MS } from "../spark/query";
@@ -17,7 +18,7 @@ const COLUMNS: Col<ZeppelinNoteInfo>[] = [
 const MAX_HITS = 100;
 type SymbolHit = { note: ZeppelinNoteInfo; name: string; cell: number };
 
-export function NoteIndex(props: { notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<ZeppelinNote>; open: (note: ZeppelinNoteInfo) => void }) {
+export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<ZeppelinNote>; open: (note: ZeppelinNoteInfo) => void }) {
   const [hits, setHits] = createSignal<SymbolHit[]>([]);
   const [query, setQuery] = createSignal("");
   const [running, setRunning] = createSignal(false);
@@ -27,6 +28,9 @@ export function NoteIndex(props: { notes: ZeppelinNoteInfo[]; read: (id: string)
     return hits().filter(hit => hit.name.toLowerCase().includes(needle)).slice(0, MAX_HITS);
   });
   let generation = 0;
+  const listing = createMemo(() => JSON.stringify(props.notes.map(n => [n.id, n.name, n.path])));
+  createEffect(on(listing, clear, { defer: true }));
+  watchIndex(id => { if (id === props.connection) clear(); });
   onCleanup(() => { generation++; });
   function clear() {
     generation++;
@@ -97,7 +101,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
         <span class="muted">Notes on {props.conn.name}</span>
       </div>
       <Show when={props.conn} keyed>{conn =>
-        <NoteIndex notes={rows()} open={open} read={noteId => callSidecar<ZeppelinNote>("zeppelin.note.get",
+        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => callSidecar<ZeppelinNote>("zeppelin.note.get",
           { url: conn.url, ...connExtras(conn), noteId }, conn.id)} />
       }</Show>
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>

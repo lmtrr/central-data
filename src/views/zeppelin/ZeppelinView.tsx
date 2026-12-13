@@ -30,6 +30,7 @@ import type {
 import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, splitParagraph, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
+import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { executionTime, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
@@ -306,11 +307,17 @@ export default function ZeppelinView(props: Props) {
   }
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
-    return callSidecar<T>(method, {
+    const connection = props.conn.id;
+    const result = callSidecar<T>(method, {
       url: props.conn.url,
       ...connExtras(props.conn),
       ...extra,
-    }, props.conn.id);
+    }, connection);
+    if (!/^zeppelin\.paragraph\.(add|update|move|delete)$/.test(method)) return result;
+    return result.then(value => {
+      invalidateIndex(connection);
+      return value;
+    });
   }
 
   const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];

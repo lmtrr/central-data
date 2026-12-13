@@ -3,6 +3,18 @@ import { executionTime, watchRun } from "./execution";
 
 afterEach(() => { vi.useRealTimers(); });
 
+it("can queue and cancel a run on WebKit without Promise.withResolvers", async () => {
+  const original = Promise.withResolvers;
+  try {
+    Object.defineProperty(Promise, "withResolvers", { value: undefined });
+    const run = watchRun({ id: "a" }, vi.fn());
+    run.cancel();
+    expect(await run.promise).toBe("ABORT");
+  } finally {
+    Object.defineProperty(Promise, "withResolvers", { value: original });
+  }
+});
+
 it("ignores stale results and finishes through REST after live updates stop", async () => {
   vi.useFakeTimers();
   const old = { id: "a", status: "FINISHED", dateStarted: "2026-12-01T00:00:00Z" };

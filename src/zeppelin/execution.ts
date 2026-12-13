@@ -44,7 +44,8 @@ export function executionTime(cell: ZeppelinParagraph) {
 
 // The run request only confirms submission. A previous run can still appear in a refresh.
 export function watchRun(before: ZeppelinParagraph, check: () => Promise<ZeppelinParagraph>) {
-  const { promise, resolve } = Promise.withResolvers<string>();
+  let resolve!: (status: string) => void;
+  const promise = new Promise<string>(done => { resolve = done; });
   const started = Date.now();
   let active = false;
   let done = false;

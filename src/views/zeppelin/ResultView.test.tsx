@@ -16,6 +16,18 @@ function mount(data: string) {
   return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
 }
 
+it("reveals long logs in steps without splitting a surrogate pair", () => {
+  const first = "a".repeat(65535);
+  const data = first + "\uD83D\uDE00" + first + "last";
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data }] }} noteKey="n" paragraphId="p" />);
+  const text = () => app.container.querySelector("pre")?.textContent;
+  expect(text()).toBe(first);
+  fireEvent.click(app.getByText("Show more output"));
+  expect(text()).not.toContain("last");
+  fireEvent.click(app.getByText("Show all output"));
+  expect(text()).toBe(data);
+});
+
 it("reads a temporary disk snapshot by page and releases it on close", async () => {
   vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([12, 2]).mockResolvedValueOnce("001\tfirst\n").mockResolvedValueOnce("002\tlast");

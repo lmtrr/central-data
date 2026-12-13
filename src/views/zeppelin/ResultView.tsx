@@ -351,6 +351,25 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   );
 }
 
+const TEXT_STEP = 64 * 1024;
+
+function TextOutput(props: { data: string }) {
+  const [limit, setLimit] = createSignal(TEXT_STEP);
+  const visible = createMemo(() => {
+    const text = props.data;
+    if (text.length <= limit()) return text;
+    const end = /[\uD800-\uDBFF]/.test(text[limit() - 1]) ? limit() - 1 : limit();
+    return text.slice(0, end);
+  });
+  return <>
+    <pre class="result-text" innerHTML={ANSI[themeName()].ansi_to_html(visible())} />
+    <Show when={props.data.length > limit()}>
+      <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
+      <button onClick={() => setLimit(props.data.length)}>Show all output</button>
+    </Show>
+  </>;
+}
+
 export default function ResultView(props: Props) {
   const code = () => props.results?.code;
   const msgs = () => props.results?.msg ?? [];
@@ -399,7 +418,7 @@ export default function ResultView(props: Props) {
         {(msg, i) => (
           <div>
             <Show when={(msg.type ?? "TEXT") === "TEXT"}>
-              <pre class="result-text" innerHTML={ANSI[themeName()].ansi_to_html(msg.data ?? "")} />
+              <TextOutput data={msg.data ?? ""} />
             </Show>
             <Show when={msg.type === "TABLE"}>
               <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i()}`} />

@@ -27,6 +27,22 @@ it("compares successful attempts, filters errors and jumps to the slowest cell",
   expect(container.querySelector(".note-hit")?.textContent).toContain("ERROR");
 });
 
+it("shows only cancelled attempts in Stopped", () => {
+  const runs = recordRuns([], [attempt("a", 1, 4, "ERROR"), attempt("b", 2, 5, "ABORT")]);
+  const ui = render(() => <RunHistory runs={runs} ids={["a", "b"]} select={vi.fn()} close={vi.fn()} />);
+  fireEvent.click(ui.getByText("Stopped"));
+  expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(1);
+  expect(ui.container.querySelector(".note-hit")?.textContent).toContain("ABORT");
+});
+
+it("filters run history by current cell position", () => {
+  const runs = recordRuns([], [attempt("a", 1, 4), attempt("b", 2, 5)]);
+  const ui = render(() => <RunHistory runs={runs} ids={["b", "a"]} select={vi.fn()} close={vi.fn()} />);
+  fireEvent.input(ui.getByLabelText("Filter by cell number"), { target: { value: "2" } });
+  expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(1);
+  expect(ui.container.querySelector(".note-hit")?.textContent).toContain("4.0 s");
+});
+
 it("does not add a duplicate when a stale snapshot repeats an earlier run", () => {
   const old = attempt("a", 1, 3);
   const runs = recordRuns(recordRuns([], [old]), [attempt("a", 10, 2)]);

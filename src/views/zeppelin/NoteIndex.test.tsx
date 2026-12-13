@@ -19,6 +19,28 @@ it("reads unopened notes only on request and can clear the index", async () => {
   app.unmount();
 });
 
+it("retries only unavailable notes and keeps successful declarations", async () => {
+  const read = vi.fn().mockResolvedValueOnce(["x = 1"]).mockRejectedValueOnce(Error()).mockResolvedValueOnce(["y = 2"]);
+  const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);
+  fireEvent.click(app.getByText("Index 2 notes"));
+  fireEvent.click(await app.findByText("Retry unavailable notes"));
+  await app.findByText(/y \| Totals/);
+  expect(app.getByText(/x \| Sales/)).toBeTruthy();
+  expect(read.mock.calls.flat()).toEqual(["a", "b", "b"]);
+  app.unmount();
+});
+
+it("filters declarations by notebook path without a second read", async () => {
+  const read = vi.fn().mockResolvedValue(["x = 1"]);
+  const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);
+  fireEvent.click(app.getByText("Index 2 notes"));
+  fireEvent.input(await app.findByLabelText("Search indexed declarations"), { target: { value: "sales" } });
+  expect(app.getByText(/x \| Sales/)).toBeTruthy();
+  expect(app.queryByText(/Totals/)).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+  app.unmount();
+});
+
 it("stops before reading another note and discards a late response", async () => {
   const read = vi.fn().mockResolvedValue(["x = 1"]);
   const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);

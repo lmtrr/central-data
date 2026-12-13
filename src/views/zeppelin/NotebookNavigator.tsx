@@ -38,7 +38,7 @@ interface Props {
   close: () => void;
 }
 
-function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: Mode, query: string) {
+function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: Mode, query: string, matchCase = false, whole = false) {
   const results: Hit[] = [];
   if (mode === "Open notes") {
     for (const source of sources()) {
@@ -55,7 +55,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
   const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
   const needle = query.toLowerCase();
   if (mode === "Usages" && !query) return results;
-  const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "g" : "gi");
   for (const index of indices) {
     const p = cells[index];
     if (!p) continue;
@@ -83,7 +83,8 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
       for (const m of text.matchAll(literal)) {
         const name = m[1] ?? m[0];
         const from = m.index + m[0].length - name.length;
-        if (mode === "Usages" && (name !== query || /[\w$]/.test(text[from - 1] ?? "") ||
+        if (mode === "Usages" && name !== query) continue;
+        if ((mode === "Usages" || whole) && (/[\w$]/.test(text[from - 1] ?? "") ||
           /[\w$]/.test(text[from + name.length] ?? ""))) continue;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
@@ -100,10 +101,15 @@ export default function NotebookNavigator(props: Props) {
   const [mode, setMode] = createSignal<Mode>(props.mode);
   const [query, setQuery] = createSignal(props.symbol ?? "");
   const [replacement, setReplacement] = createSignal("");
+  const [matchCase, setMatchCase] = createSignal(false);
+  const [whole, setWhole] = createSignal(false);
   const [selected, setSelected] = createSignal(0);
   let input!: HTMLInputElement;
   onMount(() => input.focus());
-  const hits = createMemo(() => { props.revision; return matches(props, mode(), query()); });
+  const hits = createMemo(() => {
+    props.revision;
+    return matches(props, mode(), query(), mode() === "Find" && matchCase(), mode() === "Find" && whole());
+  });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
   function visit(hit: Hit, replacement?: string) {
@@ -119,7 +125,7 @@ export default function NotebookNavigator(props: Props) {
     <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {
       e.stopPropagation();
       if (e.key === "Escape") return props.close();
-      if (!(e.target instanceof HTMLInputElement)) return;
+      if (!(e.target instanceof HTMLInputElement) || e.target.type !== "text" || e.isComposing) return;
       if (e.key === "Enter") { e.preventDefault(); go(e.target !== input); }
       if (!["ArrowDown", "ArrowUp"].includes(e.key) || !visible().length) return;
       e.preventDefault();
@@ -137,6 +143,8 @@ export default function NotebookNavigator(props: Props) {
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
           value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
         <Show when={mode() === "Find" && query()}>
+          <label><input type="checkbox" checked={matchCase()} onChange={e => { setMatchCase(e.currentTarget.checked); setSelected(0); }} />Match case</label>
+          <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); setSelected(0); }} />Whole word</label>
           <input aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
         </Show>

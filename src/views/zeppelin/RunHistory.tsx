@@ -11,10 +11,12 @@ export default function RunHistory(props: {
   toggle?: (enabled: boolean) => void;
 }) {
   const [mode, setMode] = createSignal("Recent");
+  const [cell, setCell] = createSignal("");
   const positions = createMemo(() => new Map(props.ids.map((id, i) => [id, i + 1])));
   const rows = createMemo(() => {
-    const runs = props.runs;
+    const runs = cell() ? props.runs.filter(run => positions().get(run.id) === Number(cell())) : props.runs;
     if (mode() === "Slowest") return [...runs].sort((a, b) => b.duration - a.duration);
+    if (mode() === "Stopped") return runs.filter(r => r.status === "ABORT");
     return mode() === "Errors" ? runs.filter(r => r.status === "ERROR") : runs;
   });
   const changes = createMemo(() => {
@@ -40,7 +42,9 @@ export default function RunHistory(props: {
             <input type="checkbox" checked={props.keep} onChange={e => props.toggle?.(e.currentTarget.checked)} />Keep run times on this device
           </label>
         </Show>
-        <div class="segmented"><For each={["Recent", "Slowest", "Errors"]}>{m =>
+        <input class="result-page" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"
+          value={cell()} onInput={e => setCell(e.currentTarget.value)} />
+        <div class="segmented"><For each={["Recent", "Slowest", "Errors", "Stopped"]}>{m =>
           <button classList={{ active: mode() === m }} onClick={() => setMode(m)}>{m}</button>
         }</For></div>
         <span>{rows().length} runs | Change from previous success in this cell</span>

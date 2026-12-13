@@ -23,10 +23,16 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
   const [hits, setHits] = createSignal<SymbolHit[]>([]);
   const [query, setQuery] = createSignal("");
   const [running, setRunning] = createSignal(false);
+  const [unavailable, setUnavailable] = createSignal<ZeppelinNoteInfo[]>([]);
   const [status, setStatus] = createSignal("");
   const visible = createMemo(() => {
     const needle = query().trim().toLowerCase();
-    return hits().filter(hit => hit.name.toLowerCase().includes(needle)).slice(0, MAX_HITS);
+    const result: SymbolHit[] = [];
+    for (const hit of hits()) {
+      if (hit.name.toLowerCase().includes(needle) || (hit.note.path ?? hit.note.name).toLowerCase().includes(needle)) result.push(hit);
+      if (result.length === MAX_HITS) break;
+    }
+    return result;
   });
   let generation = 0;
   const listing = createMemo(() => JSON.stringify(props.notes.map(n => [n.id, n.name, n.path])));
@@ -37,14 +43,16 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
     generation++;
     setRunning(false);
     setHits([]);
+    setUnavailable([]);
+    setQuery("");
     setStatus("");
   }
-  async function scan() {
-    clear();
+  async function scan(retry = false) {
+    const notes = retry ? unavailable() : props.notes;
+    if (!retry) clear();
     const current = generation;
-    const notes = props.notes;
-    let failures = 0;
-    const found: SymbolHit[] = [];
+    const failures: ZeppelinNoteInfo[] = [];
+    const found = [...hits()];
     setRunning(true);
     for (const [i, note] of notes.entries()) {
       setStatus(`Reading ${i + 1} of ${notes.length}`);
@@ -54,23 +62,27 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
         data.forEach((text, cell) => {
           for (const match of text.matchAll(declarations)) found.push({ note, name: match[1], cell: cell + 1 });
         });
-      } catch { failures++; }
+      } catch { failures.push(note); }
       if (current !== generation) return;
     }
     setHits(found);
-    setStatus(`${found.length} declarations, ${failures} notes unavailable`);
+    setUnavailable(failures);
+    setStatus(`${found.length} declarations, ${failures.length} notes unavailable`);
     setRunning(false);
   }
   return <section class="note-nav">
     <div class="note-nav-controls">
       <button disabled={!props.notes.length || running()} onClick={() => void scan()}>Index {props.notes.length} notes</button>
       <span>Reads each note. Names stay in this tab.</span>
+      <Show when={!running() && unavailable().length}>
+        <button onClick={() => void scan(true)}>Retry unavailable notes</button>
+      </Show>
       <Show when={status()}>
         <span>{status()}</span>
         <button onClick={clear}>{running() ? "Stop indexing" : "Clear index"}</button>
       </Show>
       <Show when={hits().length}>
-        <input aria-label="Search indexed declarations" placeholder="Search declarations" onInput={e => setQuery(e.currentTarget.value)} value={query()} />
+        <input aria-label="Search indexed declarations" placeholder="Declaration or notebook path" onInput={e => setQuery(e.currentTarget.value)} value={query()} />
       </Show>
     </div>
     <div class="note-hits"><For each={visible()}>{hit =>

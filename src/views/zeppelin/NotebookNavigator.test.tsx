@@ -18,6 +18,18 @@ it("refreshes declarations in a changed cell without reopening the search panel"
   nav.unmount();
 });
 
+it.each([["Match case", 2, 6], ["Whole word", 2, 0]] as const)("uses %s for search and replacement", (option, count, from) => {
+  const navigate = vi.fn();
+  const nav = render(() => <NotebookNavigator mode="Find" symbol="id" handles={new Map()} recent={[]} revision={0}
+    paragraphs={[{ id: "a", text: "ID my_id id" }]} close={vi.fn()} navigate={navigate} />);
+  fireEvent.click(nav.getByLabelText(option));
+  expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(count);
+  fireEvent.input(nav.getByLabelText("Replacement"), { target: { value: "key" } });
+  fireEvent.click(nav.getByText("Replace selected"));
+  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ from }), "key");
+  nav.unmount();
+});
+
 it("finds the declared view instead of the IF keyword", () => {
   const nav = render(() => <NotebookNavigator mode="Symbols" handles={new Map()} recent={[]} revision={0}
     paragraphs={[{ id: "a", text: "%spark.sql\nCREATE GLOBAL TEMP VIEW IF NOT EXISTS sales AS SELECT 1" }]}

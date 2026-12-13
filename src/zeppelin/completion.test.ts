@@ -58,6 +58,75 @@ it("completes the second quoted column without replacing the first", async () =>
   expect(result?.options.map(o => o.label)).toContain("name");
 });
 
+describe.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("%s DataFrame transforms", (language, kind) => {
+  const schema = [
+    " |-- city: string (nullable = true)",
+    " |-- cost: double (nullable = true)",
+    " |-- id: long (nullable = false)",
+  ];
+
+  async function suggest(expression: string, doc = 'out.select("', fields = schema) {
+    const assignment = language === "scala" ? `val out = ${expression} ;` : `out = ${expression}`;
+    const cells = ["df.printSchema()", assignment].map((code, index) => ({
+      id: String(index), status: "FINISHED", text: `%${kind}\n${code}`,
+      results: { msg: [{ type: "TEXT", data: fields.join("\n") }] },
+    }));
+    const context = new CompletionContext(EditorState.create({ doc }), doc.length, false);
+    return (await frameColumns(cells, language)(context))?.options.map(({ label, detail }) => [label, detail]);
+  }
+
+  it("keeps types through row filters and limits", async () => {
+    expect(await suggest('df.filter("cost > 0").where("id > 1").limit(5)')).toEqual([
+      ["city", "out: string"], ["cost", "out: double"], ["id", "out: long"],
+    ]);
+  });
+
+  it("keeps columns through sorting and duplicate removal", async () => {
+    expect(await suggest('df.orderBy("id").sort("city").distinct().dropDuplicates()')).toHaveLength(3);
+  });
+
+  it.each(["df", "df.cache()", "df.persist()"])("keeps the schema of %s", async expression => {
+    expect(await suggest(expression)).toHaveLength(3);
+  });
+
+  it("uses select order instead of schema order", async () => {
+    expect(await suggest('df.select("id", "city")')).toEqual([["id", "out: long"], ["city", "out: string"]]);
+  });
+
+  it.each(['df.select("city", "city", "id")', 'df.withColumnRenamed("cost", "city")'])(
+    "omits ambiguous output names from %s", async expression => {
+      expect(await suggest(expression)).toEqual([["id", "out: long"]]);
+    },
+  );
+
+  it("does not resolve an ambiguous struct path", async () => {
+    const struct = [" |-- info: struct (nullable = true)", " |    |-- city: string (nullable = true)"];
+    expect(await suggest("df", 'df.select("info.', [...struct, ...struct])).toBeUndefined();
+  });
+
+  it("rejects a join with a duplicate key name", async () => {
+    expect(await suggest('df.join(df, "id")', 'out.select("', [...schema, schema[2]])).toBeUndefined();
+  });
+
+  it("keeps grouping keys in order before the count", async () => {
+    expect(await suggest('df.groupBy("id", "city").count()')).toEqual([
+      ["id", "out: long"], ["city", "out: string"], ["count", "out: long"],
+    ]);
+  });
+
+  it("suggests only count for a global group", async () => {
+    expect(await suggest("df.groupBy().count()")).toEqual([["count", "out: long"]]);
+  });
+
+  it.each(["sum", "avg", "mean", "min", "max"])("suggests numeric fields for grouped %s", async method => {
+    expect(await suggest("df", `df.groupBy("city").${method}("`)).toEqual([["cost", "df: double"], ["id", "df: long"]]);
+  });
+
+  it("does not assume that an unknown transform preserves fields", async () => {
+    expect(await suggest("df.other().limit(1)")).toBeUndefined();
+  });
+});
+
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
   const state = EditorState.create({ doc });

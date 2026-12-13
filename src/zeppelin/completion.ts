@@ -24,27 +24,47 @@ function schemaFields(name: string, text: string) {
   return fields;
 }
 
+function uniqueFields(fields: Field[]) {
+  const counts = new Map<string, number>();
+  for (const { label } of fields) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return fields.filter(field => counts.get(field.label) === 1);
+}
+
+function project(fields: Field[], names: string[]) {
+  const available = new Map(uniqueFields(fields).map(field => [field.label, field]));
+  const projection = names.map(name => available.get(name));
+  if (projection.every(field => field !== undefined)) return projection;
+}
+
+const PRESERVING_SUFFIX = /\.(?:(?:filter|where|orderBy|sort)\([^()]+\)|limit\(\s*\d+\s*\)|(?:distinct|dropDuplicates|cache|persist)\(\s*\))$/;
+
 function derivedFields(expression: string, frames: Map<string, Field[]>) {
+  while (PRESERVING_SUFFIX.test(expression)) expression = expression.replace(PRESERVING_SUFFIX, "");
+  if (frames.has(expression)) return frames.get(expression);
   const alias = expression.match(/^(\w+)\.alias\(["']\w+["']\)$/);
   if (alias) return frames.get(alias[1]);
   const join = expression.match(/^(\w+)\.join\(\s*(\w+)\s*,\s*["'](\w+)["']\s*\)$/);
   if (join) {
     const left = frames.get(join[1]);
     const right = frames.get(join[2]);
-    if (!left?.some(f => f.label === join[3]) || !right?.some(f => f.label === join[3])) return;
-    const all = [...left, ...right.filter(f => f.label !== join[3])];
-    const labels = new Set<string>();
-    const ambiguous = new Set<string>();
-    for (const { label } of all) {
-      if (labels.has(label)) ambiguous.add(label);
-      labels.add(label);
-    }
-    return all.filter(field => !ambiguous.has(field.label));
+    if (!left || !right || !project(left, [join[3]]) || !project(right, [join[3]])) return;
+    return [...left, ...right.filter(f => f.label !== join[3])];
   }
-  const count = expression.match(/^(\w+)\.groupBy\(["'](\w+)["']\)\.count\(\)$/);
-  if (!count || count[2] === "count") return;
-  const key = frames.get(count[1])?.find(field => field.label === count[2]);
-  if (key) return [key, { label: "count", detail: "group: long", type: "property" }];
+  const transform = expression.match(/^(\w+)\.(select|drop|withColumnRenamed|groupBy)\(([^()]*)\)(\.count\(\))?$/);
+  if (!transform) return;
+  const [, name, operation, columns, count] = transform;
+  const source = frames.get(name);
+  if (!source || (operation === "groupBy") !== Boolean(count)) return;
+  const args = columns.trim() ? columns.split(",").map(arg => arg.trim().match(/^(["'])([\w$]+)\1$/)?.[2]) : [];
+  if (!args.every(arg => arg !== undefined)) return;
+  if (operation === "drop") return source.filter(field => !args.includes(field.label));
+  if (operation === "withColumnRenamed") {
+    if (args.length !== 2) return;
+    return source.map(field => field.label === args[0] ? { ...field, label: args[1] } : field);
+  }
+  const fields = project(source, args);
+  if (fields && count) fields.push({ label: "count", detail: "group: long", type: "property" });
+  return fields;
 }
 
 export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "scala"): CompletionSource {
@@ -56,27 +76,9 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
     if (assignment) {
       const [, target, expression] = assignment;
-      const derived = derivedFields(expression.replace(/;$/, ""), frames);
-      if (derived) {
-        frames.set(target, derived.map(f => ({ ...f, detail: f.detail?.replace(/^[^:]+:/, `${target}:`) })));
-        continue;
-      }
-      const transform = expression.match(/^(\w+)\.(select|drop|withColumnRenamed)\(([^()]*)\)\s*;?$/);
-      const source = transform && frames.get(transform[1]);
-      frames.delete(target);
-      if (!transform || !source) continue;
-      const args = transform[3].split(",").map(arg => arg.trim().match(/^(["'])([\w$]+)\1$/)?.[2]);
-      if (args.some(arg => !arg)) continue;
-      const operation = transform[2];
-      if (operation === "select" && !args.every(arg => source.some(field => field.label === arg))) continue;
-      if (operation === "withColumnRenamed" && args.length !== 2) continue;
-      const projected = source.flatMap(field => {
-        if (operation === "select" && !args.includes(field.label)) return [];
-        if (operation === "drop" && args.includes(field.label)) return [];
-        const label = operation === "withColumnRenamed" && field.label === args[0] ? args[1]! : field.label;
-        return [{ ...field, label, detail: field.detail?.replace(/^[^:]+:/, `${target}:`) }];
-      });
-      frames.set(target, projected);
+      const derived = derivedFields(expression.replace(/\s*;$/, ""), frames);
+      if (derived) frames.set(target, derived.map(f => ({ ...f, detail: f.detail?.replace(/^[^:]+:/, `${target}:`) })));
+      else frames.delete(target);
       continue;
     }
     const name = code.match(/^(\w+)\.printSchema\(\)\s*;?$/)?.[1];
@@ -85,12 +87,20 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     frames.set(name, schemaFields(name, text));
   }
   return context => {
-    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*(?:(?:"[\w$.]+"|'[\w$.]+')\s*,\s*)*["'][\w$.]*$/);
+    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort|groupBy\([^()]*\)\.(?:sum|avg|mean|min|max))\(\s*(?:(?:"[\w$.]+"|'[\w$.]+')\s*,\s*)*["'][\w$.]*$/);
     if (!match) return null;
     let options = frames.get(match.text.split(".")[0]);
     const path = match.text.split(/["']/).at(-1)!.split(".");
     const fragment = path.pop()!;
-    for (const segment of path) options = options?.find(field => field.label === segment)?.children;
+    for (const segment of path) {
+      if (!options) return null;
+      options = uniqueFields(options).find(field => field.label === segment)?.children;
+    }
+    if (!options) return null;
+    options = uniqueFields(options);
+    if (match.text.includes(").")) {
+      options = options.filter(field => /: (?:byte|short|integer|int|long|float|double|decimal\(\d+,\s*\d+\))$/.test(field.detail ?? ""));
+    }
     if (!options?.length) return null;
     return { from: context.pos - fragment.length, options };
   };

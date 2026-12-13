@@ -123,9 +123,10 @@ async function copyJson(rows: Row[], columns: Col<Row>[]) {
   } catch (error) { reportError(error); }
 }
 
-async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[]) {
+async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[], signal: AbortSignal) {
   try {
     const { default: papa } = await import("papaparse");
+    if (signal.aborted) return;
     const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/ };
     const header = papa.unparse([columns.map(c => c.header)], options);
     const encode = (i: number) => {
@@ -139,19 +140,32 @@ async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[]) {
       if (id == null) return;
       try {
         for (let i = 0; i < rows.length; i += EXPORT_BATCH_SIZE) {
+          if (signal.aborted) break;
           await invoke("append_csv", { id, csv: (i ? "" : header) + "\r\n" + encode(i) });
         }
       } catch (error) {
         await invoke("finish_csv", { id, commit: false });
         throw error;
       }
-      await invoke("finish_csv", { id, commit: true });
+      const commit = !signal.aborted;
+      await invoke("finish_csv", { id, commit });
+      if (!commit) return;
     }
     reportSuccess(`Exported ${rows.length} rows`);
   } catch (error) { reportError(error); }
 }
 
 function TableResult(props: { data: string; tableKey: string }) {
+  const [exporting, setExporting] = createSignal<AbortController>();
+  onCleanup(() => exporting()?.abort());
+  async function save(rows: RowSource<Row>, columns: Col<Row>[]) {
+    if (exporting()) return;
+    const controller = new AbortController();
+    if (rows.length <= EXPORT_BATCH_SIZE) return exportCsv(rows, columns, controller.signal);
+    setExporting(controller);
+    try { await exportCsv(rows, columns, controller.signal); }
+    finally { setExporting(undefined); }
+  }
   const [mode, setMode] = createSignal<(typeof CHART_MODES)[number]>("Table");
   const [xCol, setXCol] = createSignal(0);
   const [yCol, setYCol] = createSignal(1);
@@ -234,6 +248,9 @@ function TableResult(props: { data: string; tableKey: string }) {
   return (
     <div class="result-table">
       <div class="result-toolbar">
+        <Show when={exporting()}>{task =>
+          <button onClick={() => task().abort()}>Cancel export</button>
+        }</Show>
         <div class="segmented">
           <For each={CHART_MODES}>
             {(m) => (
@@ -270,7 +287,7 @@ function TableResult(props: { data: string; tableKey: string }) {
           loading={large() && !index()}
           indexRows={large() ? indexed() : undefined}
           onSort={setSort}
-          onExport={exportCsv}
+          onExport={save}
           onCopyJson={copyJson}
           selectionSummary={selectionSummary}
           selectionActions={(headers, rows) => <SelectionExport headers={headers} rows={rows} />}

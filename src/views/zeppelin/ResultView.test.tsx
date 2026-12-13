@@ -195,6 +195,19 @@ it("exports matching rows in sort order and escapes quotes and spreadsheet formu
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", { csv: 'key,cost\r\na,"\'=1+1"\r\nb,"""hi"",1"' }));
 });
 
+it("aborts a large export on close instead of publishing more batches", async () => {
+  const pending = Promise.withResolvers<void>();
+  invoke.mockClear().mockResolvedValueOnce(7).mockReturnValueOnce(pending.promise);
+  const app = mount("id\n" + "001\n".repeat(10001));
+  fireEvent.click(app.getByText("Export CSV"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  app.unmount();
+  pending.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(invoke).toHaveBeenLastCalledWith("finish_csv", { id: 7, commit: false });
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+
 it("exports one header and preserves the rows across a CSV batch boundary", async () => {
   invoke.mockClear().mockResolvedValueOnce(0);
   const app = mount("id\tvalue\n" + "001\t-2\n".repeat(10000) + "002\t=1+1");

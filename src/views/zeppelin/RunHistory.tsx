@@ -7,6 +7,8 @@ export default function RunHistory(props: {
   ids: string[];
   select: (id: string) => void;
   close: () => void;
+  keep?: boolean;
+  toggle?: (enabled: boolean) => void;
 }) {
   const [mode, setMode] = createSignal("Recent");
   const positions = createMemo(() => new Map(props.ids.map((id, i) => [id, i + 1])));
@@ -33,6 +35,11 @@ export default function RunHistory(props: {
     <section class="note-nav" aria-label="Run history">
       <div class="note-nav-controls">
         <strong>Run history</strong>
+        <Show when={props.toggle}>
+          <label title="Save up to 100 cell IDs, times and statuses. Uncheck to remove the local copy.">
+            <input type="checkbox" checked={props.keep} onChange={e => props.toggle?.(e.currentTarget.checked)} />Keep run times on this device
+          </label>
+        </Show>
         <div class="segmented"><For each={["Recent", "Slowest", "Errors"]}>{m =>
           <button classList={{ active: mode() === m }} onClick={() => setMode(m)}>{m}</button>
         }</For></div>

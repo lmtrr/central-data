@@ -173,6 +173,40 @@ it("warns about an interrupted queue on reopen without replaying any submissions
   expect(reopened.runs).toEqual([]);
 });
 
+it("stores run times only on request and removes them when disabled", async () => {
+  const cell = { id: "a", text: "private_code()", status: "FINISHED", dateStarted: "2026-01-01T00:00:00Z", dateFinished: "2026-01-01T00:00:05Z" };
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.live.open") return { sessionId: "times" };
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [cell] };
+    return null;
+  });
+  setState({ activeTab: "test:n" });
+  const mount = () => render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  const first = mount();
+  fireEvent.click(await first.findByTitle("More"));
+  fireEvent.click(first.getByText("Run history"));
+  const box = await first.findByLabelText("Keep run times on this device");
+  expect(localStorage.getItem("zeppelin.runTimes:test:n")).toBeNull();
+  fireEvent.click(box);
+  const saved = localStorage.getItem("zeppelin.runTimes:test:n")!;
+  expect(saved).toContain(cell.dateFinished);
+  expect(saved).not.toContain("private_code");
+  first.unmount();
+  queryClient.clear();
+  const second = mount();
+  await second.findByLabelText("Select cell 1 for execution");
+  fireEvent.click(await second.findByTitle("More"));
+  fireEvent.click(second.getByText("Run history"));
+  const restored = await second.findByLabelText("Keep run times on this device") as HTMLInputElement;
+  expect(restored.checked).toBe(true);
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "times", op: "PARAGRAPH", data: { paragraph: { ...cell, dateStarted: "2026-01-01T00:01:00Z", dateFinished: "2026-01-01T00:01:07Z" } },
+  } });
+  await waitFor(() => expect(second.container.querySelectorAll(".note-hit")).toHaveLength(2));
+  fireEvent.click(second.getByLabelText("Keep run times on this device"));
+  expect(localStorage.getItem("zeppelin.runTimes:test:n")).toBeNull();
+});
+
 it("restores a saved selection on request without running cells", async () => {
   const first = await queueNote();
   fireEvent.click(first.getByLabelText("Select cell 3 for execution"));

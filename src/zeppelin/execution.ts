@@ -14,6 +14,20 @@ export interface RunRecord {
   duration: number;
 }
 
+export function readRunHistory(key: string): RunRecord[] | undefined {
+  const raw = localStorage.getItem(key);
+  if (raw == null) return;
+  const entries = JSON.parse(raw);
+  if (!Array.isArray(entries) || entries.length > RUN_LIMIT) throw new Error("Invalid run history");
+  return entries.map(entry => {
+    const { id, status, started, finished } = entry;
+    if (![id, status, started, finished].every(value => typeof value === "string")) throw new Error("Invalid run entry");
+    const duration = executionTime({ id, status, dateStarted: started, dateFinished: finished });
+    if (duration == null) throw new Error("Invalid run times");
+    return { id, status, started, finished, duration };
+  });
+}
+
 export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
   const attempts = new Set(previous.map(run => JSON.stringify([run.id, run.started, run.finished])));
   const records: RunRecord[] = [];

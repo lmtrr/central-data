@@ -31,7 +31,7 @@ import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, pa
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
-import { executionTime, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
+import { executionTime, readRunHistory, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
@@ -681,7 +681,24 @@ export default function ZeppelinView(props: Props) {
     equals: (a, b) => a.length === b.length && a.every((p, i) => p === b[i] || (p.id === b[i].id &&
       p.status === b[i].status && p.dateStarted === b[i].dateStarted && p.dateFinished === b[i].dateFinished)),
   });
-  const runs = createMemo<RunRecord[]>(previous => recordRuns(previous, timedCells()), []);
+  const runKey = `zeppelin.runTimes:${props.tabKey}`;
+  let restored: RunRecord[] | undefined;
+  try { restored = readRunHistory(runKey); }
+  catch { reportInfo("Could not restore local run times."); }
+  const [keepTimes, setKeepTimes] = createSignal(restored !== undefined);
+  const runs = createMemo<RunRecord[]>(previous => loaded() ? recordRuns(previous, timedCells()) : previous, restored ?? []);
+  createEffect(() => {
+    if (!keepTimes() || !loaded()) return;
+    try { localStorage.setItem(runKey, JSON.stringify(runs())); }
+    catch { setKeepTimes(false); reportInfo("Could not save local run times."); }
+  });
+  function toggleTimes(enabled: boolean) {
+    if (!enabled) {
+      try { localStorage.removeItem(runKey); }
+      catch { return reportInfo("Could not remove local run times."); }
+    }
+    setKeepTimes(enabled);
+  }
 
   trackTask(() => {
     if (!running()) return null;
@@ -1349,7 +1366,8 @@ export default function ZeppelinView(props: Props) {
       </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
-        <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)} />
+        <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)}
+          keep={keepTimes()} toggle={toggleTimes} />
       </Show>
       <Show when={explorer() && note()}>{current =>
         <DataExplorer note={current()} workspace={intelligence.workspace} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />

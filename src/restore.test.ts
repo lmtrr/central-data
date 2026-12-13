@@ -43,6 +43,9 @@ it.each([
   ["invalid connections", { connections: [null] }],
   ["invalid groups", { groups: "broken" }],
   ["invalid settings", { settings: [] }],
+  ["invalid sidebar visibility", { sidebarVisible: "false" }],
+  ["invalid tool window width", { toolWindowWidth: "wide" }],
+  ["negative tool window width", { toolWindowWidth: -1 }],
 ])("does not overwrite a store with %s", async (_, value) => {
   set.mockClear();
   get.mockResolvedValue(value);

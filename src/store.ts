@@ -64,6 +64,10 @@ function restoreState(saved: unknown) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state");
   const s = saved as Partial<UiState> & { schemaVersion?: number };
   if (s.schemaVersion !== undefined && s.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported settings version");
+  if (s.sidebarVisible !== undefined && typeof s.sidebarVisible !== "boolean") throw new Error("Invalid sidebar visibility");
+  if (s.toolWindowWidth !== undefined && (!Number.isFinite(s.toolWindowWidth) || s.toolWindowWidth <= 0)) {
+    throw new Error("Invalid tool window width");
+  }
   for (const entries of [s.connections, s.groups]) {
     if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry =>
       !entry || typeof entry.id !== "string" || !entry.id.trim() || typeof entry.name !== "string"))) throw new Error("Invalid connection data");

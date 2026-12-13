@@ -8,6 +8,28 @@ function deferred() {
 }
 
 describe("save queue", () => {
+  it("can save on WebKit without Promise.withResolvers", async () => {
+    const original = Promise.withResolvers;
+    try {
+      Object.defineProperty(Promise, "withResolvers", { value: undefined });
+      let saved = false;
+      await createSaveQueue(async () => { saved = true; })();
+      expect(saved).toBe(true);
+    } finally {
+      Object.defineProperty(Promise, "withResolvers", { value: original });
+    }
+  });
+  it("does not lose an edit queued as the previous save completes", async () => {
+    const gate = deferred();
+    let calls = 0;
+    const request = createSaveQueue(() => { calls++; return gate.promise; });
+    const first = request();
+    const last = gate.promise.then(request);
+    gate.resolve();
+    await Promise.all([first, last]);
+    expect(calls).toBe(2);
+  });
+
   it("runs one save at a time and merges the requests that arrive during a save", async () => {
     const gates = [deferred(), deferred()];
     let started = 0;

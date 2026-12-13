@@ -7,15 +7,26 @@ export function createSaveQueue(save: () => Promise<void>): () => Promise<void> 
   let running: Promise<void> | null = null;
 
   async function drain() {
-    while (requested) {
-      requested = false;
-      await save();
+    try {
+      while (requested) {
+        requested = false;
+        await save();
+      }
+    } finally {
+      // Clear the queue before another promise callback can enqueue an edit.
+      running = null;
     }
   }
 
   return () => {
     requested = true;
-    running ??= drain().finally(() => { running = null; });
-    return running;
+    if (running) return running;
+    let start!: () => void;
+    const promise = new Promise<void>((resolve, reject) => {
+      start = () => { void drain().then(resolve, reject); };
+    });
+    running = promise;
+    start();
+    return promise;
   };
 }

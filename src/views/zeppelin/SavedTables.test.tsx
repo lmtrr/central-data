@@ -21,6 +21,20 @@ it("loads a single result page at a time and releases every table on close", asy
   for (const id of [2, 3]) expect(invoke).toHaveBeenCalledWith("close_result", { id });
 });
 
+it("filters the entire snapshot and resets the page after no matches", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([{ id: 1, headers: ["id"], pages: 2, cell: 1 }])
+    .mockResolvedValueOnce("001").mockResolvedValueOnce(0).mockResolvedValueOnce(2).mockResolvedValueOnce("001");
+  const app = mount();
+  await app.findByText("001");
+  fireEvent.input(app.getByLabelText("Filter all pages"), { target: { value: "none" } });
+  fireEvent.click(app.getByText("Apply"));
+  await app.findByText(/No matches/);
+  expect(app.queryByText("001")).toBeNull();
+  fireEvent.click(app.getByText("Reset"));
+  await app.findByText("001");
+  app.unmount();
+});
+
 it("closes a snapshot that arrives after the view is gone", async () => {
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([{ id: 5 }]);
   mount().unmount();

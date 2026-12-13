@@ -559,6 +559,7 @@ pub fn run() {
             result_pages::snapshot_result,
             result_pages::inspect_tables,
             result_pages::result_page,
+            result_pages::query_result,
             result_pages::close_result,
             secret_set,
             secret_delete,

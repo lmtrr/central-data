@@ -2,15 +2,16 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const PAGE_ROWS: usize = 100;
 
 struct Snapshot {
     file: File,
     boundaries: Vec<u64>,
+    order: Option<Vec<u64>>,
 }
 
 impl Snapshot {
@@ -26,10 +27,72 @@ impl Snapshot {
         if boundaries.last() != Some(&(data.len() as u64)) {
             boundaries.push(data.len() as u64);
         }
-        Ok(Self { file, boundaries })
+        Ok(Self {
+            file,
+            boundaries,
+            order: None,
+        })
+    }
+
+    fn query(
+        &mut self,
+        filter: &str,
+        column: Option<usize>,
+        descending: bool,
+    ) -> io::Result<usize> {
+        let needle = filter.trim().to_lowercase();
+        if needle.is_empty() && column.is_none() {
+            self.order = None;
+            return Ok(self.boundaries.len() - 1);
+        }
+        self.file.rewind()?;
+        let mut reader = BufReader::new(&self.file);
+        let mut offset = 0;
+        let mut rows = Vec::new();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let size = reader.read_line(&mut line)?;
+            if size == 0 {
+                break;
+            }
+            if needle.is_empty() || line.to_lowercase().contains(&needle) {
+                let key = column
+                    .and_then(|c| line.trim_end_matches(['\n', '\r']).split('\t').nth(c))
+                    .unwrap_or_default()
+                    .to_lowercase();
+                rows.push((key, offset));
+            }
+            offset += size as u64;
+        }
+        if column.is_some() {
+            rows.sort_unstable_by(|(a, i), (b, j)| {
+                let order = if descending { b.cmp(a) } else { a.cmp(b) };
+                order.then(i.cmp(j))
+            });
+        }
+        let pages = rows.len().div_ceil(PAGE_ROWS);
+        self.order = Some(rows.into_iter().map(|(_, offset)| offset).collect());
+        Ok(pages)
     }
 
     fn read(&mut self, page: usize) -> io::Result<String> {
+        if let Some(order) = &self.order {
+            let offsets = order
+                .chunks(PAGE_ROWS)
+                .nth(page)
+                .ok_or_else(|| io::Error::other("Invalid result page"))?;
+            let mut reader = BufReader::new(&self.file);
+            let mut text = String::new();
+            for offset in offsets {
+                reader.seek(SeekFrom::Start(*offset))?;
+                reader.read_line(&mut text)?;
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+            }
+            return Ok(text);
+        }
         if page >= self.boundaries.len() - 1 {
             return Err(io::Error::other("Invalid result page"));
         }
@@ -46,7 +109,18 @@ impl Snapshot {
 #[derive(Default)]
 pub struct Pages {
     next: AtomicU32,
-    snapshots: Mutex<HashMap<u32, Snapshot>>,
+    snapshots: Mutex<HashMap<u32, Arc<Mutex<Snapshot>>>>,
+}
+
+impl Pages {
+    fn get(&self, id: u32) -> Result<Arc<Mutex<Snapshot>>, String> {
+        self.snapshots
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| "Result closed".into())
+    }
 }
 
 #[derive(Serialize)]
@@ -112,7 +186,7 @@ pub async fn inspect_tables(
         .into_iter()
         .map(|(mut table, snapshot)| {
             table.id = state.next.fetch_add(1, Ordering::Relaxed);
-            snapshots.insert(table.id, snapshot);
+            snapshots.insert(table.id, Arc::new(Mutex::new(snapshot)));
             table
         })
         .collect())
@@ -129,7 +203,11 @@ pub async fn snapshot_result(
         .map_err(|e| e.to_string())?;
     let pages = snapshot.boundaries.len() - 1;
     let id = state.next.fetch_add(1, Ordering::Relaxed);
-    state.snapshots.lock().unwrap().insert(id, snapshot);
+    state
+        .snapshots
+        .lock()
+        .unwrap()
+        .insert(id, Arc::new(Mutex::new(snapshot)));
     Ok((id, pages))
 }
 
@@ -139,13 +217,25 @@ pub async fn result_page(
     id: u32,
     page: usize,
 ) -> Result<String, String> {
-    state
-        .snapshots
-        .lock()
-        .unwrap()
-        .get_mut(&id)
-        .ok_or("Result closed")?
-        .read(page)
+    let snapshot = state.get(id)?;
+    tokio::task::spawn_blocking(move || snapshot.lock().unwrap().read(page))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn query_result(
+    state: tauri::State<'_, Pages>,
+    id: u32,
+    filter: String,
+    column: Option<usize>,
+    descending: bool,
+) -> Result<usize, String> {
+    let snapshot = state.get(id)?;
+    tokio::task::spawn_blocking(move || snapshot.lock().unwrap().query(&filter, column, descending))
+        .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
 
@@ -157,6 +247,17 @@ pub fn close_result(state: tauri::State<'_, Pages>, id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filters_all_pages_and_preserves_ties_in_descending_text_order() {
+        let text = "no\t1\n".repeat(PAGE_ROWS) + "yes\tA\nyes\tb\nYES\tB";
+        let mut snapshot = Snapshot::create(&text).unwrap();
+        assert_eq!(snapshot.query("yes", Some(1), true).unwrap(), 1);
+        assert_eq!(snapshot.read(0).unwrap(), "yes\tb\nYES\tB\nyes\tA\n");
+        assert_eq!(snapshot.query("none", None, false).unwrap(), 0);
+        assert_eq!(snapshot.query("", None, false).unwrap(), 2);
+        assert_eq!(snapshot.read(1).unwrap(), "yes\tA\nyes\tb\nYES\tB");
+    }
 
     #[test]
     fn sends_table_metadata_without_notebook_data() {

@@ -14,6 +14,23 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   const [rows, setRows] = createSignal<string[][]>([]);
   const [page, setPage] = createSignal(0);
   const [busy, setBusy] = createSignal(true);
+  const [filter, setFilter] = createSignal("");
+  const [column, setColumn] = createSignal(-1);
+  const [descending, setDescending] = createSignal(false);
+  async function query(table: Table, reset = false) {
+    if (reset) { setFilter(""); setColumn(-1); setDescending(false); }
+    setBusy(true);
+    try {
+      const pages = await invoke<number>("query_result", { id: table.id, filter: filter(),
+        column: column() < 0 ? null : column(), descending: descending() });
+      if (closed) return;
+      if (pages) return await load({ ...table, pages }, 0);
+      setCurrent({ ...table, pages: 0 });
+      setRows([]);
+      setPage(0);
+    } catch (error) { if (!closed) reportError(error); }
+    finally { setBusy(false); }
+  }
   let closed = false;
   function release(items: Table[]) {
     for (const { id } of items) void invoke("close_result", { id }).catch(reportError);
@@ -44,15 +61,28 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       <strong>{props.note.name} | Saved tables</strong>
       <Show when={current()} fallback={busy() ? "Reading tables..." : "No saved table rows."}>{table => <>
         <select aria-label="Saved table" disabled={busy()} value={table().id}
-          onChange={e => void load(tables()[e.currentTarget.selectedIndex], 0)}>
+          onChange={e => void query(tables()[e.currentTarget.selectedIndex], true)}>
           <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell} | Table {i() + 1}</option>}</For>
         </select>
         <button disabled={busy() || !page()} onClick={() => void load(table(), page() - 1)}>Previous</button>
-        Page {page() + 1} / {table().pages}
+        {table().pages ? `Page ${page() + 1} / ${table().pages}` : "No matches"}
         <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), page() + 1)}>Next</button>
       </>}</Show>
       <button onClick={props.close}>Close tables</button>
     </div>
+    <Show when={current()}>{table => <form class="note-nav-controls" onSubmit={e => {
+      e.preventDefault();
+      if (!busy()) void query(table());
+    }}>
+      <input aria-label="Filter all pages" placeholder="Filter all pages" disabled={busy()} value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+      <select aria-label="Sort as text" disabled={busy()} value={column()} onChange={e => setColumn(Number(e.currentTarget.value))}>
+        <option value="-1">Original order</option>
+        <For each={table().headers}>{(name, i) => <option value={i()}>Text: {name}</option>}</For>
+      </select>
+      <label><input type="checkbox" disabled={busy() || column() < 0} checked={descending()} onChange={e => setDescending(e.currentTarget.checked)} />Descending</label>
+      <button disabled={busy()}>Apply</button>
+      <button type="button" disabled={busy()} onClick={() => void query(table(), true)}>Reset</button>
+    </form>}</Show>
     <Show when={current()}>{table => <div class="table-wrap"><table class="data">
       <thead><tr><For each={table().headers}>{h => <th>{h}</th>}</For></tr></thead>
       <tbody><For each={rows()}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>

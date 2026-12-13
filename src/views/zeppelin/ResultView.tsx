@@ -66,6 +66,7 @@ interface Props {
 
 const PAGE_SIZE = 100;
 const WORKER_THRESHOLD = 1_000_000;
+const CHART_ROW_LIMIT = 5000;
 const EXPORT_BATCH_SIZE = 10000;
 type Row = string[];
 
@@ -221,7 +222,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const [yCol, setYCol] = createSignal(1);
   const [fallback, setFallback] = createSignal(false);
   const [index, setIndex] = createSignal<Uint32Array>();
-  const large = () => props.data.length >= WORKER_THRESHOLD && typeof Worker !== "undefined" && !fallback() && mode() === "Table";
+  const large = () => props.data.length >= WORKER_THRESHOLD && typeof Worker !== "undefined" && !fallback();
   const table = createMemo(() => {
     const data = props.data;
     if (!large()) return parseTsv(data);
@@ -272,12 +273,14 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     return table().rows.filter(row => index < 0 ? row.some(includes) : includes(row[index] ?? ""));
   });
 
+  const chartSource = () => large() ? indexed() : rows();
   createEffect(() => {
     const m = mode();
-    if (m === "Table") return;
+    if (m === "Table" || (large() && !index())) return;
     const theme = themeName();
-    const xs = rows().map((r) => r[xCol()] ?? "");
-    const ys = rows().map((r) => Number(r[yCol()] ?? 0));
+    const sample = chartSource().slice(0, CHART_ROW_LIMIT);
+    const xs = sample.map((r) => r[xCol()] ?? "");
+    const ys = sample.map((r) => Number(r[yCol()] ?? 0));
     let cancelled = false;
     let chart: import("echarts/core").ECharts | undefined;
     onCleanup(() => { cancelled = true; chart?.dispose(); });
@@ -321,7 +324,11 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           <input type="search" aria-label="Filter results" placeholder="Filter rows" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
         </Show>
         <Show when={mode() !== "Table"}>
-          <Show when={query().trim()}><span>Filtered: {rows().length} rows</span></Show>
+          <Show when={large() && !index()}><span>Preparing chart...</span></Show>
+          <Show when={chartSource().length > CHART_ROW_LIMIT}
+            fallback={<Show when={query().trim() && (!large() || index())}><span>Filtered: {chartSource().length} rows</span></Show>}>
+            <span>First {CHART_ROW_LIMIT} of {chartSource().length} rows</span>
+          </Show>
           <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
           </select>

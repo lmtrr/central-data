@@ -186,6 +186,29 @@ it("draws the filtered series and releases the canvas on return to the table", a
   expect(chart.dispose).toHaveBeenCalledOnce();
 });
 
+it("uses the worker order and labels the chart limit on large tables", async () => {
+  const terminate = vi.fn();
+  vi.stubGlobal("Worker", class {
+    terminate = terminate;
+    onmessage!: (event: unknown) => void;
+    postMessage({ revision }: { revision: number }) {
+      const offsets = new Uint32Array(5001 * 2);
+      for (let i = 0; i < 5001; i++) offsets.set([8, 11], 2 * i);
+      queueMicrotask(() => this.onmessage({ data: { revision, offsets } }));
+    }
+  });
+  try {
+    const ui = mount("x\ty\na\t1\nb\t2\n" + "z\t9\n".repeat(250000));
+    fireEvent.click(ui.getByText("Bar"));
+    await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toHaveLength(5000));
+    expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data[0]).toBe(2);
+    expect(ui.getByText(/First 5000 of 5001 rows/)).toBeTruthy();
+    expect(terminate).not.toHaveBeenCalled();
+    ui.unmount();
+    expect(terminate).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("jumps to page 1000 and sorts and filters across the complete result", () => {
   const rows = Array.from({ length: 100000 }, (_, i) => `${99999 - i}\trow_${i}`);
   const { container, getByLabelText, getByText } = mount("id\tname\n" + rows.join("\n"));

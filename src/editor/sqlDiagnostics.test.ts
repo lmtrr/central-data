@@ -25,12 +25,15 @@ it.each([
   ["SELECT z.amount FROM db.orders o", "z.amount: Unknown alias"],
   ["SELECT amount FROM db.missing", "db.missing: db.missing is not"],
   ["SELECT id FROM db.orders; SELECT missing FROM db.people", "missing: missing is not"],
+  ["SELECT * FROM db.orders CROSS JOIN db.people", "CROSS JOIN: Cross join can multiply"],
+  ["SELECT amount FROM db.orders ORDER BY amount", "ORDER BY: Global sort"],
 ])("reports a local schema warning for %s", async (sql, message) => {
   expect((await warnings(sql))[0]).toContain(message);
 });
 
 it.each([
   "SELECT o.amount, address.city FROM db.orders o",
+  "SELECT 'cross join' FROM db.orders ORDER BY amount LIMIT 1",
   "SELECT missing FROM other.table_name",
   "SELECT id FROM db.orders JOIN db.people USING (id)",
   "SELECT id FROM (SELECT id FROM db.people) s",

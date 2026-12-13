@@ -172,7 +172,18 @@ export function sqlDiagnostics(columns: Map<string, string[]>, listed: ReadonlyS
     for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
       if (node.name !== "Statement") continue;
       const tokens = simpleTokens(state, node);
-      if (tokens) warnings.push(...checkSelect(tokens, fields, listed));
+      if (!tokens) continue;
+      warnings.push(...checkSelect(tokens, fields, listed));
+      if (!tokens.some(t => /^select$/i.test(t.text))) continue;
+      const limited = tokens.some(t => /^limit$/i.test(t.text));
+      for (const [i, token] of tokens.entries()) {
+        const next = tokens[i + 1];
+        if (!next) break;
+        const pair = `${token.text} ${next.text}`.toLowerCase();
+        const message = pair === "cross join" ? "Cross join can multiply rows. Check the input sizes." :
+          pair === "order by" && !limited ? "Global sort can shuffle the full result. Use LIMIT for a top-N preview." : "";
+        if (message) warnings.push({ from: token.from, to: next.to, severity: "info", source: "Spark plan hints", message });
+      }
     }
     return warnings;
   });

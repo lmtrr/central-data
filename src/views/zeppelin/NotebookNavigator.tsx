@@ -10,6 +10,17 @@ export const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|cas
 interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; open?: () => void }
 type Source = Pick<Props, "paragraphs" | "handles" | "revision"> & { title: string; jump: (hit: Hit) => void };
 const [sources, setSources] = createSignal<Source[]>([]);
+const symbols = new WeakMap<ZeppelinParagraph, { text: string; names: { from: number; label: string }[] }>();
+
+function cellSymbols(cell: ZeppelinParagraph, text: string) {
+  const saved = symbols.get(cell);
+  if (saved?.text === text) return saved.names;
+  const names = Array.from(text.matchAll(declarations), match => ({
+    from: match.index + match[0].length - match[1].length, label: match[1],
+  }));
+  symbols.set(cell, { text, names });
+  return names;
+}
 
 export function registerSymbols(source: Source) {
   setSources(items => [...items, source]);
@@ -55,7 +66,12 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
         results.push({ id: p.id, index, text, from, to, label });
       }
     };
-    if (mode === "Problems") {
+    if (mode === "Symbols") {
+      for (const { from, label } of cellSymbols(p, text)) {
+        add(from, from + label.length, label);
+        if (results.length > MAX_RESULTS) break;
+      }
+    } else if (mode === "Problems") {
       if (p.status === "ERROR") {
         const line = failureLine(p.results, text);
         add(line?.from ?? 0, line?.to ?? 0, failureDetails(p.results)?.cause ?? "Execution failed");
@@ -64,14 +80,14 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
       add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");
     } else {
-      for (const m of text.matchAll(mode === "Symbols" ? declarations : literal)) {
+      for (const m of text.matchAll(literal)) {
         const name = m[1] ?? m[0];
         const from = m.index + m[0].length - name.length;
         if (mode === "Usages" && (name !== query || /[\w$]/.test(text[from - 1] ?? "") ||
           /[\w$]/.test(text[from + name.length] ?? ""))) continue;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
-        add(from, from + name.length, mode === "Symbols" ? name : line.trim());
+        add(from, from + name.length, line.trim());
         if (results.length > MAX_RESULTS) break;
       }
     }

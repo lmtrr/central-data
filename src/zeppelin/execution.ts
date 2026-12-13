@@ -50,6 +50,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   const started = Date.now();
   let active = false;
   let failedChecks = 0;
+  let revision = 0;
   let done = false;
   let timer = setTimeout(poll, CHECK_MS);
   function finish(status: string) {
@@ -59,6 +60,8 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   }
   function observe(cell: ZeppelinParagraph) {
     if (done || cell.id !== before.id) return;
+    revision++;
+    failedChecks = 0;
     if (isExecuting(cell.status)) active = true;
     if (!isTerminal(cell.status)) return;
     const changed = (cell.dateStarted && cell.dateStarted !== before.dateStarted) ||
@@ -66,12 +69,12 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     if (active || changed || !isTerminal(before.status)) finish(cell.status!);
   }
   async function poll() {
+    const requested = revision;
     try {
       const cell = await check();
-      failedChecks = 0;
-      if (!done) observe(cell);
+      if (!done && requested === revision) observe(cell);
     } catch {
-      if (!done && ++failedChecks >= MAX_FAILED_CHECKS) finish("UNKNOWN");
+      if (!done && requested === revision && ++failedChecks >= MAX_FAILED_CHECKS) finish("UNKNOWN");
     }
     if (done) return;
     if (!active && Date.now() - started >= START_TIMEOUT_MS) return finish("UNKNOWN");

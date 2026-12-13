@@ -48,6 +48,19 @@ it("stops the queue after three failed status checks even for an active job", as
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("ignores an old REST completion if live progress arrived during the request", async () => {
+  vi.useFakeTimers();
+  const pending = Promise.withResolvers<{ id: string; status: string }>();
+  const before = { id: "a", status: "FINISHED" };
+  const run = watchRun(before, () => pending.promise);
+  await vi.advanceTimersByTimeAsync(3000);
+  run.observe({ id: "a", status: "RUNNING" });
+  pending.resolve(before);
+  await vi.advanceTimersByTimeAsync(1);
+  run.observe({ id: "a", status: "ERROR" });
+  expect(await run.promise).toBe("ERROR");
+});
+
 it("does not continue when the server never acknowledges a new run", async () => {
   vi.useFakeTimers();
   const old = { id: "a", status: "FINISHED" };

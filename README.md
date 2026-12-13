@@ -11,13 +11,17 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 In the notebook browser, **Index notes** reads each listed notebook in order.
 This is optional. The sidecar reads full notes. Only cell text goes to the indexer. The tab keeps declaration names
 and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
-**Stop indexing** ignores the current response and stops further requests.
+Search results appear as the scan progresses. **Stop indexing** clears partial results,
+ignores the current response and stops further requests.
 Local cell saves and changes to the note list clear the index. Scan again after remote edits.
 Filter by declaration name or notebook path. **Retry unavailable notes** reads only the notes
 that failed during the last scan. In a notebook, **Find** supports **Match case** and **Whole word**.
 These options also apply to **Replace selected**.
 In **Usages**, select **All open notes** to search the current connection. Select a match to open its cell.
-Usages match complete names with the same case. They can include comments and strings.
+**All text** matches complete names with the same case, including comments and strings.
+Select **Python code**, **Scala code** or **SQL code** to skip comments and strings recognized by
+the editor parser. SQL code matches either case. The other modes preserve case.
+These searches do not distinguish different variables with the same name.
 
 To read saved results without loading an editor, right-click a notebook and select
 **Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
@@ -158,7 +162,10 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   In a Python or Scala cell, use Command+Option+H to show or hide inline hints, or Command+Option+L to format the cell.
   These commands require a server that supports inline hints or range formatting. Edits clear the hints.
   In a PySpark cell, press Option+Enter on an undefined alias, function or type such as `F`, `when` or `StructType` to insert its import.
-  The import action requires a language server diagnostic.
+  In PySpark or Scala, Command+Option+I adds all supported missing Spark imports in the current cell.
+  Both import actions require language server diagnostics. Command+Option+O sorts and removes duplicate
+  imports in a simple leading Spark import block. It skips mixed, wildcard and conflicting import blocks.
+  Command+Z reverses each action in one step. The commands do not run the cell.
   Use the arrow keys to choose a match. Press Enter to jump to it. Replace selected changes one match and supports Undo.
   Recent lists visited cells. Problems lists failed cells and diagnostics from open editors.
 

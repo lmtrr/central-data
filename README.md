@@ -34,6 +34,13 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   snapshot for this connection and note. It includes qualified table names and schema fields, not preview
   rows, comments, partition values or temporary views. The limit is 512 KiB. The app does not encrypt it.
   **Clear local copy** removes the snapshot. Current notebook results remain available.
+  The app removes snapshots when you change the connection URL, account or SSH host.
+  In Spark SQL, type `FROM ` or `JOIN ` to see known tables and views. Type `o.` to see fields
+  for `FROM sales.orders AS o`. Use the same qualified names as the metadata queries.
+  After `JOIN sales.customers c ON `, the editor can suggest `o.customer_id = c.customer_id`
+  if both schemas contain that name. This is a name match, not a verified relationship.
+  Check the key before running the query. The local join helper targets simple statements,
+  not subqueries, common table expressions or unions.
   In **DataFrame**, select PySpark or Scala. Enter a variable name or choose one from a finished cell.
   The list shows assignments, not verified live DataFrames. The variable must exist in the current Spark session.
   Check the generated code before you run it. Statistics can scan the full dataset.

@@ -55,7 +55,7 @@ function read(key: string): Snapshot | undefined {
 }
 
 function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
-  const events: { at: number; apply: (tables: Map<string, Table>) => void }[] = [];
+  const events: { at: number; namespace?: string; apply: (tables: Map<string, Table>) => void }[] = [];
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
         (parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
@@ -76,7 +76,7 @@ function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
         names.set(path.toLowerCase(), path);
       }
       const ns = show[1]?.toLowerCase();
-      events.push({ at: time(cell.dateFinished), apply(tables) {
+      events.push({ at: time(cell.dateFinished), namespace: ns, apply(tables) {
         if (ns) for (const id of tables.keys()) {
           if (id.slice(0, id.lastIndexOf(".")) === ns && !names.has(id)) tables.delete(id);
         }
@@ -114,6 +114,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
   });
   const verified = verifiedResults(cells);
   const current = createMemo(() => metadata(verified(), interpreter()));
+  const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(Boolean)));
   const tables = createMemo(() => {
     if (invalid()) return [];
     const all = new Map(saved()?.tables.map(t => [t.path.toLowerCase(), t]));
@@ -135,7 +136,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
       setSaved(undefined);
     } catch { reportError("Could not clear the local Spark workspace."); }
   }
-  return { tables, save, clear, invalid, verified, savedAt: () => saved()?.saved };
+  return { tables, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
 }
 
 export type SparkWorkspace = ReturnType<typeof sparkWorkspace>;

@@ -87,14 +87,23 @@ export function notebookIntelligence(
   const defaultInterpreter = createMemo(() => note()?.defaultInterpreterGroup);
   const workspace = sparkWorkspace(key, finished, defaultInterpreter);
   const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), defaultInterpreter()));
-  const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions));
+  const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions, catalog().relations));
   const sparkTables = createMemo(() => {
     const spark = workspace.verified().filter(p => (parseInterpreter(p.text) ?? defaultInterpreter()) === "spark.sql");
-    const { columns, functions } = sqlCatalog(workspace.invalid() ? [] : spark, defaultInterpreter());
+    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, defaultInterpreter());
+    const current = new Set(workspace.tables().map(t => t.path.toLowerCase()));
+    for (const name of relations) {
+      const id = name.toLowerCase();
+      if (id.includes(".") && workspace.listed().has(id.slice(0, id.lastIndexOf("."))) && !current.has(id)) {
+        relations.delete(name);
+        columns.delete(name);
+      }
+    }
     for (const table of workspace.tables()) {
+      relations.add(table.path);
       if (table.fields.length || !columns.has(table.path)) columns.set(table.path, table.fields.map(f => f.name));
     }
-    return sqlTables(names(), columns, functions);
+    return sqlTables(names(), columns, functions, relations);
   });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));
 

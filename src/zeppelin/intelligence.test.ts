@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { LSPPlugin } from "@codemirror/lsp-client";
+import { acceptCompletion, CompletionContext, type CompletionSource, currentCompletions, selectedCompletion } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { resolveDialog } from "../dialogs";
 import { stopServer } from "../lsp/service";
 import { notebookIntelligence } from "./intelligence";
+import { baseExtensions, languageExtension } from "../editor/kit";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
@@ -43,6 +46,63 @@ function mockServer() {
   });
   return { opened, closed };
 }
+
+it("does not suggest a dropped table from an older description", async () => {
+  const doc = "%spark.sql\nSELECT * FROM db.";
+  const result = (id: string, sql: string, data: string) => ({
+    id, status: "FINISHED", text: `%spark.sql ${sql}`, results: { msg: [{ type: "TABLE", data }] },
+  });
+  const note = { id: "n", name: "Test", paragraphs: [
+    result("d", "DESCRIBE db.old", "col_name\tdata_type\nid\tint"),
+    result("s", "SHOW TABLES IN db", "namespace\ttableName\tisTemporary\ndb\tcurrent_table\tfalse"),
+    { id: "query", text: doc },
+  ] };
+  const { editor, dispose } = createRoot(dispose => ({
+    editor: notebookIntelligence("note:local:n", () => note, () => null, vi.fn(), vi.fn()).editor("query"), dispose,
+  }));
+  try {
+    const state = EditorState.create({ doc, extensions: [await languageExtension("spark.sql"), editor.extensions()] });
+    const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
+    const answers = await Promise.all(sources.map(s => s(new CompletionContext(state, doc.length, false))));
+    const labels = answers.flatMap(a => a?.options.map(o => o.label) ?? []);
+    expect(labels).toContain("current_table");
+    expect(labels).not.toContain("old");
+  } finally { dispose(); }
+});
+
+it("uses a saved Spark workspace to insert a join condition without a server request", async () => {
+  const doc = "%spark.sql\nSELECT * FROM db.orders o JOIN db.people p ON";
+  const note = { id: "n", name: "Example", paragraphs: [{ id: "query", text: doc }] };
+  const metadata = ["orders", "people"].map(id => ({
+    id, status: "FINISHED", text: `%spark.sql DESCRIBE db.${id}`,
+    results: { msg: [{ type: "TABLE", data: "col_name\tdata_type\nperson_id\tbigint" }] },
+  }));
+  const key = "note:local:n";
+  createRoot(dispose => {
+    const tools = notebookIntelligence(key, () => ({ ...note, paragraphs: metadata }), () => null, vi.fn(), vi.fn());
+    tools.workspace.save();
+    dispose();
+  });
+  const { tools, editor, dispose } = createRoot(dispose => {
+    const tools = notebookIntelligence(key, () => note, () => null, vi.fn(), vi.fn());
+    return { tools, editor: tools.editor("query"), dispose };
+  });
+  const view = new EditorView({ doc, selection: { anchor: doc.length }, parent: document.body,
+    extensions: [await languageExtension("spark.sql"), editor.extensions(), baseExtensions] });
+  try {
+    view.focus();
+    view.dispatch({ ...view.state.replaceSelection(" "), userEvent: "input.type" });
+    await vi.waitFor(() => expect(currentCompletions(view.state).some(c => c.detail === "Same column name")).toBe(true));
+    expect(selectedCompletion(view.state)?.label).toBe("o.person_id = p.person_id");
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe(doc + " o.`person_id` = p.`person_id`");
+    expect(ipc).not.toHaveBeenCalled();
+  } finally {
+    view.destroy();
+    tools.workspace.clear();
+    dispose();
+  }
+});
 
 function mount() {
   const note = { id: "n", name: "Example", defaultInterpreterGroup: "python", paragraphs: [

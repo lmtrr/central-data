@@ -81,6 +81,7 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?:
   const sql = paragraphs.filter(p => p.status === "FINISHED" &&
     languageFor(parseInterpreter(p.text) ?? defaultInterpreter) === "sql");
   const columns = resultColumns(sql);
+  const relations = new Set(columns.keys());
   const functions = new Set<string>();
   for (const p of sql) {
     const query = (p.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/;$/, "").trimEnd()
@@ -111,9 +112,15 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?:
       const temporary = row[fields.indexOf("istemporary")]?.toLowerCase() === "true";
       const db = temporary ? undefined : show?.[2] ?? (index > 0 ? name : undefined);
       const key = db ? `${db}.${table}` : table;
-      if (table && OBJECT_NAME.test(key) && !columns.has(key)) columns.set(key, []);
+      if (table && OBJECT_NAME.test(key)) {
+        if (!columns.has(key)) columns.set(key, []);
+        if (type === "tables" || type === "views") relations.add(key);
+      }
     }
-    if (describe && names.size) columns.set(describe[1], [...names]);
+    if (describe && names.size) {
+      columns.set(describe[1], [...names]);
+      relations.add(describe[1]);
+    }
   }
-  return { columns, functions: [...functions] };
+  return { columns, functions: [...functions], relations };
 }

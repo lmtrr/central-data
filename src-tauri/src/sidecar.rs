@@ -60,7 +60,13 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().await.insert(id, tx);
+        {
+            let mut pending = self.pending.lock().await;
+            if self.is_closed() {
+                return Err("sidecar process exited".to_string());
+            }
+            pending.insert(id, tx);
+        }
         let request = serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -97,11 +103,11 @@ where
     }
     {
         let mut pending = transport.pending.lock().await;
+        transport.closed.store(true, Ordering::Relaxed);
         for (_, tx) in pending.drain() {
             let _ = tx.send(Err("sidecar process exited".to_string()));
         }
     }
-    transport.closed.store(true, Ordering::Relaxed);
     // The sessions that the sidecar held are gone. The frontend must know that no more events come.
     (transport.on_notification)(serde_json::json!({ "method": SIDECAR_EXIT_METHOD, "params": {} }));
 }
@@ -330,6 +336,20 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("transport did not report closed");
+    }
+
+    #[tokio::test]
+    async fn calls_after_response_eof_fail_without_waiting_for_the_timeout() {
+        let (transport, _reader, writer) = transport_pair();
+        drop(writer);
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while !transport.is_closed() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        transport.set_timeout(std::time::Duration::from_millis(50));
+        let err = transport.call("system.ping", json!({})).await.unwrap_err();
+        assert_eq!(err, "sidecar process exited");
     }
 
     #[tokio::test]

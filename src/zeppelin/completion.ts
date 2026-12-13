@@ -85,10 +85,10 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     frames.set(name, schemaFields(name, text));
   }
   return context => {
-    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*["'][\w$.]*$/);
+    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*(?:(?:"[\w$.]+"|'[\w$.]+')\s*,\s*)*["'][\w$.]*$/);
     if (!match) return null;
     let options = frames.get(match.text.split(".")[0]);
-    const path = match.text.split(/["']/)[1].split(".");
+    const path = match.text.split(/["']/).at(-1)!.split(".");
     const fragment = path.pop()!;
     for (const segment of path) options = options?.find(field => field.label === segment)?.children;
     if (!options?.length) return null;

@@ -49,6 +49,15 @@ it("completes a nested struct without replacing its path or including siblings",
   expect(result?.options.map(o => o.label)).toEqual(["city"]);
 });
 
+it("completes the second quoted column without replacing the first", async () => {
+  const source = frameColumns([{ id: "a", status: "FINISHED", text: "%pyspark\ndf.printSchema()",
+    results: { msg: [{ type: "TEXT", data: " |-- id: long (nullable = false)\n |-- name: string (nullable = true)" }] } }], "python");
+  const doc = `df.select("id", 'na`;
+  const result = await source(new CompletionContext(EditorState.create({ doc }), doc.length, false));
+  expect(result?.from).toBe(doc.length - 2);
+  expect(result?.options.map(o => o.label)).toContain("name");
+});
+
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
   const state = EditorState.create({ doc });

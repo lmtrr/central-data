@@ -249,6 +249,31 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "Run with --ignored --nocapture for large file measurements"]
+    fn benchmark_large_snapshots() {
+        for count in [5_000_000, 10_000_000] {
+            let mut data = "001\tvalue\n".repeat(count - 1);
+            data.push_str("999\tlast");
+            let start = std::time::Instant::now();
+            let mut snapshot = Snapshot::create(&data).unwrap();
+            let create = start.elapsed();
+            drop(data);
+            let start = std::time::Instant::now();
+            let last = snapshot.read(count / PAGE_ROWS - 1).unwrap();
+            assert_eq!(last.lines().count(), PAGE_ROWS);
+            assert!(last.ends_with("999\tlast"));
+            let read = start.elapsed();
+            let start = std::time::Instant::now();
+            assert_eq!(snapshot.query("last", None, false).unwrap(), 1);
+            assert_eq!(snapshot.read(0).unwrap(), "999\tlast\n");
+            println!(
+                "{count} rows: snapshot {create:?}, last page {read:?}, filter {:?}",
+                start.elapsed()
+            );
+        }
+    }
+
+    #[test]
     fn filters_all_pages_and_preserves_ties_in_descending_text_order() {
         let text = "no\t1\n".repeat(PAGE_ROWS) + "yes\tA\nyes\tb\nYES\tB";
         let mut snapshot = Snapshot::create(&text).unwrap();

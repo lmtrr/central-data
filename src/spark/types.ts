@@ -38,6 +38,10 @@ export interface StageData {
 }
 
 export interface TaskData {
+  taskMetrics?: {
+    inputMetrics?: { bytesRead: number };
+    shuffleReadMetrics?: { localBytesRead: number; remoteBytesRead: number };
+  };
   id: number;
   index: number;
   attempt: number;

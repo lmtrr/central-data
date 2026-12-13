@@ -71,7 +71,8 @@ it("ranks stage attempts on demand and compares successful tasks from the select
         shuffleFetchWaitTime: 100, shuffleWriteTime: 35000000, failureReason: "Fetch failed" },
     ];
     if (method === "spark.stage.tasks") return [
-      ...[10, 20, 30, 40, 50, 350].map((duration, id) => ({ duration, id, status: "SUCCESS", executorId: "e1" })),
+      ...[10, 20, 30, 40, 50, 350].map((duration, id) => ({ duration, id, index: id, status: "SUCCESS", executorId: "e1",
+        taskMetrics: { inputMetrics: { bytesRead: id === 4 ? 100 : 10 } } })),
       { duration: 9000, status: "FAILED" }, { duration: 0, status: "SUCCESS" },
     ];
     return [];
@@ -101,6 +102,7 @@ it("ranks stage attempts on demand and compares successful tasks from the select
     appId: "a", attemptId: "4", stageId: "3", stageAttemptId: "1",
   }), "s");
   expect(container.textContent).toContain("Median 35 ms");
+  expect(container.textContent).toContain("Possible skew: partition 4 read 100 B");
   expect(container.textContent).toContain("task 5 on executor e1");
   expect(container.textContent).toContain("10.0x median");
   expect(container.textContent).toContain("uneven partitions");

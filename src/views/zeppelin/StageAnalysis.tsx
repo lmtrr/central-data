@@ -20,10 +20,28 @@ const metrics = {
 type Metric = keyof typeof metrics;
 type Source = { server: Connection; app: SparkApplication; active: boolean };
 
+function partitionSkew(tasks: TaskData[]) {
+  const bytes = new Map<number, number>();
+  for (const task of tasks) {
+    if (task.status !== "SUCCESS" || !Number.isInteger(task.index)) continue;
+    const metrics = task.taskMetrics;
+    const shuffle = metrics?.shuffleReadMetrics;
+    if (!metrics?.inputMetrics && !shuffle) continue;
+    const size = (metrics?.inputMetrics?.bytesRead ?? 0) + (shuffle?.localBytesRead ?? 0) + (shuffle?.remoteBytesRead ?? 0);
+    if (Number.isFinite(size) && size >= 0) bytes.set(task.index, size);
+  }
+  if (bytes.size < MIN_TASKS) return;
+  const sorted = [...bytes].sort((a, b) => a[1] - b[1]);
+  const median = (sorted[Math.floor(bytes.size / 2)][1] + sorted[Math.floor((bytes.size - 1) / 2)][1]) / 2;
+  const [partition, largest] = sorted.at(-1)!;
+  if (largest > 0 && largest >= median * SLOW_RATIO) return { partition, largest, median };
+}
+
 function TaskTiming(props: Source & { stage: StageData }) {
   const tasks = sparkQuery<TaskData[]>(() => props.server, "spark.stage.tasks", () => ({
     ...appParams(props.app), stageId: String(props.stage.id), stageAttemptId: String(props.stage.attemptId),
   }), RUNNING_STALE_MS, () => props.active);
+  const skew = createMemo(() => partitionSkew(tasks.data() ?? []));
   const timing = createMemo(() => {
     const completed = (tasks.data() ?? []).filter(t => t.status === "SUCCESS" && Number.isFinite(t.duration) && t.duration > 0)
       .sort((a, b) => a.duration - b.duration);
@@ -39,6 +57,8 @@ function TaskTiming(props: Source & { stage: StageData }) {
       <Show when={tasks.loading()}>Loading task times...</Show>
       <Show when={tasks.error()}><span class="error-banner">{tasks.error()}</span></Show>
       <Show when={tasks.data()}>
+        <Show when={skew()}>{s => <div>Possible skew: partition {s().partition} read {formatBytes(s().largest)}
+          {" "}of input and shuffle data. Sample median: {formatBytes(s().median)}.</div>}</Show>
         <Show when={timing()} fallback="No successful tasks with positive durations in this sample.">{sample => <>
           {sample().count} timed successes in {tasks.data()!.length} returned attempts (limit 500).
           {" "}Median {formatDuration(sample().median)}. Slowest: task {sample().slowest.id} on executor {sample().slowest.executorId}

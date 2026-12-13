@@ -4,6 +4,7 @@ mod device_auth;
 mod drag;
 mod lsp;
 mod result_files;
+mod result_pages;
 #[cfg(target_os = "macos")]
 mod typed_text;
 mod secrets;
@@ -537,6 +538,7 @@ pub fn run() {
             let resources_dir = app.path().resource_dir().ok();
             app.manage(lsp::LspState::default());
             app.manage(result_files::Exports::default());
+            app.manage(result_pages::Pages::default());
             app.manage(SidecarState {
                 client: Mutex::new(None),
                 app: app.handle().clone(),
@@ -554,6 +556,9 @@ pub fn run() {
             result_files::start_csv,
             result_files::append_csv,
             result_files::finish_csv,
+            result_pages::snapshot_result,
+            result_pages::result_page,
+            result_pages::close_result,
             secret_set,
             secret_delete,
             secret_copy,

@@ -155,7 +155,57 @@ async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[], signal: Abor
   } catch (error) { reportError(error); }
 }
 
+function DiskPages(props: { data: string; close: () => void }) {
+  const [page, setPage] = createSignal(0);
+  const [pages, setPages] = createSignal(0);
+  const [pending, setPending] = createSignal(true);
+  const [rows, setRows] = createSignal<string[][]>([]);
+  const split = props.data.indexOf("\n");
+  const headers = props.data.slice(0, split).replace(/\r$/, "").split("\t");
+  let id: number | undefined;
+  let closed = false;
+  const release = () => { if (id !== undefined) void invoke("close_result", { id }).catch(reportError); };
+  onCleanup(() => { closed = true; release(); });
+  async function load(next: number) {
+    setPending(true);
+    try {
+      if (id === undefined) {
+        const snapshot = await invoke<[number, number]>("snapshot_result", { data: props.data.slice(split + 1) });
+        id = snapshot[0];
+        if (closed) return release();
+        setPages(snapshot[1]);
+      }
+      const text = await invoke<string>("result_page", { id, page: next });
+      if (closed) return;
+      setRows(parseTsv("header\n" + text).rows);
+      setPage(next);
+    } catch (error) {
+      if (!closed) { reportError(error); props.close(); }
+    } finally { setPending(false); }
+  }
+  void load(0);
+  return <div class="result-table">
+    <div class="result-toolbar">
+      <button onClick={props.close}>Return to grid</button>
+      <button disabled={pending() || !page()} onClick={() => void load(page() - 1)}>Previous</button>
+      <span>{pending() ? "Reading snapshot..." : `Page ${page() + 1} / ${pages()}`}</span>
+      <button disabled={pending() || page() + 1 >= pages()} onClick={() => void load(page() + 1)}>Next</button>
+    </div>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><For each={headers}>{h => <th>{h}</th>}</For></tr></thead>
+      <tbody><For each={rows()}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>
+    </table></div>
+  </div>;
+}
+
 function TableResult(props: { data: string; tableKey: string }) {
+  const [disk, setDisk] = createSignal(false);
+  return <Show when={disk()} fallback={<Grid {...props} snapshot={() => setDisk(true)} />}>
+    <DiskPages data={props.data} close={() => setDisk(false)} />
+  </Show>;
+}
+
+function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const [exporting, setExporting] = createSignal<AbortController>();
   onCleanup(() => exporting()?.abort());
   async function save(rows: RowSource<Row>, columns: Col<Row>[]) {
@@ -261,6 +311,9 @@ function TableResult(props: { data: string; tableKey: string }) {
           </For>
         </div>
         <Show when={mode() === "Table"}>
+          <Show when={large() && !exporting() && props.data.indexOf("\n") >= 0 && props.data.indexOf("\n") < props.data.length - 1}>
+            <button title="Use a temporary disk file in original order. Return to the grid to filter or sort." onClick={props.snapshot}>Disk view</button>
+          </Show>
           <select aria-label="Filter column" value={filterColumn()} onChange={e => setFilterColumn(Number(e.currentTarget.value))}>
             <option value="-1">All columns</option>
             <For each={table().headers}>{(h, i) => <option value={i()}>Column: {h}</option>}</For>

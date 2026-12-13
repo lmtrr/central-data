@@ -16,6 +16,21 @@ function mount(data: string) {
   return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
 }
 
+it("reads a temporary disk snapshot by page and releases it on close", async () => {
+  vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([12, 2]).mockResolvedValueOnce("001\tfirst\n").mockResolvedValueOnce("002\tlast");
+  try {
+    const app = mount("id\tname\n" + "001\tfirst\n".repeat(100001));
+    fireEvent.click(app.getByText("Disk view"));
+    await app.findByText("first");
+    fireEvent.click(app.getByText("Next"));
+    await app.findByText("last");
+    expect(invoke).toHaveBeenCalledWith("result_page", { id: 12, page: 1 });
+    app.unmount();
+    expect(invoke).toHaveBeenLastCalledWith("close_result", { id: 12 });
+  } finally { vi.unstubAllGlobals(); invoke.mockReset(); }
+});
+
 it("ignores outdated grid replies and releases the worker when the result closes", () => {
   const postMessage = vi.fn();
   const terminate = vi.fn();

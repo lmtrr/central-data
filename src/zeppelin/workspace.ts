@@ -138,7 +138,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     if (!handlers.size) resets.delete(storageKey);
   });
   const verified = verifiedResults(cells);
-  type Query = { id: string; sql: string; finished: number };
+  type Query = { id: string; sql: string; finished: number; duration?: number };
   const queries = createMemo<Query[]>(previous => {
     if (invalid()) return [];
     const history = new Map(previous.map(q => [q.id, q]));
@@ -148,7 +148,9 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
       const finished = time(cell.dateFinished);
       if (!finished) continue;
       const id = JSON.stringify([cell.id, finished]);
-      if (!history.has(id)) history.set(id, { id, finished, sql: cell.text.replace(/^\s*%spark\.sql\s+/i, "") });
+      const start = time(cell.dateStarted);
+      const duration = start && start <= finished ? finished - start : undefined;
+      if (!history.has(id)) history.set(id, { id, finished, duration, sql: cell.text.replace(/^\s*%spark\.sql\s+/i, "") });
     }
     return [...history.values()].sort((a, b) => b.finished - a.finished).slice(0, QUERY_LIMIT);
   }, []);

@@ -47,6 +47,16 @@ it("compares local fields and partition keys without running queries", () => {
   expect(app.run).not.toHaveBeenCalled();
 });
 
+it("compares elapsed time only for identical SQL", () => {
+  const app = browse("note:a:n", [2, 3, 1].map((seconds, i) => ({
+    ...result(i === 1 ? "SELECT 2" : "SELECT 1", "id\n1"), id: String(i),
+    dateStarted: `2026-01-01T12:0${i}:00Z`, dateFinished: `2026-01-01T12:0${i}:0${seconds}Z`,
+  })));
+  fireEvent.click(app.getByText("Queries"));
+  expect(app.getAllByText(/vs previous identical SQL/)).toHaveLength(1);
+  expect(app.getByText(/-50% vs previous identical SQL/)).toBeTruthy();
+});
+
 it("keeps executed SQL across edits and reruns only in the open workspace", () => {
   const first = { ...result("SELECT 1", "id\n1"), dateFinished: "2026-01-01T12:00:00Z" };
   const [cells, setCells] = createSignal([first]);

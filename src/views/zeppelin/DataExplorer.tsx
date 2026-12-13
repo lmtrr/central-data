@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { copyText } from "../../contextmenu";
 import { reportError } from "../../status";
+import { formatDuration } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
@@ -72,6 +73,18 @@ function Compare(props: { workspace: SparkWorkspace }) {
 
 function Queries(props: { workspace: SparkWorkspace }) {
   const [filter, setFilter] = createSignal("");
+  const changes = createMemo(() => {
+    const last = new Map<string, number>();
+    const labels = new Map<string, string>();
+    for (const query of [...props.workspace.queries()].reverse()) {
+      if (query.duration == null) continue;
+      const previous = last.get(query.sql);
+      const delta = previous ? Math.round((query.duration / previous - 1) * 100) : undefined;
+      labels.set(query.id, formatDuration(query.duration) + (delta == null ? "" : ` (${delta > 0 ? "+" : ""}${delta}% vs previous identical SQL)`));
+      last.set(query.sql, query.duration);
+    }
+    return labels;
+  });
   const matches = createMemo(() => props.workspace.queries().filter(q => q.sql.toLowerCase().includes(filter().toLowerCase())));
   return <>
     <div class="note-nav-controls">
@@ -81,7 +94,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
     <div class="workspace-tree">
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
-          <summary>{new Date(q.finished).toLocaleString()} | {q.sql.trim().slice(0, 80)}</summary>
+          <summary>{new Date(q.finished).toLocaleString()} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
           <pre>{q.sql}</pre>
           <button onClick={() => void copyText(q.sql).catch(reportError)}>Copy SQL</button>
         </details>

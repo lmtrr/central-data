@@ -24,17 +24,27 @@ export default function FrameInspector(props: {
   const [python, setPython] = createSignal(true);
   const [name, setName] = createSignal("");
   const [action, setAction] = createSignal<Action>("Schema");
-  const names = createMemo(() => {
-    const found = new Set<string>();
+  const assignments = createMemo(() => {
+    const found = new Map<string, string[]>();
     for (const cell of props.cells) {
       const kind = parseInterpreter(cell.text) ?? props.interpreter;
       const allowed = python() ? ["spark.pyspark", "pyspark"] : ["spark", "spark.spark"];
       if (!kind || !allowed.includes(kind)) continue;
       const pattern = python() ? /^([A-Za-z_]\w*)\s*=(?!=)/gm : /^(?:val|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=/gm;
-      for (const match of (cell.text ?? "").matchAll(pattern)) found.add(match[1]);
+      const source = cell.text ?? "";
+      for (const match of source.matchAll(pattern)) {
+        const rhs = source.slice(match.index + match[0].length).split("\n", 1)[0].trim();
+        const parent = rhs.match(/^(\w+)\.(\w+)\(/);
+        const upstream = parent && found.get(parent[1]);
+        const origin = rhs.match(/^spark\.(?:read\.)?table\(["']([\w.]+)["']\)/)?.[1];
+        const path = upstream ? [...upstream, parent![2]] : origin ? [origin] : [];
+        found.set(match[1], [...path.slice(-20), match[1]]);
+      }
     }
-    return [...found].sort();
+    return found;
   });
+  const names = createMemo(() => [...assignments().keys()].sort());
+  const path = () => assignments().get(name()) ?? [];
   const code = () => /^[A-Za-z_]\w*$/.test(name())
     ? `${python() ? "%spark.pyspark" : "%spark"}\n${statement(name(), python(), action())}` : "";
   return <>
@@ -52,6 +62,9 @@ export default function FrameInspector(props: {
         <button classList={{ active: action() === mode }} onClick={() => setAction(mode)}>{mode}</button>
       }</For></div>
     </div>
+    <Show when={path().length > 1}>
+      <div class="spark-summary">Inferred path: <code>{path().join(" -> ")}</code></div>
+    </Show>
     <div class="note-nav-controls">
       <Show when={code()} fallback={<span>Enter a variable name, not an expression.</span>}>
         <code>{code()}</code>

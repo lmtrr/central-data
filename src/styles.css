@@ -1446,6 +1446,14 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .result-paging { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .result-paging button:last-child { margin-left: auto; color: var(--accent); }
 .result-table .table-wrap { max-height: 480px; }
+.result-paging select { max-width: 160px; height: var(--control-h-sm); font-size: 12px; }
+.result-table table.data .frozen {
+  position: sticky;
+  background: var(--content);
+  box-shadow: inset -1px 0 var(--border), inset 0 -1px var(--hairline);
+  z-index: 1;
+}
+.result-table table.data th.frozen { z-index: 3; }
 .result-toolbar select { height: var(--control-h-sm); font-size: 12px; }
 .result-table { display: flex; flex-direction: column; min-height: 0; }
 .result-table table.data th:first-child, .result-table table.data td:first-child { padding-left: var(--s-2); }

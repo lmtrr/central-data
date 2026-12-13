@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, JSX } from "solid-js";
 import {
   createSolidTable,
   getCoreRowModel,
@@ -15,6 +15,8 @@ import { registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
 import type { MenuItem } from "./PopupMenu";
 import { trackLoading } from "../status";
+
+const SCROLL_SPACE = 160;
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -36,6 +38,7 @@ interface DataTableProps<T> {
   rowKey: (row: T, index: number) => string;
   pageSize?: number;
   onExport?: (rows: T[], columns: Col<T>[]) => void;
+  onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
   emptyText?: string;
   loading?: boolean;
   error?: string | null;
@@ -68,7 +71,7 @@ function cellText(kind: CellKind, raw: unknown): string {
   }
 }
 
-function Cell<T>(props: { col: Col<T>; row: T }) {
+function Cell<T>(props: { col: Col<T>; row: T; offset?: string }) {
   const raw = () => props.col.accessor(props.row);
   const kind = () => props.col.kind ?? "text";
   const title = () => {
@@ -77,7 +80,8 @@ function Cell<T>(props: { col: Col<T>; row: T }) {
     return typeof v === "object" ? JSON.stringify(v) : String(v);
   };
   return (
-    <td class={kind() === "number" ? "num" : ""} title={title()}>
+    <td class={kind() === "number" ? "num" : ""} title={title()}
+      classList={{ frozen: props.offset !== undefined }} style={{ left: props.offset }}>
       {renderCell(kind(), raw(), props)}
     </td>
   );
@@ -210,6 +214,34 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   }
 
   const visibleCols = () => props.columns.filter((c) => visibility()[c.id] !== false);
+  const [freeze, setFreeze] = createSignal(0);
+  const [viewport, setViewport] = createSignal(Infinity);
+  onMount(() => {
+    if (!props.onExport || !wrap || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setViewport(entry.contentRect.width));
+    observer.observe(wrap);
+    onCleanup(() => observer.disconnect());
+  });
+  const limit = createMemo(() => {
+    if (!props.onExport) return 0;
+    let available = viewport() - SCROLL_SPACE;
+    const cols = visibleCols();
+    for (let i = 0; i < cols.length - 1; i++) {
+      available -= table.getColumn(cols[i].id)!.getSize();
+      if (available < 0) return i;
+    }
+    return Math.max(0, cols.length - 1);
+  });
+  const offsets = createMemo(() => {
+    const positions = new Map<string, string>();
+    if (!freeze()) return positions;
+    let left = 0;
+    for (const col of visibleCols().slice(0, Math.min(freeze(), limit()))) {
+      positions.set(col.id, `${left}px`);
+      left += table.getColumn(col.id)!.getSize();
+    }
+    return positions;
+  });
 
   function rowContextMenu(e: MouseEvent, row: T) {
     props.onSelect?.(row);
@@ -250,6 +282,20 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             <button disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>Next</button>
           </Show>
           <Show when={props.onExport}>
+            <Show when={visibleCols().length > 1}>
+              <select aria-label="Freeze columns" value={Math.min(freeze(), limit())}
+                onChange={e => setFreeze(Number(e.currentTarget.value))}>
+                <option value="0">Freeze columns</option>
+                <For each={visibleCols().slice(0, -1)}>{(col, index) =>
+                  <option value={index() + 1} disabled={index() >= limit()}>Through {col.header}</option>
+                }</For>
+              </select>
+              <span>Shift-click to add a sort</span>
+            </Show>
+            <Show when={props.onCopyJson}>
+              <button disabled={!flatRows().length || !visibleCols().length}
+                onClick={() => props.onCopyJson?.(flatRows().map(r => r.original), visibleCols())}>Copy JSON</button>
+            </Show>
             <button disabled={!flatRows().length || !visibleCols().length}
               onClick={() => props.onExport?.(flatRows().map(r => r.original), visibleCols())}>Export CSV</button>
           </Show>
@@ -283,12 +329,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                     return (
                       <th
                         class={col()?.kind === "number" ? "num" : ""}
-                        style={{ width: isLast() ? "auto" : `${header.getSize()}px`, position: "relative" }}
+                        classList={{ frozen: offsets().has(header.column.id) }}
+                        style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}
                         onClick={header.column.getToggleSortingHandler()}
                       >
                         {header.column.columnDef.header as string}
-                        {header.column.getIsSorted() === "asc" && <span class="sort">↑</span>}
-                        {header.column.getIsSorted() === "desc" && <span class="sort">↓</span>}
+                        <Show when={header.column.getIsSorted()}>
+                          <span class="sort">{header.column.getIsSorted() === "asc" ? "↑" : "↓"}
+                            {table.getState().sorting.length > 1 && header.column.getSortIndex() + 1}</span>
+                        </Show>
                         <span
                           class="col-resize"
                           onMouseDown={(e) => { e.stopPropagation(); header.getResizeHandler()(e); }}
@@ -335,7 +384,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 <For each={row.getVisibleCells()}>
                   {(cell) => {
                     const col = () => props.columns.find((c) => c.id === cell.column.id)!;
-                    return <Cell col={col()} row={row.original} />;
+                    return <Cell col={col()} row={row.original} offset={offsets().get(cell.column.id)} />;
                   }}
                 </For>
               </tr>

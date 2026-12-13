@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
 
 const invoke = vi.hoisted(() => vi.fn());
+const copy = vi.hoisted(() => vi.fn());
+vi.mock("../../contextmenu", () => ({ copyText: copy }));
 const chart = vi.hoisted(() => ({ dispose: vi.fn(), setOption: vi.fn() }));
 vi.mock("./charts", () => ({ init: () => chart }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -61,4 +63,45 @@ it("exports matching rows in sort order and escapes quotes and spreadsheet formu
   fireEvent.click(getByText("key", { selector: "th" }));
   fireEvent.click(getByText("Export CSV"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", { csv: 'key,cost\r\na,"\'=1+1"\r\nb,"""hi"",1"' }));
+});
+
+it("freezes leading columns and releases them without changing the data", () => {
+  const { container, getByLabelText } = mount("a\tb\tc\n1\t2\t3");
+  fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "2" } });
+  expect(container.querySelectorAll("th.frozen")).toHaveLength(2);
+  expect(container.querySelectorAll<HTMLElement>("td.frozen")[1].style.left).toBe("160px");
+  fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "0" } });
+  expect(container.querySelector(".frozen")).toBeNull();
+});
+
+it("keeps a column width free for scrolling when the grid narrows", () => {
+  let resize!: (entries: { contentRect: { width: number } }[]) => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: typeof resize) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    const { container, getByLabelText } = mount("a\tb\tc\td\n1\t2\t3\t4");
+    fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "3" } });
+    resize?.([{ contentRect: { width: 350 } }]);
+    expect(container.querySelectorAll("td.frozen")).toHaveLength(1);
+    resize([{ contentRect: { width: 240 } }]);
+    expect(container.querySelector(".frozen")).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("copies filtered pages in multi-column order without merging duplicate headers", () => {
+  const rows = Array.from({ length: 100 }, () => "group z\tlast");
+  const { container, getByText, getByLabelText } = mount(`x\tx\n${rows.join("\n")}\ngroup a\tb\ngroup a\ta\nother\tc`);
+  fireEvent.input(getByLabelText("Filter results"), { target: { value: "group" } });
+  const headers = container.querySelectorAll("th");
+  fireEvent.click(headers[0]);
+  fireEvent.click(headers[1], { shiftKey: true });
+  expect(headers[1].textContent).toContain("↑2");
+  fireEvent.click(getByText("Copy JSON"));
+  const result = JSON.parse(copy.mock.lastCall![0]);
+  expect(result.columns).toEqual(["x", "x"]);
+  expect(result.rows).toHaveLength(102);
+  expect(result.rows.slice(0, 2)).toEqual([["group a", "a"], ["group a", "b"]]);
 });

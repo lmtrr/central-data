@@ -3,6 +3,7 @@ import { AnsiUp } from "ansi_up";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { state } from "../../store";
+import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col } from "../../components/DataTable";
@@ -61,6 +62,17 @@ interface Props {
 
 const PAGE_SIZE = 100;
 type Row = string[];
+
+async function copyJson(rows: Row[], columns: Col<Row>[]) {
+  try {
+    // Keep names separate from values because SQL can return duplicate column names.
+    await copyText(JSON.stringify({
+      columns: columns.map(c => c.header),
+      rows: rows.map(row => columns.map(c => c.accessor(row))),
+    }));
+    reportSuccess(`Copied ${rows.length} rows as JSON`);
+  } catch (error) { reportError(error); }
+}
 
 async function exportCsv(rows: Row[], columns: Col<Row>[]) {
   try {
@@ -153,6 +165,7 @@ function TableResult(props: { data: string; tableKey: string }) {
           rowKey={(_, index) => String(index)}
           pageSize={PAGE_SIZE}
           onExport={exportCsv}
+          onCopyJson={copyJson}
           emptyText="Empty result"
         />
       </Show>

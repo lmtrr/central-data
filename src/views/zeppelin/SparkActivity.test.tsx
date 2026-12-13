@@ -5,10 +5,73 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setState } from "../../store";
 import { queryClient } from "../spark/query";
 import SparkActivity from "./SparkActivity";
+import StageAnalysis from "./StageAnalysis";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../../sidecar", () => ({ callSidecar: call }));
 afterEach(() => { cleanup(); queryClient.clear(); vi.useRealTimers(); });
+
+it("keeps a slow stage refresh in flight across the next poll", async () => {
+  vi.useFakeTimers();
+  const slow = Promise.withResolvers<unknown>();
+  call.mockReset().mockResolvedValueOnce([{ id: 1, attemptId: 0, executorRunTime: 100 }])
+    .mockImplementation(() => slow.promise);
+  const server = { id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" } as const;
+  const { getByText } = render(() =>
+    <StageAnalysis server={server} app={{ id: "a", name: "Example", attempts: [] }} active />);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(getByText("Stage 1.0")).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(21000);
+  slow.resolve([{ id: 2, attemptId: 0, executorRunTime: 500 }]);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(getByText("Stage 2.0")).toBeTruthy();
+});
+
+it("ranks stage attempts on demand and compares successful tasks from the selected attempt", async () => {
+  vi.useFakeTimers();
+  const [active, setActive] = createSignal(true);
+  setState("connections", [{ id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" }]);
+  call.mockClear();
+  call.mockImplementation(async method => {
+    if (method === "spark.applications") return [{ id: "a", name: "Example", attempts: [{ attemptId: "4" }] }];
+    if (method === "spark.stages") return [
+      { id: 3, attemptId: 0, executorRunTime: 2000, diskBytesSpilled: 0 },
+      { id: 3, attemptId: 1, executorRunTime: 1500, diskBytesSpilled: 2048 },
+    ];
+    if (method === "spark.stage.tasks") return [
+      ...[10, 20, 30, 40, 50, 350].map((duration, id) => ({ duration, id, status: "SUCCESS", executorId: "e1" })),
+      { duration: 9000, status: "FAILED" }, { duration: 0, status: "SUCCESS" },
+    ];
+    return [];
+  });
+  const { container, getByLabelText, getByText, queryByText } = render(() =>
+    <SparkActivity noteId="n" ids={[]} select={vi.fn()} active={active()} close={() => {}} />);
+  fireEvent.change(getByLabelText("Spark History server"), { target: { value: "s" } });
+  await vi.advanceTimersByTimeAsync(50);
+  fireEvent.change(getByLabelText("Running application"), { target: { value: "a" } });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(call.mock.calls.some(([m]) => m === "spark.stages")).toBe(false);
+  fireEvent.click(getByText("Performance"));
+  await vi.advanceTimersByTimeAsync(50);
+  expect(container.querySelector(".stage-analysis")?.textContent).toContain("Stage 3.0");
+  fireEvent.change(getByLabelText(/Rank stages/), { target: { value: "Disk spill" } });
+  expect(queryByText("Stage 3.0")).toBeNull();
+  expect(call.mock.calls.some(([m]) => m === "spark.stage.tasks")).toBe(false);
+  fireEvent.click(getByText("Stage 3.1"));
+  await vi.advanceTimersByTimeAsync(50);
+  expect(call).toHaveBeenCalledWith("spark.stage.tasks", expect.objectContaining({
+    appId: "a", attemptId: "4", stageId: "3", stageAttemptId: "1",
+  }), "s");
+  expect(container.textContent).toContain("Median 35 ms");
+  expect(container.textContent).toContain("task 5 on executor e1");
+  expect(container.textContent).toContain("10.0x median");
+  expect(container.textContent).toContain("uneven partitions");
+  setActive(false);
+  call.mockClear();
+  await vi.advanceTimersByTimeAsync(11000);
+  expect(call).not.toHaveBeenCalled();
+});
 
 it("only monitors the chosen application and pauses polling in hidden tabs", async () => {
   vi.useFakeTimers();

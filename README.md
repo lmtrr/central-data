@@ -70,6 +70,11 @@ Open **More > Spark activity** and choose a Spark History server and a running a
 The panel refreshes every 10 seconds while the notebook tab is active. It shows data for the whole application,
 not only this notebook. **This note** filters jobs by the Zeppelin job group. Select a cell number to jump to its code.
 Jobs without a matching note and cell ID do not appear in this filter. Updates depend on the event logs available to the History server.
+Select **Performance** to rank the top 10 stage attempts in the application by total executor time,
+shuffle reads or writes, disk spill, or failed tasks. Select a stage to request up to 500 task attempts.
+The panel compares positive durations of successful attempts. It flags the slowest task if its duration
+is at least three times the median of five or more timed successes. This does not prove data skew.
+Select **Refresh tasks** to update the sample.
 
 Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
 The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.

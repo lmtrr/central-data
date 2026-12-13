@@ -4,6 +4,7 @@ import { formatBytes, type SparkApplication } from "../../format";
 import type { ExecutorSummary, JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
+import StageAnalysis from "./StageAnalysis";
 
 interface Notebook {
   noteId: string;
@@ -18,6 +19,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
   const executors = sparkQuery<ExecutorSummary[]>(() => props.server, "spark.executors", params, RUNNING_STALE_MS);
   const active = createMemo(() => (executors.data() ?? []).filter(e => e.active && e.id !== "driver"));
   const [onlyNote, setOnlyNote] = createSignal(false);
+  const [performance, setPerformance] = createSignal(false);
   const positions = createMemo(() => new Map(props.notebook.ids.map((id, i) => [id, i + 1])));
   const linked = createMemo(() => (jobs.data() ?? []).map(job => {
     const fields = job.jobGroup?.split("|");
@@ -32,7 +34,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
   });
   createEffect(() => {
     if (!props.active) return;
-    const timer = setInterval(() => { jobs.reload(); executors.reload(); }, RUNNING_STALE_MS);
+    const timer = setInterval(() => { jobs.poll(); executors.poll(); }, RUNNING_STALE_MS);
     onCleanup(() => clearInterval(timer));
   });
   return (
@@ -43,11 +45,15 @@ function Application(props: { server: Connection; app: SparkApplication; active:
           {" | "}{active().reduce((n, e) => n + e.failedTasks, 0)} failed tasks
           {" | "}{formatBytes(active().reduce((n, e) => n + e.memoryUsed, 0))} storage used</div>
       </Show>
-      <Show when={jobs.data()}>
-        <div class="segmented">
-          <button classList={{ active: !onlyNote() }} onClick={() => setOnlyNote(false)}>Running jobs</button>
-          <button classList={{ active: onlyNote() }} onClick={() => setOnlyNote(true)}>This note: last {MAX_RECENT_JOBS}</button>
-        </div>
+      <div class="segmented">
+        <button classList={{ active: !performance() && !onlyNote() }} onClick={() => { setPerformance(false); setOnlyNote(false); }}>Running jobs</button>
+        <button classList={{ active: !performance() && onlyNote() }} onClick={() => { setPerformance(false); setOnlyNote(true); }}>This note: last {MAX_RECENT_JOBS}</button>
+        <button classList={{ active: performance() }} onClick={() => setPerformance(true)}>Performance</button>
+      </div>
+      <Show when={performance()}>
+        <div><StageAnalysis server={props.server} app={props.app} active={props.active} /></div>
+      </Show>
+      <Show when={!performance() && jobs.data()}>
         <For each={displayed()} fallback={<div>{onlyNote() ? "No jobs matched this notebook." : "No running jobs reported."}</div>}>{({ job, id, number }) =>
           <div>
             <Show when={number}><button class="note-status-link" onClick={() => props.notebook.select(id!)}>Cell {number}</button>{" "}</Show>
@@ -65,7 +71,7 @@ function Applications(props: { server: Connection; active: boolean; notebook: No
   const selected = createMemo(() => apps.data()?.find(a => a.id === id()));
   createEffect(() => {
     if (!props.active) return;
-    const timer = setInterval(apps.reload, RUNNING_STALE_MS);
+    const timer = setInterval(apps.poll, RUNNING_STALE_MS);
     onCleanup(() => clearInterval(timer));
   });
   return <>
@@ -74,7 +80,7 @@ function Applications(props: { server: Connection; active: boolean; notebook: No
       <For each={apps.data()}>{app => <option value={app.id}>{app.name} ({app.id})</option>}</For>
     </select>
     <Show when={apps.error()}><span class="error-banner">{apps.error()}</span></Show>
-    <Show when={selected()}>{app => <Application server={props.server} app={app()} active={props.active} notebook={props.notebook} />}</Show>
+    <Show when={selected()?.id} keyed>{_id => <Application server={props.server} app={selected()!} active={props.active} notebook={props.notebook} />}</Show>
   </>;
 }
 

@@ -1563,6 +1563,10 @@ img.menu-icon { object-fit: contain; }
 .pg-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .run-queue { padding: var(--s-2) var(--page-inset); border-bottom: 1px solid var(--hairline); }
 .spark-activity select { max-width: 100%; }
+.stage-analysis { border-top: 1px solid var(--hairline); padding: var(--s-1) 0; overflow-wrap: anywhere; }
+.stage-timing { padding-left: var(--s-3); color: var(--muted); }
+.stage-timing strong { color: var(--text); }
+.stage-timing button { margin-left: var(--s-2); }
 .data-explorer { max-height: 38vh; overflow: auto; flex: none; }
 .data-explorer .note-nav-controls + .note-nav-controls { margin-top: var(--s-2); }
 .data-explorer select, .data-explorer button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

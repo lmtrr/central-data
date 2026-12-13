@@ -31,6 +31,7 @@ export interface Query<T> {
   loading: () => boolean;
   error: () => string | null;
   reload: () => void;
+  poll: () => void;
 }
 
 export function cachedQuery<T>(
@@ -50,6 +51,7 @@ export function cachedQuery<T>(
     loading: () => q.isLoading,
     error: () => (q.error ? String(q.error) : null),
     reload: () => void q.refetch(),
+    poll: () => void q.refetch({ cancelRefetch: false }),
   };
 }
 

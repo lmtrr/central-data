@@ -19,6 +19,8 @@ export interface StageData {
   status: string;
   numTasks: number;
   numCompleteTasks: number;
+  numFailedTasks?: number;
+  diskBytesSpilled?: number;
   submissionTime?: number | null;
   firstTaskLaunchedTime?: number | null;
   completionTime?: number | null;

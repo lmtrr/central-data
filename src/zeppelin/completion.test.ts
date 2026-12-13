@@ -39,6 +39,16 @@ it("keeps unique join fields and the group key but not ambiguous columns", async
   expect(await labels('totals.select("')).toEqual(["region", "count"]);
 });
 
+it("completes a nested struct without replacing its path or including siblings", async () => {
+  const source = frameColumns([{ id: "s", status: "FINISHED", text: "%spark\ndf.printSchema()", results: { msg: [
+    { type: "TEXT", data: "root\n |-- info: struct (nullable = true)\n |    |-- city: string (nullable = true)\n |-- id: long (nullable = false)" },
+  ] } }], "scala");
+  const doc = 'df.select("info.c';
+  const result = await source(new CompletionContext(EditorState.create({ doc }), doc.length, false));
+  expect(result?.from).toBe(doc.length - 1);
+  expect(result?.options.map(o => o.label)).toEqual(["city"]);
+});
+
 describe("interpreter completion", () => {
   const doc = "%spark\nspark.cre";
   const state = EditorState.create({ doc });

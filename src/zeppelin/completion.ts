@@ -7,7 +7,24 @@ const IDENTIFIER = /[\w$]*/;
 // Below the answers of a language server, which has more detail.
 const INTERPRETER_BOOST = -1;
 
-function derivedFields(expression: string, frames: Map<string, Completion[]>) {
+type Field = Completion & { children?: Field[] };
+
+function schemaFields(name: string, text: string) {
+  const fields: Field[] = [];
+  const stack: Field[] = [];
+  for (const match of text.matchAll(/^[ \t]*((?:\|    )*)\|-- ([\w$]+): (.+?) \(nullable = (?:true|false)\)\s*$/gm)) {
+    const depth = match[1].length / "|    ".length;
+    const field: Field = { label: match[2], detail: `${name}: ${match[3]}`, type: "property" };
+    if (match[3] === "struct") field.children = [];
+    if (depth === 0) fields.push(field);
+    else stack[depth - 1]?.children?.push(field);
+    stack.length = depth;
+    stack.push(field);
+  }
+  return fields;
+}
+
+function derivedFields(expression: string, frames: Map<string, Field[]>) {
   const alias = expression.match(/^(\w+)\.alias\(["']\w+["']\)$/);
   if (alias) return frames.get(alias[1]);
   const join = expression.match(/^(\w+)\.join\(\s*(\w+)\s*,\s*["'](\w+)["']\s*\)$/);
@@ -31,7 +48,7 @@ function derivedFields(expression: string, frames: Map<string, Completion[]>) {
 }
 
 export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "scala"): CompletionSource {
-  const frames = new Map<string, Completion[]>();
+  const frames = new Map<string, Field[]>();
   for (const cell of cells) {
     const kind = parseInterpreter(cell.text);
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
@@ -65,15 +82,17 @@ export function frameColumns(cells: ZeppelinParagraph[], language: "python" | "s
     const name = code.match(/^(\w+)\.printSchema\(\)\s*;?$/)?.[1];
     if (!name) continue;
     const text = cell.results?.msg?.filter(m => m.type === "TEXT").map(m => m.data).join("\n") ?? "";
-    const fields = [...text.matchAll(/^\s*\|-- ([\w$]+): (.+?) \(nullable = (?:true|false)\)\s*$/gm)];
-    frames.set(name, fields.map(([, label, type]) => ({ label, detail: `${name}: ${type}`, type: "property" })));
+    frames.set(name, schemaFields(name, text));
   }
   return context => {
-    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*["'][\w$]*$/);
+    const match = context.matchBefore(/\b\w+\.(?:select|drop|groupBy|orderBy|sort)\(\s*["'][\w$.]*$/);
     if (!match) return null;
-    const options = frames.get(match.text.split(".")[0]);
+    let options = frames.get(match.text.split(".")[0]);
+    const path = match.text.split(/["']/)[1].split(".");
+    const fragment = path.pop()!;
+    for (const segment of path) options = options?.find(field => field.label === segment)?.children;
     if (!options?.length) return null;
-    return { from: match.from + Math.max(match.text.lastIndexOf('"'), match.text.lastIndexOf("'")) + 1, options };
+    return { from: context.pos - fragment.length, options };
   };
 }
 

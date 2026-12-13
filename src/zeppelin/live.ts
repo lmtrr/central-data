@@ -128,10 +128,13 @@ export async function openLiveSession(
   let sessionId: string | undefined;
   let firstNoteTimer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  let stoppedDuringOpen = false;
   const output = outputBuffer(onEvent);
   // The first events can arrive before the answer that carries the session id.
   const early: EventParams[] = [];
   const deliver = (params: EventParams) => {
+    const source = (params.data as { noteId?: string } | null)?.noteId;
+    if (source && source !== noteId) return;
     const event = { op: params.op, data: params.data } as LiveEvent;
     if (event.op === "NOTE") {
       if (event.data.note?.id !== noteId) return;
@@ -144,14 +147,15 @@ export async function openLiveSession(
     else if (params.sessionId === sessionId) deliver(params);
   });
   const offExit = onSidecarNotification(SIDECAR_EXIT_METHOD, () => {
-    if (sessionId !== undefined) output.push({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
+    if (sessionId === undefined) stoppedDuringOpen = true;
+    else output.push({ op: "CLOSED", data: { reason: "the sidecar stopped" } });
   });
   const stopListening = () => { offEvents(); offExit(); };
 
   try {
     await listenToSidecar();
     const opened = await api<{ sessionId?: string } | null>("zeppelin.live.open", { noteId });
-    if (!opened?.sessionId) {
+    if (!opened?.sessionId || stoppedDuringOpen) {
       stopListening();
       return null;
     }

@@ -74,3 +74,26 @@ it("cancels the timeout when the tab closes during startup", async () => {
   expect(event).not.toHaveBeenCalled();
   expect(api.close).toHaveBeenCalledOnce();
 });
+
+it("drops a session when the sidecar stops before the open response arrives", async () => {
+  const api = sidecar(() => dispatchSidecarNotification({ method: "sidecar.exit", params: {} }));
+  const event = vi.fn();
+  const session = await openLiveSession(api.call, "n", event);
+  sendNote("n");
+  session?.close();
+  expect(session).toBeNull();
+  expect(event).not.toHaveBeenCalled();
+});
+
+it("ignores output and progress tagged with a different notebook", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  for (const op of ["PROGRESS", "PARAGRAPH_APPEND_OUTPUT"]) {
+    dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+      sessionId: "session", op, data: { noteId: "other", paragraphId: "a", index: 0, data: "wrong" },
+    } });
+  }
+  vi.advanceTimersByTime(50);
+  session?.close();
+  expect(event).not.toHaveBeenCalled();
+});

@@ -2,10 +2,10 @@ import {
   acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap,
 } from "@codemirror/autocomplete";
 import {
-  copyLineDown, defaultKeymap, deleteLine, history, historyKeymap, indentWithTab, moveLineDown, moveLineUp,
+  copyLineDown, defaultKeymap, deleteLine, history, historyKeymap, indentWithTab, moveLineDown, moveLineUp, selectParentSyntax,
 } from "@codemirror/commands";
-import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { bracketMatching, codeFolding, HighlightStyle, indentOnInput, syntaxHighlighting, toggleFold, unfoldAll } from "@codemirror/language";
+import { highlightSelectionMatches, search, searchKeymap, selectNextOccurrence } from "@codemirror/search";
 import { EditorState, type Extension } from "@codemirror/state";
 import {
   crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, keymap, lineNumbers,
@@ -20,6 +20,7 @@ import { parseInterpreter } from "../zeppelin/helpers";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
 export { historyField, isolateHistory } from "@codemirror/commands";
+export { foldState } from "@codemirror/language";
 export { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 export { EditorView, keymap } from "@codemirror/view";
 export { languageExtension } from "./languages";
@@ -108,6 +109,10 @@ const theme = EditorView.theme({
 
 // The keys of IntelliJ IDEA for line edits.
 const lineEditKeymap: KeyBinding[] = [
+  { key: "Mod-Shift-d", run: selectNextOccurrence, preventDefault: true },
+  { key: "Mod-Shift-e", run: selectParentSyntax, preventDefault: true },
+  { key: "Mod-Alt-j", run: toggleFold, preventDefault: true },
+  { key: "Mod-Alt-Shift-j", run: unfoldAll, preventDefault: true },
   { key: "Mod-d", run: copyLineDown, preventDefault: true },
   { key: "Mod-Backspace", run: deleteLine },
   { key: "Shift-Alt-ArrowUp", run: moveLineUp },
@@ -117,6 +122,7 @@ const lineEditKeymap: KeyBinding[] = [
 export const baseExtensions: Extension = [
   lineNumbers(),
   history(),
+  codeFolding(),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),

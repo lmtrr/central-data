@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Compartment, EditorSelection, Extension } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import type { DecorationSet, EditorView } from "@codemirror/view";
 
 const DEBOUNCE_SAVE_MS = 800;
 // An editor is made before it scrolls into view, so the user does not see the plain text.
@@ -28,6 +28,7 @@ interface Props {
   extensions?: Extension;
   onEdit?: (text: string, originalText: string) => void;
   onDiagnostics?: () => void;
+  onCopySelection?: (text: string) => void;
   onSave: (text: string) => void | Promise<void>;
   onRun: () => void;
   onFocus?: () => void;
@@ -60,7 +61,7 @@ export default function CodeEditor(props: Props) {
   let observer: IntersectionObserver | undefined;
   let nearby = true;
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-  let snapshot: { text: string; history: unknown; selection: EditorSelection; top: number; left: number } | undefined;
+  let snapshot: { text: string; history: unknown; folds: DecorationSet; selection: EditorSelection; top: number; left: number } | undefined;
   let disposed = false;
   let replacing = false;
   let language: Compartment;
@@ -87,7 +88,7 @@ export default function CodeEditor(props: Props) {
       }
       // Keep undo and selection, not the syntax tree, DOM or language server plugin.
       snapshot = {
-        text, selection: state.selection, history: state.field(kit.historyField),
+        text, selection: state.selection, history: state.field(kit.historyField), folds: state.field(kit.foldState),
         top: scrollDOM.scrollTop, left: scrollDOM.scrollLeft,
       };
       view.destroy();
@@ -141,7 +142,7 @@ export default function CodeEditor(props: Props) {
           doc: props.value,
           selection: previous?.selection,
           extensions: [
-            previous ? loaded.historyField.init(() => previous.history) : [],
+            previous ? [loaded.historyField.init(() => previous.history), loaded.foldState.init(() => previous.folds)] : [],
             loaded.keymap.of([
               { key: "Shift-Enter", run },
               { key: "Mod-Enter", run },
@@ -161,6 +162,11 @@ export default function CodeEditor(props: Props) {
               scheduleSave();
             }),
             loaded.EditorView.domEventHandlers({
+              copy: (_, editor) => {
+                const { state } = editor;
+                const ranges = state.selection.ranges.filter(r => !r.empty);
+                if (ranges.length) props.onCopySelection?.(ranges.map(r => state.sliceDoc(r.from, r.to)).join("\n"));
+              },
               blur: () => { void flush(); scheduleRelease(); },
               focus: () => { props.onFocus?.(); },
             }),

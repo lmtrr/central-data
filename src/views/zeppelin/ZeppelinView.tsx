@@ -35,7 +35,7 @@ import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
-import { openContextMenu } from "../../contextmenu";
+import { copyText, openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
@@ -48,6 +48,8 @@ import { confirmDialog } from "../../dialogs";
 const PERCENT_MAX = 100;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
+const COPY_LIMIT = 10;
+const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
@@ -76,6 +78,11 @@ export default function ZeppelinView(props: Props) {
   const [activity, setActivity] = createSignal(false);
   const [explorer, setExplorer] = createSignal(false);
   const [templates, setTemplates] = createSignal(false);
+  const [clips, setClips] = createSignal<string[]>([]);
+  function rememberCopy(text: string) {
+    if (text.length > MAX_COPY_LENGTH) return;
+    setClips(previous => [text, ...previous.filter(item => item !== text)].slice(0, COPY_LIMIT));
+  }
   const [historyOpen, setHistoryOpen] = createSignal(false);
   const [inspecting, setInspecting] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
@@ -1096,6 +1103,13 @@ export default function ZeppelinView(props: Props) {
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
       { label: "Language servers", submenu: intelligence.menu() },
       { label: "Cell templates", checked: templates(), onClick: () => setTemplates(!templates()) },
+      { label: "Copied text", disabled: !clips().length, submenu: [
+        ...clips().map(text => ({
+          label: text.replace(/\s+/g, " ").slice(0, 64),
+          onClick: () => void copyText(text).catch(reportError),
+        })),
+        { label: "Clear copied text", onClick: () => setClips([]) },
+      ] },
       { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
       { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
@@ -1458,6 +1472,7 @@ export default function ZeppelinView(props: Props) {
                                   extensions={editor.extensions()}
                                   onEdit={(text, original) => { interacted = true; drafts.edit(p(), { text }, original); refreshNavigator(); }}
                                   onDiagnostics={refreshNavigator}
+                                  onCopySelection={rememberCopy}
                                   wrap={wrap()}
                                   onSave={(text) => editText(pid, text)}
                                   handleRef={(handle) => registerEditor(pid, handle)}

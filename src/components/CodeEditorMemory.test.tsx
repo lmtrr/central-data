@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import CodeEditor, { type EditorHandle } from "./CodeEditor";
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function mount() {
+async function mount(initial = "original", interpreter: string | null = null) {
   vi.useFakeTimers();
   let signal!: (entries: { isIntersecting: boolean }[]) => void;
   vi.stubGlobal("IntersectionObserver", class {
@@ -22,10 +22,11 @@ async function mount() {
     observe() {}
     disconnect() {}
   });
-  const [text, setText] = createSignal("original");
+  const [text, setText] = createSignal(initial);
+  const copied = vi.fn();
   const save = vi.fn((next: string) => { setText(next); });
   let editor!: EditorHandle;
-  const { container } = render(() => <CodeEditor interpreter={null} value={text()} onRun={() => {}}
+  const { container } = render(() => <CodeEditor interpreter={interpreter} value={text()} onRun={() => {}} onCopySelection={copied}
     onSave={save} handleRef={handle => { if (handle) editor = handle; }} />);
   const show = async () => {
     signal([{ isIntersecting: true }]);
@@ -36,8 +37,33 @@ async function mount() {
     signal([{ isIntersecting: false }]);
     await vi.advanceTimersByTimeAsync(1600);
   };
-  return { container, show, hide, editor, save, setText };
+  return { container, show, hide, editor, save, setText, copied };
 }
+
+it("keeps a folded Python block across editor release and unfolds it on request", async () => {
+  const { show, hide, container } = await mount("def f():\n    return 1\n", "python");
+  const view = await show();
+  fireEvent.keyDown(view.contentDOM, { key: "j", ctrlKey: true, altKey: true });
+  expect(container.querySelector(".cm-foldPlaceholder")).toBeTruthy();
+  await hide();
+  const restored = await show();
+  expect(restored).not.toBe(view);
+  expect(container.querySelector(".cm-foldPlaceholder")).toBeTruthy();
+  fireEvent.keyDown(restored.contentDOM, { key: "J", keyCode: 74, ctrlKey: true, altKey: true, shiftKey: true });
+  expect(container.querySelector(".cm-foldPlaceholder")).toBeNull();
+});
+
+it("extends a syntax selection and copies only selected occurrences", async () => {
+  const { show, copied } = await mount("print(total + total)", "python");
+  const view = await show();
+  view.dispatch({ selection: { anchor: 8 } });
+  fireEvent.keyDown(view.contentDOM, { key: "E", keyCode: 69, ctrlKey: true, shiftKey: true });
+  expect(view.state.selection.main).toMatchObject({ from: 6, to: 11 });
+  fireEvent.keyDown(view.contentDOM, { key: "D", keyCode: 68, ctrlKey: true, shiftKey: true });
+  expect(view.state.selection.ranges).toHaveLength(2);
+  fireEvent.copy(view.contentDOM, { clipboardData: { clearData() {}, setData() {} } });
+  expect(copied).toHaveBeenCalledExactlyOnceWith("total\ntotal");
+});
 
 it("saves pending text before release and restores selection and undo after scrolling back", async () => {
   const { show, hide, container, editor, save } = await mount();

@@ -86,6 +86,20 @@ it("finds whole-name usages and visits the previous and next cursor locations", 
   expect(editor(1).state.selection.main.head).toBe(11);
 });
 
+it("keeps one copy per selection and clears the notebook clipboard list", async () => {
+  setState({ activeTab: "test:n" });
+  const { editor, getByText } = await draftNote();
+  const { getByTitle } = render(() => <>{headerActions()}</>);
+  editor.dispatch({ selection: { anchor: 0, head: 4 } });
+  for (let i = 0; i < 2; i++) fireEvent.copy(editor.contentDOM, { clipboardData: { clearData() {}, setData() {} } });
+  fireEvent.click(getByTitle("More"));
+  fireEvent.click(getByText("Copied text"));
+  expect(getByText("orig", { selector: ".popup *" })).toBeTruthy();
+  fireEvent.click(getByText("Clear copied text"));
+  fireEvent.click(getByTitle("More"));
+  expect(getByText("Copied text").closest(".item")?.classList.contains("disabled")).toBe(true);
+});
+
 it("duplicates the current buffer without results or execution state", async () => {
   const { editor, container, getByText } = await draftNote();
   editor.dispatch({ changes: { from: 0, insert: "new " } });

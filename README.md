@@ -69,6 +69,10 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
+  Command+Shift+D selects the next occurrence. Command+Shift+E expands a syntax selection.
+  Command+Option+J toggles a code fold. Add Shift to unfold all blocks. Folding depends on the language parser.
+  **More > Copied text** copies a previous editor selection again. It keeps up to ten selections of
+  at most 32,768 characters in this tab only. Clear the list from the same menu.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
   Option+Shift+U finds whole-name text matches for the word at the cursor, including declarations

@@ -1,6 +1,7 @@
 package dev.centraldata.sidecar
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.registerHandlers
@@ -8,15 +9,19 @@ import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
-import java.io.PrintStream
+import java.io.BufferedOutputStream
 import java.util.concurrent.Executors
 
 class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifier {
-    private val out = PrintStream(output, true, Charsets.UTF_8)
+    private val out = BufferedOutputStream(output)
 
     @Synchronized
     fun write(message: Any) {
-        out.println(mapper.writeValueAsString(message))
+        // Each generator owns one JSON line. The pipe stays open for later replies.
+        mapper.factory.createGenerator(out).disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET).use {
+            mapper.writeValue(it, message)
+        }
+        out.write('\n'.code)
         out.flush()
     }
 

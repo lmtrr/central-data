@@ -61,6 +61,25 @@ class DispatcherTest {
     }
 
     @Test
+    fun `large output reaches the pipe in chunks before the next reply`() {
+        val sizes = mutableListOf<Int>()
+        val stream = object : ByteArrayOutputStream() {
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                sizes.add(length)
+                super.write(bytes, offset, length)
+            }
+        }
+        val output = RpcOutput(stream, mapper)
+        val data = "abc\n\u00e9".repeat(100000)
+        output.write(mapOf("id" to 1, "result" to data))
+        assertEquals(true, sizes.size > 1)
+        output.write(mapOf("id" to 2))
+        val lines = stream.toString(Charsets.UTF_8).trimEnd().lines()
+        assertEquals(data, mapper.readTree(lines.first())["result"].asText())
+        assertEquals(2, mapper.readTree(lines.last())["id"].asInt())
+    }
+
+    @Test
     fun `stdout carries only json lines`() {
         val input = ByteArrayInputStream(
             """{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}

@@ -112,7 +112,7 @@ where
     (transport.on_notification)(serde_json::json!({ "method": SIDECAR_EXIT_METHOD, "params": {} }));
 }
 
-async fn dispatch_message<W>(msg: Value, transport: &SidecarTransport<W>) {
+async fn dispatch_message<W>(mut msg: Value, transport: &SidecarTransport<W>) {
     let Some(id) = msg.get("id").and_then(Value::as_u64) else {
         if msg.get("method").is_some_and(Value::is_string) {
             (transport.on_notification)(msg);
@@ -131,7 +131,7 @@ async fn dispatch_message<W>(msg: Value, transport: &SidecarTransport<W>) {
         let _ = tx.send(Err(format!("{code}: {message}")));
         return;
     }
-    let _ = tx.send(Ok(msg.get("result").cloned().unwrap_or(Value::Null)));
+    let _ = tx.send(Ok(msg.get_mut("result").map(Value::take).unwrap_or(Value::Null)));
 }
 
 pub fn resolve_java(resources_dir: Option<&PathBuf>) -> PathBuf {

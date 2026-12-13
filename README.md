@@ -21,9 +21,11 @@ To read saved results without loading an editor, right-click a notebook and sele
 **Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
 Choose a table, enter a page number or select **Next**. The app reads up to 100 rows at a time.
 Use **Apply** to filter one column or all columns across all pages. Check the number of matching rows.
-Text order is the default. Use numeric order for measurements. It uses 64-bit floating point.
-Keep text order for long identifiers and exact decimals. Empty and invalid numbers sort last.
-Closing the inspector stops an active scan. A sort that has already started can still run to completion.
+Text order is the default. **Exact number** compares decimal digits without rounding to floating point.
+**Date or timestamp** accepts ISO timestamps and dates. Missing time zones use UTC.
+Empty or invalid numbers and dates sort last. Use a second column to order equal values.
+**Export CSV** writes all matching pages in the applied order. Select **Apply** before exporting changes.
+Closing the inspector requests cancellation during scans, sorting and export.
 **Reset** restores the original order. **Close tables** releases the files.
 The JVM and Rust still decode the notebook. The WebView receives headers and requested pages only.
 Sorting holds the keys and matching offsets in native memory.
@@ -34,6 +36,8 @@ finish times and at most 32,768 characters each. This history stays in the open 
 In **Catalog**, **Definition** prepares `SHOW CREATE TABLE`. **Plan** explains the 20-row
 preview. Check the generated SQL before you select **Add and run**.
 The plan view flags joins, exchanges and single partitions for review. These are not measured costs.
+In **Plans**, select two saved Spark SQL `EXPLAIN FORMATTED` plan tables. Review the added and
+removed lines and checks. A changed operator ID does not establish a change in performance.
 **Queries** compares the duration of identical SQL when both runs have start and finish times.
 **DataFrame** shows a path inferred from simple assignments in notebook order. It is not a runtime graph.
 In **Spark activity > Performance**, select a stage to compare input and shuffle bytes.
@@ -41,7 +45,8 @@ The sample includes up to 500 attempts. The skew check needs five successful par
 Run `orders.printSchema()` in a separate Spark or PySpark cell. Type `orders.select("`
 to see top-level column suggestions from that saved output. Run the schema cell again if the frame changes.
 The editor can follow simple assignments with `select`, `drop` and `withColumnRenamed` and literal column names.
-It also follows simple aliases, joins on one named key and `groupBy("key").count()`.
+It also follows simple aliases, casts, literal columns, `selectExpr` projections,
+inner and left joins on named keys, and common grouped aggregates. Dynamic expressions can stop inference.
 Simple filters, limits and sorts keep the known fields. Projections keep the requested order.
 The editor omits ambiguous names. Grouped numeric operations suggest numeric fields.
 Type the name of a struct and a dot inside `select` to see its fields. These are local suggestions.
@@ -158,11 +163,16 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 The app uses a WebSocket for output and progress. It polls the REST API if the connection fails
 or if the server does not send the requested note within 15 seconds.
 
-Unsaved cell text and titles are stored locally in the app's WebView storage. This storage is not encrypted by the app.
+The app stores unsaved code, titles and their original copies in local WebView storage without app encryption.
+Before writing a changed paragraph, the sidecar reads the current title and code from Zeppelin.
+If the server already has the requested values, the sidecar skips the write.
 If a cell disappears from the server, open the note to inspect its local draft.
+**Restore as new cell** adds a copy without running it. Check the new cell before discarding the backup.
 **Copy draft** copies the code without adding a new cell. **Discard draft** removes the local copy after confirmation.
 After a crash, reopen the note to review the draft. The app also pauses saves and runs for a cell if it detects
 a different server edit. Compare the server copy with the editor. **Save local** writes your version to Zeppelin.
+**Combine edits** previews independent line changes when the original copy is available.
+**Use draft** applies the preview locally. Review the result before selecting **Save local**.
 **Use server** discards the local draft. A successful save removes the saved draft.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
@@ -198,6 +208,8 @@ Use **Removed only** to read reported removal reasons. A removal does not always
 Storage use is the share of Spark storage capacity, not total JVM heap use.
 
 Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
+**Timeline** shows overlapping runs. **By cell** shows success counts and durations.
+**Above median** compares each success with at least three earlier successes in that cell.
 Enter a cell number to filter the list. Select **Stopped** to see cancelled attempts.
 The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.
 Duration changes compare successful runs of the same cell, even if the code changed.
@@ -301,6 +313,7 @@ Run `python3 scripts/check-rollback.py OLD_APP NEW_APP` to swap copies in a temp
 This checks the bundle contents and Java runtime, not user settings or a GUI launch.
 To time an installed language server, use `python3 scripts/benchmark-lsp.py scala /absolute/path/to/metals`
 or `python3 scripts/benchmark-lsp.py python basedpyright-langserver --stdio`.
+Set `LSP_DECLARATIONS=1000` to check 1,000 declarations in one synthetic file.
 The script compares the release JAR with the last sidecar build. Run it before rebuilding the sidecar.
 
 More commands are in `AGENTS.md`.

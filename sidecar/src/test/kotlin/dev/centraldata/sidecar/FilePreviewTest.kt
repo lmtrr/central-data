@@ -88,6 +88,21 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `ORC previews distinguish boolean date and binary from integer and text`() {
+        val file = File(dir, "values.orc")
+        val schema = TypeDescription.fromString("struct<flag:boolean,day:date,raw:binary,id:bigint>")
+        val batch = schema.createRowBatch()
+        batch.size = 1
+        (batch.cols[0] as LongColumnVector).vector[0] = 1
+        (batch.cols[1] as LongColumnVector).vector[0] = -1
+        (batch.cols[2] as BytesColumnVector).setVal(0, byteArrayOf(-1, 0, 1))
+        (batch.cols[3] as LongColumnVector).vector[0] = 42
+        OrcFile.createWriter(Path(file.toURI()), OrcFile.writerOptions(Configuration()).setSchema(schema))
+            .use { it.addRowBatch(batch) }
+        assertEquals("""[true,"1969-12-31","/wAB",42]""", preview(file)["rows"][0].toString())
+    }
+
+    @Test
     fun `preview orc file`() {
         val file = File(dir, "data.orc")
         val typeDescription = TypeDescription.fromString("struct<name:string,age:int>")

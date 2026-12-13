@@ -20,6 +20,7 @@ import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
 import org.apache.orc.OrcFile
+import org.apache.orc.TypeDescription.Category
 import org.apache.parquet.avro.AvroParquetReader
 import org.apache.parquet.avro.AvroReadSupport
 import org.apache.parquet.avro.AvroSchemaConverter
@@ -31,6 +32,7 @@ import java.io.FileReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Base64
 
 interface PreviewFormat {
@@ -142,7 +144,9 @@ object OrcPreview : PreviewFormat {
             while (records.nextBatch(batch) && rows.size < limit) {
                 for (i in 0 until batch.size) {
                     if (rows.size >= limit) break
-                    rows.add(batch.cols.map { col -> orcValue(col, i) })
+                    rows.add(batch.cols.mapIndexed { index, col ->
+                        orcValue(col, i, typeDescription.children[index].category)
+                    })
                 }
                 batch.reset()
             }
@@ -151,13 +155,20 @@ object OrcPreview : PreviewFormat {
         return result("orc", schema, rows, mapper)
     }
 
-    private fun orcValue(col: ColumnVector, row: Int): Any? {
+    private fun orcValue(col: ColumnVector, row: Int, category: Category): Any? {
         val index = if (col.isRepeating) 0 else row
         if (col.noNulls.not() && col.isNull[index]) return null
         return when (col) {
-            is LongColumnVector -> col.vector[index]
+            is LongColumnVector -> when (category) {
+                Category.BOOLEAN -> col.vector[index] != 0L
+                Category.DATE -> LocalDate.ofEpochDay(col.vector[index]).toString()
+                else -> col.vector[index]
+            }
             is DoubleColumnVector -> col.vector[index]
-            is BytesColumnVector -> col.toString(index)
+            is BytesColumnVector -> if (category == Category.BINARY) {
+                val start = col.start[index]
+                Base64.getEncoder().encodeToString(col.vector[index].copyOfRange(start, start + col.length[index]))
+            } else col.toString(index)
             is DecimalColumnVector -> col.vector[index].toString()
             is TimestampColumnVector -> col.time[index]
             else -> StringBuilder().also { col.stringifyValue(it, index) }.toString()

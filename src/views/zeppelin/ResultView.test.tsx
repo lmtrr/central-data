@@ -195,6 +195,17 @@ it("exports matching rows in sort order and escapes quotes and spreadsheet formu
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", { csv: 'key,cost\r\na,"\'=1+1"\r\nb,"""hi"",1"' }));
 });
 
+it("exports one header and preserves the rows across a CSV batch boundary", async () => {
+  invoke.mockClear();
+  const app = mount("id\tvalue\n" + "001\t-2\n".repeat(10000) + "002\t=1+1");
+  fireEvent.click(app.getByText("Export CSV"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+  const lines = invoke.mock.calls[0][1].csv.split("\r\n");
+  expect(lines).toHaveLength(10002);
+  expect(lines[0]).toBe("id,value");
+  expect(lines.slice(-2)).toEqual(["001,-2", "002,\"'=1+1\""]);
+});
+
 it("freezes leading columns and releases them without changing the data", () => {
   const { container, getByLabelText } = mount("a\tb\tc\n1\t2\t3");
   fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "2" } });

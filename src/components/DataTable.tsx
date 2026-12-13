@@ -32,15 +32,17 @@ export interface Col<T> {
   defaultHidden?: boolean;
 }
 
+export type RowSource<T> = { length: number; slice(start?: number, end?: number): T[] };
+
 interface DataTableProps<T> {
   tableKey: string;
   data: T[];
   columns: Col<T>[];
   rowKey: (row: T, index: number) => string;
   pageSize?: number;
-  indexRows?: { length: number; slice(start?: number, end?: number): T[] };
+  indexRows?: RowSource<T>;
   onSort?: (sort: SortingState) => void;
-  onExport?: (rows: T[], columns: Col<T>[]) => void;
+  onExport?: (rows: RowSource<T>, columns: Col<T>[]) => void;
   onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
   selectionSummary?: (cells: string[][]) => string;
   selectionActions?: (headers: string[], cells: string[][]) => JSX.Element;
@@ -398,7 +400,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 onClick={() => props.onCopyJson?.(exportRows(), visibleCols())}>Copy JSON</button>
             </Show>
             <button disabled={!flatRows().length || !visibleCols().length}
-              onClick={() => props.onExport?.(exportRows(), visibleCols())}>Export CSV</button>
+              onClick={() => props.onExport?.(props.pageSize ? ordered() : exportRows(), visibleCols())}>Export CSV</button>
           </Show>
         </div>
       </Show>

@@ -11,7 +11,8 @@ mod tunnel;
 
 use serde_json::Value;
 use sidecar::SidecarClient;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -23,6 +24,18 @@ const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
 type KeychainVault = Arc<std::sync::Mutex<secrets::Vault<secrets::Keychain>>>;
 
 const SIDECAR_NOTIFICATION_EVENT: &str = "sidecar-notification";
+
+fn write_export(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let dir = path.parent().ok_or_else(|| io::Error::other("Missing export directory"))?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    write(file.as_file_mut())?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
 
 #[tauri::command]
 async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, String> {
@@ -36,7 +49,10 @@ async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, S
         return Ok(false);
     };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    tokio::fs::write(path, csv).await.map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || write_export(&path, |file| file.write_all(csv.as_bytes())))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -577,6 +593,29 @@ pub fn run() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn failed_export_keeps_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("result.csv");
+        std::fs::write(&path, "previous").unwrap();
+        let result = write_export(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("out of space"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "previous");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn successful_export_replaces_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("result.csv");
+        std::fs::write(&path, "previous").unwrap();
+        write_export(&path, |file| file.write_all(b"id\r\n001")).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "id\r\n001");
+    }
 
     #[test]
     fn inject_passwords_adds_fields_when_some() {

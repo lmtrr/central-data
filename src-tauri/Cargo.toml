@@ -20,6 +20,7 @@ tauri-plugin-dialog = "2.4.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io-util"] }
 log = "0.4"
 keyring = { version = "3.6", features = ["apple-native"] }
 tauri-plugin-store = "2"

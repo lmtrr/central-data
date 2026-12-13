@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, Mutex};
+use tokio_util::io::SyncIoBridge;
 
 type PendingCalls = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 pub type NotificationHandler = Arc<dyn Fn(Value) + Send + Sync>;
@@ -90,16 +91,56 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
     }
 }
 
+const STREAM_THRESHOLD: usize = 256 * 1024;
+
+async fn read_message<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+) -> std::io::Result<Option<Value>> {
+    let mut prefix = Vec::new();
+    loop {
+        let bytes = reader.fill_buf().await?;
+        let end = bytes.iter().position(|&byte| byte == b'\n');
+        let size = end.unwrap_or(bytes.len());
+        prefix.extend_from_slice(&bytes[..size]);
+        reader.consume(size + usize::from(end.is_some()));
+        if end.is_some() || size == 0 {
+            if size == 0 && end.is_none() && prefix.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(serde_json::from_slice(&prefix).unwrap_or(Value::Null)));
+        }
+        if prefix.len() >= STREAM_THRESHOLD {
+            break;
+        }
+    }
+    // Bound the wire buffer. Drain a malformed frame before reading the next ID.
+    let (mut writer, input) = tokio::io::duplex(STREAM_THRESHOLD);
+    let decoder = tokio::task::spawn_blocking(move || {
+        let stream = std::io::Read::chain(prefix.as_slice(), SyncIoBridge::new(input));
+        serde_json::from_reader(std::io::BufReader::new(stream)).unwrap_or(Value::Null)
+    });
+    loop {
+        let bytes = reader.fill_buf().await?;
+        let end = bytes.iter().position(|&byte| byte == b'\n');
+        let size = end.unwrap_or(bytes.len());
+        let _ = writer.write_all(&bytes[..size]).await;
+        reader.consume(size + usize::from(end.is_some()));
+        if end.is_some() || size == 0 {
+            break;
+        }
+    }
+    drop(writer);
+    Ok(Some(decoder.await?))
+}
+
 async fn read_responses<R, W>(reader: R, transport: Arc<SidecarTransport<W>>)
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let mut lines = BufReader::new(reader).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        if let Ok(msg) = serde_json::from_str::<Value>(&line) {
-            dispatch_message(msg, &transport).await;
-        }
+    let mut reader = BufReader::new(reader);
+    while let Ok(Some(msg)) = read_message(&mut reader).await {
+        dispatch_message(msg, &transport).await;
     }
     {
         let mut pending = transport.pending.lock().await;
@@ -277,6 +318,19 @@ mod tests {
         assert!(dev[0].ends_with(format!("sidecar/build/libs/{SIDECAR_JAR_NAME}")));
         assert_eq!(dev[1], bundled);
         assert_eq!(jar_candidates(Some(&resources), false), vec![bundled]);
+    }
+
+    #[tokio::test]
+    async fn large_notifications_preserve_unicode_and_the_next_frame() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_client, _reader, mut writer) = transport_pair_with(Arc::new(move |msg| {
+            tx.send(msg).unwrap();
+        }));
+        let body = json!({"method":"event","params":"\u{e9}\n".repeat(STREAM_THRESHOLD)});
+        writer.write_all(body.to_string().as_bytes()).await.unwrap();
+        writer.write_all(b"\n{\"method\":\"next\"}\n").await.unwrap();
+        assert_eq!(rx.recv().await.unwrap(), body);
+        assert_eq!(rx.recv().await.unwrap()["method"], "next");
     }
 
     #[tokio::test]

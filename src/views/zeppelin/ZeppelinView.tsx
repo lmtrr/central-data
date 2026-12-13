@@ -99,6 +99,7 @@ export default function ZeppelinView(props: Props) {
   }, { rootMargin: PREFETCH_MARGIN });
   let syncTimer: ReturnType<typeof setInterval> | undefined;
   let syncInFlight = false;
+  let needsSnapshot = false;
   let resyncing = false;
   let notifyStartedAt = 0;
   const [serverRunning, setServerRunning] = createSignal(false);
@@ -433,10 +434,11 @@ export default function ZeppelinView(props: Props) {
       const snap = new Map(localRevs);
       const revision = liveRevision;
       const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
-      if (revision !== liveRevision) return;
+      if (disposed || revision !== liveRevision || fresh.id !== props.noteId) return;
       const n = note();
       if (!n) return;
       setNote({ ...fresh, paragraphs: applyFetchedNote(n.paragraphs, fresh.paragraphs, snap) });
+      needsSnapshot = false;
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
   }
@@ -534,6 +536,9 @@ export default function ZeppelinView(props: Props) {
   function onLiveEvent(event: LiveEvent) {
     switch (event.op) {
       case "CLOSED":
+        // A short run can finish before the first REST status check.
+        liveRevision++;
+        needsSnapshot = true;
         live?.close();
         live = null;
         liveRetryAt = Date.now() + LIVE_RETRY_MS;
@@ -541,6 +546,7 @@ export default function ZeppelinView(props: Props) {
         return;
       case "NOTE":
         if (event.data.note) {
+          needsSnapshot = false;
           liveRevision++;
           polled.clear();
           applyServerNote(event.data.note, dirtyIds());
@@ -601,6 +607,8 @@ export default function ZeppelinView(props: Props) {
     if (Date.now() >= liveRetryAt) void connectLive();
     syncInFlight = true;
     try {
+      if (needsSnapshot) await resyncNote();
+      if (disposed || live) return;
       const revision = liveRevision;
       const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
       if (!disposed && revision === liveRevision && !live) applyJobs(jobs);

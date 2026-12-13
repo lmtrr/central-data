@@ -358,6 +358,27 @@ it("holds a remote conflict before debounce and lets the user keep the server co
   expect(save).not.toHaveBeenCalled();
 });
 
+it("recovers a short run missed before the first fallback poll and keeps unsaved code", async () => {
+  const { editor, container } = await draftNote();
+  const cell = { id: "a", status: "FINISHED", text: "original" };
+  const note = { id: "n", name: "Test", paragraphs: [cell] };
+  const emit = (op: string) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op, data: { note },
+  } });
+  emit("NOTE");
+  editor.dispatch({ changes: { from: 0, insert: "my " } });
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.note.jobs") return { isRunning: false, paragraphs: [cell] };
+    if (method === "zeppelin.note.get") return { ...note, paragraphs: [{ ...cell, results: {
+      code: "SUCCESS", msg: [{ type: "TEXT", data: "offline result" }],
+    } }] };
+  });
+  emit("CLOSED");
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(container.textContent).toContain("offline result");
+  expect(editor.state.doc.toString()).toBe("my original");
+});
+
 it.each(["missed run", "failed fetch"])("recovers a finished result after a %s during REST polling", async scenario => {
   let tick!: () => void;
   const original = globalThis.setInterval;

@@ -284,6 +284,90 @@ it("keeps Run all locked until the server confirms the execution state", async (
   expect(run).toHaveBeenCalledOnce();
 });
 
+it("does not run an older version when the editor changes during save", async () => {
+  const { editor, container } = await draftNote();
+  const saved = Promise.withResolvers<void>();
+  const run = vi.fn();
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.update") return saved.promise;
+    if (method === "zeppelin.paragraph.run") run();
+  });
+  editor.dispatch({ changes: { from: 0, insert: "first " } });
+  fireEvent.click(container.querySelector(".pg-glyph")!);
+  await waitFor(() => expect(api.mock.calls.some(([m]) => m === "zeppelin.paragraph.update")).toBe(true));
+  editor.dispatch({ changes: { from: 0, insert: "second " } });
+  saved.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("checks the server copy before a join deletes the second cell (changed: %s)", async changed => {
+  const { container } = await queueNote();
+  const original = api.getMockImplementation()!;
+  const remove = vi.fn();
+  const refreshed = Promise.withResolvers<void>();
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.paragraph.get") return params.paragraphId === "a"
+      ? { id: "a", text: "a\nb" } : { id: "b", text: changed ? "new server text" : "b" };
+    if (method === "zeppelin.paragraph.delete") remove(params.paragraphId);
+    if (method === "zeppelin.note.get") {
+      refreshed.resolve();
+      return original(method, params);
+    }
+  });
+  fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "M", shiftKey: true, metaKey: true });
+  await refreshed.promise;
+  if (changed) expect(remove).not.toHaveBeenCalled();
+  else expect(remove).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+it("saves edits to the first cell after the join write and keeps both cells", async () => {
+  const { container } = await queueNote();
+  await waitFor(() => expect(container.querySelectorAll(".cm-content")).toHaveLength(4));
+  const gate = Promise.withResolvers<void>();
+  const writes: string[] = [];
+  const original = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.paragraph.update") {
+      writes.push(params.text);
+      if (writes.length === 1) await gate.promise;
+    }
+    if (method === "zeppelin.note.get") return original(method, params);
+  });
+  fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "M", shiftKey: true, metaKey: true });
+  await waitFor(() => expect(writes).toEqual(["a\nb"]));
+  const editor = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+  editor.focus();
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  editor.contentDOM.blur();
+  const inFlight = writes.length;
+  gate.resolve();
+  expect(inFlight).toBe(1);
+  await waitFor(() => expect(writes).toEqual(["a\nb", "new a\nb"]));
+  await waitFor(() => expect(api.mock.calls.filter(([m]) => m === "zeppelin.note.get").length).toBeGreaterThan(1));
+  expect(api.mock.calls.some(([m]) => m === "zeppelin.paragraph.delete")).toBe(false);
+});
+
+it("does not delete a cell edited during a join", async () => {
+  const { container } = await queueNote();
+  await waitFor(() => expect(container.querySelectorAll(".cm-content")).toHaveLength(4));
+  const saved = Promise.withResolvers<void>();
+  const remove = vi.fn();
+  const original = api.getMockImplementation()!;
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.update") return saved.promise;
+    if (method === "zeppelin.paragraph.delete") remove();
+    if (method === "zeppelin.note.get") return original(method);
+  });
+  fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "M", shiftKey: true, metaKey: true });
+  await waitFor(() => expect(api.mock.calls.some(([m]) => m === "zeppelin.paragraph.update")).toBe(true));
+  const editor = EditorView.findFromDOM(container.querySelectorAll<HTMLElement>(".cm-content")[1])!;
+  editor.dispatch({ changes: { from: 0, insert: "keep " } });
+  saved.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(remove).not.toHaveBeenCalled();
+});
+
 it("runs a READY cell only once while its save is pending", async () => {
   const save = Promise.withResolvers<void>();
   const run = vi.fn();

@@ -616,11 +616,16 @@ export default function ZeppelinView(props: Props) {
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
+    const requested = handles.get(pid)?.text() ?? p.text ?? "";
     submitting.add(pid);
     const started = Date.now();
     try {
       if (!await flushParagraph(pid) || disposed) return;
-      if (isExecuting(paragraphs().find(x => x.id === pid)?.status)) return;
+      const current = byId().get(pid);
+      if (!current || isExecuting(current.status)) return;
+      if (drafts.has(pid) || (current.text ?? "") !== requested || (handles.get(pid)?.text() ?? requested) !== requested) {
+        return reportInfo("The cell changed during save. Check the code and run it again.");
+      }
       patchParagraph({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
       await api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
       notifyStartedAt = started;
@@ -777,7 +782,18 @@ export default function ZeppelinView(props: Props) {
     void load();
   }
 
+  let joining = false;
   async function joinWithNext(pid: string) {
+    if (joining) return;
+    joining = true;
+    try {
+      await joinCells(pid);
+    } finally {
+      joining = false;
+    }
+  }
+
+  async function joinCells(pid: string) {
     const ps = paragraphs();
     const i = ps.findIndex((p) => p.id === pid);
     if (i < 0 || i + 1 >= ps.length) return;
@@ -788,19 +804,41 @@ export default function ZeppelinView(props: Props) {
       confirmLabel: "Join",
     }))) return;
     const saved = await Promise.all([flushParagraph(ps[i].id), flushParagraph(ps[i + 1].id)]);
-    if (!saved.every(Boolean)) return;
-    const a = paragraphs().find((p) => p.id === ps[i].id);
-    const b = paragraphs().find((p) => p.id === ps[i + 1].id);
-    if (!a || !b) return;
+    if (disposed || !saved.every(Boolean)) return;
+    const a = byId().get(pid);
+    const b = byId().get(ps[i + 1].id);
+    if (!a || !b || ids()[ids().indexOf(pid) + 1] !== b.id) return;
+    const pending = dirtyIds();
+    if (pending.has(a.id) || pending.has(b.id) || isExecuting(a.status) || isExecuting(b.status)) {
+      return reportInfo("Wait for both cells to finish saving and running before joining.");
+    }
+    const merged = joinParagraphText(a.text ?? "", b.text ?? "");
+    const joinedRev = rev(a.id) + 1;
+    const secondRev = rev(b.id);
+    const unchanged = (cell: ZeppelinParagraph | undefined, expected: ZeppelinParagraph) =>
+      cell?.id === expected.id && (cell.text ?? "") === (expected.text ?? "") &&
+      (cell.title ?? "") === (expected.title ?? "") && !isExecuting(cell.status);
+    const joined = { ...a, text: merged };
+    const canDelete = () => {
+      const dirty = dirtyIds();
+      return !disposed && ids()[ids().indexOf(pid) + 1] === b.id &&
+        !dirty.has(pid) && !dirty.has(b.id) && rev(pid) === joinedRev && rev(b.id) === secondRev &&
+        unchanged(byId().get(pid), joined) && unchanged(byId().get(b.id), b);
+    };
+    const stopped = "The join stopped. Check both cells. The app did not delete the second cell.";
     try {
-      await api("zeppelin.paragraph.update", {
-        noteId: props.noteId, paragraphId: a.id,
-        title: a.title ?? "", text: joinParagraphText(a.text ?? "", b.text ?? ""),
-      });
+      handles.get(a.id)?.replace(merged);
+      await editText(a.id, merged);
+      if (!canDelete()) return reportInfo(stopped);
+      // REST polling can miss another writer's edits until the next notebook refresh.
+      const [first, second] = await Promise.all([a.id, b.id].map(paragraphId =>
+        api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId })));
+      if (!canDelete() || !unchanged(first, joined) || !unchanged(second, b)) return reportInfo(stopped);
       await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: b.id });
-      void load();
     } catch (e) {
       reportError(e);
+    } finally {
+      if (!disposed) load();
     }
   }
 

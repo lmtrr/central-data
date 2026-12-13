@@ -263,6 +263,41 @@ it("holds a remote conflict before debounce and lets the user keep the server co
   expect(save).not.toHaveBeenCalled();
 });
 
+it.each(["missed run", "failed fetch"])("recovers a finished result after a %s during REST polling", async scenario => {
+  let tick!: () => void;
+  const original = globalThis.setInterval;
+  const interval = vi.spyOn(globalThis, "setInterval").mockImplementation((fn, delay, ...args) => {
+    if (delay === 3000) tick = fn as () => void;
+    return original(fn, delay, ...args);
+  });
+  let stamp = "first";
+  let requests = 0;
+  const cell = { id: "a", text: "1", status: scenario === "missed run" ? "FINISHED" : "RUNNING" };
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [cell] };
+    if (method === "zeppelin.note.jobs") return { isRunning: false, paragraphs: [{ id: "a", status: "FINISHED", finished: stamp }] };
+    if (method === "zeppelin.paragraph.get") {
+      requests++;
+      if (scenario === "failed fetch" && requests === 1) throw new Error("temporarily offline");
+      return { ...cell, status: "FINISHED", results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "new output" }] } };
+    }
+    return null;
+  });
+  try {
+    const { container } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+    await waitFor(() => expect(container.querySelector(".pg-glyph")).toBeTruthy());
+    const poll = async () => { tick(); await new Promise(resolve => setTimeout(resolve, 0)); };
+    await poll();
+    if (scenario === "missed run") stamp = "second";
+    await poll();
+    expect(container.textContent).toContain("new output");
+    await poll();
+    expect(requests).toBe(scenario === "missed run" ? 1 : 2);
+  } finally {
+    interval.mockRestore();
+  }
+});
+
 it("keeps Run all locked until the server confirms the execution state", async () => {
   const jobs = Promise.withResolvers<unknown>();
   const run = vi.fn();

@@ -363,12 +363,17 @@ export default function ZeppelinView(props: Props) {
     finally { resyncing = false; }
   }
 
-  async function fetchResult(pid: string) {
+  type PolledRun = { stamp: string; loading: boolean; needsResult: boolean };
+  const polled = new Map<string, PolledRun>();
+
+  async function fetchResult(pid: string, run: PolledRun) {
+    run.loading = true;
     const revAtStart = rev(pid);
     const revision = liveRevision;
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
-      if (revision !== liveRevision) return;
+      if (disposed || revision !== liveRevision || polled.get(pid) !== run || p.id !== pid) return;
+      run.needsResult = false;
       if (rev(pid) === revAtStart) drafts.observe(p);
       if (!drafts.has(pid) && takeServerText({ localRev: rev(pid), savedRev: savedRev(pid) }, { revAtStart })) {
         patchParagraph(p);
@@ -377,7 +382,9 @@ export default function ZeppelinView(props: Props) {
         patchParagraph({ ...p, title: local?.title, text: local?.text });
       }
     } catch (e) {
-      if (revision === liveRevision) handleParagraphError(pid, e);
+      if (!disposed && revision === liveRevision && polled.get(pid) === run) handleParagraphError(pid, e);
+    } finally {
+      run.loading = false;
     }
   }
 
@@ -391,6 +398,7 @@ export default function ZeppelinView(props: Props) {
     const serverIds = jobs.paragraphs.map((j) => j.id);
     const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);
     const byId = new Map(jobs.paragraphs.map((j) => [j.id, j]));
+    for (const pid of polled.keys()) if (!byId.has(pid)) polled.delete(pid);
     const before = new Map(n.paragraphs.map((p) => [p.id, p.status]));
     setNote({
       ...n,
@@ -405,8 +413,19 @@ export default function ZeppelinView(props: Props) {
       return;
     }
     for (const j of jobs.paragraphs) {
-      const was = before.get(j.id);
-      if (j.id && isTerminal(j.status) && j.status !== was) void fetchResult(j.id);
+      if (!j.id || !isTerminal(j.status)) {
+        polled.delete(j.id);
+        continue;
+      }
+      // A short run can start and finish between two polls with no status change.
+      const stamp = `${j.status}:${j.started ?? ""}:${j.finished ?? ""}`;
+      let run = polled.get(j.id);
+      const changed = j.status !== before.get(j.id);
+      if (!run || run.stamp !== stamp || changed) {
+        run = { stamp, loading: false, needsResult: changed || !!run };
+        polled.set(j.id, run);
+      }
+      if (run.needsResult && !run.loading) void fetchResult(j.id, run);
     }
     notifyWhenRunEnds();
   }
@@ -445,6 +464,7 @@ export default function ZeppelinView(props: Props) {
       case "NOTE":
         if (event.data.note) {
           liveRevision++;
+          polled.clear();
           applyServerNote(event.data.note, dirtyIds());
           setError(null);
           if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
@@ -490,7 +510,7 @@ export default function ZeppelinView(props: Props) {
 
   async function syncTick() {
     // The live connection brings the same data without a request.
-    if (live || syncInFlight) return;
+    if (disposed || live || syncInFlight) return;
     // A run that can end with a notification is polled also when the user looks at something else.
     const awaitsNotification = notifyStartedAt > 0 && props.conn.zeppelinNotify !== false;
     if (!awaitsNotification) {
@@ -499,12 +519,13 @@ export default function ZeppelinView(props: Props) {
         if (!(await getCurrentWindow().isFocused())) return;
       } catch { /* browser: treat as focused */ }
     }
+    if (disposed || live || syncInFlight) return;
     if (Date.now() >= liveRetryAt) void connectLive();
     syncInFlight = true;
     try {
       const revision = liveRevision;
       const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      if (revision === liveRevision && !live) applyJobs(jobs);
+      if (!disposed && revision === liveRevision && !live) applyJobs(jobs);
     } catch { /* next tick retries */ }
     finally { syncInFlight = false; }
   }
@@ -626,6 +647,7 @@ export default function ZeppelinView(props: Props) {
       if (drafts.has(pid) || (current.text ?? "") !== requested || (handles.get(pid)?.text() ?? requested) !== requested) {
         return reportInfo("The cell changed during save. Check the code and run it again.");
       }
+      polled.delete(pid);
       patchParagraph({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
       await api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
       notifyStartedAt = started;

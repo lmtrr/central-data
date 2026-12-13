@@ -1109,6 +1109,10 @@ export default function ZeppelinView(props: Props) {
       { label: `Paste below (${copies().length})`, disabled: !copies().length,
         onClick: () => void insertCells(copies(), ids().indexOf(p.id) + 1) },
       { label: "Run above", onClick: () => void runCells(paragraphs().slice(0, ids().indexOf(p.id))) },
+      { label: "Run through this cell", onClick: () => {
+        const end = ids().indexOf(p.id);
+        if (end >= 0) void runCells(paragraphs().slice(0, end + 1));
+      } },
       { label: "Run below", onClick: () => void runCells(paragraphs().slice(ids().indexOf(p.id) + 1)) },
       { label: "Local history", onClick: () => setHistoryCell(p.id) },
       { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },

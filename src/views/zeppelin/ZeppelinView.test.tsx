@@ -159,6 +159,20 @@ it.each([true, false])("cuts the first cell only after the second is confirmed (
   else expect(save).not.toHaveBeenCalled();
 });
 
+it("runs through the anchor in order and skips disabled cells", async () => {
+  const { runs, status, container, getByText } = await queueNote();
+  fireEvent.click(container.querySelectorAll(".para-menu-btn")[2]);
+  fireEvent.click(getByText("Run through this cell"));
+  await waitFor(() => expect(runs).toEqual(["a"]));
+  for (const id of ["a", "c"]) {
+    await waitFor(() => expect(runs).toContain(id));
+    status(id, "RUNNING");
+    status(id, "FINISHED");
+  }
+  await waitFor(() => expect(container.querySelector(".run-queue [role=status]")).toBeNull());
+  expect(runs).toEqual(["a", "c"]);
+});
+
 it("runs checked cells in notebook order and stops on error", async () => {
   const { runs, status, getByText, getByLabelText, container } = await queueNote();
   for (const i of [4, 3, 1]) fireEvent.click(getByLabelText(`Select cell ${i} for execution`));

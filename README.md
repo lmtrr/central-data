@@ -82,6 +82,10 @@ Duration changes compare successful runs of the same cell, even if the code chan
 For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
+Drag across cells on one page to select a rectangle. Or focus the table and press an arrow key.
+Shift-click or use Shift+Arrow to extend the selection.
+Command+C copies the selected values as tab-separated text without headers. Escape clears the selection.
+The summary shows the range size, numeric count, sum and average. It ignores empty cells and nonnumeric text.
 Shift-click another header to add a sort. The numbers show the sort order.
 Use **Freeze columns** to keep the first columns visible as you scroll.
 **Copy JSON** copies all matching rows in sort order. It keeps visible column names in `columns`

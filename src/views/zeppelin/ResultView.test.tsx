@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
 
 const invoke = vi.hoisted(() => vi.fn());
-const copy = vi.hoisted(() => vi.fn());
+const copy = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../../contextmenu", () => ({ copyText: copy }));
 const chart = vi.hoisted(() => ({ dispose: vi.fn(), setOption: vi.fn() }));
 vi.mock("./charts", () => ({ init: () => chart }));
@@ -14,6 +14,59 @@ afterEach(cleanup);
 function mount(data: string) {
   return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
 }
+
+it("copies a rectangle in display order and ignores empty cells and text in decimal statistics", () => {
+  const { container, getByText } = mount("a\tb\tc\nx\t0.1\t\nz\tna\t0.2");
+  const cells = container.querySelectorAll("td");
+  fireEvent.mouseDown(cells[5]);
+  fireEvent.mouseOver(cells[1], { buttons: 1 });
+  expect(container.querySelectorAll("td.marked")).toHaveLength(4);
+  expect(getByText("2 × 2 | Numbers 2 | Sum 0.3 | Average 0.15")).toBeTruthy();
+  fireEvent.click(getByText("Copy selection"));
+  expect(copy).toHaveBeenLastCalledWith("0.1\t\nna\t0.2");
+});
+
+it("extends by keyboard and shift-click and clears stale selection after sorting", () => {
+  const { container } = mount("a\tb\nz\t1\na\t2");
+  const table = container.querySelector("table")!;
+  const cells = table.querySelectorAll("td");
+  fireEvent.mouseDown(cells[0]);
+  fireEvent.keyDown(table, { key: "ArrowRight", shiftKey: true });
+  fireEvent.keyDown(table, { key: "c", metaKey: true });
+  expect(copy).toHaveBeenLastCalledWith("z\t1");
+  fireEvent.mouseDown(cells[3], { shiftKey: true });
+  expect(table.querySelectorAll(".marked")).toHaveLength(4);
+  fireEvent.click(table.querySelector("th")!);
+  expect(container.querySelector(".range-status")).toBeNull();
+});
+
+it("starts a keyboard selection on the first cell and restarts it after Escape", () => {
+  const { container } = mount("a\tb\n1\t2");
+  const table = container.querySelector("table")!;
+  table.focus();
+  for (const key of ["ArrowDown", "ArrowRight"]) {
+    fireEvent.keyDown(table, { key });
+    expect(table.querySelector(".marked")?.textContent).toBe("1");
+    fireEvent.keyDown(table, { key: "Escape" });
+    expect(table.querySelector(".marked")).toBeNull();
+  }
+});
+
+it.each(["1\n-1e20", "-1e20\n1"])("keeps small values when large values cancel: %s", values => {
+  const { container, getByText } = mount(`a\n1e20\n${values}`);
+  const cells = container.querySelectorAll("td");
+  fireEvent.mouseDown(cells[0]);
+  fireEvent.mouseDown(cells[2], { shiftKey: true });
+  expect(getByText(/Sum 1 \| Average 0.333333333333/)).toBeTruthy();
+});
+
+it("does not stall when a long text cell starts with digits", () => {
+  const { container } = mount(`a\n${"9".repeat(100000)}x`);
+  const start = performance.now();
+  fireEvent.mouseDown(container.querySelector("td")!);
+  expect(performance.now() - start).toBeLessThan(500);
+  expect(container.querySelector(".range-status")?.textContent).not.toContain("Sum");
+});
 
 it.each([
   ["%spark.pyspark\nnumber = 5\nprint(number / 0)", "Fail to execute line 3: print(number / 0)\nZeroDivisionError: division by zero"],

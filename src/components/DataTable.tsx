@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, JSX } from "solid-js";
 import {
   createSolidTable,
   getCoreRowModel,
@@ -14,7 +14,7 @@ import { setSetting, setting } from "../store";
 import { registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
 import type { MenuItem } from "./PopupMenu";
-import { trackLoading } from "../status";
+import { reportError, trackLoading } from "../status";
 
 const SCROLL_SPACE = 160;
 
@@ -39,6 +39,7 @@ interface DataTableProps<T> {
   pageSize?: number;
   onExport?: (rows: T[], columns: Col<T>[]) => void;
   onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
+  selectionSummary?: (cells: string[][]) => string;
   emptyText?: string;
   loading?: boolean;
   error?: string | null;
@@ -71,7 +72,7 @@ function cellText(kind: CellKind, raw: unknown): string {
   }
 }
 
-function Cell<T>(props: { col: Col<T>; row: T; offset?: string }) {
+function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean }) {
   const raw = () => props.col.accessor(props.row);
   const kind = () => props.col.kind ?? "text";
   const title = () => {
@@ -81,7 +82,7 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string }) {
   };
   return (
     <td class={kind() === "number" ? "num" : ""} title={title()}
-      classList={{ frozen: props.offset !== undefined }} style={{ left: props.offset }}>
+      classList={{ frozen: props.offset !== undefined, marked: props.marked }} style={{ left: props.offset }}>
       {renderCell(kind(), raw(), props)}
     </td>
   );
@@ -195,6 +196,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (props.selectionSummary) {
+      if (e.target === e.currentTarget) rangeKey(e);
+      return;
+    }
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     const rows = flatRows();
     if (rows.length === 0) return;
@@ -213,7 +218,66 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     });
   }
 
-  const visibleCols = () => props.columns.filter((c) => visibility()[c.id] !== false);
+  const visibleCols = createMemo(() => props.columns.filter((c) => visibility()[c.id] !== false));
+  type Point = { row: number; col: number };
+  const [range, setRange] = createSignal<{ start: Point; end: Point }>();
+  const bounds = createMemo(() => {
+    const r = range();
+    if (!r) return;
+    return {
+      top: Math.min(r.start.row, r.end.row), bottom: Math.max(r.start.row, r.end.row),
+      left: Math.min(r.start.col, r.end.col), right: Math.max(r.start.col, r.end.col),
+    };
+  });
+  const marked = (row: number, col: number) => {
+    const b = bounds();
+    return !!b && row >= b.top && row <= b.bottom && col >= b.left && col <= b.right;
+  };
+  const cells = createMemo(() => {
+    const b = bounds();
+    if (!b) return [];
+    const cols = visibleCols().slice(b.left, b.right + 1);
+    return displayed().slice(b.top, b.bottom + 1).map(r => cols.map(c => String(c.accessor(r.original) ?? "")));
+  });
+  function copyRange() {
+    void copyText(cells().map(row => row.join("\t")).join("\n")).catch(reportError);
+  }
+  function selectCell(e: MouseEvent, extend: boolean) {
+    const td = (e.target as HTMLElement).closest("td");
+    if (!td) return;
+    const end = { row: (td.parentElement as HTMLTableRowElement).sectionRowIndex, col: td.cellIndex };
+    const start = extend ? range()?.start ?? end : end;
+    setRange({ start, end });
+  }
+  function rangeKey(e: KeyboardEvent) {
+    const current = range();
+    if (e.altKey) return;
+    if (!current) {
+      if (!e.key.startsWith("Arrow") || !displayed().length || !visibleCols().length) return;
+      e.preventDefault();
+      const first = { row: 0, col: 0 };
+      setRange({ start: first, end: first });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      return copyRange();
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      return setRange(undefined);
+    }
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const row = current.end.row + Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+    const col = current.end.col + Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+    const td = (e.currentTarget as HTMLTableElement).tBodies[0].rows[row]?.cells[col];
+    if (!td) return;
+    const end = { row, col };
+    setRange({ start: e.shiftKey ? current.start : end, end });
+    td.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }
+  if (props.selectionSummary) createEffect(on([displayed, visibleCols], () => setRange(undefined)));
   const [freeze, setFreeze] = createSignal(0);
   const [viewport, setViewport] = createSignal(Infinity);
   onMount(() => {
@@ -311,6 +375,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         class="data"
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onMouseDown={e => {
+          if (!props.selectionSummary || e.button !== 0 || !(e.target as HTMLElement).closest("td")) return;
+          e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
+          selectCell(e, e.shiftKey);
+        }}
+        onMouseOver={e => {
+          if (props.selectionSummary && range() && e.buttons === 1 && document.activeElement === e.currentTarget) selectCell(e, true);
+        }}
         style={{
           "min-width": `${tableMinWidth(
             props.columns.filter((c) => visibility()[c.id] !== false),
@@ -372,7 +445,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         </thead>
         <tbody>
           <For each={displayed()}>
-            {(row) => (
+            {(row, rowIndex) => (
               <tr
                 data-row={row.id}
                 class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
@@ -382,9 +455,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 onDragStart={(e) => props.onRowDragStart?.(row.original, e)}
               >
                 <For each={row.getVisibleCells()}>
-                  {(cell) => {
+                  {(cell, columnIndex) => {
                     const col = () => props.columns.find((c) => c.id === cell.column.id)!;
-                    return <Cell col={col()} row={row.original} offset={offsets().get(cell.column.id)} />;
+                    return <Cell col={col()} row={row.original} offset={offsets().get(cell.column.id)}
+                      marked={!!props.selectionSummary && marked(rowIndex(), columnIndex())} />;
                   }}
                 </For>
               </tr>
@@ -392,6 +466,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           </For>
         </tbody>
       </table>
+      <Show when={range()}>
+        <div class="range-status">
+          <span>{props.selectionSummary?.(cells())}</span>
+          <button onClick={copyRange}>Copy selection</button>
+          <button onClick={() => setRange(undefined)}>Clear selection</button>
+        </div>
+      </Show>
       <Show when={!props.loading && flatRows().length === 0 && !props.error}>
         <div class="empty-state">{props.emptyText ?? "No data"}</div>
       </Show>

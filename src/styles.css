@@ -1454,6 +1454,18 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   z-index: 1;
 }
 .result-table table.data th.frozen { z-index: 3; }
+.result-table table.data td { cursor: cell; user-select: none; }
+.result-table table.data td.marked {
+  background: linear-gradient(var(--selected), var(--selected)), var(--content);
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
+.range-status {
+  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+  position: sticky; left: 0; bottom: 0; z-index: 2;
+  padding: var(--s-2); background: var(--raised); border-top: 1px solid var(--border);
+  font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.range-status span { margin-right: auto; }
 .result-toolbar select { height: var(--control-h-sm); font-size: 12px; }
 .result-table { display: flex; flex-direction: column; min-height: 0; }
 .result-table table.data th:first-child, .result-table table.data td:first-child { padding-left: var(--s-2); }

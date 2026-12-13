@@ -7,6 +7,7 @@ import type { Connection } from "../../connections/types";
 import type { ZeppelinNote, ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
 import { openTab } from "../../store";
+import SavedTables from "./SavedTables";
 
 const COLUMNS: Col<ZeppelinNoteInfo>[] = [
   { id: "path", header: "Path", accessor: (n) => n.path ?? n.name, width: 420 },
@@ -74,6 +75,7 @@ export function NoteIndex(props: { notes: ZeppelinNoteInfo[]; read: (id: string)
 }
 
 export default function ZeppelinNotesView(props: { conn: Connection; tabKey: string }) {
+  const [inspect, setInspect] = createSignal<ZeppelinNoteInfo>();
   const notes = cachedQuery<ZeppelinNoteInfo[]>(
     () => [props.conn.id, "zeppelin.notes"],
     () => callSidecar<ZeppelinNoteInfo[]>(
@@ -98,6 +100,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
         <NoteIndex notes={rows()} open={open} read={noteId => callSidecar<ZeppelinNote>("zeppelin.note.get",
           { url: conn.url, ...connExtras(conn), noteId }, conn.id)} />
       }</Show>
+      <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
       <div
         class="notes-grid"
         onDblClick={(e) => {
@@ -111,6 +114,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           data={rows()}
           columns={COLUMNS}
           rowKey={(n) => n.id}
+          rowMenu={note => [{ label: "Inspect saved tables on disk", onClick: () => setInspect(note) }]}
           loading={notes.loading()}
           error={notes.error()}
           onRetry={notes.reload}

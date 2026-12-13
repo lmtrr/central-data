@@ -38,12 +38,16 @@ async function notebook() {
   }
   const scroll = root.querySelector(".pg-scroll");
   const intervals = [];
-  const passes = location.search === "?endurance" ? 10 : 1;
+  const passes = location.search === "?endurance" ? window.endurancePasses : 1;
   const retained = [];
   const detached = [];
+  let removed = 0;
   const observer = new MutationObserver(records => {
     for (const record of records) for (const node of record.removedNodes) {
-      if (node.classList?.contains("pblock")) detached.push(new WeakRef(node));
+      if (node.classList?.contains("pblock")) {
+        detached.push(new WeakRef(node));
+        removed++;
+      }
     }
   });
   if (passes > 1) observer.observe(root.querySelector(".pblocks"), { childList: true });
@@ -58,8 +62,10 @@ async function notebook() {
     await wait(2000);
     retained.push([count(".pblock"), count(".cm-editor")]);
     if (passes > 1) {
-      const alive = detached.filter(ref => ref.deref()).length;
-      window.webkit.messageHandlers.bench.postMessage(`Pass ${pass + 1}: ${alive}/${detached.length} removed cards not yet collected.`);
+      const alive = detached.filter(ref => ref.deref());
+      window.webkit.messageHandlers.bench.postMessage(`Pass ${pass + 1}: ${alive.length}/${removed} removed cards not yet collected.`);
+      detached.length = 0;
+      for (const ref of alive) detached.push(ref);
     }
   }
   observer.disconnect();

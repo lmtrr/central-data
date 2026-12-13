@@ -29,5 +29,6 @@ DispatchQueue.main.async {
     window.makeKeyAndOrderFront(nil)
 }
 web.load(URLRequest(url: URL(string: CommandLine.arguments[1])!))
-DispatchQueue.main.asyncAfter(deadline: .now() + 90) { print("Benchmark timed out"); exit(1) }
+let timeout = CommandLine.arguments.count > 2 ? Double(CommandLine.arguments[2]) ?? 90 : 90
+DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { print("Benchmark timed out"); exit(1) }
 app.run()

@@ -8,13 +8,16 @@ function processes() {
 }
 
 const mode = ["results", "million", "endurance"].includes(process.argv[2]) ? process.argv[2] : "notebook";
-const server = await createServer({ server: { host: "127.0.0.1", port: 14752 }, plugins: [{
+const passes = Number(process.argv[3] ?? 10);
+if (!Number.isSafeInteger(passes) || passes < 1 || passes > 2000) throw new Error("Use 1 to 2000 passes");
+const server = await createServer({ server: { host: "127.0.0.1", port: 14752, strictPort: true }, plugins: [{
   name: "local-benchmark",
   configureServer(vite) {
     vite.middlewares.use("/benchmark.html", (_, res) => {
       res.setHeader("Content-Type", "text/html");
       res.end(`<div id="root" style="display:flex;height:100vh"></div>
         <script>
+          window.endurancePasses = ${passes};
           const fail = message => window.webkit.messageHandlers.bench.postMessage("Error: " + message);
           window.onerror = (message, file, line) => fail(message + " " + file + ":" + line);
           window.onunhandledrejection = event => fail(event.reason);
@@ -27,7 +30,8 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 14752 }, 
 await server.listen();
 try {
   const existing = new Set(processes().map(([pid]) => pid));
-  const child = spawn("swift", ["scripts/benchmark.swift", `http://127.0.0.1:14752/benchmark.html?${mode}`], { stdio: ["ignore", "pipe", "inherit"] });
+  const timeout = mode === "endurance" ? 30 + passes * 12 : 90;
+  const child = spawn("swift", ["scripts/benchmark.swift", `http://127.0.0.1:14752/benchmark.html?${mode}`, String(timeout)], { stdio: ["ignore", "pipe", "inherit"] });
   let peak = 0;
   let last = 0;
   let tracked;

@@ -84,10 +84,23 @@ async function results() {
   render(() => ResultView({ noteKey: "bench", paragraphId: "a", results: { msg: [{ type: "TABLE", data }] } }), root);
   await ready();
   const readyMs = Math.round(performance.now() - start);
+  const samples = [];
+  const intervals = [];
+  const view = new EditorView({ doc: "orders.select('id')", parent: root });
+  let previous = performance.now();
+  const timer = setInterval(() => {
+    const now = performance.now();
+    intervals.push(now - previous);
+    previous = now;
+    view.dispatch({ changes: { from: view.state.doc.length, insert: " " }, userEvent: "input.type" });
+    samples.push(performance.now() - now);
+  }, 16);
   const t = performance.now();
   root.querySelector("th").click();
   await ready();
   const sortMs = Math.round(performance.now() - t);
+  clearInterval(timer);
+  view.destroy();
   const page = root.querySelector(".result-page");
   page.value = page.max;
   page.dispatchEvent(new Event("change", { bubbles: true }));
@@ -100,7 +113,8 @@ async function results() {
   const filterMs = Math.round(performance.now() - beforeFilter);
   if (count("tbody tr") !== 1 || root.querySelector("td").textContent !== String(length - 2)) throw new Error("Wrong filtered row");
   await wait(1500);
-  return { length, visibility: document.visibilityState, domReadyMs: readyMs, sortMs, filterMs };
+  const typing = samples.length ? { transactionP95: p95(samples), intervalP95: p95(intervals) } : {};
+  return { length, visibility: document.visibilityState, domReadyMs: readyMs, sortMs, filterMs, samples: samples.length, ...typing };
 }
 
 const metrics = await (["?results", "?million"].includes(location.search) ? results() : notebook());

@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const runtime = join(root, "src-tauri/target/release/bundle/macos/Central Data.app/Contents/Resources/sidecar");
+const fixture = name => readFileSync(join(root, "sidecar/src/test/resources", name));
+const routes = new Map([
+  ["/api/version", fixture("zeppelin/version.json")],
+  ["/api/v1/applications/test/jobs", fixture("spark/jobs.json")],
+  ["/ws/v1/cluster/metrics", JSON.stringify({ clusterMetrics: { appsRunning: 2 } })],
+  ["/webhdfs/v1/test%20data?op=LISTSTATUS&user.name=local", JSON.stringify({
+    FileStatuses: { FileStatus: [{ pathSuffix: "a.csv", type: "FILE", length: 18 }] },
+  })],
+]);
+const server = createServer((req, res) => {
+  const body = routes.get(req.url);
+  res.writeHead(body ? 200 : 404, { "Content-Type": "application/json" });
+  res.end(body ?? "{}");
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const checks = [
+    ["system.ping", {}, result => assert.ok(result.javaVersion)],
+    ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
+    ["spark.jobs", { baseUrl, appId: "test" }, result => assert.equal(result[0].status, "SUCCEEDED")],
+    ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
+    ["hdfs.list", { baseUrl, path: "/test data", hdfsUser: "local" }, result => assert.equal(result[0].path, "/test data/a.csv")],
+  ];
+  for (const file of process.argv.slice(2)) {
+    checks.push(["file.preview", { path: resolve(file) }, result => assert.ok(result.schema.length && Array.isArray(result.rows))]);
+  }
+  const child = spawn(join(runtime, "jre/bin/java"), ["-jar", join(runtime, "central-data-sidecar-all.jar")],
+    { timeout: 30000, stdio: ["pipe", "pipe", "inherit"] });
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
+  const closed = once(child, "close");
+  child.stdin.end(checks.map(([method, params], id) => JSON.stringify({ jsonrpc: "2.0", id, method, params })).join("\n") + "\n");
+  const [code] = await closed;
+  assert.equal(code, 0);
+  const replies = new Map(output.trim().split("\n").map(line => {
+    const reply = JSON.parse(line);
+    return [reply.id, reply];
+  }));
+  checks.forEach(([method, , check], id) => {
+    const reply = replies.get(id);
+    assert.ok(reply && !reply.error, `${method}: ${reply?.error?.message ?? "No reply"}`);
+    check(reply.result);
+    console.log(`${method}: OK`);
+  });
+} finally { server.close(); }

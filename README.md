@@ -217,6 +217,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21
 npm run sidecar:build      # build the sidecar fat jar
 npm run tauri dev          # run the app in dev mode
 npm run tauri build        # build the .app bundle
+node scripts/check-release.mjs  # check the bundled JVM against local HTTP fixtures
 ```
 
 More commands are in `AGENTS.md`.

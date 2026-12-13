@@ -107,6 +107,9 @@ export default function ZeppelinView(props: Props) {
   const removed404 = new Set<string>();
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
+  const cellPosts = new Map<string, Promise<unknown>>();
+  const cancelling = new Set<string>();
+  let stoppingAll = false;
   let submittingAll = false;
   let stopRevision = 0;
   const [marked, setMarked] = createSignal(new Set<string>());
@@ -724,7 +727,7 @@ export default function ZeppelinView(props: Props) {
 
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
-    if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
+    if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
     const requested = handles.get(pid)?.text() ?? p.text ?? "";
     const beforeStop = stopRevision;
     submitting.add(pid);
@@ -738,7 +741,9 @@ export default function ZeppelinView(props: Props) {
       }
       polled.delete(pid);
       patchParagraph({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
-      await api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
+      const post = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
+      cellPosts.set(pid, post);
+      await post;
       notifyStartedAt = started;
       void syncTick();
     } catch (e) {
@@ -746,6 +751,7 @@ export default function ZeppelinView(props: Props) {
       patchParagraph({ id: pid, status: "ERROR", results: { code: "ERROR", msg: [{ type: "TEXT", data: String(e) }] } });
       void notifyRun(paragraphTitle(p), "ERROR", Date.now() - started);
     } finally {
+      cellPosts.delete(pid);
       submitting.delete(pid);
     }
   }
@@ -756,7 +762,12 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function cancelParagraph(pid: string) {
+    if (cancelling.has(pid) || stoppingAll) return;
+    cancelling.add(pid);
     try {
+      const post = cellPosts.get(pid);
+      if (post) await post.catch(() => undefined);
+      if (stoppingAll) return;
       if (batch()?.id === pid) {
         stopping = true;
         if (!watcher) return;
@@ -768,6 +779,7 @@ export default function ZeppelinView(props: Props) {
       if (handleParagraphError(pid, e)) return;
       reportError(e);
     } finally {
+      cancelling.delete(pid);
       if (batch()?.id === pid) watcher?.cancel();
     }
   }
@@ -994,7 +1006,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function runCells(cells: ZeppelinParagraph[]) {
-    if (batch() || submittingAll || submitting.size || running()) return reportInfo("Wait for the current run to finish.");
+    if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
     const plan = cells.filter(p => p.config?.enabled !== false).map(p => ({
       id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "",
     }));
@@ -1039,7 +1051,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function runAll() {
-    if (batch() || submittingAll || submitting.size || running()) return;
+    if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return;
     submittingAll = true;
     try {
       const beforeStop = stopRevision;
@@ -1112,16 +1124,20 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function stopAll() {
+    if (stoppingAll) return;
+    stoppingAll = true;
     stopRevision++;
     if (batch()) stopping = true;
     try {
       if (submission) await submission.catch(() => undefined);
+      if (cellPosts.size) await Promise.allSettled(cellPosts.values());
       await api("zeppelin.note.stopAll", { noteId: props.noteId });
       void syncTick();
       void load();
     } catch (e) {
       reportError(e);
     } finally {
+      stoppingAll = false;
       if (stopping) watcher?.cancel();
     }
   }

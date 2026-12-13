@@ -440,6 +440,30 @@ it.each(["stop", "remote edit", "added cell"])("cancels Run all after %s during 
   expect(run).not.toHaveBeenCalled();
 });
 
+it.each(["Cancel", "Stop all"])("orders %s after a pending individual cell submission", async action => {
+  setState({ activeTab: "test:n" });
+  const { container } = await draftNote();
+  const header = render(() => <>{headerActions()}</>);
+  const pending = Promise.withResolvers<void>();
+  const stop = vi.fn();
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.run") return pending.promise;
+    if (method === "zeppelin.paragraph.cancel" || method === "zeppelin.note.stopAll") stop(method);
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [] };
+  });
+  const glyph = container.querySelector(".pg-glyph")!;
+  fireEvent.click(glyph);
+  await waitFor(() => expect(glyph.getAttribute("title")).toBe("Cancel"));
+  const button = action === "Cancel" ? glyph : header.getByTitle(action);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await Promise.resolve();
+  expect(stop).not.toHaveBeenCalled();
+  pending.resolve();
+  await waitFor(() => expect(stop).toHaveBeenCalledExactlyOnceWith(
+    action === "Cancel" ? "zeppelin.paragraph.cancel" : "zeppelin.note.stopAll"));
+});
+
 it("orders Stop all after an in-flight Run all request", async () => {
   setState({ activeTab: "test:n" });
   await draftNote();

@@ -321,6 +321,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn malformed_large_frame_does_not_hide_the_next_reply() {
+        let (client, requests, mut writer) = transport_pair();
+        let server = tokio::spawn(async move {
+            let request = BufReader::new(requests).lines().next_line().await.unwrap().unwrap();
+            let id = serde_json::from_str::<Value>(&request).unwrap()["id"].clone();
+            writer.write_all(&vec![b'!'; STREAM_THRESHOLD * 3]).await.unwrap();
+            writer.write_all(format!("\n{{\"id\":{id},\"result\":\"ok\"}}\n").as_bytes()).await.unwrap();
+        });
+        assert_eq!(client.call("ping", json!({})).await.unwrap(), "ok");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn large_notifications_preserve_unicode_and_the_next_frame() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let (_client, _reader, mut writer) = transport_pair_with(Arc::new(move |msg| {

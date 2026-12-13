@@ -28,6 +28,13 @@ async function notebook() {
   render(() => ZeppelinView({ conn: { id: "local", type: "zeppelin", authType: "none" }, noteId: "n", tabKey: "bench" }), root);
   while (!count(".cm-content")) await frame();
   const readyMs = Math.round(performance.now() - start);
+  if (location.search === "?idle") {
+    const navigationMs = Math.round(performance.now());
+    await wait(5000);
+    window.webkit.messageHandlers.bench.postMessage("Pass idle: sample WebContent CPU for 15 seconds");
+    await wait(15000);
+    return { navigationMs, readyMs, visibility: document.visibilityState, editors: count(".cm-editor") };
+  }
   const view = EditorView.findFromDOM(root.querySelector(".cm-content"));
   const typing = [];
   for (let i = 0; i < 60; i++) {

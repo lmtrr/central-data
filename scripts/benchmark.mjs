@@ -7,7 +7,7 @@ function processes() {
   return lines.filter(line => line.includes("WebContent")).map(line => line.trim().split(/\s+/, 2).map(Number));
 }
 
-const mode = ["results", "million", "endurance"].includes(process.argv[2]) ? process.argv[2] : "notebook";
+const mode = ["results", "million", "endurance", "idle"].includes(process.argv[2]) ? process.argv[2] : "notebook";
 const passes = Number(process.argv[3] ?? 10);
 if (!Number.isSafeInteger(passes) || passes < 1 || passes > 2000) throw new Error("Use 1 to 2000 passes");
 const server = await createServer({ server: { host: "127.0.0.1", port: 14752, strictPort: true }, plugins: [{
@@ -35,18 +35,26 @@ try {
   let peak = 0;
   let last = 0;
   let tracked;
+  const idle = [];
+  let samplingIdle = false;
   child.stdout.on("data", chunk => {
     const text = chunk.toString().trim();
+    if (text.startsWith("Pass idle")) samplingIdle = true;
     console.log(text, text.startsWith("Pass ") && last ? `RSS ${Math.round(last / 1024)} MiB` : "");
   });
   const sampler = setInterval(() => {
     const fresh = processes().filter(([pid]) => !existing.has(pid));
     if (!tracked && fresh.length === 1) tracked = fresh[0][0];
     last = fresh.find(([pid]) => pid === tracked)?.[1] ?? 0;
+    if (samplingIdle && last) {
+      const usage = Number(execFileSync("ps", ["-p", String(tracked), "-o", "%cpu="], { encoding: "utf8" }).trim());
+      if (Number.isFinite(usage)) idle.push(usage);
+    }
     peak = Math.max(peak, last);
   }, 500);
   const [status] = await once(child, "exit");
   clearInterval(sampler);
+  if (idle.length) console.log("WebContent idle CPU samples:", idle.length, "median %:", idle.sort((a,b) => a-b)[Math.floor(idle.length / 2)]);
   if (peak) console.log("New WebContent process peak sampled RSS (MiB):", Math.round(peak / 1024));
   else console.log("WebContent process could not be isolated. No RSS measurement.");
   process.exitCode = status ?? 1;

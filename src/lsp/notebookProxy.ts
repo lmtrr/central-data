@@ -57,6 +57,8 @@ const FULL_SYNC = 1;
 const INCREMENTAL_SYNC = 2;
 const DROPPED = Symbol("dropped");
 const SAVE_DEBOUNCE_MS = 1000;
+// Metals compiles a note before it answers the first requests.
+export const REQUEST_TIMEOUT_MS = 15000;
 
 function isPosition(value: unknown): value is Position {
   const v = value as Position;
@@ -133,7 +135,9 @@ export class NotebookProxy {
   private readonly notes = new Map<string, NoteDocument>();
   private readonly cellAddresses = new Map<string, CellAddress>();
   private readonly openTexts = new Map<string, string>();
-  private readonly pending = new Map<string | number, { method: string; address: CellAddress | null; version?: number }>();
+  private readonly pending = new Map<string | number, {
+    method: string; address: CellAddress | null; version?: number; timer: ReturnType<typeof setTimeout>;
+  }>();
   private readonly preludeLines: number;
   private initializeId: string | number | undefined;
   private ready = false;
@@ -189,7 +193,7 @@ export class NotebookProxy {
     if (this.lastCompletion?.noteKey === noteKey) this.lastCompletion = null;
     for (const [id, request] of this.pending) {
       if (request.address?.noteKey !== noteKey) continue;
-      this.pending.delete(id);
+      this.takeRequest(id);
       this.notify("$/cancelRequest", { id });
       this.toClient({ jsonrpc: "2.0", id, error: { code: -32800, message: "Notebook closed." } });
     }
@@ -291,6 +295,14 @@ export class NotebookProxy {
     this.sync(note);
   }
 
+  private takeRequest(id: string | number) {
+    const request = this.pending.get(id);
+    if (!request) return;
+    clearTimeout(request.timer);
+    this.pending.delete(id);
+    return request;
+  }
+
   private receiveFromClient(raw: string): void {
     const message = JSON.parse(raw) as Json;
     const uri: string | undefined = message.params?.textDocument?.uri;
@@ -309,7 +321,7 @@ export class NotebookProxy {
         return;
       case "$/cancelRequest":
         this.server.send(raw);
-        if (this.pending.delete(message.params.id)) {
+        if (this.takeRequest(message.params.id)) {
           this.toClient({ jsonrpc: "2.0", id: message.params.id, error: { code: -32800, message: "Request cancelled." } });
         }
         return;
@@ -335,7 +347,13 @@ export class NotebookProxy {
       return;
     }
     if (message.method === "textDocument/completion") this.lastCompletion = address;
-    if (message.id !== undefined) this.pending.set(message.id, { method: message.method, address, version: place?.note.version });
+    if (message.id !== undefined) {
+      const id = message.id;
+      const timer = setTimeout(() => {
+        if (this.takeRequest(id)) this.notify("$/cancelRequest", { id });
+      }, REQUEST_TIMEOUT_MS);
+      this.pending.set(id, { method: message.method, address, version: place?.note.version, timer });
+    }
     if (!place) {
       this.server.send(raw);
       return;
@@ -369,9 +387,8 @@ export class NotebookProxy {
       else this.toClient({ ...message, result: { ...message.result, capabilities: this.clientCapabilities(message.result.capabilities) } });
       return;
     }
-    const request = this.pending.get(message.id);
+    const request = this.takeRequest(message.id);
     if (!request) return;
-    this.pending.delete(message.id);
     const place = this.locate(request.address);
     if (message.result == null) {
       this.toClient(message);

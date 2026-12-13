@@ -6,11 +6,9 @@ import { EditorView, keymap } from "@codemirror/view";
 import DOMPurify from "dompurify";
 import { NotebookWorkspace } from "./workspace";
 import { cellTools } from "./cellTools";
+import { REQUEST_TIMEOUT_MS } from "./notebookProxy";
 
 export { NotebookProxy } from "./notebookProxy";
-
-// Metals compiles a note before it answers the first requests.
-const REQUEST_TIMEOUT_MS = 15000;
 
 // The keys of IntelliJ IDEA, in addition to the keys of the LSP client (F12, F2, Shift-F12).
 const intellijKeymap = keymap.of([

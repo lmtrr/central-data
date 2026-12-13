@@ -344,6 +344,22 @@ describe("notebook LSP proxy", () => {
     expect(toClient.filter(m => m.id === 42)).toMatchObject([{ error: { code: -32800 } }]);
   });
 
+  it("cancels a timed-out request without forwarding late results", () => {
+    vi.useFakeTimers();
+    try {
+      const { proxy, start, client, fromServer, toClient, toServer } = setup();
+      proxy.setCells("note:1", CELLS);
+      start();
+      client({ id: 43, method: "textDocument/hover", params: {
+        textDocument: { uri: proxy.cellUri("note:1", "a") }, position: { line: 1, character: 1 },
+      } });
+      vi.advanceTimersByTime(16000);
+      fromServer({ id: 43, result: { contents: "late" } });
+      expect(toServer.find(m => m.method === "$/cancelRequest")?.params).toEqual({ id: 43 });
+      expect(toClient.filter(m => m.id === 43)).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("closes the document of a note that closes", () => {
     const { proxy, start, lastToServer } = setup();
     proxy.setCells("note:1", CELLS);

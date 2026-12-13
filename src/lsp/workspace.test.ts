@@ -5,6 +5,30 @@ import { expect, it, vi } from "vitest";
 import { NotebookWorkspace } from "./workspace";
 import { dialogRequest, resolveDialog } from "../dialogs";
 
+it("previews all replacements on the same line together", async () => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  workspace.register("a", "python", "df = df.cache()", vi.fn());
+  const pending = workspace.reviewRename({ changes: { a: [5, 0].map(character => ({
+    range: { start: { line: 0, character }, end: { line: 0, character: character + 2 } }, newText: "orders",
+  })) } });
+  const preview = dialogRequest()?.edits;
+  resolveDialog(null);
+  await pending;
+  expect(preview).toEqual([{ label: "a:1", before: "df = df.cache()", after: "orders = orders.cache()" }]);
+});
+
+it("rejects a stale range even after the last visible preview line", async () => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  workspace.register("a", "python", "df\n".repeat(13), vi.fn());
+  const pending = workspace.reviewRename({ changes: { a: Array.from({ length: 13 }, (_, line) => ({
+    range: { start: { line, character: 0 }, end: { line, character: line === 12 ? 4 : 2 } }, newText: "orders",
+  })) } });
+  const dialog = dialogRequest();
+  resolveDialog(true);
+  expect(await pending).toBe(false);
+  expect(dialog).toBeNull();
+});
+
 it.each(["apply", "cancel", "edited"])("previews rename changes before accepting them: %s", async action => {
   const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
   workspace.register("cell:a", "python", "print(df)", vi.fn());

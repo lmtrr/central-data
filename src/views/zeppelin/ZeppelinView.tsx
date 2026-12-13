@@ -194,7 +194,7 @@ export default function ZeppelinView(props: Props) {
   const [recent, setRecent] = createSignal<string[]>([]);
   const [revision, setRevision] = createSignal(0);
   function refreshNavigator() {
-    if (untrack(navigator)) setRevision(n => n + 1);
+    setRevision(n => n + 1);
   }
   function reveal(id: string, record = true) {
     const p = paragraphs().find(cell => cell.id === id);
@@ -461,6 +461,7 @@ export default function ZeppelinView(props: Props) {
 
   const paragraphs = () => note()?.paragraphs ?? [];
   registerSymbols({
+    get defaultInterpreter() { return note()?.defaultInterpreterGroup; },
     connection: props.conn.id,
     handles, get paragraphs() { return paragraphs(); }, get revision() { return revision(); },
     get title() { return `${props.conn.name} / ${note()?.name ?? props.noteId}`; },
@@ -1494,7 +1495,8 @@ export default function ZeppelinView(props: Props) {
         }</Show>
       }</Show>
       <Show when={navigator()} keyed>{mode =>
-        <NotebookNavigator mode={mode} connection={props.conn.id} symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
+        <NotebookNavigator mode={mode} connection={props.conn.id} defaultInterpreter={note()?.defaultInterpreterGroup}
+          symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
           navigate={async (hit, replacement) => {
             if (replacement !== undefined && drafts.reviews().has(hit.id)) return reportInfo("Resolve the draft before replacing text.");

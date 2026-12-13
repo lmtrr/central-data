@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
@@ -8,7 +9,7 @@ export type Mode = typeof modes[number];
 const MAX_RESULTS = 200;
 export const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+(?:if\s+not\s+exists\s+)?|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
 interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; line?: number; open?: () => void }
-type Source = Pick<Props, "paragraphs" | "handles" | "revision" | "connection"> & { title: string; jump: (hit: Hit) => void };
+type Source = Pick<Props, "paragraphs" | "handles" | "revision" | "connection" | "defaultInterpreter"> & { title: string; jump: (hit: Hit) => void };
 const [sources, setSources] = createSignal<Source[]>([]);
 const symbols = new WeakMap<ZeppelinParagraph, { text: string; names: { from: number; label: string }[] }>();
 
@@ -28,6 +29,7 @@ export function registerSymbols(source: Source) {
 }
 
 interface Props {
+  defaultInterpreter?: string | null;
   connection?: string;
   mode: Mode;
   symbol?: string;
@@ -39,13 +41,16 @@ interface Props {
   close: () => void;
 }
 
-function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection">, mode: Mode, query: string, matchCase = false, whole = false, across = false) {
+type SearchOptions = { matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
+function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection" | "defaultInterpreter">,
+  mode: Mode, query: string, { matchCase, whole, across, filter }: SearchOptions = {}) {
   const results: Hit[] = [];
   if (mode === "Open notes" || across) {
     for (const source of sources()) {
       if (across && source.connection !== props.connection) continue;
       source.revision;
-      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [] }, across ? "Usages" : "Symbols", query);
+      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [], defaultInterpreter: source.defaultInterpreter },
+        across ? "Usages" : "Symbols", query, { filter });
       for (const hit of hits) {
         results.push({ ...hit, label: `${hit.label} in ${source.title}`, open: () => source.jump(hit) });
         if (results.length > MAX_RESULTS) return results;
@@ -59,7 +64,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
   if (mode === "Usages" && !query) return results;
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = mode === "Usages" || whole ? `(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])` : escaped;
-  const literal = new RegExp(pattern, matchCase || mode === "Usages" ? "gu" : "giu");
+  const literal = new RegExp(pattern, matchCase || (mode === "Usages" && filter?.kind !== "sql") ? "gu" : "giu");
   for (const index of indices) {
     const p = cells[index];
     if (!p) continue;
@@ -88,6 +93,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
       let start = 0;
       for (const m of text.matchAll(literal)) {
         const from = m.index;
+        if (filter && !filter.accepts(p, text, props.defaultInterpreter, from)) continue;
         for (; start < from; start++) if (text[start] === "\n") number++;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
@@ -107,12 +113,18 @@ export default function NotebookNavigator(props: Props) {
   const [matchCase, setMatchCase] = createSignal(false);
   const [whole, setWhole] = createSignal(false);
   const [across, setAcross] = createSignal(false);
+  const [kind, setKind] = createSignal("");
+  const [syntax] = createResource(() => kind() || false, async name =>
+    (await import("../../editor/usageFilter")).usageFilter(name));
   const [selected, setSelected] = createSignal(0);
   let input!: HTMLInputElement;
   onMount(() => input.focus());
   const hits = createMemo(() => {
     props.revision;
-    return matches(props, mode(), query(), mode() === "Find" && matchCase(), mode() === "Find" && whole(), mode() === "Usages" && across());
+    const filtered = mode() === "Usages" && kind();
+    if (filtered && (syntax.loading || syntax.error || syntax()?.kind !== filtered)) return [];
+    return matches(props, mode(), query(), { matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),
+      across: mode() === "Usages" && across(), filter: filtered ? syntax() : undefined });
   });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
@@ -147,6 +159,14 @@ export default function NotebookNavigator(props: Props) {
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
           value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
         <Show when={mode() === "Usages"}>
+          <select aria-label="Usage language" value={kind()} onChange={e => { setKind(e.currentTarget.value); setSelected(0); }}>
+            <option value="">All text</option>
+            <option value="python">Python code</option>
+            <option value="scala">Scala code</option>
+            <option value="sql">SQL code</option>
+          </select>
+          <Show when={kind() && syntax.loading}>Loading parser...</Show>
+          <Show when={kind() && syntax.error}>Cannot load the parser. Select All text.</Show>
           <label><input type="checkbox" checked={across()} onChange={e => { setAcross(e.currentTarget.checked); setSelected(0); }} />All open notes</label>
         </Show>
         <Show when={mode() === "Find" && query()}>

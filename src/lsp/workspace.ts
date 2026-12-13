@@ -83,25 +83,43 @@ export class NotebookWorkspace extends Workspace {
     const snapshots = new Map<string, Text>();
     const lines: { label: string; before: string; after: string }[] = [];
     let count = 0;
+    let shown = 0;
     for (const [uri, edits] of Object.entries(response.changes)) {
       const file = this.getFile(uri);
       if (!file) return false;
       const doc = file.getView()?.state.doc ?? file.doc;
       snapshots.set(uri, doc);
       count += edits.length;
-      for (const edit of edits.slice(0, PREVIEW_LINES - lines.length)) {
-        const { line, character } = edit.range.start;
-        if (line >= doc.lines) return false;
-        const start = doc.line(line + 1);
-        const end = doc.line(edit.range.end.line + 1);
-        const prefix = start.text.slice(0, character);
-        const suffix = end.text.slice(edit.range.end.character);
-        lines.push({ label: `${uri.split("/").pop()}:${line + 1}`, before: doc.sliceString(start.from, end.to),
-          after: prefix + edit.newText + suffix });
+      const ordered = [...edits].sort((a, b) => a.range.start.line - b.range.start.line ||
+        a.range.start.character - b.range.start.character);
+      let lastEnd = -1;
+      let preview: typeof lines[number] | undefined;
+      let lineEnd = -1;
+      for (const edit of ordered) {
+        const { start, end } = edit.range;
+        if (![start, end].every(p => Number.isInteger(p.line) && p.line >= 0 && p.line < doc.lines &&
+          Number.isInteger(p.character) && p.character >= 0 && p.character <= doc.line(p.line + 1).length)) return false;
+        const first = doc.line(start.line + 1);
+        const last = doc.line(end.line + 1);
+        const from = first.from + start.character;
+        const to = last.from + end.character;
+        if (from < lastEnd || to < from) return false;
+        lastEnd = to;
+        if (start.line !== lineEnd) {
+          preview = undefined;
+          if (lines.length === PREVIEW_LINES) continue;
+          preview = { label: `${uri.split("/").pop()}:${start.line + 1}`, before: first.text, after: first.text };
+          lines.push(preview);
+        }
+        if (!preview) continue;
+        if (end.line !== start.line) preview.before += doc.sliceString(first.to, last.to);
+        preview.after = preview.after.slice(0, preview.after.length - (first.to - from)) + edit.newText + last.text.slice(end.character);
+        lineEnd = end.line;
+        shown++;
       }
     }
     if (!count) return false;
-    const message = count > lines.length ? `${count - lines.length} more changes` : undefined;
+    const message = count > shown ? `${count - shown} more changes` : undefined;
     if (!await confirmDialog({ title: `Rename: ${count} edits in ${snapshots.size} cells`, edits: lines, message, confirmLabel: "Apply rename" })) return false;
     for (const [uri, doc] of snapshots) {
       const file = this.getFile(uri);

@@ -1,8 +1,43 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
 import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
+
+it.each([
+  ["python", "%spark.pyspark\n# total\nprint('total')\nprint(total)"],
+  ["scala", '%spark\n/* total */\nprintln("total")\nprintln(total)'],
+  ["sql", "%spark.sql\n-- total\nSELECT 'total', TOTAL FROM sales"],
+])("finds only %s code and keeps original offsets", async (language, text) => {
+  const navigate = vi.fn();
+  const nav = render(() => <NotebookNavigator mode="Usages" symbol="total" handles={new Map()} recent={[]} revision={0}
+    paragraphs={[{ id: "a", text }, { id: "b", text: "%md\ntotal" }]} close={vi.fn()} navigate={navigate} />);
+  fireEvent.change(nav.getByLabelText("Usage language"), { target: { value: language } });
+  await waitFor(() => expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(1));
+  fireEvent.click(nav.container.querySelector(".note-hit")!);
+  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ id: "a", from: text.toLowerCase().lastIndexOf("total") }), undefined);
+  nav.unmount();
+});
+
+it("uses each note's default interpreter and refreshes changed syntax", async () => {
+  const [revision, update] = createSignal(0);
+  const cells = [{ id: "a", text: "total = 1 # total" }];
+  const note = render(() => {
+    registerSymbols({ defaultInterpreter: "pyspark", title: "A", jump: vi.fn(), handles: new Map(),
+      paragraphs: cells, get revision() { return revision(); } });
+    return null;
+  });
+  const nav = render(() => <NotebookNavigator mode="Usages" symbol="total" handles={new Map()} recent={[]} revision={0}
+    paragraphs={[]} close={vi.fn()} navigate={vi.fn()} />);
+  fireEvent.click(nav.getByLabelText("All open notes"));
+  fireEvent.change(nav.getByLabelText("Usage language"), { target: { value: "python" } });
+  await nav.findByText(/in A/);
+  cells[0].text = "# total";
+  update(1);
+  expect(nav.queryByText(/in A/)).toBeNull();
+  nav.unmount();
+  note.unmount();
+});
 
 it("finds complete names next to Unicode identifiers and shows the line", () => {
   const nav = render(() => <NotebookNavigator mode="Usages" symbol="id" handles={new Map()} recent={[]} revision={0}

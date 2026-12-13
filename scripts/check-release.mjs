@@ -27,6 +27,7 @@ const routes = new Map([
   ["/api/notebook", fixture("zeppelin/notes.json")],
   ["/api/notebook/2N9M2K968", fixture("zeppelin/note.json")],
   ["/api/v1/applications/test/jobs", fixture("spark/jobs.json")],
+  ["/api/v1/applications/test/stages/1/0/taskList?length=500", fixture("spark/stage-tasks.json")],
   ["/ws/v1/cluster/metrics", JSON.stringify({ clusterMetrics: { appsRunning: 2 } })],
   ["/webhdfs/v1/test%20data?op=LISTSTATUS&user.name=local", JSON.stringify({
     FileStatuses: { FileStatus: [{ pathSuffix: "a.csv", type: "FILE", length: 18 }] },
@@ -61,6 +62,10 @@ try {
       assert.equal(note.paragraphs[0].results.msg[0].type, "HTML");
     }],
     ["spark.jobs", { baseUrl, appId: "test" }, result => assert.equal(result[0].status, "SUCCEEDED")],
+    ["spark.stage.tasks", { baseUrl, appId: "test", stageId: "1", stageAttemptId: "0" }, tasks => {
+      assert.equal(tasks[0].taskMetrics.inputMetrics.bytesRead, 88);
+      assert.equal(tasks[0].status, "SUCCESS");
+    }],
     ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
     ["hdfs.list", { baseUrl, path: "/test data", hdfsUser: "local" }, result => assert.equal(result[0].path, "/test data/a.csv")],
   ];

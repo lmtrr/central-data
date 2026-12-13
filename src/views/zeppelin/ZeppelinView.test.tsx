@@ -25,6 +25,27 @@ afterEach(() => {
 
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 
+it.each([true, false])("checks the generated query before submitting an explorer cell (unchanged: %s)", async unchanged => {
+  const text = "%spark.sql\nSHOW CATALOGS";
+  const run = vi.fn();
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [] };
+    if (method === "zeppelin.paragraph.add") return "added";
+    if (method === "zeppelin.paragraph.get") return { id: "added", status: "READY", text: unchanged ? text : "changed" };
+    if (method === "zeppelin.paragraph.run") run(params.paragraphId);
+    return null;
+  });
+  setState({ activeTab: "test:n" });
+  const { getByTitle, findByText } = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  fireEvent.click(getByTitle("More"));
+  fireEvent.click(await findByText("Data explorer"));
+  fireEvent.click(await findByText("SHOW CATALOGS"));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.get", expect.objectContaining({ paragraphId: "added" }), "local"));
+  expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add", expect.objectContaining({ text }), "local");
+  if (unchanged) await waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith("added"));
+  else expect(run).not.toHaveBeenCalled();
+});
+
 async function queueNote() {
   const runs: string[] = [];
   const cells = ["a", "b", "c", "d"].map(id => ({ id, status: "READY", text: id, config: { enabled: id !== "b" } }));

@@ -73,7 +73,7 @@ export function resultColumns(paragraphs: ZeppelinParagraph[]): Map<string, stri
 }
 
 const OBJECT_NAME = /^[\w$]+(?:\.[\w$]+)*$/;
-const SHOW = /^show\s+(databases|schemas|tables|views|functions)(?:\s+(?:in|from)\s+([\w$.]+))?$/i;
+const SHOW = /^show\s+(catalogs|databases|schemas|tables|views|functions)(?:\s+(?:in|from)\s+([\w$.]+))?$/i;
 const DESCRIBE = /^(?:desc(?:ribe)?(?:\s+table)?|show\s+columns\s+(?:in|from))\s+([\w$.]+)$/i;
 
 /** Reuse metadata the user has already requested. Never run SQL to populate a menu. */
@@ -83,7 +83,8 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?:
   const columns = resultColumns(sql);
   const functions = new Set<string>();
   for (const p of sql) {
-    const query = (p.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/;$/, "").trimEnd();
+    const query = (p.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/;$/, "").trimEnd()
+      .replace(/`([\w$]+)`/g, "$1");
     const show = SHOW.exec(query);
     const describe = DESCRIBE.exec(query);
     if (!show && !describe) continue;
@@ -107,7 +108,8 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?:
         continue;
       }
       const table = index < 0 ? name : row[index];
-      const db = index > 0 ? name : show?.[2];
+      const temporary = row[fields.indexOf("istemporary")]?.toLowerCase() === "true";
+      const db = temporary ? undefined : show?.[2] ?? (index > 0 ? name : undefined);
       const key = db ? `${db}.${table}` : table;
       if (table && OBJECT_NAME.test(key) && !columns.has(key)) columns.set(key, []);
     }

@@ -1,0 +1,35 @@
+import { parseInterpreter, parseTsv } from "./helpers";
+import type { ZeppelinParagraph } from "./types";
+
+export const quote = (name: string) => "`" + name.replaceAll("`", "``") + "`";
+
+const normalize = (sql: string) => sql.trim().replace(/;$/, "").trimEnd()
+  .replace(/`([\w$]+)`/g, "$1").replace(/\s+/g, " ").toLowerCase();
+
+export function catalogResults(cells: ZeppelinParagraph[], interpreter?: string | null) {
+  const results = new Map<string, ReturnType<typeof parseTsv>>();
+  for (const cell of cells) {
+    if (cell.status !== "FINISHED" || cell.results?.code === "ERROR") continue;
+    if ((parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
+    const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+    if (!/^(show|describe|desc)\s/i.test(sql)) continue;
+    const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
+    if (data) results.set(normalize(sql), parseTsv(data));
+  }
+  return (sql: string) => results.get(normalize(sql));
+}
+
+export function catalogTables(data: ReturnType<typeof parseTsv> | undefined, namespace: string) {
+  if (!data) return [];
+  const headers = data.headers.map(h => h.toLowerCase());
+  const name = headers.indexOf("tablename");
+  const temp = headers.indexOf("istemporary");
+  const db = headers.findIndex(key => key === "namespace" || key === "database");
+  return data.rows.filter(row => row[name]).flatMap(row => {
+    const temporary = row[temp]?.toLowerCase() === "true";
+    const prefix = namespace || row[db]?.split(".").map(quote).join(".");
+    if (!temporary && !prefix) return [];
+    const path = temporary ? quote(row[name]) : `${prefix}.${quote(row[name])}`;
+    return { path, label: row[name] + (temporary ? " (temporary)" : "") };
+  });
+}

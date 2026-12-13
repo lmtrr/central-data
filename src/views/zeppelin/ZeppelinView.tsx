@@ -49,6 +49,7 @@ const PREFETCH_MARGIN = "1200px 0px";
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 const SparkActivity = lazy(() => import("./SparkActivity"));
+const DataExplorer = lazy(() => import("./DataExplorer"));
 
 interface Props {
   conn: Connection;
@@ -67,6 +68,8 @@ export default function ZeppelinView(props: Props) {
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [activity, setActivity] = createSignal(false);
+  const [explorer, setExplorer] = createSignal(false);
+  const [inspecting, setInspecting] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   let scrollEl: HTMLDivElement | undefined;
   const blockEls = new Map<string, HTMLDivElement>();
@@ -650,6 +653,37 @@ export default function ZeppelinView(props: Props) {
     await insertCells([{ text: "", title: "" }], index);
   }
 
+  async function inspect(text: string) {
+    if (inspecting() || inserting || batch() || running() || submittingAll || submitting.size) {
+      return reportInfo("Wait for the current operation to finish.");
+    }
+    if (text.includes("${") || text.includes(";")) return reportError("This name cannot be used in a generated cell.");
+    setInspecting(true);
+    try {
+      const noteId = props.noteId;
+      const id = await api<string>("zeppelin.paragraph.add", { noteId, title: "Data explorer", text });
+      if (disposed) return;
+      if (!id || typeof id !== "string") throw new Error("Zeppelin did not confirm the new cell.");
+      const cell = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id });
+      if (disposed) return;
+      if (cell.id !== id || cell.text !== text || isExecuting(cell.status) || isTerminal(cell.status)) {
+        throw new Error("The inspection cell changed. Check it before running.");
+      }
+      const n = note();
+      if (n && !byId().has(id)) setNote({ ...n, paragraphs: [...n.paragraphs, cell] });
+      if (byId().get(id)?.text !== text || dirtyIds().has(id) || running() || batch()) {
+        throw new Error("The notebook changed. Check the inspection cell before running.");
+      }
+      selectParagraph(id);
+      await runParagraph(id);
+    } catch (error) {
+      reportError(error);
+      if (!disposed) load();
+    } finally {
+      setInspecting(false);
+    }
+  }
+
   function copyCell(p: ZeppelinParagraph) {
     return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "" };
   }
@@ -930,6 +964,7 @@ export default function ZeppelinView(props: Props) {
       { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
       { label: "Language servers", submenu: intelligence.menu() },
+      { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
       { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "Open in browser", onClick: () => void openUrl(`${props.conn.url}/#/notebook/${props.noteId}`) },
     ];
@@ -1048,6 +1083,9 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={explorer() && note()}>{current =>
+        <DataExplorer note={current()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
+      }</Show>
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
       </Show>

@@ -21,6 +21,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Run `SHOW DATABASES`, `SHOW TABLES`, `SHOW VIEWS`, `SHOW FUNCTIONS`, `SHOW COLUMNS` or `DESCRIBE` in a SQL cell
   to add those names to completion. For example, after `DESCRIBE db.orders`, type `o.` in `SELECT o. FROM db.orders AS o`.
   The editor reads results in this note. It does not run hidden catalog queries.
+  Open **More > Data explorer** to browse these results. The `SHOW` buttons and **Add and run** each
+  append a visible `%spark.sql` cell and execute it. Choose a catalog, database and table to inspect
+  its schema, list partitions or preview 20 rows. Generated cells remain in the notebook and participate in Run All.
 - Hover over code for help. Press F12 for a definition, Shift+F12 for references, F2 to rename, or Command+P for parameter help.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.

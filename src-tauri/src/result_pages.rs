@@ -49,6 +49,7 @@ impl Snapshot {
         let mut reader = BufReader::new(&self.file);
         let mut offset = 0;
         let mut rows = Vec::new();
+        let mut offsets = Vec::new();
         let mut line = String::new();
         loop {
             line.clear();
@@ -56,12 +57,14 @@ impl Snapshot {
             if size == 0 {
                 break;
             }
-            if needle.is_empty() || line.to_lowercase().contains(&needle) {
-                let key = column
-                    .and_then(|c| line.trim_end_matches(['\n', '\r']).split('\t').nth(c))
-                    .unwrap_or_default()
-                    .to_lowercase();
-                rows.push((key, offset));
+            let text = line.trim_end_matches(['\n', '\r']);
+            if needle.is_empty() || text.to_lowercase().contains(&needle) {
+                if let Some(c) = column {
+                    let key = text.split('\t').nth(c).unwrap_or_default().to_lowercase();
+                    rows.push((key, offset));
+                } else {
+                    offsets.push(offset);
+                }
             }
             offset += size as u64;
         }
@@ -70,9 +73,10 @@ impl Snapshot {
                 let order = if descending { b.cmp(a) } else { a.cmp(b) };
                 order.then(i.cmp(j))
             });
+            offsets = rows.into_iter().map(|(_, offset)| offset).collect();
         }
-        let pages = rows.len().div_ceil(PAGE_ROWS);
-        self.order = Some(rows.into_iter().map(|(_, offset)| offset).collect());
+        let pages = offsets.len().div_ceil(PAGE_ROWS);
+        self.order = Some(offsets);
         Ok(pages)
     }
 
@@ -271,6 +275,15 @@ mod tests {
                 start.elapsed()
             );
         }
+    }
+
+    #[test]
+    fn filter_without_sort_pages_in_original_order() {
+        let data = "match\t0\nskip\t1\n".repeat(PAGE_ROWS) + "MATCH\tlast";
+        let mut snapshot = Snapshot::create(&data).unwrap();
+        assert_eq!(snapshot.query("match", None, false).unwrap(), 2);
+        assert_eq!(snapshot.read(1).unwrap(), "MATCH\tlast\n");
+        assert_eq!(snapshot.read(0).unwrap(), "match\t0\n".repeat(PAGE_ROWS));
     }
 
     #[test]

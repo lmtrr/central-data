@@ -1,8 +1,13 @@
 import { expect, it } from "vitest";
 import { indexedRows, indexResult } from "./resultIndex";
+import { parseTsv } from "./helpers";
 
 const data = "name\tcode\r\nA\t10\r\na\t2\r\nB\t\r\nA\t2";
 const request = { revision: 1, query: "", column: -1, sorting: [] };
+
+it.each(["", "id", "id\n", "id\r\n01\r\n\r\n3", "a\tb\n1\t\n\n2\t3\n"])("indexes the same records as the small grid: %j", text => {
+  expect(indexedRows(text, indexResult(text, request)).slice()).toEqual(parseTsv(text).rows);
+});
 
 it("pages through filtered rows in stable multi-column order", () => {
   const offsets = indexResult(data, { ...request, column: 0, query: "a",

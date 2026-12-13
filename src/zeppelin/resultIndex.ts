@@ -5,11 +5,29 @@ export type IndexResponse = { revision: number; offsets: Uint32Array };
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
 export function indexResult(data: string, { query, column, sorting }: IndexRequest) {
-  const offsets: number[] = [];
-  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as string[] }));
   const header = data.indexOf("\n");
   let start = header < 0 ? data.length : header + 1;
   const needle = query.trim().toLowerCase();
+  if (!needle && !sorting.length) {
+    // Count first to allocate only the buffer that is transferred to the grid.
+    let count = 0;
+    for (let i = start; i < data.length;) {
+      count++;
+      const end = data.indexOf("\n", i);
+      if (end < 0) break;
+      i = end + 1;
+    }
+    const index = new Uint32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const newline = data.indexOf("\n", start);
+      index[i * 2] = start;
+      index[i * 2 + 1] = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");
+      start = newline + 1;
+    }
+    return index;
+  }
+  const offsets: number[] = [];
+  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as string[] }));
   while (start < data.length) {
     const newline = data.indexOf("\n", start);
     const end = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");

@@ -5,6 +5,21 @@ import { parseTsv } from "./helpers";
 const data = "name\tcode\r\nA\t10\r\na\t2\r\nB\t\r\nA\t2";
 const request = { revision: 1, query: "", column: -1, sorting: [] };
 
+it("filters a transferred multi-column sort without changing ties or matching other columns", () => {
+  const index = resultIndexer();
+  const text = "group\tid\tname\r\nx\t2\tA\r\ny\t1\tX\r\nx\t10\tB\r\nx\t2\tC";
+  const sorted = { ...request, sorting: [{ id: "c0", desc: false }, { id: "c1", desc: true }] };
+  const initial = index({ ...sorted, data: text });
+  structuredClone(initial, { transfer: [initial.buffer] });
+  const query = (value: string, column: number) =>
+    indexedRows(text, index({ ...sorted, query: value, column })).slice().map(row => row[2]);
+  expect(query("X", 0)).toEqual(["B", "A", "C"]);
+  expect(query("x", -1)).toEqual(["B", "A", "C", "X"]);
+  expect(query("x\t2", -1)).toEqual([]);
+  expect(query("X", 2)).toEqual(["X"]);
+  expect(query("", 0)).toEqual(["B", "A", "C", "X"]);
+});
+
 it("restores sorted pages after a transfer and invalidates them on sort and source changes", () => {
   const index = resultIndexer();
   const sorted = { ...request, sorting: [{ id: "c0", desc: false }] };

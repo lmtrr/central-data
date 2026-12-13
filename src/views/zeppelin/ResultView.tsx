@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
 import type { SortingState } from "@tanstack/solid-table";
-import { indexedRows, type IndexResponse } from "../../zeppelin/resultIndex";
+import { indexedRows, type IndexRequest, type IndexResponse } from "../../zeppelin/resultIndex";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { state } from "../../store";
@@ -233,33 +233,51 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const [filterColumn, setFilterColumn] = createSignal(-1);
   let chartHost: HTMLDivElement | undefined;
   let worker: Worker | undefined;
+  let running: number | undefined;
+  let queued: IndexRequest | undefined;
   let revision = 0;
   let source: string | undefined;
   function release() {
     worker?.terminate();
     worker = undefined;
+    running = undefined;
+    queued = undefined;
     source = undefined;
     revision++;
   }
   onCleanup(release);
   createEffect(() => { if (!large()) { release(); setIndex(undefined); } });
-  const requestIndex = (sorting: SortingState) => {
-    const data = props.data;
-    const request = { query: query(), column: filterColumn(), sorting, revision: ++revision };
+  function send(request: IndexRequest) {
     const fail = () => { release(); setFallback(true); };
     try {
       worker ??= new Worker(new URL("../../zeppelin/result.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = ({ data: result }: MessageEvent<IndexResponse>) => {
+        if (result.revision !== running) return;
+        running = undefined;
+        if (queued) {
+          const next = queued;
+          queued = undefined;
+          return send(next);
+        }
         if (result.revision === revision) setIndex(result.offsets);
       };
       worker.onerror = fail;
-      worker.postMessage(source === data ? request : { ...request, data });
-      source = data;
-      setIndex(undefined);
+      running = request.revision;
+      worker.postMessage(request);
+      if (request.data !== undefined) source = request.data;
     } catch { fail(); }
-  };
-  const [sort, setSort] = createSignal<SortingState>([]);
-  createEffect(() => { if (large()) requestIndex(sort()); });
+  }
+  const [sort, setSort] = createSignal<SortingState>([], {
+    equals: (a, b) => a.length === b.length && a.every((s, i) => s.id === b[i].id && s.desc === b[i].desc),
+  });
+  createEffect(() => {
+    if (!large()) return;
+    const request = { query: query(), column: filterColumn(), sorting: sort(), revision: ++revision,
+      data: source === props.data ? undefined : props.data };
+    setIndex(undefined);
+    if (running !== undefined) queued = request;
+    else send(request);
+  });
   const indexed = createMemo(() => indexedRows(props.data, index() ?? new Uint32Array()));
 
   const columns = createMemo<Col<Row>[]>(() =>
@@ -274,13 +292,27 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   });
 
   const chartSource = () => large() ? indexed() : rows();
+  const [spread, setSpread] = createSignal(false);
+  const preview = createMemo(() => {
+    if (mode() === "Table") return [];
+    const data = chartSource();
+    if (!spread() || data.length <= CHART_ROW_LIMIT) return data.slice(0, CHART_ROW_LIMIT);
+    const step = (data.length - 1) / (CHART_ROW_LIMIT - 1);
+    return Array.from({ length: CHART_ROW_LIMIT }, (_, i) => {
+      const row = Math.round(step * i);
+      return data.slice(row, row + 1)[0];
+    });
+  });
   createEffect(() => {
     const m = mode();
     if (m === "Table" || (large() && !index())) return;
     const theme = themeName();
-    const sample = chartSource().slice(0, CHART_ROW_LIMIT);
+    const sample = preview();
     const xs = sample.map((r) => r[xCol()] ?? "");
-    const ys = sample.map((r) => Number(r[yCol()] ?? 0));
+    const ys = sample.map(r => {
+      const value = r[yCol()]?.trim();
+      return value && Number.isFinite(Number(value)) ? Number(value) : null;
+    });
     let cancelled = false;
     let chart: import("echarts/core").ECharts | undefined;
     onCleanup(() => { cancelled = true; chart?.dispose(); });
@@ -327,7 +359,12 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           <Show when={large() && !index()}><span>Preparing chart...</span></Show>
           <Show when={chartSource().length > CHART_ROW_LIMIT}
             fallback={<Show when={query().trim() && (!large() || index())}><span>Filtered: {chartSource().length} rows</span></Show>}>
-            <span>First {CHART_ROW_LIMIT} of {chartSource().length} rows</span>
+            <select aria-label="Chart preview" value={spread() ? "spread" : "first"}
+              onChange={e => setSpread(e.currentTarget.value === "spread")}>
+              <option value="first">First rows</option>
+              <option value="spread">Evenly spaced rows</option>
+            </select>
+            <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT} of {chartSource().length} rows</span>
           </Show>
           <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>

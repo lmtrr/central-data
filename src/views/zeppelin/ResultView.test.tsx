@@ -58,8 +58,15 @@ it("ignores outdated grid replies and releases the worker when the result closes
   try {
     const app = mount("id\nold\nnew\n" + "x".repeat(1_000_000));
     const first = postMessage.mock.lastCall![0];
+    fireEvent.input(app.getByLabelText("Filter results"), { target: { value: "n" } });
+    fireEvent.input(app.getByLabelText("Filter results"), { target: { value: "ne" } });
     fireEvent.input(app.getByLabelText("Filter results"), { target: { value: "new" } });
+    expect(postMessage).toHaveBeenCalledOnce();
+    reply(first.revision, [3, 6]);
+    expect(app.container.querySelector("td")).toBeNull();
+    expect(postMessage).toHaveBeenCalledTimes(2);
     const latest = postMessage.mock.lastCall![0];
+    expect(latest.query).toBe("new");
     expect(latest.data).toBeUndefined();
     reply(latest.revision, [7, 10]);
     reply(first.revision, [3, 6]);
@@ -196,6 +203,23 @@ it("draws the filtered series and releases the canvas on return to the table", a
   })));
   fireEvent.click(getByText("Table"));
   expect(chart.dispose).toHaveBeenCalledOnce();
+});
+
+it("leaves missing and invalid chart values empty instead of showing false zeros", async () => {
+  const ui = mount("x\ty\na\t0\nb\t \nc\tNaN\nd\ne\tInfinity\nf\t-4");
+  fireEvent.click(ui.getByText("Line"));
+  await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toEqual([0, null, null, null, null, -4]));
+});
+
+it("samples the full chart range including its last point on request", async () => {
+  const ui = mount("x\ty\n" + Array.from({ length: 10001 }, (_, i) => `${i}\t${i}`).join("\n"));
+  fireEvent.click(ui.getByText("Line"));
+  fireEvent.change(ui.getByLabelText("Chart preview"), { target: { value: "spread" } });
+  await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data.at(-1)).toBe(10000));
+  const values = chart.setOption.mock.calls.at(-1)?.[0].series[0].data;
+  expect(values).toHaveLength(5000);
+  expect(values[0]).toBe(0);
+  expect(ui.getByText("Sample of 5000 of 10001 rows")).toBeTruthy();
 });
 
 it("uses the worker order and labels the chart limit on large tables", async () => {

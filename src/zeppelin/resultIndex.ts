@@ -4,6 +4,17 @@ export type IndexRequest = { revision: number; data?: string; query: string; col
 export type IndexResponse = { revision: number; offsets: Uint32Array };
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
+function filterSorted(data: string, sorted: Uint32Array, needle: string, column: number) {
+  if (needle.includes("\t")) return new Uint32Array();
+  const matches: number[] = [];
+  for (let i = 0; i < sorted.length; i += 2) {
+    const line = data.slice(sorted[i], sorted[i + 1]);
+    const value = column < 0 ? line : line.split("\t", column + 1)[column] ?? "";
+    if (value.toLowerCase().includes(needle)) matches.push(sorted[i], sorted[i + 1]);
+  }
+  return new Uint32Array(matches);
+}
+
 export function resultIndexer() {
   let data = "";
   let sorted: { key: string; offsets: Uint32Array } | undefined;
@@ -14,7 +25,9 @@ export function resultIndexer() {
     }
     const key = JSON.stringify(request.sorting);
     if (sorted?.key !== key) sorted = undefined;
-    if (request.query.trim() || !request.sorting.length) return indexResult(data, request);
+    const needle = request.query.trim().toLowerCase();
+    if (needle && sorted) return filterSorted(data, sorted.offsets, needle, request.column);
+    if (needle || !request.sorting.length) return indexResult(data, request);
     sorted ??= { key, offsets: indexResult(data, request) };
     // The worker transfers the returned buffer. Keep the full sort for filter resets.
     return sorted.offsets.slice();

@@ -1586,6 +1586,8 @@ img.menu-icon { object-fit: contain; }
 .stage-timing strong { color: var(--text); }
 .stage-timing button { margin-left: var(--s-2); }
 .data-explorer { max-height: 38vh; overflow: auto; flex: none; }
+.plan-tree { list-style: none; padding: 0; margin: var(--s-2) 0; }
+.plan-tree li { border-left: 2px solid var(--muted); padding: 2px var(--s-2); margin-bottom: 2px; background: var(--hover); }
 .data-explorer .note-nav-controls + .note-nav-controls { margin-top: var(--s-2); }
 .data-explorer select, .data-explorer button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .data-explorer code { overflow-wrap: anywhere; user-select: text; color: var(--text); }

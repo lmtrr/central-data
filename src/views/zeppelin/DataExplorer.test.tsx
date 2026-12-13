@@ -159,7 +159,7 @@ it("does not replace Spark results with metadata from a different SQL interprete
 
 it("shows checks for operators in a saved Spark plan without running another job", () => {
   const plan = result("EXPLAIN FORMATTED SELECT * FROM `spark_catalog`.`default`.`orders` LIMIT 20",
-    "plan\nExchange SinglePartition\nExchange\nCartesianProduct");
+    "plan\nExchange SinglePartition\n+- Exchange\n   +- CartesianProduct\n(1) Exchange\nDetails");
   const run = vi.fn();
   const app = render(() => <DataExplorer busy={false} close={vi.fn()} run={run}
     note={{ id: "n", name: "Example", paragraphs: [...paragraphs, plan] }} />);
@@ -170,6 +170,9 @@ it("shows checks for operators in a saved Spark plan without running another job
   expect(app.getByText(/Cartesian product:/)).toBeTruthy();
   expect(app.getByText(/Single partition:/)).toBeTruthy();
   expect(app.getAllByText(/Exchange:/)).toHaveLength(1);
+  const tree = app.getByLabelText("Physical plan");
+  expect(tree.children).toHaveLength(3);
+  expect(tree.lastElementChild?.textContent).toBe("CartesianProduct");
   expect(run).not.toHaveBeenCalled();
 });
 

@@ -14,6 +14,24 @@ interface Props {
   close: () => void;
 }
 
+function PlanTree(props: { rows: string[][] }) {
+  const nodes = createMemo(() => {
+    const lines = props.rows.flatMap(row => row.join(" ").split("\n"));
+    const details = lines.findIndex(line => /^\s*\(\d+\)\s/.test(line));
+    return lines.slice(0, details < 0 ? lines.length : details).flatMap(line => {
+      const match = /^([ :|+-]*)(?:\*\s*)?([A-Za-z].*)$/.exec(line);
+      return match ? [{ depth: Math.floor(match[1].length / 3), label: match[2] }] : [];
+    });
+  });
+  return <>
+    <For each={planChecks(props.rows.map(row => row.join(" ")).join("\n"))}>{check => <div>{check}</div>}</For>
+    <ol class="plan-tree" aria-label="Physical plan"><For each={nodes()}>{node =>
+      <li style={{ "margin-left": `${node.depth * 18}px` }}><code>{node.label}</code></li>
+    }</For></ol>
+    <details><summary>Full plan</summary><pre>{props.rows.map(row => row.join(" ")).join("\n")}</pre></details>
+  </>;
+}
+
 function Compare(props: { workspace: SparkWorkspace }) {
   const schemas = createMemo(() => props.workspace.tables().filter(t => t.fields.length));
   const [base, setBase] = createSignal("");
@@ -205,10 +223,9 @@ export default function DataExplorer(props: Props) {
         </div>
         <Show when={result()(query())}>{data =>
           <div class="spark-summary">
-            <Show when={action() === "Plan"}>
-              <For each={planChecks(data().rows.map(row => row.join(" ")).join("\n"))}>{check => <div>{check}</div>}</For>
+            <Show when={action() === "Plan"} fallback={<For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For>}>
+              <PlanTree rows={data().rows} />
             </Show>
-            <For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For>
           </div>
         }</Show>
       </Show>

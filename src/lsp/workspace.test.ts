@@ -25,6 +25,21 @@ it("applies a rename to a cell that has no editor", () => {
   expect(workspace.getFile("cell:a")).toBeNull();
 });
 
+it("previews a definition before mounting its off-screen editor", async () => {
+  const view = new EditorView({ doc: "val df = 1" });
+  const reveal = vi.fn(async (uri: string) => workspace.openFile(uri, "scala", view));
+  const workspace: NotebookWorkspace = new NotebookWorkspace(new LSPClient(), reveal);
+  workspace.register("cell:b", "scala", "val df = 1", vi.fn());
+  try {
+    const pending = workspace.previewDefinition("cell:b", 0, 4);
+    expect(dialogRequest()?.message).toBe("val df = 1");
+    expect(reveal).not.toHaveBeenCalled();
+    resolveDialog(true);
+    await pending;
+    expect(view.state.selection.main.head).toBe(4);
+  } finally { view.destroy(); }
+});
+
 it("loads an off-screen cell for a jump to its definition", async () => {
   const view = new EditorView({ doc: "df = 1" });
   const workspace: NotebookWorkspace = new NotebookWorkspace(new LSPClient(), async uri => workspace.openFile(uri, "python", view));

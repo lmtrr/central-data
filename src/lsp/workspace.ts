@@ -60,6 +60,22 @@ export class NotebookWorkspace extends Workspace {
     for (const file of this.files) if (file.view) this.client.didOpen(file);
   }
 
+  async previewDefinition(uri: string, line: number, character: number) {
+    const file = this.getFile(uri);
+    const doc = file?.getView()?.state.doc ?? file?.doc;
+    if (!doc || !Number.isInteger(line) || line < 0 || line >= doc.lines) return reportInfo("No notebook definition found.");
+    const target = doc.line(line + 1);
+    const from = doc.line(Math.max(1, line)).from;
+    const to = doc.line(Math.min(doc.lines, line + 3)).to;
+    if (!await confirmDialog({ title: `Definition: ${uri.split("/").pop()}:${line + 1}`,
+      message: doc.sliceString(from, to), confirmLabel: "Go to definition" })) return;
+    if (this.getFile(uri) !== file) return reportInfo("The cell closed. Try again.");
+    const view = await this.displayFile(uri);
+    if (!view || !view.state.doc.eq(doc)) return reportInfo("The cell changed. Try again.");
+    view.dispatch({ selection: { anchor: Math.min(target.to, target.from + Math.max(0, character)) }, scrollIntoView: true });
+    view.focus();
+  }
+
   async reviewRename(response: { changes: Record<string, RenameEdit[]> }) {
     const snapshots = new Map<string, Text>();
     const lines: string[] = [];

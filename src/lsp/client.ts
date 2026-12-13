@@ -1,5 +1,5 @@
 import {
-  findReferences, findReferencesKeymap, hoverTooltips, jumpToDefinition, jumpToDefinitionKeymap, LSPClient,
+  findReferences, findReferencesKeymap, hoverTooltips, jumpToDefinition, jumpToDefinitionKeymap, LSPClient, LSPPlugin,
   renameKeymap, renameSymbol, serverCompletion, serverDiagnostics, showSignatureHelp, signatureHelp, type Transport,
 } from "@codemirror/lsp-client";
 import { EditorView, keymap } from "@codemirror/view";
@@ -7,12 +7,34 @@ import DOMPurify from "dompurify";
 import { NotebookWorkspace } from "./workspace";
 import { cellTools } from "./cellTools";
 import { REQUEST_TIMEOUT_MS } from "./notebookProxy";
+import { reportInfo } from "../status";
 
 export { NotebookProxy } from "./notebookProxy";
+
+type Definition = { uri?: string; targetUri?: string; range?: Start; targetSelectionRange?: Start };
+type Start = { start: { line: number; character: number } };
+
+async function preview(plugin: LSPPlugin, position: number) {
+  plugin.client.sync();
+  const result = await plugin.client.request<unknown, Definition | Definition[] | null>("textDocument/definition", {
+    textDocument: { uri: plugin.uri }, position: plugin.toPosition(position),
+  });
+  const item = Array.isArray(result) ? result[0] : result;
+  const uri = item?.uri ?? item?.targetUri;
+  const start = (item?.range ?? item?.targetSelectionRange)?.start;
+  if (!uri || !start) return reportInfo("No notebook definition found.");
+  await (plugin.client.workspace as NotebookWorkspace).previewDefinition(uri, start.line, start.character);
+}
 
 // The keys of IntelliJ IDEA, in addition to the keys of the LSP client (F12, F2, Shift-F12).
 const intellijKeymap = keymap.of([
   { key: "Mod-b", run: jumpToDefinition },
+  { key: "Alt-F12", run(view) {
+    const plugin = LSPPlugin.get(view);
+    if (!plugin) return false;
+    void preview(plugin, view.state.selection.main.head).catch(error => plugin.reportError("Definition request failed", error));
+    return true;
+  } },
   { key: "Shift-F6", run: renameSymbol },
   { key: "Alt-F7", run: findReferences },
   { key: "Mod-p", run: showSignatureHelp },

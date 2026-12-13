@@ -1,13 +1,20 @@
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
 
-const modes = ["Find", "Symbols", "Usages", "Recent", "Problems"] as const;
+const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] as const;
 export type Mode = typeof modes[number];
 const MAX_RESULTS = 200;
 const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
-interface Hit { id: string; index: number; text: string; from: number; to: number; label: string }
+interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; open?: () => void }
+type Source = Pick<Props, "paragraphs" | "handles" | "revision"> & { title: string; jump: (hit: Hit) => void };
+const [sources, setSources] = createSignal<Source[]>([]);
+
+export function registerSymbols(source: Source) {
+  setSources(items => [...items, source]);
+  onCleanup(() => setSources(items => items.filter(item => item !== source)));
+}
 
 interface Props {
   mode: Mode;
@@ -20,8 +27,19 @@ interface Props {
   close: () => void;
 }
 
-function matches(props: Props, mode: Mode, query: string) {
+function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: Mode, query: string) {
   const results: Hit[] = [];
+  if (mode === "Open notes") {
+    for (const source of sources()) {
+      source.revision;
+      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [] }, "Symbols", query);
+      for (const hit of hits) {
+        results.push({ ...hit, label: `${hit.label} in ${source.title}`, open: () => source.jump(hit) });
+        if (results.length > MAX_RESULTS) return results;
+      }
+    }
+    return results;
+  }
   const cells = props.paragraphs;
   const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
   const needle = query.toLowerCase();
@@ -72,9 +90,14 @@ export default function NotebookNavigator(props: Props) {
   const hits = createMemo(() => { props.revision; return matches(props, mode(), query()); });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
+  function visit(hit: Hit, replacement?: string) {
+    if (!hit.open) return props.navigate(hit, replacement);
+    props.close();
+    hit.open();
+  }
   function go(replace = false) {
     const hit = active();
-    if (hit) props.navigate(hit, replace ? replacement() : undefined);
+    if (hit) visit(hit, replace ? replacement() : undefined);
   }
   return (
     <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {
@@ -91,7 +114,7 @@ export default function NotebookNavigator(props: Props) {
       <div class="note-nav-controls">
         <div class="segmented"><For each={modes}>{m =>
           <button classList={{ active: mode() === m }} onClick={() => {
-            if (m !== "Symbols" && m !== "Usages") setQuery("");
+            if (m !== "Symbols" && m !== "Open notes" && m !== "Usages") setQuery("");
             setMode(m); setSelected(0); input.focus();
           }}>{m}</button>
         }</For></div>
@@ -105,7 +128,7 @@ export default function NotebookNavigator(props: Props) {
         <button onClick={props.close}>Close</button>
       </div>
       <div class="note-hits"><For each={visible()}>{hit =>
-        <button class="note-hit" classList={{ active: hit === active() }} onClick={() => props.navigate(hit)}>
+        <button class="note-hit" classList={{ active: hit === active() }} onClick={() => visit(hit)}>
           <span>Cell {hit.index + 1}</span>{hit.label}
         </button>
       }</For></div>

@@ -16,7 +16,7 @@ import SettingsIcon from "lucide-solid/icons/settings";
 import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
 import GripVertical from "lucide-solid/icons/grip-vertical";
-import NotebookNavigator, { type Mode } from "./NotebookNavigator";
+import NotebookNavigator, { registerSymbols, type Mode } from "./NotebookNavigator";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,7 +42,7 @@ import { onRefreshRequest } from "../../refresh";
 import { formatTime, formatDuration } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
-import { setting, setSetting } from "../../store";
+import { activateTab, setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
@@ -385,6 +385,18 @@ export default function ZeppelinView(props: Props) {
   });
 
   const paragraphs = () => note()?.paragraphs ?? [];
+  registerSymbols({
+    handles, get paragraphs() { return paragraphs(); }, get revision() { return revision(); },
+    get title() { return `${props.conn.name} / ${note()?.name ?? props.noteId}`; },
+    jump(hit) {
+      activateTab(props.tabKey);
+      queueMicrotask(async () => {
+        if (disposed) return;
+        reveal(hit.id);
+        if (!await handles.get(hit.id)?.select(hit.from, hit.to, hit.text)) reportInfo("The cell changed. Search again.");
+      });
+    },
+  });
   const byId = createMemo(() => new Map(paragraphs().map(p => [p.id, p])));
   const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {

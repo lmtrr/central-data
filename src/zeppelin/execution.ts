@@ -49,6 +49,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   const promise = new Promise<string>(done => { resolve = done; });
   const started = Date.now();
   let active = false;
+  let newerStart = false;
   let failedChecks = 0;
   let revision = 0;
   let done = false;
@@ -62,8 +63,12 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     if (done || cell.id !== before.id) return;
     revision++;
     failedChecks = 0;
-    if (isExecuting(cell.status)) active = true;
+    if (isExecuting(cell.status)) {
+      active = true;
+      if (before.dateStarted && cell.dateStarted && before.dateStarted !== cell.dateStarted) newerStart = true;
+    }
     if (!isTerminal(cell.status)) return;
+    if (newerStart && cell.dateStarted === before.dateStarted) return;
     const changed = (cell.dateStarted && cell.dateStarted !== before.dateStarted) ||
       (cell.dateFinished && cell.dateFinished !== before.dateFinished);
     if (active || changed || !isTerminal(before.status)) finish(cell.status!);

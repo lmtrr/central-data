@@ -61,6 +61,15 @@ it("ignores an old REST completion if live progress arrived during the request",
   expect(await run.promise).toBe("ERROR");
 });
 
+it("does not advance on the previous attempt after observing a newer start", async () => {
+  const old = { id: "a", status: "FINISHED", dateStarted: "old", dateFinished: "end" };
+  const run = watchRun(old, vi.fn());
+  run.observe({ id: "a", status: "RUNNING", dateStarted: "new" });
+  run.observe(old);
+  run.observe({ id: "a", status: "ERROR", dateStarted: "new", dateFinished: "later" });
+  expect(await run.promise).toBe("ERROR");
+});
+
 it("does not continue when the server never acknowledges a new run", async () => {
   vi.useFakeTimers();
   const old = { id: "a", status: "FINISHED" };

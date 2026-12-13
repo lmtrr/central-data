@@ -264,7 +264,7 @@ export function openSettingsTab(): void {
   openTab({ key: "settings", kind: "settings", title: "Settings" });
 }
 
-export type SidebarMode = "connections" | "notebooks";
+export type SidebarMode = "connections" | "notebooks" | "databases";
 
 export const [sidebarMode, setSidebarModeRaw] = createSignal<SidebarMode>("connections");
 

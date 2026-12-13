@@ -5,12 +5,34 @@ import type { ZeppelinParagraph } from "./types";
 
 type Field = { name: string; type: string; partition: boolean };
 type Table = { path: string; fields: Field[] };
-type Snapshot = { saved: number; tables: Table[] };
+type Snapshot = { saved: number; tables: Table[]; shared?: boolean };
 const MAX_BYTES = 512 * 1024;
 const identifier = /^[\w$]+$/;
 const qualified = /^[\w$]+(?:\.[\w$]+){1,2}$/;
 const PREFIX = "zeppelin.workspace.v1:";
 const resets = new Map<string, Set<() => void>>();
+const [revision, changed] = createSignal(0);
+
+export function snapshots(connection: string) {
+  revision();
+  const prefix = `${PREFIX}note:${connection}:`;
+  try {
+    return Object.keys(localStorage).filter(k => k.startsWith(prefix)).flatMap(key => {
+      const snapshot = read(key);
+      return snapshot ? [{ ...snapshot, note: key.slice(prefix.length) }] : [];
+    }).sort((a, b) => b.saved - a.saved);
+  } catch { return []; }
+}
+
+export function shareSnapshot(connection: string, note: string, shared: boolean) {
+  const key = `${PREFIX}note:${connection}:${note}`;
+  const snapshot = read(key);
+  if (!snapshot) return;
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...snapshot, shared }));
+    changed(n => n + 1);
+  } catch { reportError("Could not update schema sharing."); }
+}
 
 export function forgetWorkspaces(connection: string) {
   const prefix = `${PREFIX}note:${connection}:`;
@@ -18,6 +40,7 @@ export function forgetWorkspaces(connection: string) {
   if (typeof localStorage === "undefined") return;
   try {
     for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+    changed(n => n + 1);
   } catch { reportError("Could not clear saved Spark metadata for this connection."); }
 }
 
@@ -113,6 +136,19 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     if (!handlers.size) resets.delete(storageKey);
   });
   const verified = verifiedResults(cells);
+  const shared = createMemo(() => {
+    const match = /^note:([^:]+):(.+)$/.exec(key);
+    if (!match || invalid()) return [];
+    const tables = new Map<string, Table>();
+    for (const snapshot of snapshots(match[1])) {
+      if (snapshot.shared !== true || snapshot.note === match[2]) continue;
+      for (const table of snapshot.tables) {
+        const id = table.path.toLowerCase();
+        if (!tables.has(id)) tables.set(id, table);
+      }
+    }
+    return [...tables.values()];
+  });
   const current = createMemo(() => metadata(verified(), interpreter()));
   const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(Boolean)));
   const tables = createMemo(() => {
@@ -128,15 +164,17 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     try {
       localStorage.setItem(storageKey, raw);
       setSaved(snapshot);
+      changed(n => n + 1);
     } catch { reportError("Could not save the local Spark workspace."); }
   }
   function clear() {
     try {
       localStorage.removeItem(storageKey);
       setSaved(undefined);
+      changed(n => n + 1);
     } catch { reportError("Could not clear the local Spark workspace."); }
   }
-  return { tables, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
+  return { tables, shared, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
 }
 
 export type SparkWorkspace = ReturnType<typeof sparkWorkspace>;

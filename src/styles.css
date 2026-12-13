@@ -1588,6 +1588,10 @@ img.menu-icon { object-fit: contain; }
 .workspace-tree summary:hover { background: var(--hover); }
 .workspace-tree details details, .workspace-tree details div { margin-left: var(--s-4); border-left: 1px solid var(--border); padding-left: var(--s-2); }
 .workspace-tree strong { color: var(--accent); }
+.database-window { overflow: auto; padding: var(--s-3); overflow-wrap: anywhere; }
+.database-window > strong { display: block; margin-bottom: var(--s-2); }
+.database-window input[type=search] { width: 100%; }
+.database-window code { color: var(--text); user-select: text; }
 .spark-summary { flex-basis: 100%; max-height: 20vh; overflow: auto; line-height: 1.7; color: var(--text); user-select: text; }
 .para-head-row input[type=checkbox] { cursor: pointer; accent-color: var(--accent); }
 .pblocks { display: flex; flex-direction: column; padding: var(--s-2) calc(var(--page-inset) + var(--s-3)) var(--s-8) var(--page-inset); }

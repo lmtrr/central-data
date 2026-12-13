@@ -103,6 +103,13 @@ export function notebookIntelligence(
       relations.add(table.path);
       if (table.fields.length || !columns.has(table.path)) columns.set(table.path, table.fields.map(f => f.name));
     }
+    const known = new Set([...columns.keys()].map(name => name.toLowerCase()));
+    for (const table of workspace.shared()) {
+      const id = table.path.toLowerCase();
+      if (known.has(id) || workspace.listed().has(id.slice(0, id.lastIndexOf(".")))) continue;
+      relations.add(table.path);
+      columns.set(table.path, table.fields.map(f => f.name));
+    }
     return sqlTables(names(), columns, functions, relations);
   });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));

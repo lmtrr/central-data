@@ -6,6 +6,8 @@ import Plus from "lucide-solid/icons/plus";
 import Search from "lucide-solid/icons/search";
 import Compass from "lucide-solid/icons/compass";
 import NotebookPen from "lucide-solid/icons/notebook-pen";
+import Database from "lucide-solid/icons/database";
+import DatabaseWindow from "./components/DatabaseWindow";
 import SettingsIcon from "lucide-solid/icons/settings";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import X from "lucide-solid/icons/x";
@@ -321,6 +323,8 @@ export default function App() {
               title="Notebooks"
               onClick={() => showSidebar("notebooks")}
             ><NotebookPen /></button>
+            <button class={`rail-btn ${state.sidebarVisible && sidebarMode() === "databases" ? "active" : ""}`}
+              title="Databases" onClick={() => showSidebar("databases")}><Database /></button>
           </Show>
           <div class="rail-spacer" />
           <button class="rail-btn" title="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
@@ -328,7 +332,7 @@ export default function App() {
         </div>
         <Show when={state.sidebarVisible}>
           <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
-            <ToolWindow />
+            <Show when={sidebarMode() === "databases"} fallback={<ToolWindow />}><DatabaseWindow /></Show>
           </div>
           <div class="splitter v" onPointerDown={startResize} />
         </Show>

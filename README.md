@@ -35,6 +35,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   rows, comments, partition values or temporary views. The limit is 512 KiB. The app does not encrypt it.
   **Clear local copy** removes the snapshot. Current notebook results remain available.
   The app removes snapshots when you change the connection URL, account or SSH host.
+  Open **Databases** in the left rail to search saved schemas without opening a notebook.
+  Turn on **Share for completion** to use a snapshot in other Spark SQL notes on the same connection.
+  Local metadata takes priority. The latest shared snapshot wins for each table. Saving again stops sharing.
   In Spark SQL, type `FROM ` or `JOIN ` to see known tables and views. Type `o.` to see fields
   for `FROM sales.orders AS o`. Use the same qualified names as the metadata queries.
   After `JOIN sales.customers c ON `, the editor can suggest `o.customer_id = c.customer_id`

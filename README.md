@@ -13,11 +13,17 @@ This is optional. The sidecar reads full notes. Only cell text goes to the index
 and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
 **Stop indexing** ignores the current response and stops further requests.
 Local cell saves and changes to the note list clear the index. Scan again after remote edits.
+Filter by declaration name or notebook path. **Retry unavailable notes** reads only the notes
+that failed during the last scan. In a notebook, **Find** supports **Match case** and **Whole word**.
+These options also apply to **Replace selected**.
 
 To read saved results without loading an editor, right-click a notebook and select
 **Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
 Choose a table, enter a page number or select **Next**. The app reads up to 100 rows at a time.
-Use **Apply** to filter all pages and sort one column as text. Numbers also sort as text.
+Use **Apply** to filter one column or all columns across all pages. Check the number of matching rows.
+Text order is the default. Use numeric order for measurements. It uses 64-bit floating point.
+Keep text order for long identifiers and exact decimals. Empty and invalid numbers sort last.
+Closing the inspector stops an active scan. A sort that has already started can still run to completion.
 **Reset** restores the original order. **Close tables** releases the files.
 The JVM and Rust still decode the notebook. The WebView receives headers and requested pages only.
 Sorting holds the keys and matching offsets in native memory.
@@ -36,6 +42,8 @@ Run `orders.printSchema()` in a separate Spark or PySpark cell. Type `orders.sel
 to see top-level column suggestions from that saved output. Run the schema cell again if the frame changes.
 The editor can follow simple assignments with `select`, `drop` and `withColumnRenamed` and literal column names.
 It also follows simple aliases, joins on one named key and `groupBy("key").count()`.
+Simple filters, limits and sorts keep the known fields. Projections keep the requested order.
+The editor omits ambiguous names. Grouped numeric operations suggest numeric fields.
 Type the name of a struct and a dot inside `select` to see its fields. These are local suggestions.
 Option+Enter can insert a missing Spark import in Scala or PySpark when a diagnostic identifies the name.
 
@@ -124,6 +132,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
   The queue retries status checks, not submissions. It stops after three consecutive failed checks.
+  If the queue cannot confirm a start within 60 seconds, check the server before submitting again.
+  This time limit does not stop a job that is already running.
   **Save selection** keeps a list of cell IDs on this device. **Restore selection** checks the cells
   without running code. Review the current code and order before you run it.
   If a previous queue lost confirmation, check the server status before submitting another run.
@@ -188,6 +198,7 @@ Use **Removed only** to read reported removal reasons. A removal does not always
 Storage use is the share of Spark storage capacity, not total JVM heap use.
 
 Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
+Enter a cell number to filter the list. Select **Stopped** to see cancelled attempts.
 The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.
 Duration changes compare successful runs of the same cell, even if the code changed.
 By default, closing the tab clears history. Select **Keep run times on this device** to save
@@ -195,6 +206,8 @@ cell IDs, times and statuses without code or output. Clear the checkbox to remov
 For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
+Charts show at most the first 5,000 matching rows. A label shows when the chart omits rows.
+This limit does not change the grid or the export.
 Enter a page number to jump to it. The grid builds row controls only for the current page.
 Sorting uses natural text order. Filtering, sorting and table exports include all matching pages.
 Drag across cells on one page to select a rectangle. Or focus the table and press an arrow key.

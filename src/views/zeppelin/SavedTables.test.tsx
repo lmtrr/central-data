@@ -35,6 +35,20 @@ it("filters the entire snapshot and resets the page after no matches", async () 
   app.unmount();
 });
 
+it("jumps to the last page and ignores out-of-range page numbers", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([{ id: 8, headers: ["n"], pages: 100000, cell: 2 }])
+    .mockResolvedValueOnce("first").mockResolvedValueOnce("last");
+  const app = mount();
+  await app.findByText("first");
+  const input = app.getByLabelText("Saved result page");
+  fireEvent.change(input, { target: { value: "100001" } });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.change(input, { target: { value: "100000" } });
+  await app.findByText("last");
+  expect(invoke).toHaveBeenLastCalledWith("result_page", { id: 8, page: 99999 });
+  app.unmount();
+});
+
 it("closes a snapshot that arrives after the view is gone", async () => {
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([{ id: 5 }]);
   mount().unmount();

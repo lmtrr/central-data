@@ -65,7 +65,14 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
           <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell} | Table {i() + 1}</option>}</For>
         </select>
         <button disabled={busy() || !page()} onClick={() => void load(table(), page() - 1)}>Previous</button>
-        {table().pages ? `Page ${page() + 1} / ${table().pages}` : "No matches"}
+        <Show when={table().pages} fallback="No matches">
+          <label>Page <input class="result-page" aria-label="Saved result page" type="number" min="1" max={table().pages}
+            value={page() + 1} disabled={busy()} onChange={e => {
+              const next = e.currentTarget.valueAsNumber - 1;
+              e.currentTarget.value = String(page() + 1);
+              if (Number.isInteger(next) && next >= 0 && next < table().pages && next !== page()) void load(table(), next);
+            }} /> / {table().pages}</label>
+        </Show>
         <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), page() + 1)}>Next</button>
       </>}</Show>
       <button onClick={props.close}>Close tables</button>

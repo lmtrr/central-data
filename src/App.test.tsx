@@ -6,8 +6,21 @@ import { setState } from "./store";
 
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
+vi.mock("./views/zeppelin/ZeppelinNotesView", () => ({ default: () => { mount(); return <div>Notes list</div>; } }));
+vi.mock("./views/FileView", () => ({ default: () => { mount(); return <div>File preview</div>; } }));
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
 afterEach(() => { cleanup(); mount.mockClear(); });
+
+it.each(["file", "connection"] as const)("defers a restored %s until the first visit", async kind => {
+  const key = kind === "file" ? "file:test" : "conn:local";
+  setState({ connections: [{ id: "local", name: "Local", type: "zeppelin", authType: "none" }],
+    tabs: [{ key, title: "Test", kind, filePath: "test" }], activeTab: null });
+  render(() => <App />);
+  await vi.dynamicImportSettled();
+  expect(mount).not.toHaveBeenCalled();
+  setState("activeTab", key);
+  await waitFor(() => expect(mount).toHaveBeenCalledOnce());
+});
 
 it("does not mount an active restored note on a disabled connection", async () => {
   const key = "note:local:one";

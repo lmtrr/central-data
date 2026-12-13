@@ -61,13 +61,13 @@ function DisabledConnection(props: { conn: Connection }) {
 }
 
 function EditorPane(props: { tab: OpenTab }) {
-  // Restored notes must not open a socket until first use. Keep the editor alive after that.
+  // Restored tabs must not read files or contact servers before the first visit.
   const visited = createMemo<boolean>(previous => previous || state.activeTab === props.tab.key, false);
   const conn = () => (props.tab.kind === "connection" ? connectionById(props.tab.key.slice(5)) : undefined);
   return (
     <div class={`editor-pane ${state.activeTab === props.tab.key ? "active" : ""}`}>
       <ViewBoundary name={props.tab.title}>
-      <Show when={props.tab.kind === "connection" && conn()}>
+      <Show when={props.tab.kind === "connection" && visited() && conn()}>
         {(c) => (
           <Show when={c().enabled !== false} fallback={<DisabledConnection conn={c()} />}>
           <>
@@ -86,7 +86,7 @@ function EditorPane(props: { tab: OpenTab }) {
           </Show>
         )}
       </Show>
-      <Show when={props.tab.kind === "file"}>
+      <Show when={props.tab.kind === "file" && visited()}>
         <FileView tabKey={props.tab.key} filePath={props.tab.filePath ?? ""} />
       </Show>
       <Show when={props.tab.kind === "settings"}>

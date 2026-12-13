@@ -173,7 +173,7 @@ export function handleFileDragEvent(payload: FileDragEvent): void {
   mark(dragHasFiles ? receiverOf(zoneAt(payload.position)) : null);
 }
 
-export async function installFileDrop(): Promise<void> {
+export async function installFileDrop() {
   const { getCurrentWebview } = await import("@tauri-apps/api/webview");
-  await getCurrentWebview().onDragDropEvent((event) => handleFileDragEvent(event.payload));
+  return getCurrentWebview().onDragDropEvent((event) => handleFileDragEvent(event.payload));
 }

@@ -112,16 +112,28 @@ export default function App() {
   const [fullscreen, setFullscreen] = createSignal(false);
 
   onMount(async () => {
-    try {
+    const listeners: (() => void)[] = [];
+    let disposed = false;
+    onCleanup(() => {
+      disposed = true;
+      listeners.forEach(off => off());
+    });
+    function attach(registration: Promise<() => void>) {
+      void registration.then(off => {
+        if (disposed) off();
+        else listeners.push(off);
+      }).catch(() => { /* not a tauri window (dev:mock) */ });
+    }
+    attach((async () => {
       const win = getCurrentWindow();
       const update = async () => setFullscreen(Boolean(await win.isFullscreen()));
       await update();
-      const unlisten = await win.onResized(() => void update());
-      onCleanup(unlisten);
-    } catch { /* not a tauri window (dev:mock) */ }
-    void installFileDrop().catch(() => { /* not a tauri window (dev:mock) */ });
-    void installDragOutFeedback().catch(() => { /* not a tauri window (dev:mock) */ });
+      return win.onResized(() => void update());
+    })());
+    attach(installFileDrop());
+    attach(installDragOutFeedback());
     await loadState();
+    if (disposed) return;
     callSidecar("system.ping", {})
       .catch((e) => reportError(`Sidecar is not available: ${String(e)}`));
   });

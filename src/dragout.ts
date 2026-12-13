@@ -45,7 +45,7 @@ export function handleDragDownloadEvent(event: DragDownloadEvent): void {
   if (event.state === "failed") reportError(`Could not download "${event.name}": ${event.error}`);
 }
 
-export async function installDragOutFeedback(): Promise<void> {
+export async function installDragOutFeedback() {
   const { listen } = await import("@tauri-apps/api/event");
-  await listen<DragDownloadEvent>(DRAG_DOWNLOAD_EVENT, (event) => handleDragDownloadEvent(event.payload));
+  return listen<DragDownloadEvent>(DRAG_DOWNLOAD_EVENT, (event) => handleDragDownloadEvent(event.payload));
 }

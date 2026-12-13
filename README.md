@@ -16,6 +16,8 @@ Local cell saves and changes to the note list clear the index. Scan again after 
 Filter by declaration name or notebook path. **Retry unavailable notes** reads only the notes
 that failed during the last scan. In a notebook, **Find** supports **Match case** and **Whole word**.
 These options also apply to **Replace selected**.
+In **Usages**, select **All open notes** to search the current connection. Select a match to open its cell.
+Usages match complete names with the same case. They can include comments and strings.
 
 To read saved results without loading an editor, right-click a notebook and select
 **Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
@@ -174,6 +176,8 @@ a different server edit. Compare the server copy with the editor. **Save local**
 **Combine edits** previews independent line changes when the original copy is available.
 **Use draft** applies the preview locally. Review the result before selecting **Save local**.
 **Use server** discards the local draft. A successful save removes the saved draft.
+If the app cannot confirm a save, use **View draft** to inspect the current code.
+**Retry save** checks the server copy and saves the current draft. It does not run the cell.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
 Check cells and select **Run selected** to run them in notebook order. **Run above** and **Run below**
@@ -215,10 +219,14 @@ The tab keeps up to 100 runs with valid timestamps. It starts with the last resu
 Duration changes compare successful runs of the same cell, even if the code changed.
 By default, closing the tab clears history. Select **Keep run times on this device** to save
 cell IDs, times and statuses without code or output. Clear the checkbox to remove the local copy.
-For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
+For matching Python, Scala and Spark SQL errors, use **Go to line** in the output or open **Problems**.
+Scala console errors need a unique matching source line. The output suggests checks for common Spark SQL errors.
+History links omit job or stage numbers when the error lists more than one.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
-Charts show at most the first 5,000 matching rows. A label shows when the chart omits rows.
+Charts show the first 5,000 matching rows by default. For larger results, select **Evenly spaced rows**
+to sample the full range in display order. Neither preview aggregates the omitted rows.
+Blank and invalid chart values do not count as zero.
 This limit does not change the grid or the export.
 Enter a page number to jump to it. The grid builds row controls only for the current page.
 Sorting uses natural text order. Filtering, sorting and table exports include all matching pages.

@@ -6,6 +6,20 @@ const cell = { id: "a", title: "Title", text: "original" };
 const open = (connection = "local") => notebookDrafts(connection, "note", vi.fn());
 afterEach(() => { localStorage.clear(); });
 
+it("keeps the same review when another client repeats the same conflicting snapshot", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "mine" });
+  const remote = { ...cell, text: "theirs" };
+  drafts.observe(remote);
+  const review = drafts.reviews().get(cell.id);
+  expect(review?.remote.text).toBe("theirs");
+  drafts.observe({ ...remote, status: "FINISHED" });
+  expect(drafts.reviews().get(cell.id)).toBe(review);
+  drafts.observe({ ...remote, text: "changed again" });
+  expect(drafts.reviews().get(cell.id)).not.toBe(review);
+  drafts.discard(cell.id);
+});
+
 it("retries failed draft storage on flush even without another edit", () => {
   const drafts = open();
   const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("unavailable"); });

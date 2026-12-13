@@ -4,6 +4,44 @@ import { createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
 import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
 
+it("finds complete names next to Unicode identifiers and shows the line", () => {
+  const nav = render(() => <NotebookNavigator mode="Usages" symbol="id" handles={new Map()} recent={[]} revision={0}
+    paragraphs={[{ id: "a", text: "éid id名 id$ _id\nprint(id)" }]} close={vi.fn()} navigate={vi.fn()} />);
+  expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(1);
+  expect(nav.container.querySelector(".note-hit")?.textContent).toContain("Line 2");
+  nav.unmount();
+});
+
+it("searches usages across open notes on the same connection and follows the current source", () => {
+  const jump = vi.fn();
+  const [revision, update] = createSignal(0);
+  const cells = [{ id: "a", text: "print(total)" }];
+  const notes = render(() => {
+    for (const connection of ["local", "other"]) registerSymbols({ connection, title: connection, jump,
+      handles: new Map(), paragraphs: cells, get revision() { return revision(); } });
+    return null;
+  });
+  const nav = render(() => <NotebookNavigator mode="Usages" symbol="total" connection="local" handles={new Map()}
+    paragraphs={[]} recent={[]} revision={0} close={vi.fn()} navigate={vi.fn()} />);
+  fireEvent.click(nav.getByLabelText("All open notes"));
+  expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(1);
+  cells[0].text = "# next\nprint(total)";
+  update(1);
+  fireEvent.click(nav.getByText(/in local/));
+  expect(jump).toHaveBeenCalledWith(expect.objectContaining({ from: 13, to: 18 }));
+  notes.unmount();
+  expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(0);
+  nav.unmount();
+});
+
+it("finds a long usage even when its preview is truncated", () => {
+  const name = "long".repeat(30);
+  const nav = render(() => <NotebookNavigator mode="Usages" symbol={name} handles={new Map()} recent={[]} revision={0}
+    paragraphs={[{ id: "a", text: name }]} close={vi.fn()} navigate={vi.fn()} />);
+  expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(1);
+  nav.unmount();
+});
+
 it("refreshes declarations in a changed cell without reopening the search panel", () => {
   const [revision, setRevision] = createSignal(0);
   const cells = [{ id: "a", text: "old = 1" }, { id: "b", text: "keep = 2" }];

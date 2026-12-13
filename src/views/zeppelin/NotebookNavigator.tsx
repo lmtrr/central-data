@@ -7,8 +7,8 @@ const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] 
 export type Mode = typeof modes[number];
 const MAX_RESULTS = 200;
 export const declarations = /^\s*(?:%[\w.]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+(?:if\s+not\s+exists\s+)?|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
-interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; open?: () => void }
-type Source = Pick<Props, "paragraphs" | "handles" | "revision"> & { title: string; jump: (hit: Hit) => void };
+interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; line?: number; open?: () => void }
+type Source = Pick<Props, "paragraphs" | "handles" | "revision" | "connection"> & { title: string; jump: (hit: Hit) => void };
 const [sources, setSources] = createSignal<Source[]>([]);
 const symbols = new WeakMap<ZeppelinParagraph, { text: string; names: { from: number; label: string }[] }>();
 
@@ -28,6 +28,7 @@ export function registerSymbols(source: Source) {
 }
 
 interface Props {
+  connection?: string;
   mode: Mode;
   symbol?: string;
   paragraphs: ZeppelinParagraph[];
@@ -38,12 +39,13 @@ interface Props {
   close: () => void;
 }
 
-function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: Mode, query: string, matchCase = false, whole = false) {
+function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection">, mode: Mode, query: string, matchCase = false, whole = false, across = false) {
   const results: Hit[] = [];
-  if (mode === "Open notes") {
+  if (mode === "Open notes" || across) {
     for (const source of sources()) {
+      if (across && source.connection !== props.connection) continue;
       source.revision;
-      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [] }, "Symbols", query);
+      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [] }, across ? "Usages" : "Symbols", query);
       for (const hit of hits) {
         results.push({ ...hit, label: `${hit.label} in ${source.title}`, open: () => source.jump(hit) });
         if (results.length > MAX_RESULTS) return results;
@@ -55,7 +57,9 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
   const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
   const needle = query.toLowerCase();
   if (mode === "Usages" && !query) return results;
-  const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "g" : "gi");
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = mode === "Usages" || whole ? `(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])` : escaped;
+  const literal = new RegExp(pattern, matchCase || mode === "Usages" ? "gu" : "giu");
   for (const index of indices) {
     const p = cells[index];
     if (!p) continue;
@@ -80,15 +84,14 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent">, mode: 
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
       add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");
     } else {
+      let number = 1;
+      let start = 0;
       for (const m of text.matchAll(literal)) {
-        const name = m[1] ?? m[0];
-        const from = m.index + m[0].length - name.length;
-        if (mode === "Usages" && name !== query) continue;
-        if ((mode === "Usages" || whole) && (/[\w$]/.test(text[from - 1] ?? "") ||
-          /[\w$]/.test(text[from + name.length] ?? ""))) continue;
+        const from = m.index;
+        for (; start < from; start++) if (text[start] === "\n") number++;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
-        add(from, from + name.length, line.trim());
+        results.push({ id: p.id, index, text, from, to: from + m[0].length, label: line.trim(), line: number });
         if (results.length > MAX_RESULTS) break;
       }
     }
@@ -103,12 +106,13 @@ export default function NotebookNavigator(props: Props) {
   const [replacement, setReplacement] = createSignal("");
   const [matchCase, setMatchCase] = createSignal(false);
   const [whole, setWhole] = createSignal(false);
+  const [across, setAcross] = createSignal(false);
   const [selected, setSelected] = createSignal(0);
   let input!: HTMLInputElement;
   onMount(() => input.focus());
   const hits = createMemo(() => {
     props.revision;
-    return matches(props, mode(), query(), mode() === "Find" && matchCase(), mode() === "Find" && whole());
+    return matches(props, mode(), query(), mode() === "Find" && matchCase(), mode() === "Find" && whole(), mode() === "Usages" && across());
   });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
@@ -142,6 +146,9 @@ export default function NotebookNavigator(props: Props) {
         }</For></div>
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
           value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
+        <Show when={mode() === "Usages"}>
+          <label><input type="checkbox" checked={across()} onChange={e => { setAcross(e.currentTarget.checked); setSelected(0); }} />All open notes</label>
+        </Show>
         <Show when={mode() === "Find" && query()}>
           <label><input type="checkbox" checked={matchCase()} onChange={e => { setMatchCase(e.currentTarget.checked); setSelected(0); }} />Match case</label>
           <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); setSelected(0); }} />Whole word</label>
@@ -153,7 +160,7 @@ export default function NotebookNavigator(props: Props) {
       </div>
       <div class="note-hits"><For each={visible()}>{hit =>
         <button class="note-hit" classList={{ active: hit === active() }} onClick={() => visit(hit)}>
-          <span>Cell {hit.index + 1}</span>{hit.label}
+          <span>Cell {hit.index + 1}</span><Show when={hit.line}><span>Line {hit.line}</span></Show>{hit.label}
         </button>
       }</For></div>
     </section>

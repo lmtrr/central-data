@@ -22,15 +22,6 @@ import ViewBoundary from "./components/ViewBoundary";
 import { stepUiScale } from "./appearance";
 import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
-import SparkConnectionView from "./views/spark/SparkConnectionView";
-import YarnView from "./views/YarnView";
-import HdfsView from "./views/HdfsView";
-import HiveView from "./views/HiveView";
-import KafkaView from "./views/KafkaView";
-import S3View from "./views/S3View";
-import FileView from "./views/FileView";
-import SettingsView from "./views/SettingsView";
-import ZeppelinNotesView from "./views/zeppelin/ZeppelinNotesView";
 import { createEffect } from "solid-js";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
@@ -46,6 +37,15 @@ import { reportError } from "./status";
 import type { Connection } from "./connections/types";
 
 const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
+const ZeppelinNotesView = lazy(() => import("./views/zeppelin/ZeppelinNotesView"));
+const SparkConnectionView = lazy(() => import("./views/spark/SparkConnectionView"));
+const YarnView = lazy(() => import("./views/YarnView"));
+const HdfsView = lazy(() => import("./views/HdfsView"));
+const HiveView = lazy(() => import("./views/HiveView"));
+const KafkaView = lazy(() => import("./views/KafkaView"));
+const S3View = lazy(() => import("./views/S3View"));
+const FileView = lazy(() => import("./views/FileView"));
+const SettingsView = lazy(() => import("./views/SettingsView"));
 const README_URL = "https://github.com/lmtrr/central-data";
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;

@@ -107,6 +107,7 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
   let submittingAll = false;
+  let stopRevision = 0;
   const [marked, setMarked] = createSignal(new Set<string>());
   const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
@@ -715,10 +716,11 @@ export default function ZeppelinView(props: Props) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid)) return;
     const requested = handles.get(pid)?.text() ?? p.text ?? "";
+    const beforeStop = stopRevision;
     submitting.add(pid);
     const started = Date.now();
     try {
-      if (!await flushParagraph(pid) || disposed) return;
+      if (!await flushParagraph(pid) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
       if (!current || isExecuting(current.status)) return;
       if (drafts.has(pid) || (current.text ?? "") !== requested || (handles.get(pid)?.text() ?? requested) !== requested) {
@@ -1030,10 +1032,23 @@ export default function ZeppelinView(props: Props) {
     if (batch() || submittingAll || submitting.size || running()) return;
     submittingAll = true;
     try {
-      const saved = await Promise.all(paragraphs().map(p => flushParagraph(p.id)));
-      if (disposed || running() || !saved.every(Boolean) || dirtyIds().size) return;
+      const beforeStop = stopRevision;
+      const plan = paragraphs().map(p => ({
+        id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", disabled: p.config?.enabled === false,
+      }));
+      const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
+      if (disposed || beforeStop !== stopRevision || running() || !saved.every(Boolean) || dirtyIds().size) return;
+      const current = paragraphs();
+      if (current.length !== plan.length || plan.some(({ id, text, disabled }, i) =>
+        current[i].id !== id || (current[i].text ?? "") !== text || (handles.get(id)?.text() ?? text) !== text ||
+        (current[i].config?.enabled === false) !== disabled)) {
+        return reportInfo("The notebook changed during save. Check the cells before running again.");
+      }
       const started = Date.now();
-      await api("zeppelin.note.runAll", { noteId: props.noteId });
+      submission = api("zeppelin.note.runAll", { noteId: props.noteId });
+      await submission;
+      submission = undefined;
+      if (disposed || beforeStop !== stopRevision) return;
       notifyStartedAt = started;
       // A successful POST can arrive before the first running event.
       const revision = liveRevision;
@@ -1042,6 +1057,7 @@ export default function ZeppelinView(props: Props) {
     } catch (e) {
       reportError(e);
     } finally {
+      submission = undefined;
       submittingAll = false;
     }
   }
@@ -1086,9 +1102,10 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function stopAll() {
+    stopRevision++;
     if (batch()) stopping = true;
     try {
-      if (submission) await submission;
+      if (submission) await submission.catch(() => undefined);
       await api("zeppelin.note.stopAll", { noteId: props.noteId });
       void syncTick();
       void load();

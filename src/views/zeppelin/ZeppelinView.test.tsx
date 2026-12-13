@@ -393,6 +393,51 @@ it.each(["missed run", "failed fetch"])("recovers a finished result after a %s d
   }
 });
 
+it.each(["stop", "remote edit", "added cell"])("cancels Run all after %s during a pending save", async reason => {
+  setState({ activeTab: "test:n" });
+  const { editor } = await draftNote();
+  const { getByTitle } = render(() => <>{headerActions()}</>);
+  const saved = Promise.withResolvers<void>();
+  const run = vi.fn();
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.update") return saved.promise;
+    if (method === "zeppelin.note.runAll") run();
+    if (method === "zeppelin.note.jobs") return { isRunning: false, paragraphs: [] };
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ id: "a", text: "new original" }] };
+  });
+  const added = { id: "b", text: "original", status: "READY" };
+  const live = (op: string, text: string) => dispatchSidecarNotification({ method: "zeppelin.live.event",
+    params: { sessionId: "live", op, data: { paragraph: { ...added, text }, index: 1 } } });
+  if (reason === "remote edit") live("PARAGRAPH_ADDED", added.text);
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.click(getByTitle("Run all"));
+  await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.update")).toBe(true));
+  if (reason === "stop") fireEvent.click(getByTitle("Stop all"));
+  else live(reason === "remote edit" ? "PARAGRAPH" : "PARAGRAPH_ADDED", "unexpected");
+  saved.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("orders Stop all after an in-flight Run all request", async () => {
+  setState({ activeTab: "test:n" });
+  await draftNote();
+  const { getByTitle } = render(() => <>{headerActions()}</>);
+  const pending = Promise.withResolvers<void>();
+  const stop = vi.fn();
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.note.runAll") return pending.promise;
+    if (method === "zeppelin.note.stopAll") stop();
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [] };
+  });
+  fireEvent.click(getByTitle("Run all"));
+  await waitFor(() => expect(api.mock.calls.some(([m]) => m === "zeppelin.note.runAll")).toBe(true));
+  fireEvent.click(getByTitle("Stop all"));
+  expect(stop).not.toHaveBeenCalled();
+  pending.resolve();
+  await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+});
+
 it("keeps Run all locked until the server confirms the execution state", async () => {
   const jobs = Promise.withResolvers<unknown>();
   const run = vi.fn();

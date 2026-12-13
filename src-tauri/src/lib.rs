@@ -558,6 +558,7 @@ pub fn run() {
             result_files::finish_csv,
             result_pages::snapshot_result,
             result_pages::inspect_tables,
+            result_pages::notebook_sources,
             result_pages::result_page,
             result_pages::query_result,
             result_pages::close_result,

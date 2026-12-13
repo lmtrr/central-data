@@ -172,6 +172,29 @@ fn tables(note: Value) -> io::Result<Vec<(Table, Snapshot)>> {
     Ok(results)
 }
 
+fn source_lines(mut note: Value) -> Vec<String> {
+    note["paragraphs"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .map(|cell| match cell.get_mut("text").map(Value::take) {
+            Some(Value::String(text)) => text,
+            _ => String::new(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn notebook_sources(
+    client: tauri::State<'_, super::SidecarState>,
+    params: Value,
+    connection_id: String,
+) -> Result<Vec<String>, String> {
+    let note =
+        super::call_sidecar(&client, "zeppelin.note.get", params, Some(&connection_id)).await?;
+    Ok(source_lines(note))
+}
+
 #[tauri::command]
 pub async fn inspect_tables(
     state: tauri::State<'_, Pages>,
@@ -295,6 +318,12 @@ mod tests {
         assert_eq!(snapshot.query("none", None, false).unwrap(), 0);
         assert_eq!(snapshot.query("", None, false).unwrap(), 2);
         assert_eq!(snapshot.read(1).unwrap(), "yes\tA\nyes\tb\nYES\tB");
+    }
+
+    #[test]
+    fn indexing_omits_outputs_and_preserves_cell_positions() {
+        let note = serde_json::json!({"paragraphs":[{"text":null},{"text":"df = 1","results":{"msg":[{"data":"large"}]}}]});
+        assert_eq!(source_lines(note), ["", "df = 1"]);
     }
 
     #[test]

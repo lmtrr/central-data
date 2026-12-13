@@ -7,7 +7,7 @@ import { invalidateIndex } from "../../zeppelin/indexEvents";
 const notes = [{ id: "a", name: "Sales" }, { id: "b", name: "Totals" }];
 
 it("reads unopened notes only on request and can clear the index", async () => {
-  const read = vi.fn().mockResolvedValueOnce({ paragraphs: [{ text: "def calculate():" }] }).mockRejectedValueOnce(Error());
+  const read = vi.fn().mockResolvedValueOnce(["def calculate():"]).mockRejectedValueOnce(Error());
   const open = vi.fn();
   const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={open} />);
   expect(read).not.toHaveBeenCalled();
@@ -20,7 +20,7 @@ it("reads unopened notes only on request and can clear the index", async () => {
 });
 
 it("stops before reading another note and discards a late response", async () => {
-  const read = vi.fn().mockResolvedValue({ paragraphs: [{ text: "x = 1" }] });
+  const read = vi.fn().mockResolvedValue(["x = 1"]);
   const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);
   fireEvent.click(app.getByText("Index 2 notes"));
   fireEvent.click(app.getByText("Stop indexing"));
@@ -31,7 +31,7 @@ it("stops before reading another note and discards a late response", async () =>
 });
 
 it("invalidates saved declarations only for the edited connection", async () => {
-  const read = vi.fn().mockResolvedValue({ paragraphs: [{ text: "x = 1" }] });
+  const read = vi.fn().mockResolvedValue(["x = 1"]);
   const app = render(() => <NoteIndex connection="a" notes={notes} read={read} open={vi.fn()} />);
   await fireEvent.click(app.getByText("Index 2 notes"));
   await app.findByText(/x \| Sales/);

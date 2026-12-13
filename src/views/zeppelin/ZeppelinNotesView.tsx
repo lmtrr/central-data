@@ -1,11 +1,12 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { watchIndex } from "../../zeppelin/indexEvents";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { cachedQuery, NOTES_STALE_MS } from "../spark/query";
 import DataTable, { type Col } from "../../components/DataTable";
 import type { Connection } from "../../connections/types";
-import type { ZeppelinNote, ZeppelinNoteInfo } from "../../zeppelin/types";
+import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
 import { openTab } from "../../store";
 import SavedTables from "./SavedTables";
@@ -18,7 +19,7 @@ const COLUMNS: Col<ZeppelinNoteInfo>[] = [
 const MAX_HITS = 100;
 type SymbolHit = { note: ZeppelinNoteInfo; name: string; cell: number };
 
-export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<ZeppelinNote>; open: (note: ZeppelinNoteInfo) => void }) {
+export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<string[]>; open: (note: ZeppelinNoteInfo) => void }) {
   const [hits, setHits] = createSignal<SymbolHit[]>([]);
   const [query, setQuery] = createSignal("");
   const [running, setRunning] = createSignal(false);
@@ -50,8 +51,8 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
       try {
         const data = await props.read(note.id);
         if (current !== generation) return;
-        data.paragraphs.forEach((p, cell) => {
-          for (const match of (p.text ?? "").matchAll(declarations)) found.push({ note, name: match[1], cell: cell + 1 });
+        data.forEach((text, cell) => {
+          for (const match of text.matchAll(declarations)) found.push({ note, name: match[1], cell: cell + 1 });
         });
       } catch { failures++; }
       if (current !== generation) return;
@@ -101,8 +102,8 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
         <span class="muted">Notes on {props.conn.name}</span>
       </div>
       <Show when={props.conn} keyed>{conn =>
-        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => callSidecar<ZeppelinNote>("zeppelin.note.get",
-          { url: conn.url, ...connExtras(conn), noteId }, conn.id)} />
+        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => invoke<string[]>("notebook_sources",
+          { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />
       }</Show>
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
       <div

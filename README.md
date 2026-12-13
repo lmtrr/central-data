@@ -17,6 +17,11 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 
 - Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.
   This can start the interpreter. Typing alone does not send a completion request to Zeppelin.
+- Type `z` at the start of a code line to see local cell templates. Select a template and press Enter.
+  Use Tab and Shift+Tab to move between fields. Repeated fields change together.
+  SQL: `zselect` previews rows, `zgroup` counts by key, and `zcte` creates a common table expression.
+  PySpark and Scala: `zread` reads a Spark table, `zshow` previews a DataFrame, `zgroup` counts by key,
+  and `zview` registers a temporary view. Inserting a template does not run the cell.
 - SQL uses local Spark SQL keywords, tables and views from the note, and columns from successful `SELECT * FROM table` results.
   Run `SHOW DATABASES`, `SHOW TABLES`, `SHOW VIEWS`, `SHOW FUNCTIONS`, `SHOW COLUMNS` or `DESCRIBE` in a SQL cell
   to add those names to completion. For example, after `DESCRIBE db.orders`, type `o.` in `SELECT o. FROM db.orders AS o`.

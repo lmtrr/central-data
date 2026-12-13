@@ -13,6 +13,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { directiveHighlight } from "./directive";
+import { cellTemplates } from "./templates";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { parseInterpreter } from "../zeppelin/helpers";
 
@@ -24,7 +25,7 @@ export { languageExtension } from "./languages";
 
 export function cellActions(interpreter: () => string | null) {
   const language = (view: EditorView) => parseInterpreter(view.state.doc.toString()) ?? interpreter();
-  return keymap.of([
+  return [cellTemplates(interpreter), keymap.of([
     { key: "Mod-Alt-l", run(view) {
       if (!["sql", "spark.sql"].includes(language(view) ?? "")) return false;
       void formatSparkSql(view);
@@ -33,7 +34,7 @@ export function cellActions(interpreter: () => string | null) {
     { key: "Alt-Enter", run(view) {
       return ["pyspark", "spark.pyspark"].includes(language(view) ?? "") && importSparkSymbol(view);
     } },
-  ]);
+  ])];
 }
 
 // The note view uses these keys to select the paragraph above or below.

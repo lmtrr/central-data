@@ -7,7 +7,21 @@ import { setState } from "./store";
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); mount.mockClear(); });
+
+it("does not mount an active restored note on a disabled connection", async () => {
+  const key = "note:local:one";
+  setState({
+    connections: [{ id: "local", name: "Local", type: "zeppelin", authType: "none", enabled: false }],
+    tabs: [{ key, title: "One", kind: "note", connectionId: "local", noteId: "one" }],
+    activeTab: key,
+  });
+  render(() => <App />);
+  await vi.dynamicImportSettled();
+  expect(mount).not.toHaveBeenCalled();
+  setState("connections", 0, "enabled", true);
+  await waitFor(() => expect(mount).toHaveBeenCalledOnce());
+});
 
 it("waits for the first visit to mount a restored note and keeps it mounted after a switch", async () => {
   const key = "note:local:one";

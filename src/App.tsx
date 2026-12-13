@@ -40,11 +40,22 @@ import PopupMenu, { type MenuItem } from "./components/PopupMenu";
 import { breadcrumbTrail, headerActions } from "./breadcrumb";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
+import type { Connection } from "./connections/types";
 
 const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
 const README_URL = "https://github.com/lmtrr/central-data";
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;
+
+function DisabledConnection(props: { conn: Connection }) {
+  return (
+    <div class="disabled-conn">
+      <TypeIcon type={props.conn.type} />
+      <p>"{props.conn.name}" is disabled.</p>
+      <button class="primary" onClick={() => upsertConnection({ ...props.conn, enabled: true })}>Enable</button>
+    </div>
+  );
+}
 
 function EditorPane(props: { tab: OpenTab }) {
   // Restored notes must not open a socket until first use. Keep the editor alive after that.
@@ -55,18 +66,7 @@ function EditorPane(props: { tab: OpenTab }) {
       <ViewBoundary name={props.tab.title}>
       <Show when={props.tab.kind === "connection" && conn()}>
         {(c) => (
-          <Show when={c().enabled !== false} fallback={
-            <div class="disabled-conn">
-              <TypeIcon type={c().type} />
-              <p>"{c().name}" is disabled.</p>
-              <button
-                class="primary"
-                onClick={() => upsertConnection({ ...c(), enabled: true })}
-              >
-                Enable
-              </button>
-            </div>
-          }>
+          <Show when={c().enabled !== false} fallback={<DisabledConnection conn={c()} />}>
           <>
             <Show when={c().type === "spark-history"}>
               <SparkConnectionView conn={c()} tabKey={props.tab.key} active={state.activeTab === props.tab.key} />
@@ -91,12 +91,14 @@ function EditorPane(props: { tab: OpenTab }) {
       </Show>
       <Show when={props.tab.kind === "note" && visited() && connectionById(props.tab.connectionId ?? "")}>
         {(c) => (
-          <ZeppelinView
-            conn={c()}
-            noteId={props.tab.noteId ?? ""}
-            tabKey={props.tab.key}
-            active={state.activeTab === props.tab.key}
-          />
+          <Show when={c().enabled !== false} fallback={<DisabledConnection conn={c()} />}>
+            <ZeppelinView
+              conn={c()}
+              noteId={props.tab.noteId ?? ""}
+              tabKey={props.tab.key}
+              active={state.activeTab === props.tab.key}
+            />
+          </Show>
         )}
       </Show>
       </ViewBoundary>

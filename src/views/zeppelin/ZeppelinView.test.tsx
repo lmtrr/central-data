@@ -9,6 +9,7 @@ import { dialogRequest, resolveDialog } from "../../dialogs";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
+import { watchIndex } from "../../zeppelin/indexEvents";
 import { archiveRevision, clearRevisions, revisions } from "../../zeppelin/history";
 import { queryClient } from "../spark/query";
 import ZeppelinView from "./ZeppelinView";
@@ -393,6 +394,37 @@ it("jumps to a symbol in a different cell and lists failed cells and recent visi
   expect(container.querySelector(".note-hit")?.textContent).toContain("Cell 2");
   fireEvent.click(getByText("Problems"));
   expect(container.querySelector(".note-hit")?.textContent).toContain("Execution failed");
+});
+
+it("keeps a confirmed save when an index listener fails", async () => {
+  const ui = await draftNote();
+  const refreshed = vi.fn();
+  render(() => {
+    watchIndex(() => { throw new Error("index unavailable"); });
+    watchIndex(refreshed);
+    return null;
+  });
+  ui.editor.dispatch({ changes: { from: 0, insert: "saved " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await waitFor(() => expect(ui.save).toHaveBeenCalledOnce());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.queryByText("Retry save")).toBeNull();
+  expect(refreshed).toHaveBeenCalledWith(connection.id);
+  expect(localStorage.length).toBe(0);
+});
+
+it("retries a failed save with the current code without running it", async () => {
+  const ui = await draftNote();
+  ui.save.mockImplementationOnce(() => { throw new Error("offline"); });
+  ui.editor.dispatch({ changes: { from: 0, insert: "first " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  const retry = await ui.findByText("Retry save");
+  ui.editor.dispatch({ changes: { from: 0, insert: "latest " } });
+  fireEvent.click(retry);
+  await waitFor(() => expect(ui.save).toHaveBeenCalledTimes(2));
+  expect(ui.save.mock.lastCall?.[0].text).toBe("latest first original");
+  await waitFor(() => expect(ui.queryByText("Retry save")).toBeNull());
+  expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
 });
 
 it("keeps the editor and draft when the connection to port 4040 fails", async () => {

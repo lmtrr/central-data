@@ -1529,6 +1529,13 @@ export default function ZeppelinView(props: Props) {
           }}>Discard draft</button>
         </div>
       }</For>
+      <For each={[...drafts.unconfirmed()].filter(id => ids().includes(id) && !drafts.reviews().has(id))}>
+        {pid => <div class="error-banner draft-review">
+          <span class="msg">Cell {ids().indexOf(pid) + 1}: Save not confirmed. The local draft is still open.</span>
+          <button onClick={() => selectParagraph(pid)}>View draft</button>
+          <button onClick={() => { if (!pendingSaves.has(pid)) void flushParagraph(pid); }}>Retry save</button>
+        </div>}
+      </For>
       <For each={[...drafts.reviews().keys()].filter(id => ids().includes(id))}>
         {pid => <Show when={drafts.reviews().get(pid)}>
           {review => <div class="error-banner draft-review">

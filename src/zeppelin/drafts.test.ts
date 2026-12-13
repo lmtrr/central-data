@@ -4,6 +4,67 @@ import { notebookDrafts } from "./drafts";
 
 const cell = { id: "a", title: "Title", text: "original" };
 const open = (connection = "local") => notebookDrafts(connection, "note", vi.fn());
+
+it("keeps the confirmed merge base when a second edit already reached disk", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "first" });
+  drafts.sending(cell);
+  drafts.edit(cell, { text: "second" });
+  drafts.flush();
+  drafts.settled("a", true);
+  const next = open();
+  expect(next.recover({ ...cell, text: "remote" }).text).toBe("second");
+  expect(next.reviews().get("a")?.base?.text).toBe("first");
+});
+
+it("does not overwrite a reopened draft when an older save confirms its base", () => {
+  const first = open();
+  first.edit(cell, { text: "sent" });
+  first.sending(cell);
+  first.edit(cell, { text: "pending" });
+  first.flush();
+  const second = open();
+  second.edit(second.recover(cell), { text: "newest" });
+  second.flush();
+  first.settled("a", true);
+  expect(open().recover(cell).text).toBe("newest");
+});
+
+it.each([true, false])("protects a reopened tab from a pending edit when the old save returns %s", success => {
+  const previous = open();
+  previous.edit(cell, { text: "sent" });
+  previous.sending(cell);
+  previous.edit(cell, { text: "pending" });
+  const current = open();
+  current.edit(current.recover(cell), { text: "newer" });
+  current.flush();
+  previous.settled("a", success);
+  previous.flush();
+  expect(open().recover(cell).text).toBe("newer");
+});
+
+it("checks a revert after an unconfirmed write instead of discarding it as clean", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "unconfirmed" });
+  drafts.sending(cell);
+  drafts.settled("a", false);
+  drafts.edit(cell, { text: cell.text });
+  expect(drafts.sending(cell)?.local.text).toBe("original");
+  drafts.settled("a", true);
+  expect(drafts.has("a")).toBe(false);
+});
+
+it("stores the reviewed server version before a retry can lose its reply", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "mine" });
+  drafts.flush();
+  drafts.observe({ ...cell, text: "theirs" });
+  drafts.acceptLocal("a");
+  drafts.sending(cell);
+  const reopened = open();
+  reopened.recover(cell);
+  expect(reopened.reviews().get("a")?.base?.text).toBe("theirs");
+});
 afterEach(() => { localStorage.clear(); });
 
 it("keeps the same review when another client repeats the same conflicting snapshot", () => {
@@ -28,6 +89,24 @@ it("recovers a draft after restart while the first save is still in flight", () 
   expect(reopened.recover(cell).text).toBe("pending");
   expect(reopened.reviews().get(cell.id)?.recovered).toBe(true);
   drafts.discard(cell.id);
+});
+
+it("does not overwrite another tab after a failed first write and clears the warning after confirmation", () => {
+  const previous = open();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  try {
+    previous.edit(cell, { text: "sent" });
+    previous.sending(cell);
+    const current = open();
+    current.edit(cell, { text: "newer" });
+    current.flush();
+    previous.flush();
+    previous.settled("a", true);
+    const close = new Event("central-data:flush-drafts", { cancelable: true });
+    previous.flush(close);
+    expect(close.defaultPrevented).toBe(false);
+    expect(open().recover(cell).text).toBe("newer");
+  } finally { write.mockRestore(); }
 });
 
 it("retries failed draft storage on flush even without another edit", () => {

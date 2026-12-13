@@ -20,6 +20,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   const written = new Map<string, string>();
   const failedWrites = new Set<string>();
   const [reviews, setReviews] = createSignal(new Map<string, Review>());
+  const [unconfirmed, setUnconfirmed] = createSignal<ReadonlySet<string>>(new Set());
   const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
   const prefix = `zeppelin.draft:${JSON.stringify([connection, note]).slice(0, -1)},`;
   let warned = false;
@@ -36,6 +37,12 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     try {
       const draft = drafts.get(id);
       if (draft) {
+        const retry = written.has(id) || failedWrites.has(id);
+        if (retry && (written.get(id) ?? null) !== localStorage.getItem(key(id))) {
+          failedWrites.add(id);
+          storageError();
+          return;
+        }
         const raw = JSON.stringify({ ...draft.local, base: draft.base });
         localStorage.setItem(key(id), raw);
         written.set(id, raw);
@@ -60,8 +67,18 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     });
   }
 
+  function confirmed(id: string) {
+    setUnconfirmed(previous => {
+      if (!previous.has(id)) return previous;
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  }
+
   function discard(id: string) {
     drafts.delete(id);
+    confirmed(id);
     release(id);
     persist(id);
   }
@@ -71,7 +88,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     if (originalText !== undefined) base.text = originalText;
     const draft = drafts.get(p.id) ?? { base, local: content(p) };
     draft.local = { ...draft.local, ...change };
-    if (!draft.sending && !reviews().has(p.id) && same(draft.local, draft.base)) return discard(p.id);
+    if (!draft.sending && !unconfirmed().has(p.id) && !reviews().has(p.id) && same(draft.local, draft.base)) return discard(p.id);
     drafts.set(p.id, draft);
     const active = reviews().get(p.id);
     if (active) setReviews(prev => new Map(prev).set(p.id, { ...active, local: draft.local }));
@@ -157,18 +174,23 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
   function settled(id: string, success: boolean) {
     const draft = drafts.get(id);
     if (!draft?.sending) return;
-    if (success) draft.base = draft.sending;
+    if (success) {
+      draft.base = draft.sending;
+      confirmed(id);
+    } else {
+      setUnconfirmed(previous => new Set(previous).add(id));
+    }
     draft.sending = undefined;
     if (success && same(draft.base, draft.local) && !reviews().has(id)) discard(id);
-    else if (timers.has(id)) persist(id);
+    else if (timers.has(id) || success) persist(id);
   }
 
   return {
-    edit, recover, restore, observe, reviews, discard, sending, settled, missing,
+    edit, recover, restore, observe, reviews, discard, sending, settled, missing, unconfirmed,
     has: (id: string) => drafts.has(id),
     flush(event?: Event) {
       const pending = new Set([...failedWrites, ...timers.keys()]);
-      pending.forEach(persist);
+      pending.forEach(id => persist(id));
       if (failedWrites.size && event?.cancelable) event.preventDefault();
     },
     acceptLocal(id: string) {
@@ -176,6 +198,8 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
       const review = reviews().get(id);
       if (!draft || !review) return;
       draft.base = review.remote;
+      persist(id);
+      confirmed(id);
       release(id);
       return draft.local;
     },

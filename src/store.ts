@@ -2,6 +2,7 @@ import { createStore } from "solid-js/store";
 import { createSignal } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
+import { reportError } from "./status";
 
 export type TabKind = "connection" | "file" | "settings" | "note";
 
@@ -46,12 +47,18 @@ let storePromise: Promise<{ get(k: string): Promise<unknown>; set(k: string, v: 
 
 async function persistentStore() {
   if (!storePromise) {
-    storePromise = import("@tauri-apps/plugin-store").then((m) => m.Store.load(STORE_FILE));
+    storePromise = import("@tauri-apps/plugin-store").then((m) => m.Store.load(STORE_FILE)).catch(error => {
+      storePromise = null;
+      throw error;
+    });
   }
   return storePromise;
 }
 
+let canSave = true;
+
 export async function loadState(): Promise<void> {
+  canSave = false;
   try {
     const saved = await (await persistentStore()).get(STATE_KEY);
     if (saved && typeof saved === "object") {
@@ -60,14 +67,15 @@ export async function loadState(): Promise<void> {
         connections: (s.connections ?? []).map(migrateConnection),
         groups: s.groups ?? [],
         tabs: s.tabs ?? [],
-        activeTab: s.activeTab ?? null,
+        activeTab: s.tabs?.some(tab => tab.key === s.activeTab) ? s.activeTab : s.tabs?.[0]?.key ?? null,
         toolWindowWidth: s.toolWindowWidth ?? 280,
         sidebarVisible: s.sidebarVisible ?? true,
         settings: s.settings ?? {},
       });
     }
+    canSave = true;
   } catch {
-    // first run or store unavailable (browser without mocks): keep defaults
+    reportError("Could not read saved connections. Restart the app before making changes. Settings will not be saved.");
   }
 }
 
@@ -76,6 +84,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 export function saveState(): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    if (!canSave) return;
     void persistentStore().then(async (s) => {
       await s.set(STATE_KEY, {
         connections: state.connections,
@@ -87,7 +96,7 @@ export function saveState(): void {
         settings: state.settings,
       });
       await s.save();
-    }).catch(() => {});
+    }).catch(() => reportError("Could not save connections and settings."));
   }, 200);
 }
 

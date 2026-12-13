@@ -196,11 +196,12 @@ it("exports matching rows in sort order and escapes quotes and spreadsheet formu
 });
 
 it("exports one header and preserves the rows across a CSV batch boundary", async () => {
-  invoke.mockClear();
+  invoke.mockClear().mockResolvedValueOnce(0);
   const app = mount("id\tvalue\n" + "001\t-2\n".repeat(10000) + "002\t=1+1");
   fireEvent.click(app.getByText("Export CSV"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledOnce());
-  const lines = invoke.mock.calls[0][1].csv.split("\r\n");
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith("finish_csv", { id: 0, commit: true }));
+  expect(invoke.mock.calls.map(([method]) => method)).toEqual(["start_csv", "append_csv", "append_csv", "finish_csv"]);
+  const lines = invoke.mock.calls.slice(1, 3).map(([, args]) => args.csv).join("").split("\r\n");
   expect(lines).toHaveLength(10002);
   expect(lines[0]).toBe("id,value");
   expect(lines.slice(-2)).toEqual(["001,-2", "002,\"'=1+1\""]);

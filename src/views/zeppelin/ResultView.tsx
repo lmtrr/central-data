@@ -127,14 +127,27 @@ async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[]) {
   try {
     const { default: papa } = await import("papaparse");
     const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/ };
-    const chunks = [papa.unparse([columns.map(c => c.header)], options)];
-    for (let i = 0; i < rows.length; i += EXPORT_BATCH_SIZE) {
-      if (i) await new Promise(resolve => setTimeout(resolve, 0));
+    const header = papa.unparse([columns.map(c => c.header)], options);
+    const encode = (i: number) => {
       const batch = rows.slice(i, i + EXPORT_BATCH_SIZE);
-      chunks.push(papa.unparse(batch.map(row => columns.map(c => String(c.accessor(row) ?? ""))), options));
+      return papa.unparse(batch.map(row => columns.map(c => String(c.accessor(row) ?? ""))), options);
+    };
+    if (rows.length <= EXPORT_BATCH_SIZE) {
+      if (!await invoke<boolean>("export_result_csv", { csv: header + "\r\n" + encode(0) })) return;
+    } else {
+      const id = await invoke<number | null>("start_csv");
+      if (id == null) return;
+      try {
+        for (let i = 0; i < rows.length; i += EXPORT_BATCH_SIZE) {
+          await invoke("append_csv", { id, csv: (i ? "" : header) + "\r\n" + encode(i) });
+        }
+      } catch (error) {
+        await invoke("finish_csv", { id, commit: false });
+        throw error;
+      }
+      await invoke("finish_csv", { id, commit: true });
     }
-    const csv = chunks.join("\r\n");
-    if (await invoke<boolean>("export_result_csv", { csv })) reportSuccess(`Exported ${rows.length} rows`);
+    reportSuccess(`Exported ${rows.length} rows`);
   } catch (error) { reportError(error); }
 }
 

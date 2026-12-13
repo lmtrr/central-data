@@ -1,0 +1,102 @@
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
+use tauri_plugin_dialog::DialogExt;
+use tempfile::NamedTempFile;
+
+pub fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    app.dialog()
+        .file()
+        .add_filter("CSV", &["csv"])
+        .set_file_name("result.csv")
+        .blocking_save_file()
+        .map(|file| file.into_path().map_err(|e| e.to_string()))
+        .transpose()
+}
+
+#[derive(Default)]
+pub struct Exports {
+    next: AtomicU32,
+    files: Mutex<HashMap<u32, (PathBuf, NamedTempFile)>>,
+}
+
+impl Exports {
+    fn open(&self, path: PathBuf) -> Result<u32, String> {
+        let dir = path.parent().ok_or("Missing export directory")?;
+        let file = NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.files.lock().unwrap().insert(id, (path, file));
+        Ok(id)
+    }
+
+    fn append(&self, id: u32, csv: &str) -> Result<(), String> {
+        let mut files = self.files.lock().unwrap();
+        let (_, file) = files.get_mut(&id).ok_or("Export closed")?;
+        file.write_all(csv.as_bytes()).map_err(|e| e.to_string())
+    }
+
+    fn finish(&self, id: u32, commit: bool) -> Result<(), String> {
+        let (path, file) = self
+            .files
+            .lock()
+            .unwrap()
+            .remove(&id)
+            .ok_or("Export closed")?;
+        if !commit {
+            return Ok(());
+        }
+        file.as_file().sync_all().map_err(|e| e.to_string())?;
+        file.persist(path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub async fn start_csv(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Exports>,
+) -> Result<Option<u32>, String> {
+    destination(&app)?.map(|path| state.open(path)).transpose()
+}
+
+#[tauri::command]
+pub async fn append_csv(
+    state: tauri::State<'_, Exports>,
+    id: u32,
+    csv: String,
+) -> Result<(), String> {
+    state.append(id, &csv)
+}
+
+#[tauri::command]
+pub async fn finish_csv(
+    state: tauri::State<'_, Exports>,
+    id: u32,
+    commit: bool,
+) -> Result<(), String> {
+    state.finish(id, commit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_only_completed_batches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.csv");
+        let state = Exports::default();
+        for commit in [false, true] {
+            let id = state.open(path.clone()).unwrap();
+            state.append(id, "id").unwrap();
+            state.append(id, "\r\n001").unwrap();
+            assert!(!path.exists());
+            state.finish(id, commit).unwrap();
+            assert_eq!(path.exists(), commit);
+            assert!(state.append(id, "late").is_err());
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "id\r\n001");
+    }
+}

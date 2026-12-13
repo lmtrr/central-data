@@ -3,6 +3,7 @@ mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
 mod lsp;
+mod result_files;
 #[cfg(target_os = "macos")]
 mod typed_text;
 mod secrets;
@@ -15,7 +16,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex;
 use tunnel::TunnelState;
 
@@ -39,16 +39,9 @@ fn write_export(
 
 #[tauri::command]
 async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, String> {
-    let Some(file) = app
-        .dialog()
-        .file()
-        .add_filter("CSV", &["csv"])
-        .set_file_name("result.csv")
-        .blocking_save_file()
-    else {
+    let Some(path) = result_files::destination(&app)? else {
         return Ok(false);
     };
-    let path = file.into_path().map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || write_export(&path, |file| file.write_all(csv.as_bytes())))
         .await
         .map_err(|e| e.to_string())?
@@ -543,6 +536,7 @@ pub fn run() {
         .setup(|app| {
             let resources_dir = app.path().resource_dir().ok();
             app.manage(lsp::LspState::default());
+            app.manage(result_files::Exports::default());
             app.manage(SidecarState {
                 client: Mutex::new(None),
                 app: app.handle().clone(),
@@ -557,6 +551,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sidecar_call,
             export_result_csv,
+            result_files::start_csv,
+            result_files::append_csv,
+            result_files::finish_csv,
             secret_set,
             secret_delete,
             secret_copy,

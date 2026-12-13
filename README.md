@@ -9,9 +9,18 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 ## Zeppelin notebooks
 
 In the notebook browser, **Index notes** reads each listed notebook in order.
-This is optional. It reads full notes, including results. The tab keeps declaration names
+This is optional. The sidecar reads full notes. Only cell text goes to the indexer. The tab keeps declaration names
 and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
 **Stop indexing** ignores the current response and stops further requests.
+Local cell saves and changes to the note list clear the index. Scan again after remote edits.
+
+To read saved results without loading an editor, right-click a notebook and select
+**Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
+Choose a table, enter a page number or select **Next**. The app reads up to 100 rows at a time.
+Use **Apply** to filter all pages and sort one column as text. Numbers also sort as text.
+**Reset** restores the original order. **Close tables** releases the files.
+The JVM and Rust still decode the notebook. The WebView receives headers and requested pages only.
+Sorting holds the keys and matching offsets in native memory.
 
 Under **More > Data explorer**, use **Compare** to check two local schemas by exact column
 name, type and partition flag. **Queries** shows up to 50 successful Spark SQL runs with
@@ -26,6 +35,8 @@ The sample includes up to 500 attempts. The skew check needs five successful par
 Run `orders.printSchema()` in a separate Spark or PySpark cell. Type `orders.select("`
 to see top-level column suggestions from that saved output. Run the schema cell again if the frame changes.
 The editor can follow simple assignments with `select`, `drop` and `withColumnRenamed` and literal column names.
+It also follows simple aliases, joins on one named key and `groupBy("key").count()`.
+Type the name of a struct and a dot inside `select` to see its fields. These are local suggestions.
 Option+Enter can insert a missing Spark import in Scala or PySpark when a diagnostic identifies the name.
 
 On macOS, run `node scripts/benchmark.mjs` for a synthetic 1,000-cell notebook or
@@ -34,6 +45,9 @@ Times are in milliseconds. These tests use Vite, not a release build. The RSS es
 uses a new WebContent process. Close other WebViews before measuring memory.
 Run `node scripts/benchmark.mjs endurance` for ten passes through the notebook.
 Use `node scripts/benchmark.mjs endurance 20` for twenty passes.
+Use `node scripts/benchmark.mjs idle` to sample WebContent CPU for 15 seconds.
+From `src-tauri`, run `CARGO_PROFILE_RELEASE_STRIP=none cargo test --release benchmark_large_snapshots -- --ignored --nocapture`
+to check five and ten million short rows. This measures the native snapshot, not network transfer.
 With Java 21 and the development JAR, run `node scripts/check-local-zeppelin.mjs PORT NOTE_ID`
 against an isolated local Zeppelin server. It compares REST paragraph IDs with ten WebSocket sessions.
 It does not run any cells. Run `node scripts/check-release.mjs` after an app build to check the
@@ -110,6 +124,9 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
   The queue retries status checks, not submissions. It stops after three consecutive failed checks.
+  **Save selection** keeps a list of cell IDs on this device. **Restore selection** checks the cells
+  without running code. Review the current code and order before you run it.
+  If a previous queue lost confirmation, check the server status before submitting another run.
   Command+Shift+D selects the next occurrence. Command+Shift+E expands a syntax selection.
   Command+Option+J toggles a code fold. Add Shift to unfold all blocks. Folding depends on the language parser.
   **More > Copied text** copies a previous editor selection again. It keeps up to ten selections of
@@ -172,7 +189,9 @@ Storage use is the share of Spark storage capacity, not total JVM heap use.
 
 Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
 The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.
-Duration changes compare successful runs of the same cell, even if the code changed. Closing the tab clears this history.
+Duration changes compare successful runs of the same cell, even if the code changed.
+By default, closing the tab clears history. Select **Keep run times on this device** to save
+cell IDs, times and statuses without code or output. Clear the checkbox to remove the local copy.
 For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
@@ -260,6 +279,15 @@ node scripts/check-release.mjs  # compare JARs and check the bundled JVM against
 ```
 
 Pass local Parquet or ORC file paths to `node scripts/check-release.mjs` to check the preview readers.
+
+For local checks, set `JAVA_HOME` to Java 21 and build the sidecar first.
+Run `python3 scripts/check-local-spark.py` with PySpark installed to check a local driver and a failed poll.
+`scripts/check-writers.mjs` modifies a disposable Zeppelin test paragraph on port 18581.
+Use it only with the isolated `2CDTEST81` fixture, never with a user notebook.
+Run `python3 scripts/check-rollback.py OLD_APP NEW_APP` to swap copies in a temporary folder on macOS.
+This checks the bundle contents and Java runtime, not user settings or a GUI launch.
+To time an installed language server, use `python3 scripts/benchmark-lsp.py scala /absolute/path/to/metals`
+or `python3 scripts/benchmark-lsp.py python basedpyright-langserver --stdio`.
 The script compares the release JAR with the last sidecar build. Run it before rebuilding the sidecar.
 
 More commands are in `AGENTS.md`.

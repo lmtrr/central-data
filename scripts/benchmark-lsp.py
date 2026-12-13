@@ -40,7 +40,12 @@ def request(server, request_id, method, params):
 def measure(root, language, command):
     scala = language == "scala"
     path = root / ("Test.scala" if scala else "test.py")
-    text = "object Orders { val total = 1 }\n" if scala else "class Orders:\n    total = 1\n"
+    count = int(os.environ.get("LSP_DECLARATIONS", "1"))
+    if not 1 <= count <= 10000:
+        raise ValueError("Use 1 to 10000 declarations")
+    names = ["Orders"] + [f"Orders{i}" for i in range(1, count)]
+    text = "".join(f"object {name} {{ val total = 1 }}\n" if scala else
+                   f"class {name}:\n    total = 1\n" for name in names)
     path.write_text(text)
     start = time.monotonic()
     server = subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -57,9 +62,9 @@ def measure(root, language, command):
             start = time.monotonic()
             symbols = request(server, i + 2, "textDocument/documentSymbol", {"textDocument": doc})
             samples.append((time.monotonic() - start) * 1000)
-            if not any(item["name"] == "Orders" for item in symbols or []):
-                raise RuntimeError("Missing Orders definition")
-        print(f"{language}: initialize {init * 1000:.1f} ms, first {samples[0]:.1f} ms, "
+            if not set(names).issubset(item["name"] for item in symbols or []):
+                raise RuntimeError("Missing one or more definitions")
+        print(f"{language}, {count} declarations: initialize {init * 1000:.1f} ms, first {samples[0]:.1f} ms, "
               f"warm median {statistics.median(samples[1:]):.2f} ms")
         request(server, 20, "shutdown", None)
         send(server, method="exit", params={})

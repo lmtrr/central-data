@@ -93,6 +93,96 @@ describe.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("%s Da
     expect(await suggest('df.select("id", "city")')).toEqual([["id", "out: long"], ["city", "out: string"]]);
   });
 
+  const python = language === "python";
+  const city = python ? `F.col('city')` : '$"city"';
+  const keys = python ? `["id", 'city']` : 'Seq("id", "city")';
+
+  it("keeps types for literal column references and aliases", async () => {
+    expect(await suggest(`df.select(${city}.alias("place"), col("id"))`)).toEqual([
+      ["place", "out: string"], ["id", "out: long"],
+    ]);
+  });
+
+  it("only resolves a literal reference on the source frame", async () => {
+    const ref = python ? '["city"]' : '("city")';
+    expect(await suggest(`df.select(df${ref})`)).toEqual([["city", "out: string"]]);
+    expect(await suggest(`df.select(other${ref})`)).toBeUndefined();
+  });
+
+  it("accepts simple SQL casts and aliases but not computed SQL", async () => {
+    expect(await suggest('df.selectExpr("city AS place", "CAST(id AS double) AS price")'))
+      .toEqual([["place", "out: string"], ["price", "out: double"]]);
+    expect(await suggest('df.selectExpr("id + 1 AS next")')).toBeUndefined();
+  });
+
+  it("uses the cast type in a named projection", async () => {
+    const alias = python ? "alias" : "as";
+    expect(await suggest(`df.select(col("id").cast("decimal(12, 2)").${alias}("price"))`))
+      .toEqual([["price", "out: decimal(12,2)"]]);
+  });
+
+  it("infers aliased literals without splitting quoted commas", async () => {
+    const flag = python ? "F.lit(True)" : "lit(true)";
+    expect(await suggest(`df.select(${flag}.alias("ok"), lit("a,b").alias("text"))`))
+      .toEqual([["ok", "out: boolean"], ["text", "out: string"]]);
+  });
+
+  it("replaces a column with a typed expression", async () => {
+    expect(await suggest('df.withColumn("city", col("id").cast("int"))')).toEqual([
+      ["city", "out: integer"], ["cost", "out: double"], ["id", "out: long"],
+    ]);
+  });
+
+  it("adds a literal column after the known fields", async () => {
+    expect((await suggest('df.withColumn("rank", lit(1))'))?.at(-1)).toEqual(["rank", "out: integer"]);
+  });
+
+  it("keeps join keys once in the requested order", async () => {
+    const args = python ? `on=${keys}, how="left"` : `${keys}, "left"`;
+    expect(await suggest(`df.join(df, ${args})`)).toEqual([["id", "out: long"], ["city", "out: string"]]);
+  });
+
+  it("rejects missing or repeated join keys", async () => {
+    for (const name of ["missing", "id"]) {
+      expect(await suggest(`df.join(df, ${keys.replace("city", name)})`)).toBeUndefined();
+    }
+  });
+
+  it("omits aliases that collide with another output", async () => {
+    expect(await suggest(`df.select(${city}.alias("id"), col("id"), col("cost"))`)).toEqual([["cost", "out: double"]]);
+  });
+
+  it("rejects an ambiguous source even with an alias", async () => {
+    expect(await suggest(`df.select(${city}.alias("place"), col("id"))`, 'out.select("', [...schema, schema[0]])).toBeUndefined();
+  });
+
+  it("keeps named group aggregates with their result types", async () => {
+    const sum = python ? 'F.sum("id").alias("total")' : 'sum($"id").as("total")';
+    expect(await suggest(`df.groupBy("city").agg(${sum}, avg("cost").alias("price"), count("*").alias("n"))`))
+      .toEqual([["city", "out: string"], ["total", "out: long"], ["price", "out: double"], ["n", "out: long"]]);
+  });
+
+  it("keeps the generated names for grouped numeric results", async () => {
+    expect(await suggest('df.groupBy("city").mean("id", "cost")')).toEqual([
+      ["city", "out: string"], ["avg(id)", "out: double"], ["avg(cost)", "out: double"],
+    ]);
+  });
+
+  it("widens decimal sums and averages but keeps the minimum type", async () => {
+    const fields = [" |-- price: decimal(12,2) (nullable = true)"];
+    const expr = 'df.groupBy().agg(sum("price").alias("s"), avg("price").alias("a"), min("price").alias("m"))';
+    expect(await suggest(expr, 'out.select("', fields)).toEqual([
+      ["s", "out: decimal(22,2)"], ["a", "out: decimal(16,6)"], ["m", "out: decimal(12,2)"],
+    ]);
+  });
+
+  it.each(['df.select(col(name))', 'df.select(col("city").cast("unknown"))', 'df.select(lit(value).alias("x"))',
+    'df.groupBy("city").sum("city")', 'df.groupBy("missing").max("id")', 'df.join(df, keys)'])(
+    "does not guess the output of %s", async expression => {
+      expect(await suggest(expression)).toBeUndefined();
+    },
+  );
+
   it.each(['df.select("city", "city", "id")', 'df.withColumnRenamed("cost", "city")'])(
     "omits ambiguous output names from %s", async expression => {
       expect(await suggest(expression)).toEqual([["id", "out: long"]]);

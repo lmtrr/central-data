@@ -28,7 +28,7 @@ import type {
 import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, splitParagraph, takeServerText } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
-import { executionTime, watchRun } from "../../zeppelin/execution";
+import { executionTime, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
@@ -50,6 +50,7 @@ const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 const SparkActivity = lazy(() => import("./SparkActivity"));
 const DataExplorer = lazy(() => import("./DataExplorer"));
+const RunHistory = lazy(() => import("./RunHistory"));
 
 interface Props {
   conn: Connection;
@@ -69,6 +70,7 @@ export default function ZeppelinView(props: Props) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [activity, setActivity] = createSignal(false);
   const [explorer, setExplorer] = createSignal(false);
+  const [historyOpen, setHistoryOpen] = createSignal(false);
   const [inspecting, setInspecting] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   let scrollEl: HTMLDivElement | undefined;
@@ -394,8 +396,8 @@ export default function ZeppelinView(props: Props) {
       ...n,
       paragraphs: n.paragraphs.map((p) => {
         const j = byId.get(p.id);
-        if (!j || j.status == null) return p;
-        return { ...p, status: j.status };
+        if (!j || j.status == null || j.status === p.status) return p;
+        return { ...p, status: j.status, dateStarted: null, dateFinished: null };
       }),
     });
     if (!same) {
@@ -404,7 +406,7 @@ export default function ZeppelinView(props: Props) {
     }
     for (const j of jobs.paragraphs) {
       const was = before.get(j.id);
-      if (j.id && isTerminal(j.status) && !isTerminal(was ?? undefined)) void fetchResult(j.id);
+      if (j.id && isTerminal(j.status) && j.status !== was) void fetchResult(j.id);
     }
     notifyWhenRunEnds();
   }
@@ -522,6 +524,11 @@ export default function ZeppelinView(props: Props) {
   }
 
   const running = () => serverRunning() || runningCount() > 0;
+  const timedCells = createMemo(paragraphs, [], {
+    equals: (a, b) => a.length === b.length && a.every((p, i) => p === b[i] || (p.id === b[i].id &&
+      p.status === b[i].status && p.dateStarted === b[i].dateStarted && p.dateFinished === b[i].dateFinished)),
+  });
+  const runs = createMemo<RunRecord[]>(previous => recordRuns(previous, timedCells()), []);
 
   trackTask(() => {
     if (!running()) return null;
@@ -614,7 +621,7 @@ export default function ZeppelinView(props: Props) {
     try {
       if (!await flushParagraph(pid) || disposed) return;
       if (isExecuting(paragraphs().find(x => x.id === pid)?.status)) return;
-      patchParagraph({ id: pid, status: "PENDING", results: null });
+      patchParagraph({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
       await api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
       notifyStartedAt = started;
       void syncTick();
@@ -965,6 +972,7 @@ export default function ZeppelinView(props: Props) {
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
       { label: "Language servers", submenu: intelligence.menu() },
       { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
+      { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "Open in browser", onClick: () => void openUrl(`${props.conn.url}/#/notebook/${props.noteId}`) },
     ];
@@ -1083,6 +1091,9 @@ export default function ZeppelinView(props: Props) {
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       {registerViewChrome()}
+      <Show when={historyOpen()}>
+        <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)} />
+      </Show>
       <Show when={explorer() && note()}>{current =>
         <DataExplorer note={current()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
       }</Show>

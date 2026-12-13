@@ -71,6 +71,11 @@ The panel refreshes every 10 seconds while the notebook tab is active. It shows 
 not only this notebook. **This note** filters jobs by the Zeppelin job group. Select a cell number to jump to its code.
 Jobs without a matching note and cell ID do not appear in this filter. Updates depend on the event logs available to the History server.
 
+Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
+The tab keeps up to 100 runs with valid timestamps. It starts with the last result for each cell.
+Duration changes compare successful runs of the same cell, even if the code changed. Closing the tab clears this history.
+For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
+
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
 Charts use the filtered rows. **Export CSV** saves visible columns from all matching pages in sort order.
 The export adds an apostrophe before potential spreadsheet formulas.

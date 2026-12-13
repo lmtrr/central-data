@@ -3,6 +3,37 @@ import type { ZeppelinParagraph } from "./types";
 
 const CHECK_MS = 3000;
 const START_TIMEOUT_MS = 60000;
+const RUN_LIMIT = 100;
+
+export interface RunRecord {
+  id: string;
+  status: string;
+  started: string;
+  finished: string;
+  duration: number;
+}
+
+export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
+  const latest = new Map<string, RunRecord>();
+  for (const run of previous) if (!latest.has(run.id)) latest.set(run.id, run);
+  const records: RunRecord[] = [];
+  const ids = new Set<string>();
+  for (const cell of cells) {
+    ids.add(cell.id);
+    const last = latest.get(cell.id);
+    // Polling can report a new status before Zeppelin sends the new timestamps.
+    if (!cell.dateFinished || !cell.dateStarted || (last?.started === cell.dateStarted &&
+      last.finished === cell.dateFinished)) continue;
+    const duration = executionTime(cell);
+    if (duration == null) continue;
+    records.push({ id: cell.id, status: cell.status!, started: cell.dateStarted, finished: cell.dateFinished, duration });
+  }
+  if (!records.length && previous.every(run => ids.has(run.id))) return previous;
+  const kept = previous.filter(run => ids.has(run.id));
+  return [...records, ...kept].sort((a, b) =>
+    (parseZeppelinDate(b.finished) ?? Date.parse(b.finished)) - (parseZeppelinDate(a.finished) ?? Date.parse(a.finished))
+  ).slice(0, RUN_LIMIT);
+}
 
 export function executionTime(cell: ZeppelinParagraph) {
   if (!isTerminal(cell.status) || !cell.dateStarted || !cell.dateFinished) return null;

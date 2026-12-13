@@ -43,6 +43,9 @@ describe("isTerminal", () => {
 });
 
 describe("parseTsv", () => {
+  it("preserves empty single-column rows without counting the final line break", () => {
+    expect(parseTsv("value\r\n\r\nx\r\n\r\n").rows).toEqual([[""], ["x"], [""]]);
+  });
   it("parses a header row and tab-separated rows", () => {
     const t = parseTsv("name\tcnt\na\t1\nb\t2\n");
     expect(t.headers).toEqual(["name", "cnt"]);

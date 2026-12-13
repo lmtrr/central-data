@@ -54,7 +54,8 @@ export interface TsvTable {
 }
 
 export function parseTsv(data: string): TsvTable {
-  const lines = data.replace(/\r/g, "").split("\n").filter((l) => l !== "");
+  const lines = data.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
   if (lines.length === 0) return { headers: [], rows: [] };
   const split = (l: string) => l.split("\t");
   return { headers: split(lines[0]), rows: lines.slice(1).map(split) };

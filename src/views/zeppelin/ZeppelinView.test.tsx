@@ -167,7 +167,7 @@ it.each([null, { id: "n" }, { id: "wrong", name: "Another", paragraphs: [{ id: "
   expect(ui.container.querySelector(".pblock")).toBeNull();
 });
 
-it.each(["confirm", "failure"])("keeps new output received during clear: %s", async phase => {
+it.each(["confirm", "failure", "success"])("keeps new output received during clear: %s", async phase => {
   const pending = Promise.withResolvers<void>();
   const cell = (data: string) => ({ id: "a", text: "a", status: "FINISHED", results: { msg: [{ type: "TEXT", data }] } });
   api.mockImplementation(async method => {
@@ -185,10 +185,9 @@ it.each(["confirm", "failure"])("keeps new output received during clear: %s", as
   if (phase === "confirm") update();
   resolveDialog(true);
   await new Promise(resolve => setTimeout(resolve, 0));
-  if (phase === "failure") {
-    update();
-    pending.reject(new Error("offline"));
-  } else pending.resolve();
+  if (phase !== "confirm") update();
+  if (phase === "failure") pending.reject(new Error("offline"));
+  else pending.resolve();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(ui.queryByText("new output")).toBeTruthy();
 });

@@ -1061,13 +1061,24 @@ export default function ZeppelinView(props: Props) {
       confirmLabel: "Clear",
     });
     if (!confirmed || disposed) return;
-    if (note() !== n) return reportInfo("The notebook changed. Check the outputs before clearing them.");
+    const original = new Map(n.paragraphs.map(p => [p.id, p]));
+    function sameOutput(cell: ZeppelinParagraph) {
+      const prior = original.get(cell.id);
+      if (!prior || prior.dateStarted !== cell.dateStarted || prior.dateFinished !== cell.dateFinished) return false;
+      if (prior.results === cell.results) return true;
+      const before = prior.results?.msg ?? [];
+      const after = cell.results?.msg ?? [];
+      return prior.results?.code === cell.results?.code && before.length === after.length &&
+        before.every((msg, i) => msg.type === after[i].type && msg.data === after[i].data);
+    }
+    if (paragraphs().length !== original.size || !paragraphs().every(sameOutput)) {
+      return reportInfo("The notebook changed. Check the outputs before clearing them.");
+    }
     try {
       await api("zeppelin.note.clear", { noteId: props.noteId });
       if (disposed) return;
-      const cleared = new Set(n.paragraphs);
       setNote(current => current && { ...current, paragraphs: current.paragraphs.map(p =>
-        cleared.has(p) ? { ...p, results: null } : p) });
+        sameOutput(p) ? { ...p, results: null } : p) });
     } catch (e) {
       reportError(e);
     }

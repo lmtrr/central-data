@@ -28,6 +28,26 @@ it("ignores stale results and finishes through REST after live updates stop", as
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("recovers from one interrupted status request without submitting again", async () => {
+  vi.useFakeTimers();
+  const check = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "a", status: "FINISHED" });
+  const run = watchRun({ id: "a", status: "READY" }, check);
+  await vi.advanceTimersByTimeAsync(6100);
+  expect(await run.promise).toBe("FINISHED");
+  expect(check).toHaveBeenCalledTimes(2);
+});
+
+it("stops the queue after three failed status checks even for an active job", async () => {
+  vi.useFakeTimers();
+  const check = vi.fn().mockRejectedValue(new Error("offline"));
+  const run = watchRun({ id: "a" }, check);
+  run.observe({ id: "a", status: "RUNNING" });
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(await run.promise).toBe("UNKNOWN");
+  expect(check).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it("does not continue when the server never acknowledges a new run", async () => {
   vi.useFakeTimers();
   const old = { id: "a", status: "FINISHED" };

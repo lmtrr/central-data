@@ -2,6 +2,7 @@ import { isExecuting, isTerminal, parseZeppelinDate } from "./helpers";
 import type { ZeppelinParagraph } from "./types";
 
 const CHECK_MS = 3000;
+const MAX_FAILED_CHECKS = 3;
 const START_TIMEOUT_MS = 60000;
 const RUN_LIMIT = 100;
 
@@ -48,6 +49,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   const promise = new Promise<string>(done => { resolve = done; });
   const started = Date.now();
   let active = false;
+  let failedChecks = 0;
   let done = false;
   let timer = setTimeout(poll, CHECK_MS);
   function finish(status: string) {
@@ -66,9 +68,10 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   async function poll() {
     try {
       const cell = await check();
+      failedChecks = 0;
       if (!done) observe(cell);
     } catch {
-      if (!done) finish("UNKNOWN");
+      if (!done && ++failedChecks >= MAX_FAILED_CHECKS) finish("UNKNOWN");
     }
     if (done) return;
     if (!active && Date.now() - started >= START_TIMEOUT_MS) return finish("UNKNOWN");

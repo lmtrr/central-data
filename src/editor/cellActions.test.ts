@@ -71,6 +71,17 @@ it.each([["StructType", "types"], ["when", "functions"]])("imports %s from its S
   expect(view.state.doc.toString()).toBe(`from pyspark.sql.${module} import ${name}\n${name}()`);
 });
 
+it.each([["Window", "expressions.Window"], ["col", "functions.col"], ["Row", "Row"]])("imports Scala %s after the directive", (name, path) => {
+  const doc = `%spark\n${name}`;
+  editor(doc);
+  view.dispatch({ selection: { anchor: doc.length } });
+  view.dispatch(setDiagnostics(view.state, [{ from: doc.indexOf(name), to: doc.length, message: `not found: value ${name}`, severity: "error" }]));
+  importSparkSymbol(view, true);
+  expect(view.state.doc.toString()).toBe(`%spark\nimport org.apache.spark.sql.${path}\n${name}`);
+  undo(view);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
 it("inserts a PySpark import after the interpreter only for an undefined name at the cursor", () => {
   const text = "%spark.pyspark\nF.col('x')";
   editor(text);

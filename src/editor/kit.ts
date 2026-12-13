@@ -36,7 +36,9 @@ export function cellActions(interpreter: () => string | null) {
       return true;
     } },
     { key: "Alt-Enter", run(view) {
-      return ["pyspark", "spark.pyspark"].includes(language(view) ?? "") && importSparkSymbol(view);
+      const kind = language(view) ?? "";
+      if (["spark", "spark.spark", "scala"].includes(kind)) return importSparkSymbol(view, true);
+      return ["pyspark", "spark.pyspark"].includes(kind) && importSparkSymbol(view);
     } },
   ])];
 }

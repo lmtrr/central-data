@@ -19,19 +19,30 @@ for (const name of ["StructType", "StructField", "ArrayType", "MapType", "String
   imports.set(name, `from pyspark.sql.types import ${name}`);
 }
 
-export function importSparkSymbol(view: EditorView) {
+function scalaImport(name: string) {
+  if (name === "Window") return "import org.apache.spark.sql.expressions.Window";
+  if (["Row", "DataFrame", "Dataset", "Column", "SparkSession"].includes(name)) return `import org.apache.spark.sql.${name}`;
+  const python = imports.get(name);
+  if (python?.includes(".functions import")) return `import org.apache.spark.sql.functions.${name}`;
+  if (python?.includes(".types import")) return `import org.apache.spark.sql.types.${name}`;
+}
+
+export function importSparkSymbol(view: EditorView, scala = false) {
   const { state } = view;
+  if (state.readOnly) return false;
   const cursor = state.selection.main.head;
   const text = state.doc.toString();
   const first = /^\s*%[\w.]+[ \t]*\n/.exec(text)?.[0] ?? "";
   if ((parseInterpreter(text) && !first) || /^\s*from __future__ import/m.test(text)) return false;
   let statement: string | undefined;
   forEachDiagnostic(state, (d, from, to) => {
-    if (from > cursor || cursor > to || !/is not defined|undefined variable/i.test(d.message)) return;
-    statement = imports.get(state.sliceDoc(from, to));
+    if (from > cursor || cursor > to) return;
+    const name = state.sliceDoc(from, to);
+    if (scala && /not found:|not found\b|cannot find symbol/i.test(d.message)) statement = scalaImport(name);
+    if (!scala && /is not defined|undefined variable/i.test(d.message)) statement = imports.get(name);
   });
-  if (!statement || text.split("\n").includes(statement)) {
-    reportInfo("Place the cursor on an undefined PySpark function, type or alias.");
+  if (!statement || text.split("\n").some(line => line.trim() === statement)) {
+    reportInfo("Place the cursor on an undefined Spark function, type or alias.");
     return true;
   }
   view.dispatch({

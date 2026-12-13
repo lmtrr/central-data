@@ -34,3 +34,40 @@ it("restores a valid active tab if the saved tab no longer exists", async () => 
   await loadState();
   expect(state.activeTab).toBe("valid");
 });
+
+it.each([
+  ["unknown version", { schemaVersion: 999, connections: [] }],
+  ["invalid state", "broken"],
+  ["invalid connections", { connections: [null] }],
+  ["invalid groups", { groups: "broken" }],
+  ["invalid settings", { settings: [] }],
+])("does not overwrite a store with %s", async (_, value) => {
+  set.mockClear();
+  get.mockResolvedValue(value);
+  vi.useFakeTimers();
+  try {
+    await loadState();
+    saveState();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(set).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it("upgrades old settings without restoring duplicate or orphan notebook tabs", async () => {
+  const tab = { key: "note:c:n", kind: "note", title: "Orders", connectionId: "c", noteId: "n" };
+  const orphan = { ...tab, key: "note:gone:n", connectionId: "gone" };
+  get.mockResolvedValue({ connections: [{ id: "c", type: "zeppelin", name: "Local", authType: "none" }],
+    tabs: [orphan, tab, tab], activeTab: orphan.key, settings: { "zeppelin.wrap": true } });
+  vi.useFakeTimers();
+  try {
+    await loadState();
+    expect(state.tabs).toEqual([tab]);
+    expect(state.activeTab).toBe(tab.key);
+    expect(state.connections[0]).toMatchObject({ enabled: true, zeppelinAnonymous: true });
+    saveState();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(set).toHaveBeenLastCalledWith("state", expect.objectContaining({
+      schemaVersion: 1, settings: expect.objectContaining({ "zeppelin.wrap": true }),
+    }));
+  } finally { vi.useRealTimers(); }
+});

@@ -31,6 +31,7 @@ interface UiState {
 
 const STORE_FILE = "connections.json";
 const STATE_KEY = "state";
+const SCHEMA_VERSION = 1;
 
 export const [state, setState] = createStore<UiState>({
   connections: [],
@@ -58,22 +59,41 @@ async function persistentStore() {
 
 let canSave = true;
 
+function restoreState(saved: unknown) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state");
+  const s = saved as Partial<UiState> & { schemaVersion?: number };
+  if (s.schemaVersion !== undefined && s.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported settings version");
+  for (const entries of [s.connections, s.groups]) {
+    if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry =>
+      !entry || typeof entry.id !== "string" || typeof entry.name !== "string"))) throw new Error("Invalid connection data");
+  }
+  if (s.settings !== undefined && (!s.settings || typeof s.settings !== "object" || Array.isArray(s.settings))) {
+    throw new Error("Invalid settings");
+  }
+  const connections = (s.connections ?? []).map(migrateConnection);
+  const seen = new Set<string>();
+  const tabs = (s.tabs ?? []).filter(tab => {
+    if (!tab || typeof tab.key !== "string" || typeof tab.title !== "string" || seen.has(tab.key)) return false;
+    if (tab.kind === "note" && (!tab.noteId || !connections.some(c => c.id === tab.connectionId && c.type === "zeppelin"))) return false;
+    if (tab.kind === "connection" && !connections.some(c => connectionTabKey(c.id) === tab.key)) return false;
+    if (!["note", "connection", "file", "settings"].includes(tab.kind)) return false;
+    seen.add(tab.key);
+    return true;
+  });
+  setState({
+    connections, tabs, groups: s.groups ?? [],
+    activeTab: tabs.some(tab => tab.key === s.activeTab) ? s.activeTab : tabs[0]?.key ?? null,
+    toolWindowWidth: s.toolWindowWidth ?? 280,
+    sidebarVisible: s.sidebarVisible ?? true,
+    settings: s.settings ?? {},
+  });
+}
+
 export async function loadState(): Promise<void> {
   canSave = false;
   try {
     const saved = await (await persistentStore()).get(STATE_KEY);
-    if (saved && typeof saved === "object") {
-      const s = saved as Partial<UiState>;
-      setState({
-        connections: (s.connections ?? []).map(migrateConnection),
-        groups: s.groups ?? [],
-        tabs: s.tabs ?? [],
-        activeTab: s.tabs?.some(tab => tab.key === s.activeTab) ? s.activeTab : s.tabs?.[0]?.key ?? null,
-        toolWindowWidth: s.toolWindowWidth ?? 280,
-        sidebarVisible: s.sidebarVisible ?? true,
-        settings: s.settings ?? {},
-      });
-    }
+    if (saved != null) restoreState(saved);
     canSave = true;
   } catch {
     reportError("Could not read saved connections. Restart the app before making changes. Settings will not be saved.");
@@ -88,6 +108,7 @@ export function saveState(): void {
     if (!canSave) return;
     void persistentStore().then(async (s) => {
       await s.set(STATE_KEY, {
+        schemaVersion: SCHEMA_VERSION,
         connections: state.connections,
         groups: state.groups,
         tabs: state.tabs,

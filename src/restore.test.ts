@@ -58,6 +58,14 @@ it.each([
   } finally { vi.useRealTimers(); }
 });
 
+it("does not restore a notebook under another notebook's draft key", async () => {
+  load.mockResolvedValue({ get, set, save: vi.fn() });
+  get.mockResolvedValue({ connections: [{ id: "a", type: "zeppelin", name: "Test" }],
+    tabs: [{ kind: "note", key: "note:a:other", connectionId: "a", noteId: "orders", title: "Orders" }] });
+  await loadState();
+  expect(state.tabs).toHaveLength(0);
+});
+
 it("upgrades old settings without restoring duplicate or orphan notebook tabs", async () => {
   const tab = { key: "note:c:n", kind: "note", title: "Orders", connectionId: "c", noteId: "n" };
   const orphan = { ...tab, key: "note:gone:n", connectionId: "gone" };

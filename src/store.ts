@@ -80,7 +80,10 @@ function restoreState(saved: unknown) {
   const seen = new Set<string>();
   const tabs = (s.tabs ?? []).filter(tab => {
     if (!tab || typeof tab.key !== "string" || typeof tab.title !== "string" || seen.has(tab.key)) return false;
-    if (tab.kind === "note" && (!tab.noteId || !connections.some(c => c.id === tab.connectionId && c.type === "zeppelin"))) return false;
+    if (tab.kind === "note") {
+      if (typeof tab.noteId !== "string" || !tab.noteId.trim() || tab.key !== `note:${tab.connectionId}:${tab.noteId}`) return false;
+      if (!connections.some(c => c.id === tab.connectionId && c.type === "zeppelin")) return false;
+    }
     if (tab.kind === "connection" && !connections.some(c => connectionTabKey(c.id) === tab.key)) return false;
     if (!["note", "connection", "file", "settings"].includes(tab.kind)) return false;
     seen.add(tab.key);

@@ -1447,6 +1447,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .result-paging button:last-child { margin-left: auto; color: var(--accent); }
 .result-table .table-wrap { max-height: 480px; }
 .result-paging select { max-width: 160px; height: var(--control-h-sm); font-size: 12px; }
+.result-page { width: 7em; height: var(--control-h-sm); font-size: 12px; }
 .result-table table.data .frozen {
   position: sticky;
   background: var(--content);

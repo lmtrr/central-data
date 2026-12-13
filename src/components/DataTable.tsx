@@ -17,6 +17,7 @@ import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
 
 const SCROLL_SPACE = 160;
+const resultOrder = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -152,15 +153,39 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     );
   });
 
+  const [page, setPage] = createSignal(0);
+  const [sorting, setSorting] = createSignal<SortingState>(props.initialSorting ?? []);
+  // Build TanStack row objects only for the visible page. Exports use the full sorted result.
+  const ordered = createMemo(() => {
+    const rows = visibleData();
+    if (!props.pageSize || !sorting().length) return rows;
+    const keys = sorting().flatMap(sort => {
+      const col = props.columns.find(c => c.id === sort.id);
+      return col ? [{ get: col.accessor, direction: sort.desc ? -1 : 1 }] : [];
+    });
+    return [...rows].sort((a, b) => {
+      for (const { get, direction } of keys) {
+        const compared = resultOrder.compare(String(get(a) ?? ""), String(get(b) ?? ""));
+        if (compared) return compared * direction;
+      }
+      return 0;
+    });
+  });
+  const windowRows = createMemo(() => {
+    const size = props.pageSize;
+    return size ? ordered().slice(page() * size, (page() + 1) * size) : ordered();
+  });
   const table = createSolidTable<T>({
-    get data() { return visibleData(); },
+    get data() { return windowRows(); },
     get columns() { return columnDefs(); },
     getRowId: (row, index) => props.rowKey(row, index),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    initialState: { sorting: props.initialSorting ?? [] },
-    get state() {
-      return { columnVisibility: visibility() };
+    manualSorting: !!props.pageSize,
+    onSortingChange: updater => setSorting(updater),
+    state: {
+      get columnVisibility() { return visibility(); },
+      get sorting() { return sorting(); },
     },
     onColumnVisibilityChange: (updater) => {
       const next = typeof updater === "function" ? updater(visibility()) : updater;
@@ -175,17 +200,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   onCleanup(() => unregisterTable(props.tableKey));
 
   const flatRows = () => table.getRowModel().rows;
-  const [page, setPage] = createSignal(0);
-  const pages = () => props.pageSize ? Math.ceil(flatRows().length / props.pageSize) : 1;
-  const displayed = createMemo(() => {
-    const size = props.pageSize;
-    return size ? flatRows().slice(page() * size, (page() + 1) * size) : flatRows();
-  });
-  createEffect(() => {
-    if (!props.pageSize) return;
-    flatRows();
-    setPage(0);
-  });
+  const pages = () => props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1;
+  const displayed = createMemo(flatRows);
+  const exportRows = () => props.pageSize ? ordered() : flatRows().map(r => r.original);
+  if (props.pageSize) createEffect(on(ordered, () => setPage(0)));
 
   function scrollVertically(container: HTMLElement, el: HTMLElement): void {
     const top = el.offsetTop;
@@ -332,7 +350,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         label: "Copy All Rows",
         onClick: () => void copyText(
           cols.map((c) => c.header).join("\t") + "\n" +
-          flatRows().map((r) => tsv(r.original)).join("\n")),
+          exportRows().map(tsv).join("\n")),
       },
     );
     const extra = props.rowMenu?.(row);
@@ -344,10 +362,16 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     <div class="table-wrap" ref={wrap}>
       <Show when={props.pageSize}>
         <div class="result-paging">
-          <span>{flatRows().length} rows</span>
+          <span>{ordered().length} rows</span>
           <Show when={pages() > 1}>
             <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
             <span>{page() + 1} / {pages()}</span>
+            <input class="result-page" aria-label="Go to page" type="number" min="1" max={pages()} value={page() + 1}
+              onChange={e => {
+                const value = e.currentTarget.valueAsNumber;
+                if (Number.isInteger(value) && value >= 1 && value <= pages()) setPage(value - 1);
+                e.currentTarget.value = String(page() + 1);
+              }} />
             <button disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>Next</button>
           </Show>
           <Show when={props.onExport}>
@@ -363,10 +387,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             </Show>
             <Show when={props.onCopyJson}>
               <button disabled={!flatRows().length || !visibleCols().length}
-                onClick={() => props.onCopyJson?.(flatRows().map(r => r.original), visibleCols())}>Copy JSON</button>
+                onClick={() => props.onCopyJson?.(exportRows(), visibleCols())}>Copy JSON</button>
             </Show>
             <button disabled={!flatRows().length || !visibleCols().length}
-              onClick={() => props.onExport?.(flatRows().map(r => r.original), visibleCols())}>Export CSV</button>
+              onClick={() => props.onExport?.(exportRows(), visibleCols())}>Export CSV</button>
           </Show>
         </div>
       </Show>

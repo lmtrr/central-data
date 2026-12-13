@@ -121,6 +121,8 @@ Duration changes compare successful runs of the same cell, even if the code chan
 For matching Python and Spark SQL errors, use **Go to line** in the output or open **Problems**.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
+Enter a page number to jump to it. The grid builds row controls only for the current page.
+Sorting uses natural text order. Filtering, sorting and table exports include all matching pages.
 Drag across cells on one page to select a rectangle. Or focus the table and press an arrow key.
 Shift-click or use Shift+Arrow to extend the selection.
 Command+C copies the selected values as tab-separated text without headers. Escape clears the selection.

@@ -133,6 +133,22 @@ it("draws the filtered series and releases the canvas on return to the table", a
   expect(chart.dispose).toHaveBeenCalledOnce();
 });
 
+it("jumps to page 1000 and sorts and filters across the complete result", () => {
+  const rows = Array.from({ length: 100000 }, (_, i) => `${99999 - i}\trow_${i}`);
+  const { container, getByLabelText, getByText } = mount("id\tname\n" + rows.join("\n"));
+  const page = getByLabelText("Go to page");
+  fireEvent.change(page, { target: { value: "1000" } });
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(100);
+  expect(container.querySelector("tbody tr:last-child td")?.textContent).toBe("0");
+  fireEvent.click(container.querySelector("th")!);
+  expect(getByText("1 / 1000")).toBeTruthy();
+  expect(container.querySelector("tbody tr:last-child td")?.textContent).toBe("99");
+  fireEvent.change(page, { target: { value: "1001" } });
+  expect(getByText("1 / 1000")).toBeTruthy();
+  fireEvent.input(getByLabelText("Filter results"), { target: { value: "row_54321" } });
+  expect(container.querySelector("td")?.textContent).toBe("45678");
+});
+
 it("renders one page, then filters the selected column across all pages", () => {
   const data = Array.from({ length: 110 }, (_, i) => `match\t${i === 109 ? "Match" : i}`);
   const { container, getByText, getByLabelText } = mount(`name\tvalue\n${data.join("\n")}`);

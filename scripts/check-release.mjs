@@ -29,18 +29,21 @@ const [built, packaged] = await Promise.all([
 ]);
 assert.equal(packaged, built, "The release contains a different sidecar JAR");
 console.log("Sidecar SHA-256:", packaged);
-const fixture = name => readFileSync(join(root, "sidecar/src/test/resources", name));
-const largeNote = JSON.parse(fixture("zeppelin/note.json"));
+const zeppelin = body => JSON.stringify({ status: "OK", message: "", body });
+const note = (id, type, data) => zeppelin({
+  id, name: "check", path: "/check", config: {}, info: {},
+  paragraphs: [{ id: "p1", text: "%md check", status: "FINISHED", config: {}, settings: {}, results: { code: "SUCCESS", msg: [{ type, data }] } }],
+});
 const table = "id\tname\n" + "001\trow\n".repeat(100000) + "002\tlast";
-largeNote.body.id = "LARGE";
-largeNote.body.paragraphs[0].results.msg = [{ type: "TABLE", data: table }];
 const routes = new Map([
-  ["/api/version", fixture("zeppelin/version.json")],
-  ["/api/notebook", fixture("zeppelin/notes.json")],
-  ["/api/notebook/2N9M2K968", fixture("zeppelin/note.json")],
-  ["/api/notebook/LARGE", JSON.stringify(largeNote)],
-  ["/api/v1/applications/test/jobs", fixture("spark/jobs.json")],
-  ["/api/v1/applications/test/stages/1/0/taskList?length=500", fixture("spark/stage-tasks.json")],
+  ["/api/version", zeppelin({ version: "0.12.1" })],
+  ["/api/notebook", zeppelin([{ id: "SMALL", path: "/check" }])],
+  ["/api/notebook/SMALL", note("SMALL", "HTML", "<b>check</b>")],
+  ["/api/notebook/LARGE", note("LARGE", "TABLE", table)],
+  ["/api/v1/applications/test/jobs", JSON.stringify([{ jobId: 1, name: "count", status: "SUCCEEDED", stageIds: [1] }])],
+  ["/api/v1/applications/test/stages/1/0/taskList?length=500", JSON.stringify([
+    { taskId: 1, index: 0, attempt: 0, status: "SUCCESS", taskMetrics: { inputMetrics: { bytesRead: 88, recordsRead: 1 } } },
+  ])],
   ["/ws/v1/cluster/metrics", JSON.stringify({ clusterMetrics: { appsRunning: 2 } })],
   ["/webhdfs/v1/test%20data?op=LISTSTATUS&user.name=local", JSON.stringify({
     FileStatuses: { FileStatus: [{ pathSuffix: "a.csv", type: "FILE", length: 18 }] },
@@ -69,13 +72,13 @@ try {
       assert.equal(result.hasMore, false);
     }],
     ["zeppelin.version", { url: baseUrl }, result => assert.equal(result.version, "0.12.1")],
-    ["zeppelin.notes", { url: baseUrl }, notes => assert.ok(notes.some(note => note.id === "2N9M2K968"))],
+    ["zeppelin.notes", { url: baseUrl }, notes => assert.ok(notes.some(item => item.id === "SMALL"))],
     ["zeppelin.note.get", { url: baseUrl, noteId: "LARGE" }, note => {
       assert.equal(note.id, "LARGE");
       assert.ok(note.paragraphs[0].results.msg[0].data === table, "Large result changed in transit");
     }],
-    ["zeppelin.note.get", { url: baseUrl, noteId: "2N9M2K968" }, note => {
-      assert.equal(note.paragraphs.length, 4);
+    ["zeppelin.note.get", { url: baseUrl, noteId: "SMALL" }, note => {
+      assert.equal(note.paragraphs.length, 1);
       assert.equal(note.paragraphs[0].results.msg[0].type, "HTML");
     }],
     ["spark.jobs", { baseUrl, appId: "test" }, result => assert.equal(result[0].status, "SUCCEEDED")],
@@ -85,6 +88,9 @@ try {
     }],
     ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
     ["hdfs.list", { baseUrl, path: "/test data", hdfsUser: "local" }, result => assert.equal(result[0].path, "/test data/a.csv")],
+    // The AWS library loads its classes by name, so a missing Java module shows only here.
+    ["s3.link", { region: "us-east-1", bucket: "check", key: "a.csv", username: "check", password: "check" },
+      result => assert.match(JSON.stringify(result), /X-Amz-Signature=/)],
   ];
   for (const file of process.argv.slice(2)) {
     checks.push(["file.preview", { path: resolve(file) }, result => assert.ok(result.schema.length && Array.isArray(result.rows))]);

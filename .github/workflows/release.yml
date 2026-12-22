@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A manual run builds and checks the app, but makes no release.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_FOLDER: src-tauri/target/release/bundle/macos
+  ARCHIVE: Central-Data-macos-arm64.zip
+
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version of the app
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # "-" is a local signature without an Apple account. macOS does not open an ARM app without a signature.
+      - run: npm run tauri build -- --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+      - run: codesign --verify --deep --strict "$APP_FOLDER/Central Data.app"
+      - run: node scripts/check-release.mjs
+      - run: ditto -c -k --keepParent "$APP_FOLDER/Central Data.app" "$ARCHIVE" && shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: ${{ env.ARCHIVE }}*
+          retention-days: 7
+      - name: Make a draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$ARCHIVE" "$ARCHIVE.sha256" --draft --verify-tag --generate-notes

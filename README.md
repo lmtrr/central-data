@@ -395,6 +395,19 @@ The script compares the release JAR with the last sidecar build. Run it before r
 
 More commands are in `AGENTS.md`.
 
+## Releases
+
+The **Release** workflow builds the app for Macs with Apple silicon and runs `scripts/check-release.mjs` on it.
+
+1. Set the new version in `src-tauri/tauri.conf.json` and commit it.
+2. Push a tag with the same version, for example `git tag v0.2.0 && git push origin v0.2.0`.
+3. The workflow makes a draft release with the app as a zip file and its SHA-256. Read the draft and publish it.
+
+Start the workflow by hand to build and check the app without a release.
+
+The app has a local signature only. It has no Apple Developer ID and Apple did not notarize it. macOS thus
+blocks the first launch of a downloaded copy. Allow it in **System Settings > Privacy & Security**.
+
 ## Attribution
 
 Parts of the sidecar come from JetBrains Big Data Tools.

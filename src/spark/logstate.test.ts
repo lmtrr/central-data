@@ -20,6 +20,18 @@ describe("appendChunk", () => {
     const next = appendChunk(base, { start: 120, end: 140, total: 300, text: "dd" });
     expect(next).toEqual(base);
   });
+  it("counts the overlap in bytes, not in characters", () => {
+    const next = appendChunk({ start: 0, end: 4, text: "\u00e9\u00e9" }, { start: 2, end: 7, total: 7, text: "\u00e9abc" });
+    expect(next).toEqual({ start: 0, end: 7, text: "\u00e9\u00e9abc" });
+  });
+  it("starts again when the chunk leaves a gap", () => {
+    const next = appendChunk(base, { start: 250, end: 253, total: 253, text: "new" });
+    expect(next).toEqual({ start: 250, end: 253, text: "new" });
+  });
+  it("starts again when the chunk ends before the current start", () => {
+    const next = appendChunk(base, { start: 10, end: 13, total: 300, text: "old" });
+    expect(next).toEqual({ start: 10, end: 13, text: "old" });
+  });
   it("seeds an empty state", () => {
     const next = appendChunk({ start: 0, end: 0, text: "" }, { start: 50, end: 60, total: 60, text: "x" });
     expect(next).toEqual({ start: 50, end: 60, text: "x" });

@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { MenuItem } from "./PopupMenu";
+import type { Connection } from "../connections/types";
+import { setSetting, setState, state } from "../store";
+import { messages, clearMessages } from "../status";
+import { queryClient } from "../views/spark/query";
+import DialogHost from "./DialogHost";
+import ToolWindow from "./ToolWindow";
+
+const call = vi.hoisted(() => vi.fn());
+const invoke = vi.hoisted(() => vi.fn());
+const menus = vi.hoisted(() => ({ items: [] as MenuItem[] }));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../contextmenu", () => ({
+  copyText: vi.fn(),
+  openContextMenu: (event: Event, items: MenuItem[]) => { event.stopPropagation(); menus.items = items; },
+}));
+
+const zeppelin = (id: string): Connection =>
+  ({ id, name: id, type: "zeppelin", url: `http://${id}`, authType: "none", zeppelinAnonymous: true, enabled: true });
+
+beforeEach(() => {
+  cleanup();
+  clearMessages();
+  queryClient.clear();
+  invoke.mockReset().mockResolvedValue(null);
+  call.mockReset();
+  setState({ connections: [], tabs: [], activeTab: null });
+  setSetting("treeExpanded", {});
+});
+
+const row = async (name: string) => (await screen.findByText(name, { selector: ".name" })).closest(".tree-item")!;
+const choose = async (name: string, label: string) => {
+  fireEvent.contextMenu(await row(name));
+  menus.items.find((item) => item.label === label)!.onClick!();
+};
+const answer = async (text: string, button: string) => {
+  const dialog = await screen.findByRole("alertdialog");
+  const input = dialog.querySelector("input");
+  if (input) fireEvent.input(input, { target: { value: text } });
+  fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === button)!);
+};
+
+function zeppelinServer() {
+  let notes = [{ id: "1", path: "/first" }];
+  call.mockImplementation(async (method: string, params: { path: string; noteId: string }) => {
+    if (method === "zeppelin.notes") return notes;
+    if (method === "zeppelin.note.create") notes = [...notes, { id: "2", path: params.path }];
+    if (method === "zeppelin.note.rename") notes = notes.map((n) => (n.id === params.noteId ? { ...n, path: params.path } : n));
+    if (method === "zeppelin.note.delete") notes = notes.filter((n) => n.id !== params.noteId);
+    return null;
+  });
+}
+
+it("shows a note change at once after create, rename and delete", async () => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await row("first");
+
+  await choose("lab", "New Note…");
+  await answer("second", "Create");
+  await row("second");
+
+  await choose("second", "Rename or Move…");
+  await answer("/third", "Rename");
+  await row("third");
+  expect(screen.queryByText("second", { selector: ".name" })).toBeNull();
+
+  await choose("third", "Delete…");
+  await answer("", "Delete");
+  await waitFor(() => expect(screen.queryByText("third", { selector: ".name" })).toBeNull());
+});
+
+it("opens a note folder only for its own connection", async () => {
+  call.mockImplementation(async (method: string) => (method === "zeppelin.notes" ? [{ id: "1", path: "/team/report" }] : null));
+  setState("connections", [zeppelin("lab"), zeppelin("prod")]);
+  setSetting("treeExpanded", { lab: true, prod: true });
+  render(() => <ToolWindow />);
+  await waitFor(() => expect(screen.getAllByText("team")).toHaveLength(2));
+  fireEvent.click(screen.getAllByText("team")[0].closest(".tree-item")!);
+  expect(screen.getAllByText("report")).toHaveLength(1);
+});
+
+const dialogButton = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(".conn-form button")].find((b) => b.textContent === label)!;
+const field = (label: string) =>
+  [...document.querySelectorAll(".conn-form .cf-row")].find((r) => r.querySelector(".cf-label")?.textContent === label)!.querySelector("input")!;
+
+it("reads the data of a connection again after its URL changes", async () => {
+  call.mockResolvedValue({ spark: "4.0" });
+  setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://old", authType: "none", enabled: true }]);
+  const key = ["s", "spark.applications", {}];
+  queryClient.setQueryData(key, [{ id: "app-of-the-old-server" }]);
+  render(() => <ToolWindow />);
+  await choose("history", "Edit Connection…");
+  fireEvent.input(field("URL"), { target: { value: "http://new" } });
+  fireEvent.click(dialogButton("OK"));
+  await waitFor(() => expect(state.connections[0].url).toBe("http://new"));
+  await waitFor(() => expect(queryClient.getQueryData(key)).toBeUndefined());
+});
+
+it("reports a password that the keychain does not save", async () => {
+  call.mockResolvedValue({ spark: "4.0" });
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "secret_set") throw new Error("keychain is locked");
+    return null;
+  });
+  setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://old", authType: "basic", username: "u", enabled: true }]);
+  render(() => <ToolWindow />);
+  await choose("history", "Edit Connection…");
+  fireEvent.input(field("Password"), { target: { value: "typed" } });
+  fireEvent.click(dialogButton("OK"));
+  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
+});

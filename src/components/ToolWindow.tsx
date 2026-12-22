@@ -45,7 +45,7 @@ import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
 import { connExtras, urlHostPort } from "../connections/params";
-import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, NOTES_STALE_MS } from "../views/spark/query";
+import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, NOTES_STALE_MS, sparkUiUrl } from "../views/spark/query";
 import { notesTree, type NoteNode } from "../zeppelin/helpers";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../format";
 import { treeIndent } from "../tree";
@@ -64,6 +64,7 @@ const GROUP_KEY_PREFIX = "group:";
 // The keychain accounts of a connection: the HTTP password and the Zeppelin password.
 const SECRET_SUFFIXES = ["", ":zeppelin"];
 const groupKey = (id: string) => `${GROUP_KEY_PREFIX}${id}`;
+const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}`;
 const indentStyle = (depth: number) =>
   (depth === 0 ? undefined : { "padding-left": `calc(${treeIndent(depth)}px + var(--s-2))` });
 
@@ -485,11 +486,9 @@ export default function ToolWindow() {
   }
 
   function appMenuItems(conn: Connection, app: SparkApplication): MenuItem[] {
-    const attempt = latestAttempt(app)?.attemptId;
-    const uiUrl = `${trimmedUrl(conn)}/history/${app.id}/${attempt ? `${attempt}/` : ""}`;
     return [
       { label: "Open", icon: FolderOpen, onClick: () => { requestAppSelection(conn.id, app.id); openConnection(conn); } },
-      { label: "Open in Spark UI", icon: ExternalLink, onClick: () => void openUrl(uiUrl) },
+      { label: "Open in Spark UI", icon: ExternalLink, onClick: () => void openUrl(sparkUiUrl(conn, app)) },
       SEPARATOR,
       { label: "Copy Application ID", icon: Hash, onClick: () => void copyText(app.id) },
       SEPARATOR,
@@ -548,7 +547,7 @@ export default function ToolWindow() {
     try {
       await callSidecar("zeppelin.note.create",
         { url: conn.url, ...connExtras(conn), path }, conn.id);
-      void loadNotes(conn);
+      void refreshNotes(conn);
     } catch (e) {
       reportError(e);
     }
@@ -565,7 +564,7 @@ export default function ToolWindow() {
     try {
       await callSidecar("zeppelin.note.rename",
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id, path: name.trim() }, conn.id);
-      void loadNotes(conn);
+      void refreshNotes(conn);
     } catch (e) {
       reportError(e);
     }
@@ -582,7 +581,7 @@ export default function ToolWindow() {
     try {
       await callSidecar("zeppelin.note.delete",
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id }, conn.id);
-      void loadNotes(conn);
+      void refreshNotes(conn);
     } catch (e) {
       reportError(e);
     }
@@ -623,7 +622,7 @@ export default function ToolWindow() {
               class="tree-item"
               data-kind="note"
               data-depth={props.depth}
-              aria-expanded={node.note ? undefined : expanded()[node.path] === true}
+              aria-expanded={node.note ? undefined : isFolderOpen(props.conn, node)}
               tabIndex={0}
               data-drop-kind="zeppelin"
               data-drop-conn={props.conn.id}
@@ -632,21 +631,21 @@ export default function ToolWindow() {
               draggable={node.note !== undefined}
               onDragStart={(e) => dragNote(e, props.conn, node)}
               style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}
-              onClick={() => (node.note ? openNote(props.conn, node) : toggleNoteDir(node))}
+              onClick={() => (node.note ? openNote(props.conn, node) : toggleNoteDir(props.conn, node))}
               onDblClick={() => openNote(props.conn, node)}
               onContextMenu={(e) => openContextMenu(e, noteMenuItems(props.conn, node))}
             >
               <span class="tree-chev">
                 <Show when={!node.note}>
-                  {expanded()[node.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  {isFolderOpen(props.conn, node) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </Show>
               </span>
               <span class="tree-ic">
-                {node.note ? <FileIcon size={16} class="tree-icon" /> : expanded()[node.path] ? <FolderOpen size={16} class="tree-icon" /> : <Folder size={16} class="tree-icon" />}
+                {node.note ? <FileIcon size={16} class="tree-icon" /> : isFolderOpen(props.conn, node) ? <FolderOpen size={16} class="tree-icon" /> : <Folder size={16} class="tree-icon" />}
               </span>
               <span class="name">{node.name}</span>
             </div>
-            <Show when={!node.note && expanded()[node.path]}>
+            <Show when={!node.note && isFolderOpen(props.conn, node)}>
               <NoteTree conn={props.conn} nodes={node.children} depth={props.depth + 1} />
             </Show>
           </>
@@ -742,8 +741,12 @@ export default function ToolWindow() {
     );
   }
 
-  function toggleNoteDir(node: NoteNode) {
-    setExpandedEntry(node.path, !expanded()[node.path]);
+  function isFolderOpen(conn: Connection, node: NoteNode): boolean {
+    return expanded()[noteFolderKey(conn.id, node.path)] === true;
+  }
+
+  function toggleNoteDir(conn: Connection, node: NoteNode) {
+    setExpandedEntry(noteFolderKey(conn.id, node.path), !isFolderOpen(conn, node));
   }
   const hasFilterText = (text: string) => text.toLowerCase().includes(filter().toLowerCase());
   // A connection matches by its name or by the path of its group.
@@ -756,13 +759,9 @@ export default function ToolWindow() {
 
   const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin");
 
-  createEffectIfNotebooks();
-
-  function createEffectIfNotebooks() {
-    onMount(() => {
-      for (const c of state.connections.filter((x) => x.type === "zeppelin")) void loadNotes(c);
-    });
-  }
+  onMount(() => {
+    for (const c of zeppelinConns()) void loadNotes(c);
+  });
 
   function GroupRow(props: { group: ConnectionGroup; depth: number }) {
     const key = () => groupKey(props.group.id);
@@ -942,7 +941,8 @@ export default function ToolWindow() {
           onSaved={(conn) => {
             void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
             setTunnelInfo((t) => { const n = { ...t }; delete n[conn.id]; return n; });
-            if (conn.type === "zeppelin") void refreshNotes(conn);
+            void queryClient.resetQueries({ queryKey: [conn.id] });
+            if (conn.type === "zeppelin") void loadNotes(conn);
             void refreshAll();
           }}
         />

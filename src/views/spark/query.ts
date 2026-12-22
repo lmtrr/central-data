@@ -84,6 +84,12 @@ export function appParams(app: SparkApplication): Record<string, unknown> {
   return { appId: app.id, ...(attemptId ? { attemptId } : {}) };
 }
 
+export function sparkUiUrl(conn: Connection, app: SparkApplication): string {
+  const attemptId = latestAttempt(app)?.attemptId;
+  const base = (conn.url ?? "").replace(/\/+$/, "");
+  return `${base}/history/${app.id}/${attemptId ? `${attemptId}/` : ""}`;
+}
+
 export const DETAIL_PREFETCH_METHODS = [
   "spark.jobs",
   "spark.stages",
@@ -138,7 +144,7 @@ export function setAutoRefreshSeconds(connId: string, seconds: number): void {
   setSetting(`autorefresh:${connId}`, seconds);
 }
 
-export function startAutoRefresh(connId: string, seconds: () => number, tick: () => void): void {
+export function startAutoRefresh(seconds: () => number, tick: () => void): void {
   createEffect(() => {
     const interval = seconds();
     if (interval <= 0) return;

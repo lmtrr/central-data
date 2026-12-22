@@ -1,3 +1,5 @@
+import { setting } from "./store";
+
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) return "—";
   if (!Number.isFinite(ms)) return "—";
@@ -38,8 +40,6 @@ export function formatBytes(bytes: number | null | undefined): string {
 function pad(n: number): string {
   return n.toString().padStart(2, "0");
 }
-
-import { setting } from "./store";
 
 export function formatTime(value: string | number | Date | null | undefined): string {
   if (value == null || value === "") return "—";

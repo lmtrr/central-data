@@ -16,13 +16,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmDialog } from "./dialogs";
 import { callSidecar } from "./sidecar";
 import ToolWindow, { TypeIcon } from "./components/ToolWindow";
-import CommandPalette, { paletteOpen, setPaletteOpen } from "./components/CommandPalette";
+import CommandPalette, { setPaletteOpen } from "./components/CommandPalette";
 import DialogHost from "./components/DialogHost";
 import ViewBoundary from "./components/ViewBoundary";
 import { stepUiScale } from "./appearance";
 import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
-import { createEffect } from "solid-js";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
   flushState, loadState, navBack, navForward, openSettingsTab,

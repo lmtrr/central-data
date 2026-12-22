@@ -14,7 +14,7 @@ import { liveBounds, presetRange, type DatePreset, type DateRange } from "../../
 import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
-import { APPS_STALE_MS, AUTO_REFRESH_CHOICES, appDetailCached, appParams, autoRefreshSeconds, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, setAutoRefreshSeconds, startAutoRefresh } from "./query";
+import { APPS_STALE_MS, AUTO_REFRESH_CHOICES, appDetailCached, appParams, autoRefreshSeconds, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, setAutoRefreshSeconds, sparkUiUrl, startAutoRefresh } from "./query";
 import { onRefreshRequest } from "../../refresh";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
@@ -188,7 +188,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     invalidateConnection(conn().id);
   }
 
-  startAutoRefresh(conn().id, autoRefresh, refresh);
+  startAutoRefresh(autoRefresh, refresh);
   const offRefresh = onRefreshRequest(props.tabKey, refresh);
   onCleanup(offRefresh);
 
@@ -318,8 +318,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
             rowMenu={(app) => [
               {
                 label: "Open in Spark UI",
-                onClick: () => void openUrl(
-                  `${(props.conn.url ?? "").replace(/\/+$/, "")}/history/${app.id}/`),
+                onClick: () => void openUrl(sparkUiUrl(props.conn, app)),
               },
             ]}
           />

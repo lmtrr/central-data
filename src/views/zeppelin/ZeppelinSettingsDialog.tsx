@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { batch, createEffect, createSignal, For, Index, Match, onMount, Show, Switch } from "solid-js";
 import Plus from "lucide-solid/icons/plus";
 import Minus from "lucide-solid/icons/minus";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
@@ -11,9 +11,9 @@ import type {
   ZeppelinDependency, ZeppelinInterpreterProperty, ZeppelinInterpreterSetting,
   ZeppelinNote, ZeppelinRepository,
 } from "../../zeppelin/types";
-import { bindingRows, planChanges, type PlanOp, type SettingsDraft } from "../../zeppelin/settings";
+import { applyToBaseline, bindingRows, planChanges, type PlanOp } from "../../zeppelin/settings";
 import { reportError, reportSuccess } from "../../status";
-import { confirmDialog } from "../../dialogs";
+import { confirmDialog, promptDialog } from "../../dialogs";
 
 interface Props {
   conn: Connection;
@@ -30,6 +30,52 @@ interface ApplyError {
 }
 
 let draftCounter = 0;
+
+const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
+
+async function askNewName(title: string, isUsed: (name: string) => boolean): Promise<string | null> {
+  const name = (await promptDialog({ title, placeholder: "Name", confirmLabel: "Add" }))?.trim();
+  if (!name) return null;
+  if (isUsed(name)) {
+    reportError(`The name "${name}" exists already`);
+    return null;
+  }
+  return name;
+}
+
+function CommaListInput(props: {
+  values: string[];
+  onChange: (values: string[]) => void;
+  placeholder?: string;
+  disabled?: boolean;
+}) {
+  let input!: HTMLInputElement;
+  // The text "a," gives the same list as "a". The input keeps its text, so the user can type the comma.
+  createEffect(() => {
+    if (parseList(input.value).join() !== props.values.join()) input.value = props.values.join(", ");
+  });
+  return (
+    <input ref={input} placeholder={props.placeholder} disabled={props.disabled}
+      onInput={(e) => props.onChange(parseList(e.currentTarget.value))} />
+  );
+}
+
+function PropertyEditor(props: { property: ZeppelinInterpreterProperty; onChange: (value: string) => void }) {
+  const type = () => props.property.type ?? "string";
+  const value = () => props.property.value ?? "";
+  const inputType = () => (type() === "password" || type() === "number" ? type() : "text");
+  return (
+    <Switch fallback={<input type={inputType()} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />}>
+      <Match when={type() === "checkbox"}>
+        <input type="checkbox" checked={value() === "true"}
+          onChange={(e) => props.onChange(String(e.currentTarget.checked))} />
+      </Match>
+      <Match when={type() === "textarea"}>
+        <textarea rows={2} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />
+      </Match>
+    </Switch>
+  );
+}
 
 export default function ZeppelinSettingsDialog(props: Props) {
   const [tab, setTab] = createSignal<Tab>("bindings");
@@ -115,9 +161,16 @@ export default function ZeppelinSettingsDialog(props: Props) {
     patchSetting({ properties: next });
   }
 
-  function addProperty() {
-    const key = `new.property.${draftCounter++}`;
-    setProperty(key, { name: key, value: "", type: "string", description: "" });
+  async function addProperty() {
+    const name = await askNewName("New property", (n) => Object.hasOwn(current()?.properties ?? {}, n));
+    if (name) setProperty(name, { name, value: "", type: "string", description: "" });
+  }
+
+  async function addRepository() {
+    const id = await askNewName("New repository", (n) => draftRepos().some((r) => r.id === n));
+    if (!id) return;
+    setDraftRepos((l) => [...l, { id, url: "" }]);
+    setSelectedRepoId(id);
   }
 
   function setDependency(i: number, patch: Partial<ZeppelinDependency>) {
@@ -186,14 +239,49 @@ export default function ZeppelinSettingsDialog(props: Props) {
     }
   }
 
+  function recordSuccess(op: PlanOp) {
+    const next = applyToBaseline({ settings: settings(), repositories: repos() }, op);
+    setSettings(next.settings);
+    setRepos(next.repositories);
+  }
+
+  // Returns undefined if the list has no new setting with this name, or if the request fails.
+  async function findCreatedId(name: string): Promise<string | undefined> {
+    const known = new Set(settings().map((s) => s.id));
+    const list = await api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters").catch(() => []);
+    return list.find((s) => s.name === name && !known.has(s.id))?.id;
+  }
+
+  // The draft gets the id of the server. If the id stays unknown, the draft id marks the setting as created.
+  async function createSetting(draft: ZeppelinInterpreterSetting) {
+    const created = await api<{ id?: string } | null>("zeppelin.interpreter.setting.create", { setting: draft });
+    const id = created?.id ?? await findCreatedId(draft.name) ?? draft.id;
+    batch(() => {
+      setDraftSettings((l) => l.map((s) => (s.id === draft.id ? { ...s, id } : s)));
+      if (selectedId() === draft.id) setSelectedId(id);
+      recordSuccess({ kind: "setting.create", setting: { ...draft, id } });
+    });
+  }
+
+  async function addRepoOnServer(repository: ZeppelinRepository) {
+    await api("zeppelin.repository.add", { repository });
+    recordSuccess({ kind: "repo.add", repository });
+  }
+
+  async function restoreRepo(original: ZeppelinRepository | undefined) {
+    if (!original || repos().some((r) => r.id === original.id)) return;
+    try { await addRepoOnServer(original); } catch { /* best effort */ }
+  }
+
   async function applyOp(op: PlanOp): Promise<void> {
     switch (op.kind) {
-      case "setting.delete": await api("zeppelin.interpreter.setting.delete", { settingId: op.id }); return;
-      case "setting.update": await api("zeppelin.interpreter.setting.update", { settingId: op.id, setting: op.setting }); return;
-      case "setting.create": await api("zeppelin.interpreter.setting.create", { setting: op.setting }); return;
-      case "repo.delete": await api("zeppelin.repository.delete", { repositoryId: op.id }); return;
-      case "repo.add": await api("zeppelin.repository.add", { repository: op.repository }); return;
+      case "setting.delete": await api("zeppelin.interpreter.setting.delete", { settingId: op.id }); break;
+      case "setting.update": await api("zeppelin.interpreter.setting.update", { settingId: op.id, setting: op.setting }); break;
+      case "setting.create": await createSetting(op.setting); return;
+      case "repo.delete": await api("zeppelin.repository.delete", { repositoryId: op.id }); break;
+      case "repo.add": await addRepoOnServer(op.repository); return;
     }
+    recordSuccess(op);
   }
 
   async function onOk() {
@@ -204,47 +292,18 @@ export default function ZeppelinSettingsDialog(props: Props) {
     if (ops.length === 0) { props.onClose(); return; }
     setBusy(true);
     const errors: ApplyError[] = [];
-    const deletedRepos = new Map(repos().map((r) => [r.id, r]));
-    for (let i = 0; i < ops.length; i++) {
-      const op = ops[i];
+    const reposBefore = repos();
+    for (const op of ops) {
       try {
         await applyOp(op);
       } catch (e) {
         errors.push({ op: describe(op), message: String(e) });
-        if (op.kind === "repo.add") {
-          const orig = deletedRepos.get(op.repository.id);
-          if (orig) {
-            try { await api("zeppelin.repository.add", { repository: orig }); } catch { /* best effort */ }
-          }
-        }
+        if (op.kind === "repo.add") await restoreRepo(reposBefore.find((r) => r.id === op.repository.id));
       }
     }
     setBusy(false);
     setApplyErrors(errors);
     if (errors.length === 0) props.onClose();
-  }
-
-  function propEditor(key: string, prop: ZeppelinInterpreterProperty) {
-    const type = prop.type ?? "string";
-    if (type === "checkbox") {
-      return (
-        <input type="checkbox" checked={prop.value === "true"}
-          onChange={(e) => setProperty(key, { value: String(e.currentTarget.checked) })} />
-      );
-    }
-    if (type === "textarea") {
-      return (
-        <textarea rows={2} value={prop.value ?? ""}
-          onInput={(e) => setProperty(key, { value: e.currentTarget.value })} />
-      );
-    }
-    return (
-      <input
-        type={type === "password" ? "password" : type === "number" ? "number" : "text"}
-        value={prop.value ?? ""}
-        onInput={(e) => setProperty(key, { value: e.currentTarget.value })}
-      />
-    );
   }
 
   const TABS: { id: Tab; label: string }[] = [
@@ -382,10 +441,10 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         <input type="checkbox" checked={s().option?.setPermission ?? false}
                           onChange={(e) => patchOption({ setPermission: e.currentTarget.checked })} />
                         <label>Set permission</label>
-                        <input placeholder="owners, comma separated"
+                        <CommaListInput placeholder="owners, comma separated"
                           disabled={!(s().option?.setPermission ?? false)}
-                          value={(s().option?.owners ?? []).join(", ")}
-                          onInput={(e) => patchOption({ owners: e.currentTarget.value.split(",").map((x) => x.trim()).filter(Boolean) })} />
+                          values={s().option?.owners ?? []}
+                          onChange={(owners) => patchOption({ owners })} />
                       </div>
                       <div class="zs-row">
                         <input type="checkbox" checked={s().option?.isExistingProcess ?? false}
@@ -398,7 +457,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                           onInput={(e) => patchOption({ port: Number(e.currentTarget.value) || -1 })} />
                       </div>
                       <div class="zs-subhead">Properties
-                        <button class="icon-btn" onClick={addProperty}><Plus size={12} /></button>
+                        <button class="icon-btn" title="Add property" onClick={() => void addProperty()}><Plus size={12} /></button>
                       </div>
                       <div class="zs-props-wrap">
                         <table class="zs-table zs-props">
@@ -407,22 +466,27 @@ export default function ZeppelinSettingsDialog(props: Props) {
                           </colgroup>
                           <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th></th></tr></thead>
                           <tbody>
-                            <For each={Object.entries(s().properties ?? {})}>
-                              {([key, p]) => (
-                                <tr>
-                                  <td title={p.name ?? key}>{p.name ?? key}</td>
-                                  <td title={p.value ?? ""}>{propEditor(key, p)}</td>
-                                  <td title={p.type ?? "string"}>{p.type ?? "string"}</td>
-                                  <td title={p.description ?? ""}>{p.description ?? ""}</td>
-                                  <td><button class="icon-btn" onClick={() => removeProperty(key)}><Minus size={12} /></button></td>
-                                </tr>
-                              )}
+                            <For each={Object.keys(s().properties ?? {})}>
+                              {(key) => {
+                                const p = () => s().properties?.[key] ?? {};
+                                return (
+                                  <tr>
+                                    <td title={p().name ?? key}>{p().name ?? key}</td>
+                                    <td title={p().value ?? ""}>
+                                      <PropertyEditor property={p()} onChange={(value) => setProperty(key, { value })} />
+                                    </td>
+                                    <td title={p().type ?? "string"}>{p().type ?? "string"}</td>
+                                    <td title={p().description ?? ""}>{p().description ?? ""}</td>
+                                    <td><button class="icon-btn" title="Remove property" onClick={() => removeProperty(key)}><Minus size={12} /></button></td>
+                                  </tr>
+                                );
+                              }}
                             </For>
                           </tbody>
                         </table>
                       </div>
                       <div class="zs-subhead">Dependencies
-                        <button class="icon-btn" onClick={() => patchSetting({
+                        <button class="icon-btn" title="Add dependency" onClick={() => patchSetting({
                           dependencies: [...(s().dependencies ?? []), { groupArtifactVersion: "", exclusions: [] }],
                         })}><Plus size={12} /></button>
                       </div>
@@ -431,23 +495,23 @@ export default function ZeppelinSettingsDialog(props: Props) {
                           <colgroup><col /><col /><col class="c-act" /></colgroup>
                           <thead><tr><th>Artifact</th><th>Exclude</th><th></th></tr></thead>
                           <tbody>
-                            <For each={s().dependencies ?? []}>
+                            <Index each={s().dependencies ?? []}>
                               {(d, i) => (
                                 <tr>
                                   <td>
-                                    <input value={d.groupArtifactVersion}
-                                      onInput={(e) => setDependency(i(), { groupArtifactVersion: e.currentTarget.value })} />
+                                    <input value={d().groupArtifactVersion}
+                                      onInput={(e) => setDependency(i, { groupArtifactVersion: e.currentTarget.value })} />
                                   </td>
                                   <td>
-                                    <input value={(d.exclusions ?? []).join(",")}
-                                      onInput={(e) => setDependency(i(), { exclusions: e.currentTarget.value.split(",").filter(Boolean) })} />
+                                    <CommaListInput values={d().exclusions ?? []}
+                                      onChange={(exclusions) => setDependency(i, { exclusions })} />
                                   </td>
-                                  <td><button class="icon-btn" onClick={() => patchSetting({
-                                    dependencies: (s().dependencies ?? []).filter((_, j) => j !== i()),
+                                  <td><button class="icon-btn" title="Remove dependency" onClick={() => patchSetting({
+                                    dependencies: (s().dependencies ?? []).filter((_, j) => j !== i),
                                   })}><Minus size={12} /></button></td>
                                 </tr>
                               )}
-                            </For>
+                            </Index>
                           </tbody>
                         </table>
                       </div>
@@ -462,11 +526,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <div class="zs-left">
                 <div class="zs-toolbar">
                   <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
-                  <button class="icon-btn" title="Add" onClick={() => {
-                    const r = { id: `repo-${draftCounter++}`, url: "" };
-                    setDraftRepos((l) => [...l, r]);
-                    setSelectedRepoId(r.id);
-                  }}><Plus size={13} /></button>
+                  <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
                   <button class="icon-btn" title="Remove" onClick={async () => {
                     const r = currentRepo();
                     if (r && await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) {

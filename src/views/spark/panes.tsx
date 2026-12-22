@@ -11,7 +11,7 @@ import type {
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
-import { appDetailStaleMs, appParams as qAppParams, sparkQuery } from "./query";
+import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 
@@ -49,8 +49,6 @@ function SubTabs(props: { tabs: string[]; active: () => string; onPick: (t: stri
     </div>
   );
 }
-
-const appParams: (app: SparkApplication) => Record<string, unknown> = qAppParams;
 
 export function InfoPane(props: PaneProps) {
   const attempt = () => latestAttempt(props.app);
@@ -119,6 +117,8 @@ const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "shuffleWrite", header: LABELS.stage.shuffleWrite, kind: "bytes", accessor: (s) => s.shuffleWriteBytes, width: 120 },
 ];
 
+const stageKey = (stage: StageData) => `${stage.id}:${stage.attemptId}`;
+
 const TASK_COLUMNS: Col<TaskData>[] = [
   { id: "id", header: LABELS.task.id, kind: "number", accessor: (t) => t.id, width: 80 },
   { id: "index", header: LABELS.task.index, kind: "number", accessor: (t) => t.index, width: 70 },
@@ -132,7 +132,8 @@ const TASK_COLUMNS: Col<TaskData>[] = [
 export function JobsPane(props: PaneProps) {
   const jobs = sparkQuery<JobData[]>(props.conn, "spark.jobs", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const [selected, setSelected] = createSignal<JobData | null>(null);
+  const [selectedId, setSelectedId] = createSignal<number | null>(null);
+  const selected = createMemo(() => (jobs.data() ?? []).find((j) => j.id === selectedId()) ?? null);
   const [rightTab, setRightTab] = createSignal("Stages");
   const [jobFilter, setJobFilter] = createSignal("");
   reportCount(props, "Jobs", () => jobs.data()?.length, () => (jobs.data() ?? []).filter((j) => j.status === "RUNNING").length);
@@ -175,7 +176,7 @@ export function JobsPane(props: PaneProps) {
             onRetry={jobs.reload}
             emptyText="No jobs"
             selectedKey={selected() ? String(selected()!.id) : null}
-            onSelect={setSelected}
+            onSelect={(j) => setSelectedId(j.id)}
             filter={jobFilter()}
             hideChooser
           />
@@ -200,7 +201,7 @@ export function JobsPane(props: PaneProps) {
                     tableKey={`spark-job-stages:${props.conn().id}`}
                     data={list()}
                     columns={STAGE_COLUMNS}
-                    rowKey={(s) => `${s.id}:${s.attemptId}`}
+                    rowKey={stageKey}
                     loading={stages.loading()}
                     error={stages.error()}
                     onRetry={stages.reload}
@@ -228,14 +229,15 @@ export function JobsPane(props: PaneProps) {
 
 export function StagesPane(props: PaneProps) {
   const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const [selected, setSelected] = createSignal<StageData | null>(null);
+  const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
+  const selected = createMemo(() => (stages.data() ?? []).find((s) => stageKey(s) === selectedKey()) ?? null);
   const [stageFilter, setStageFilter] = createSignal("");
   reportCount(props, "Stages", () => stages.data()?.length, () => (stages.data() ?? []).filter((s) => s.status === "RUNNING").length);
   createEffect(() => {
     const id = props.jumpTo?.();
     if (id == null) return;
     const stage = (stages.data() ?? []).find((s) => s.id === id);
-    if (stage) { setSelected(stage); props.onJumped?.(); }
+    if (stage) { setSelectedKey(stageKey(stage)); props.onJumped?.(); }
   });
   return (
     <SplitPane
@@ -260,13 +262,13 @@ export function StagesPane(props: PaneProps) {
             tableKey={`spark-stages:${props.conn().id}`}
             data={stages.data() ?? []}
             columns={STAGE_COLUMNS}
-            rowKey={(s) => `${s.id}:${s.attemptId}`}
+            rowKey={stageKey}
             loading={stages.loading()}
             error={stages.error()}
             onRetry={stages.reload}
             emptyText="No stages"
-            selectedKey={selected() ? `${selected()!.id}:${selected()!.attemptId}` : null}
-            onSelect={setSelected}
+            selectedKey={selectedKey()}
+            onSelect={(s) => setSelectedKey(stageKey(s))}
             filter={stageFilter()}
             hideChooser
           />

@@ -178,7 +178,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
     invalidateConnection(conn().id);
   }
 
-  startAutoRefresh(conn().id, autoRefresh, refresh);
+  startAutoRefresh(autoRefresh, refresh);
   onCleanup(onRefreshRequest(props.tabKey, refresh));
 
   createEffect(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindingRows, planChanges, type SettingsDraft } from "./settings";
+import { applyToBaseline, bindingRows, planChanges, type SettingsDraft } from "./settings";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
 
 const setting = (id: string, name = id, group = id, extra = {}): ZeppelinInterpreterSetting => ({
@@ -71,5 +71,42 @@ describe("planChanges", () => {
       { kind: "repo.delete", id: "r1" },
       { kind: "repo.add", repository: { id: "r3", url: "https://x/" } },
     ]);
+  });
+});
+
+describe("applyToBaseline", () => {
+  const original: ZeppelinRepository = { id: "r1", url: "https://x/" };
+  const changed: ZeppelinRepository = { id: "r1", url: "https://y/" };
+  const base: SettingsDraft = { settings: [setting("a"), setting("b")], repositories: [original] };
+
+  it("leaves nothing to do after each operation of a plan is applied", () => {
+    const draft: SettingsDraft = {
+      settings: [setting("a", "renamed"), setting("draft:0", "new")],
+      repositories: [changed, { id: "r2" }],
+    };
+    const ops = planChanges(base, draft);
+    expect(ops.map((o) => o.kind)).toEqual([
+      "setting.delete", "setting.update", "setting.create", "repo.delete", "repo.add", "repo.add",
+    ]);
+    expect(planChanges(ops.reduce(applyToBaseline, base), draft)).toEqual([]);
+  });
+
+  it("keeps an operation that failed in the next plan", () => {
+    const draft: SettingsDraft = { ...base, settings: [setting("a", "renamed"), setting("b"), setting("draft:0", "new")] };
+    const [update, create] = planChanges(base, draft);
+    expect(planChanges(applyToBaseline(base, create), draft)).toEqual([update]);
+  });
+
+  it("adds a changed repository again when only its delete was successful", () => {
+    const draft: SettingsDraft = { ...base, repositories: [changed] };
+    const deleted = applyToBaseline(base, { kind: "repo.delete", id: "r1" });
+    expect(planChanges(deleted, draft)).toEqual([{ kind: "repo.add", repository: changed }]);
+    const restored = applyToBaseline(deleted, { kind: "repo.add", repository: original });
+    expect(planChanges(restored, draft)).toEqual(planChanges(base, draft));
+  });
+
+  it("replaces a repository when only its add was successful", () => {
+    const added = applyToBaseline(base, { kind: "repo.add", repository: changed });
+    expect(added.repositories).toEqual([changed]);
   });
 });

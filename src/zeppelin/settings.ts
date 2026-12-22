@@ -62,13 +62,13 @@ export function planChanges(original: SettingsDraft, draft: SettingsDraft): Plan
     if (!draftSettings.has(s.id)) ops.push({ kind: "setting.delete", id: s.id });
   }
   for (const s of draft.settings) {
-    if (isNewId(s.id)) {
-      ops.push({ kind: "setting.create", setting: s });
-    } else {
-      const orig = origSettings.get(s.id);
-      if (orig && settingComparable(orig) !== settingComparable(s)) {
-        ops.push({ kind: "setting.update", id: s.id, setting: s });
-      }
+    const orig = origSettings.get(s.id);
+    if (!orig) {
+      if (isNewId(s.id)) ops.push({ kind: "setting.create", setting: s });
+      continue;
+    }
+    if (settingComparable(orig) !== settingComparable(s)) {
+      ops.push({ kind: "setting.update", id: s.id, setting: s });
     }
   }
 
@@ -86,4 +86,18 @@ export function planChanges(original: SettingsDraft, draft: SettingsDraft): Plan
     if (!origRepos.has(r.id)) ops.push({ kind: "repo.add", repository: r });
   }
   return ops;
+}
+
+// Gives the state of the server after an operation that was successful.
+export function applyToBaseline(baseline: SettingsDraft, op: PlanOp): SettingsDraft {
+  const { settings, repositories } = baseline;
+  switch (op.kind) {
+    case "setting.delete": return { settings: settings.filter((s) => s.id !== op.id), repositories };
+    case "setting.update": return { settings: settings.map((s) => (s.id === op.id ? op.setting : s)), repositories };
+    case "setting.create": return { settings: [...settings, op.setting], repositories };
+    case "repo.delete": return { settings, repositories: repositories.filter((r) => r.id !== op.id) };
+    case "repo.add":
+      // The server replaces a repository that has the same id.
+      return { settings, repositories: [...repositories.filter((r) => r.id !== op.repository.id), op.repository] };
+  }
 }

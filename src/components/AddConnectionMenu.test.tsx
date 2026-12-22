@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
-import { flatMenu, firstEnabledIndex, nextEnabledIndex, connectionMenu } from "../connections/menu";
+import { render, fireEvent, cleanup } from "@solidjs/testing-library";
+import { flatMenu, firstEnabledIndex, nextEnabledIndex } from "../connections/menu";
 import AddConnectionMenu from "./AddConnectionMenu";
 
 beforeEach(cleanup);

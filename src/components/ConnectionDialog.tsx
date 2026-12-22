@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection } from "../connections/types";
@@ -6,6 +6,7 @@ import { CONNECTION_TYPE_LABELS } from "../connections/types";
 import { testConnection } from "../connections/test";
 import { urlHostPort } from "../connections/params";
 import { upsertConnection } from "../store";
+import { reportError } from "../status";
 import PasswordField from "./PasswordField";
 
 interface Props {
@@ -228,14 +229,14 @@ export default function ConnectionDialog(props: Props) {
     upsertConnection(conn);
     // A stored password without its user name makes each later request fail.
     if (!f.basicAuth) {
-      await invoke("secret_delete", { connectionId: conn.id }).catch(() => {});
+      await invoke("secret_delete", { connectionId: conn.id }).catch(reportError);
     } else if (f.password !== "") {
-      await invoke("secret_set", { connectionId: conn.id, password: f.password }).catch(() => {});
+      await invoke("secret_set", { connectionId: conn.id, password: f.password }).catch(reportError);
     }
     if (isZeppelin() && f.zeppelinAnonymous) {
-      await invoke("secret_delete", { connectionId: `${conn.id}:zeppelin` }).catch(() => {});
+      await invoke("secret_delete", { connectionId: `${conn.id}:zeppelin` }).catch(reportError);
     } else if (isZeppelin() && f.zeppelinPassword !== "") {
-      await invoke("secret_set", { connectionId: `${conn.id}:zeppelin`, password: f.zeppelinPassword }).catch(() => {});
+      await invoke("secret_set", { connectionId: `${conn.id}:zeppelin`, password: f.zeppelinPassword }).catch(reportError);
     }
     props.onSaved?.(conn);
     props.onClose();
@@ -271,6 +272,93 @@ export default function ConnectionDialog(props: Props) {
         </button>
         <Show when={props.open}><div class="cf-section-body">{props.children as never}</div></Show>
       </div>
+    );
+  }
+
+  function TunnelFields() {
+    return (
+      <>
+        <div class="cf-row">
+          <span class="cf-label" />
+          <span class="cf-field">
+            <label class="cf-check">
+              <input type="checkbox" checked={form().tunneling} onChange={(e) => patch({ tunneling: e.currentTarget.checked })} />
+              Enable tunneling
+            </label>
+          </span>
+        </div>
+        <Show when={form().tunneling}>
+          <Field label="SSH host" error={errors().sshHost}>
+            <input
+              list="ssh-hosts"
+              value={form().sshHost}
+              placeholder="user@host:port"
+              onInput={(e) => patch({ sshHost: e.currentTarget.value })}
+            />
+            <span class="cf-hint">Forwards the URL's host:port through SSH to a local port.</span>
+          </Field>
+        </Show>
+      </>
+    );
+  }
+
+  function BasicAuthFields() {
+    return (
+      <>
+        <div class="cf-row">
+          <span class="cf-label" />
+          <span class="cf-field">
+            <label class="cf-check">
+              <input type="checkbox" checked={form().basicAuth} onChange={(e) => patch({ basicAuth: e.currentTarget.checked })} />
+              Enable HTTP basic authentication
+            </label>
+          </span>
+        </div>
+        <Show when={form().basicAuth}>
+          <Field label="User name" error={errors().username}>
+            <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
+          </Field>
+          <Field label="Password">
+            <PasswordField
+              value={form().password}
+              onInput={(password) => patch({ password })}
+              stored={storedPasswords().http}
+              account={props.conn.id}
+              owner={props.conn.name}
+            />
+          </Field>
+        </Show>
+      </>
+    );
+  }
+
+  function ProxyFields() {
+    return (
+      <>
+        <Field label="Proxy">
+          <select value={form().proxyMode} onChange={(e) => patch({ proxyMode: e.currentTarget.value as "none" | "system" | "http" })}>
+            <option value="none">Disabled</option>
+            <option value="system">System</option>
+            <option value="http">HTTP</option>
+          </select>
+        </Field>
+        <Show when={form().proxyMode === "http"}>
+          <Field label="Proxy host" error={errors().proxyHost}>
+            <input value={form().proxyHost} onInput={(e) => patch({ proxyHost: e.currentTarget.value })} />
+          </Field>
+          <Field label="Port" error={errors().proxyPort}>
+            <input value={form().proxyPort} placeholder="8080" onInput={(e) => patch({ proxyPort: e.currentTarget.value })} />
+          </Field>
+        </Show>
+      </>
+    );
+  }
+
+  function TimeoutField() {
+    return (
+      <Field label="Operation timeout (s)" error={errors().timeoutSec}>
+        <input value={form().timeoutSec} onInput={(e) => patch({ timeoutSec: e.currentTarget.value })} />
+      </Field>
     );
   }
 
@@ -363,78 +451,14 @@ export default function ConnectionDialog(props: Props) {
               <input value={form().endpoint} placeholder="http://localhost:9000" onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
             </Field>
           </Show>
-
-
-
           <Show when={isHttpService()}>
-            <div class="cf-row">
-              <span class="cf-label" />
-              <span class="cf-field">
-                <label class="cf-check">
-                  <input type="checkbox" checked={form().tunneling} onChange={(e) => patch({ tunneling: e.currentTarget.checked })} />
-                  Enable tunneling
-                </label>
-              </span>
-            </div>
-            <Show when={form().tunneling}>
-              <Field label="SSH host" error={errors().sshHost}>
-                <input
-                  list="ssh-hosts"
-                  value={form().sshHost}
-                  placeholder="user@host:port"
-                  onInput={(e) => patch({ sshHost: e.currentTarget.value })}
-                />
-                <span class="cf-hint">Forwards the URL's host:port through SSH to a local port.</span>
-              </Field>
-            </Show>
-          </Show>
-          <Show when={isHttpService()}>
-            <div class="cf-row">
-              <span class="cf-label" />
-              <span class="cf-field">
-                <label class="cf-check">
-                  <input type="checkbox" checked={form().basicAuth} onChange={(e) => patch({ basicAuth: e.currentTarget.checked })} />
-                  Enable HTTP basic authentication
-                </label>
-              </span>
-            </div>
-            <Show when={form().basicAuth}>
-              <Field label="User name" error={errors().username}>
-                <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
-              </Field>
-              <Field label="Password">
-                <PasswordField
-                  value={form().password}
-                  onInput={(password) => patch({ password })}
-                  stored={storedPasswords().http}
-                  account={props.conn.id}
-                  owner={props.conn.name}
-                />
-              </Field>
-            </Show>
-          </Show>
-          <Show when={isHttpService()}>
-            <Field label="Proxy">
-              <select value={form().proxyMode} onChange={(e) => patch({ proxyMode: e.currentTarget.value as "none" | "system" | "http" })}>
-                <option value="none">Disabled</option>
-                <option value="system">System</option>
-                <option value="http">HTTP</option>
-              </select>
-            </Field>
-            <Show when={form().proxyMode === "http"}>
-              <Field label="Proxy host" error={errors().proxyHost}>
-                <input value={form().proxyHost} onInput={(e) => patch({ proxyHost: e.currentTarget.value })} />
-              </Field>
-              <Field label="Port" error={errors().proxyPort}>
-                <input value={form().proxyPort} placeholder="8080" onInput={(e) => patch({ proxyPort: e.currentTarget.value })} />
-              </Field>
-            </Show>
+            <TunnelFields />
+            <BasicAuthFields />
+            <ProxyFields />
           </Show>
           <Show when={isHadoop()}>
             <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
-              <Field label="Operation timeout (s)" error={errors().timeoutSec}>
-                <input value={form().timeoutSec} onInput={(e) => patch({ timeoutSec: e.currentTarget.value })} />
-              </Field>
+              <TimeoutField />
               <Show when={isHdfs()}>
                 <Field label="DataNode URL">
                   <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
@@ -446,9 +470,7 @@ export default function ConnectionDialog(props: Props) {
           </Show>
           <Show when={isSpark()}>
             <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
-              <Field label="Operation timeout (s)" error={errors().timeoutSec}>
-                <input value={form().timeoutSec} onInput={(e) => patch({ timeoutSec: e.currentTarget.value })} />
-              </Field>
+              <TimeoutField />
               <Field label="Spark Master UI URL">
                 <input value={form().masterUrl} placeholder="http://localhost:8080"
                   onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
@@ -468,67 +490,10 @@ export default function ConnectionDialog(props: Props) {
               <Field label="Zeppelin version">
                 <input value={form().zeppelinVersion || "<Detect automatically>"} readOnly class="cf-readonly" />
               </Field>
-              <div class="cf-row">
-                <span class="cf-label" />
-                <span class="cf-field">
-                  <label class="cf-check">
-                    <input type="checkbox" checked={form().basicAuth} onChange={(e) => patch({ basicAuth: e.currentTarget.checked })} />
-                    Enable HTTP basic authentication
-                  </label>
-                </span>
-              </div>
-              <Show when={form().basicAuth}>
-                <Field label="User name" error={errors().username}>
-                  <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
-                </Field>
-                <Field label="Password">
-                  <PasswordField
-                    value={form().password}
-                    onInput={(password) => patch({ password })}
-                    stored={storedPasswords().http}
-                    account={props.conn.id}
-                    owner={props.conn.name}
-                  />
-                </Field>
-              </Show>
-              <Field label="Proxy">
-                <select value={form().proxyMode} onChange={(e) => patch({ proxyMode: e.currentTarget.value as "none" | "system" | "http" })}>
-                  <option value="none">Disabled</option>
-                  <option value="system">System</option>
-                  <option value="http">HTTP</option>
-                </select>
-              </Field>
-              <Show when={form().proxyMode === "http"}>
-                <Field label="Proxy host" error={errors().proxyHost}>
-                  <input value={form().proxyHost} onInput={(e) => patch({ proxyHost: e.currentTarget.value })} />
-                </Field>
-                <Field label="Port" error={errors().proxyPort}>
-                  <input value={form().proxyPort} placeholder="8080" onInput={(e) => patch({ proxyPort: e.currentTarget.value })} />
-                </Field>
-              </Show>
-              <div class="cf-row">
-                <span class="cf-label" />
-                <span class="cf-field">
-                  <label class="cf-check">
-                    <input type="checkbox" checked={form().tunneling} onChange={(e) => patch({ tunneling: e.currentTarget.checked })} />
-                    Enable tunneling
-                  </label>
-                </span>
-              </div>
-              <Show when={form().tunneling}>
-                <Field label="SSH host" error={errors().sshHost}>
-                  <input
-                    list="ssh-hosts"
-                    value={form().sshHost}
-                    placeholder="user@host:port"
-                    onInput={(e) => patch({ sshHost: e.currentTarget.value })}
-                  />
-                  <span class="cf-hint">Forwards the URL's host:port through SSH to a local port.</span>
-                </Field>
-              </Show>
-              <Field label="Operation timeout (s)" error={errors().timeoutSec}>
-                <input value={form().timeoutSec} onInput={(e) => patch({ timeoutSec: e.currentTarget.value })} />
-              </Field>
+              <BasicAuthFields />
+              <ProxyFields />
+              <TunnelFields />
+              <TimeoutField />
             </Section>
             <Section title="Notifications" open={notifications()} onToggle={() => setNotifications(!notifications())}>
               <div class="cf-row">

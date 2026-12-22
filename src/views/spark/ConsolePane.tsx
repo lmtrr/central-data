@@ -101,13 +101,17 @@ export default function ConsolePane(props: Props) {
     void load(len, s.start - len);
   }
 
+  function loadNew() {
+    if (loading()) return;
+    void load(DEFAULT_BYTE_LENGTH, log().text === "" ? undefined : log().end);
+  }
+
   function setFollowing(on: boolean) {
     setFollow(on);
     clearInterval(followTimer);
-    if (on) {
-      followTimer = setInterval(() => void load(DEFAULT_BYTE_LENGTH, log().end), FOLLOW_INTERVAL_MS);
-      void load();
-    }
+    if (!on) return;
+    followTimer = setInterval(loadNew, FOLLOW_INTERVAL_MS);
+    loadNew();
   }
 
   onCleanup(() => clearInterval(followTimer));

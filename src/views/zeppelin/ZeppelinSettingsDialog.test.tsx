@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import DialogHost from "../../components/DialogHost";
+import type { Connection } from "../../connections/types";
+import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "../../zeppelin/types";
+import { clearMessages, messages } from "../../status";
+import ZeppelinSettingsDialog from "./ZeppelinSettingsDialog";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../../sidecar", () => ({ callSidecar: call }));
+
+const conn: Connection = { id: "z", name: "z", type: "zeppelin", url: "http://z", authType: "none" };
+const setting = (id: string): ZeppelinInterpreterSetting => ({
+  id, name: id, group: "spark",
+  properties: { "spark.master": { name: "spark.master", value: "local", type: "string" } },
+  dependencies: [{ groupArtifactVersion: "a:b:1", exclusions: [] }],
+  option: {}, interpreterGroup: [],
+});
+
+let failing = "";
+let repositories: ZeppelinRepository[] = [];
+
+beforeEach(() => {
+  failing = "";
+  repositories = [];
+  call.mockReset().mockImplementation(async (method: string) => {
+    if (method === failing) throw new Error("refused");
+    if (method === "zeppelin.interpreters") return [setting("spark")];
+    if (method === "zeppelin.interpreter.groups") return { md: { ...setting("md"), group: "md" } };
+    if (method === "zeppelin.repository.list") return repositories;
+    if (method === "zeppelin.version") return { version: "0.12.0" };
+    if (method === "zeppelin.interpreter.setting.create") return { ...setting("server-id"), name: "extra" };
+    return null;
+  });
+});
+afterEach(cleanup);
+
+const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+
+async function open(tab: string) {
+  const close = vi.fn();
+  render(() => <><ZeppelinSettingsDialog conn={conn} note={null} noteId="n" onClose={close} /><DialogHost /></>);
+  fireEvent.click(screen.getByText(tab));
+  await waitFor(() => expect(call).toHaveBeenCalledTimes(4));
+  return close;
+}
+
+async function answer(text: string) {
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.input(dialog.querySelector("input")!, { target: { value: text } });
+  fireEvent.click(dialog.querySelector("button.primary")!);
+}
+
+it("keeps the focus in a property and in a dependency while the user types", async () => {
+  await open("Interpreter Settings");
+  for (const text of ["local", "a:b:1"]) {
+    const input = await screen.findByDisplayValue(text) as HTMLInputElement;
+    input.focus();
+    fireEvent.input(input, { target: { value: `${text}2` } });
+    expect(input.isConnected).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(`${text}2`);
+  }
+});
+
+it("adds a property with the name that the user gives", async () => {
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByTitle("Add property"));
+  await answer("spark.executor.cores");
+  await screen.findByText("spark.executor.cores");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
+  expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties).toHaveProperty(["spark.executor.cores"]);
+});
+
+it("does not replace a repository of the server when the user adds one", async () => {
+  repositories = [{ id: "repo-0", url: "http://keep" }];
+  await open("Repository Settings");
+  await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(1));
+  fireEvent.click(screen.getByTitle("Add"));
+  await answer("mirror");
+  await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(2));
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(calls("zeppelin.repository.add")).toHaveLength(1));
+  expect(calls("zeppelin.repository.add")[0].repository.id).toBe("mirror");
+  expect(calls("zeppelin.repository.delete")).toHaveLength(0);
+});
+
+it("applies only the failed changes again", async () => {
+  failing = "zeppelin.interpreter.setting.update";
+  const close = await open("Interpreter Settings");
+  fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/refused/);
+  failing = "";
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
+  expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(2);
+});
+
+it("lets the user type a comma in the exclusions", async () => {
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("a:b:1");
+  const input = screen.getByTitle("Remove dependency").closest("tr")!.querySelectorAll("input")[1];
+  for (const text of ["a", "a,", "a,b"]) {
+    fireEvent.input(input, { target: { value: text } });
+    expect(input.value).toBe(text);
+  }
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
+  expect(calls("zeppelin.interpreter.setting.update")[0].setting.dependencies[0].exclusions).toEqual(["a", "b"]);
+});
+
+it("shows the values of the setting that the user selects", async () => {
+  const other = setting("other");
+  other.properties = { "spark.master": { name: "spark.master", value: "true", type: "checkbox" } };
+  other.dependencies = [{ groupArtifactVersion: "c:d:2", exclusions: ["x"] }];
+  const server = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [setting("spark"), other] : server(method)));
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByText("other"));
+  expect(screen.queryByDisplayValue("local")).toBeNull();
+  expect(document.querySelector<HTMLInputElement>(".zs-props input")).toMatchObject({ type: "checkbox", checked: true });
+  expect(screen.getByDisplayValue("c:d:2")).toBeTruthy();
+  expect(screen.getByDisplayValue("x")).toBeTruthy();
+});
+
+it("reports a property name that exists already and keeps its value", async () => {
+  clearMessages();
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByTitle("Add property"));
+  await answer(" spark.master ");
+  await waitFor(() => expect(messages().some((m) => m.text.includes("spark.master"))).toBe(true));
+  expect(screen.getByDisplayValue("local")).toBeTruthy();
+});
+
+it("does not create a setting twice when the reply has no id", async () => {
+  const server = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string) => (method === "zeppelin.interpreter.setting.create" ? null : server(method)));
+  failing = "zeppelin.interpreter.setting.update";
+  const close = await open("Interpreter Settings");
+  fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/refused/);
+  failing = "";
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
+});
+
+it("adds a changed repository again after its add and its restore fail", async () => {
+  repositories = [{ id: "central", url: "http://old" }];
+  failing = "zeppelin.repository.add";
+  const close = await open("Repository Settings");
+  fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: "http://new" } });
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/refused/);
+  failing = "";
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.repository.delete")).toHaveLength(1);
+  expect(calls("zeppelin.repository.add").map((p) => p.repository.url)).toEqual(["http://new", "http://old", "http://new"]);
+});
+
+it("lets the user type a comma in the owners", async () => {
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByText("Set permission").parentElement!.querySelector("input[type=checkbox]")!);
+  const input = screen.getByPlaceholderText<HTMLInputElement>("owners, comma separated");
+  for (const text of ["ann", "ann,", "ann, bob"]) {
+    fireEvent.input(input, { target: { value: text } });
+    expect(input.value).toBe(text);
+  }
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
+  expect(calls("zeppelin.interpreter.setting.update")[0].setting.option.owners).toEqual(["ann", "bob"]);
+});
+
+it("changes a created setting by its server id when the reply has no id", async () => {
+  const server = call.getMockImplementation()!;
+  let created = false;
+  call.mockImplementation(async (method: string) => {
+    if (method === "zeppelin.interpreter.setting.create") { created = true; return null; }
+    if (method === "zeppelin.interpreters" && created) return [setting("spark"), { ...setting("server-id"), name: "extra" }];
+    return server(method);
+  });
+  failing = "zeppelin.interpreter.setting.update";
+  await open("Interpreter Settings");
+  fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/refused/);
+  failing = "";
+  fireEvent.input(screen.getByDisplayValue("a:b:1"), { target: { value: "a:b:2" } });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.setting.update").map((p) => p.settingId)).toContain("server-id"));
+});

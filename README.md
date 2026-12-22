@@ -6,6 +6,24 @@ Open a CSV, Parquet, ORC or Avro file to read 200 rows at a time.
 Use **Previous** and **Next** to change pages. Sorting applies to the current page.
 ORC can seek to a row. The other readers skip earlier records on each request.
 
+## Connections
+
+Add a connection for Spark History, YARN, HDFS, Hive Metastore, Kafka, S3 or Zeppelin.
+Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
+**Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
+**Import** adds the new connections of such a file. It does not change the connections that you have.
+
+- **HDFS:** Browse, preview and download files. **New folder**, **Rename** and **Delete** change the cluster.
+  A delete asks for confirmation.
+- **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
+- **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
+  It shows up to 1,000 partitions of a table. Kerberos, TLS and HTTP transport are not supported.
+- **S3:** Browse, preview and download objects. This view is read-only. It works with MinIO and other compatible servers.
+  Use an access key, or leave it out to use the AWS credentials of the Mac, SSO profiles included.
+
+If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.
+Read them before you share them. A message from a library can contain a host name.
+
 ## Zeppelin notebooks
 
 In the notebook browser, **Index notes** reads each listed notebook in order.
@@ -290,13 +308,16 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `file.preview` | Preview parquet, avro, orc, or csv files |
 | `spark.applications` | List applications from a Spark History Server |
 | `yarn.applications` | List applications from a YARN ResourceManager |
+| `yarn.application.kill` | Stop a YARN application |
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
+| `hdfs.mkdir`, `hdfs.rename`, `hdfs.delete` | Change HDFS files and folders |
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
+| `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
 | `kafka.topics` | List topics and partition counts |
-| `s3.list` | List objects in an S3 bucket, MinIO supported |
+| `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
 | `cloud.*` | Reserved. Returns not implemented |
 
 ## Development setup

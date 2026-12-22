@@ -87,7 +87,8 @@ For a smoke test, define `df` in one cell and request completion on `df.sel` in 
 ## Rules
 
 - The sidecar writes only JSON-RPC responses and notifications to stdout.
-- All logs go to stderr.
+- All logs go to stderr. Warnings and errors also go to `~/Library/Logs/dev.centraldata.desktop/`.
+- `RUST_LOG` accepts one level only, for example `RUST_LOG=debug`.
 - `src-tauri/tauri.conf.json` has a Content Security Policy. Check a release build after you add a library that loads scripts, workers or WebAssembly.
 - CI (`.github/workflows/ci.yml`) runs the frontend, sidecar and shell checks on each push to `main`.
 - Do not add methods to the UI without a sidecar handler.

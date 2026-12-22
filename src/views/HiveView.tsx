@@ -1,10 +1,10 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import SplitPane from "../components/SplitPane";
 import PaneHeader from "../components/PaneHeader";
-import { ColumnsChooser } from "../components/ColumnsChooser";
+import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
@@ -80,6 +80,9 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
     invalidateConnection(conn().id);
   }
   onCleanup(onRefreshRequest(props.tabKey, refresh));
+  createEffect(() => registerHeaderActions(props.tabKey,
+    <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>));
+  onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   function selectDatabase(name: string) {
     if (name === database()) return;
@@ -89,18 +92,13 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <div class="toolbar">
-        <button class="icon-btn" title="Refresh" onClick={refresh}><RefreshCw /></button>
-      </div>
       <SplitPane
         direction="horizontal"
         persistKey={`hive-databases:${conn().id}`}
         defaultRatio={0.22}
         first={
           <div class="pane">
-            <PaneHeader
-              right={<ColumnsChooser tableKey={`hive-dbs:${conn().id}`} />}
-            >
+            <PaneHeader>
               <span class="pane-title">{rows().length} databases</span>
               <input
                 class="pane-filter"
@@ -159,9 +157,7 @@ function TablesPane(props: {
   const rows = createMemo(() => (tables.data() ?? []).map(toRow));
   return (
     <div class="pane">
-      <PaneHeader
-        right={<ColumnsChooser tableKey={`hive-tables:${props.conn().id}`} />}
-      >
+      <PaneHeader>
         <span class="pane-title">{rows().length} tables in {props.database}</span>
         <input
           class="pane-filter"

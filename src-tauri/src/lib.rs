@@ -645,6 +645,7 @@ pub fn run() {
                 if let Some(client) = guard.take() {
                     client.kill();
                 }
+                app.state::<result_files::Exports>().discard_all();
                 app.state::<lsp::LspState>().stop_all();
             }
         });

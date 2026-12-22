@@ -16,7 +16,10 @@ use tokio::io::{
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex;
 
+use crate::sidecar::for_each_line;
+
 const CONTENT_LENGTH_HEADER: &str = "content-length:";
+const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
 const SERVER_EXIT_NOTIFICATION: &str = r#"{"jsonrpc":"2.0","method":"$/serverExit","params":{}}"#;
 const SHUTDOWN_REQUEST: &str =
     r#"{"jsonrpc":"2.0","id":"central-data-shutdown","method":"shutdown"}"#;
@@ -220,6 +223,12 @@ pub async fn read_frame<R: AsyncBufRead + Unpin>(
             "LSP frame without Content-Length",
         )
     })?;
+    if length > MAX_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("LSP frame of {length} bytes is too large"),
+        ));
+    }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).await?;
     String::from_utf8(body)
@@ -228,7 +237,7 @@ pub async fn read_frame<R: AsyncBufRead + Unpin>(
 }
 
 pub struct LspServer {
-    child: Mutex<Child>,
+    child: Arc<Mutex<Child>>,
     stdin: Mutex<ChildStdin>,
 }
 
@@ -248,22 +257,31 @@ impl LspServer {
         let stdin = child.stdin.take().ok_or("no language server stdin")?;
         let stdout = child.stdout.take().ok_or("no language server stdout")?;
         if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    log::debug!("lsp: {line}");
-                }
-            });
+            tokio::spawn(for_each_line(stderr, |line| log::debug!("lsp: {line}")));
         }
+        let child = Arc::new(Mutex::new(child));
+        // A strong reference would keep the process alive after the drop of the server.
+        let process = Arc::downgrade(&child);
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout);
-            while let Ok(Some(message)) = read_frame(&mut reader).await {
-                on_message(message);
+            loop {
+                match read_frame(&mut reader).await {
+                    Ok(Some(message)) => on_message(message),
+                    Ok(None) => break,
+                    Err(e) => {
+                        log::warn!("cannot read the messages of the language server: {e}");
+                        break;
+                    }
+                }
+            }
+            // The frontend starts a new server after the exit notification and does not stop this one.
+            if let Some(child) = process.upgrade() {
+                let _ = child.lock().await.kill().await;
             }
             on_message(SERVER_EXIT_NOTIFICATION.to_string());
         });
         Ok(Self {
-            child: Mutex::new(child),
+            child,
             stdin: Mutex::new(stdin),
         })
     }
@@ -484,14 +502,14 @@ async fn run_step(
     };
     let read_stderr = async {
         let mut tail = std::collections::VecDeque::new();
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        for_each_line(stderr, |line| {
             progress(line.clone());
             tail.push_back(line);
             if tail.len() > ERROR_TAIL_LINES {
                 tail.pop_front();
             }
-        }
+        })
+        .await;
         tail
     };
     let (text, tail) = tokio::join!(read_stdout, read_stderr);
@@ -745,6 +763,36 @@ mod tests {
             last = message;
         }
         assert_eq!(last, SERVER_EXIT_NOTIFICATION);
+    }
+
+    #[tokio::test]
+    async fn a_frame_with_an_impossible_length_is_an_error() {
+        for length in [u64::MAX, 1 << 40] {
+            let wire = format!("Content-Length: {length}\r\n\r\n{{}}");
+            assert!(read_frame(&mut BufReader::new(wire.as_bytes())).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_breaks_the_protocol_does_not_keep_running() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", r"printf 'X-Header: 1\r\n\r\n'; exec sleep 30"]);
+        let server = LspServer::spawn(command, move |message| {
+            let _ = tx.send(message);
+        })
+        .unwrap();
+        assert_eq!(rx.recv().await.unwrap(), SERVER_EXIT_NOTIFICATION);
+        let exited = server.child.lock().await.try_wait().unwrap();
+        assert!(exited.is_some(), "the app reported the exit of a server that still runs");
+    }
+
+    #[tokio::test]
+    async fn a_step_reports_the_error_lines_after_a_line_that_is_not_utf8() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", r"printf 'bad \377 byte\nthe reason\n' >&2; exit 1"]);
+        let error = run_step(&mut command, &|_| {}).await.unwrap_err();
+        assert!(error.contains("the reason"), "{error}");
     }
 
     #[tokio::test]

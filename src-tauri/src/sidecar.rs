@@ -306,9 +306,17 @@ impl SidecarClient {
 }
 
 async fn forward_stderr(stderr: tokio::process::ChildStderr) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        log::warn!("sidecar: {line}");
+    for_each_line(stderr, |line| log::warn!("sidecar: {line}")).await;
+}
+
+/// Reads to the end of the stream. A reader that stops at a line that is not UTF-8 closes the pipe,
+/// and the process then fails when it writes the next line.
+pub async fn for_each_line(stream: impl AsyncRead + Unpin, mut handle: impl FnMut(String)) {
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    while matches!(reader.read_until(b'\n', &mut line).await, Ok(size) if size > 0) {
+        handle(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']).to_string());
+        line.clear();
     }
 }
 

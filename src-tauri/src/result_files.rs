@@ -37,6 +37,11 @@ impl Exports {
         file.write_all(csv.as_bytes()).map_err(|e| e.to_string())
     }
 
+    /// The exit of the app does not drop its state, so the partial files must go before it.
+    pub fn discard_all(&self) {
+        self.files.lock().unwrap().clear();
+    }
+
     fn finish(&self, id: u32, commit: bool) -> Result<(), String> {
         let (path, file) = self
             .files
@@ -82,6 +87,16 @@ pub async fn finish_csv(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_that_is_open_at_the_exit_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Exports::default();
+        let id = state.open(dir.path().join("test.csv")).unwrap();
+        state.append(id, "id").unwrap();
+        state.discard_all();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn publish_only_completed_batches() {

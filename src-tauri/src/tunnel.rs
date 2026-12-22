@@ -98,6 +98,7 @@ impl TunnelState {
                 let _ = child.wait();
                 return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
             }
+            drain_stderr(&mut child);
             map.insert(
                 connection_id.to_string(),
                 Tunnel {
@@ -169,6 +170,14 @@ fn spawn_ssh(
         ])
         .stderr(Stdio::piped())
         .spawn()
+}
+
+// ssh blocks when it writes to a full pipe.
+fn drain_stderr(child: &mut Child) {
+    let Some(mut stderr) = child.stderr.take() else {
+        return;
+    };
+    std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
 }
 
 fn free_port() -> Result<u16, String> {
@@ -308,6 +317,27 @@ mod tests {
         });
         assert!(result.is_err());
         assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn an_open_tunnel_keeps_running_when_ssh_writes_many_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("written");
+        let script = format!("head -c 300000 /dev/zero >&2; touch '{}'; sleep 30", marker.display());
+        let state = TunnelState::default();
+        let mut listener = None;
+        state
+            .open_with("noisy", "ssh-host", "remote", 80, |port| {
+                listener = Some(TcpListener::bind(("127.0.0.1", port))?);
+                Command::new("sh").args(["-c", &script]).stderr(Stdio::piped()).spawn()
+            })
+            .expect("tunnel opens");
+        let start = Instant::now();
+        while !marker.exists() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        state.close_all();
+        assert!(marker.exists(), "ssh is blocked on its error output");
     }
 
     #[test]

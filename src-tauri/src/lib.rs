@@ -286,8 +286,8 @@ async fn call_sidecar(
     let params = inject_passwords(params, password, zeppelin_password);
     let r = state.client().await?.call(method, params).await;
     match &r {
-        Ok(_) => eprintln!("[sidecar_call] {method} -> ok"),
-        Err(e) => eprintln!("[sidecar_call] {method} -> err: {e}"),
+        Ok(_) => log::debug!("[sidecar_call] {method} -> ok"),
+        Err(e) => log::warn!("[sidecar_call] {method} -> err: {e}"),
     }
     r
 }
@@ -455,7 +455,7 @@ impl PromisedDownload {
             error,
         };
         if let Err(e) = self.app.emit(DRAG_DOWNLOAD_EVENT, event) {
-            eprintln!("[drag] cannot report the download state: {e}");
+            log::warn!("[drag] cannot report the download state: {e}");
         }
     }
 
@@ -484,7 +484,7 @@ impl PromisedDownload {
             let result = download.run(dest).await;
             // AppKit gave the completion block on the main thread. Call it there.
             if let Err(e) = download.app.run_on_main_thread(move || done(result)) {
-                eprintln!("[drag] cannot complete the file promise: {e}");
+                log::warn!("[drag] cannot complete the file promise: {e}");
             }
         });
     }
@@ -524,7 +524,7 @@ fn drag_file_promise(
                     .map_err(|e| e.to_string())
                     .and_then(|ns_window| drag::start_promise_drag(ns_window, file));
                 if let Err(e) = started {
-                    eprintln!("[drag] {e}");
+                    log::warn!("[drag] {e}");
                 }
             })
             .map_err(|e| e.to_string())
@@ -537,6 +537,7 @@ fn drag_file_promise(
 }
 
 pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
     tauri::Builder::default()

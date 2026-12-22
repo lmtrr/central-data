@@ -18,6 +18,27 @@ const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
 const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";
 
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+// The sidecar stops an upload after 1 hour. This limit is longer, so that its error arrives first.
+const FILE_TRANSFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+const FILE_TRANSFER_METHODS: [&str; 2] = ["hdfs.download", "hdfs.upload"];
+const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
+const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
+
+// One call can make more than one request, for example a login and a retry.
+// Thus the operation timeout is added to the base limit.
+fn call_limit(base: std::time::Duration, method: &str, params: &Value) -> std::time::Duration {
+    let base = if FILE_TRANSFER_METHODS.contains(&method) {
+        FILE_TRANSFER_TIMEOUT
+    } else {
+        base
+    };
+    let operation_secs = params
+        .get(OPERATION_TIMEOUT_KEY)
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .clamp(0.0, MAX_OPERATION_TIMEOUT_SECS);
+    base.saturating_add(std::time::Duration::from_secs_f64(operation_secs))
+}
 
 pub struct SidecarTransport<W> {
     writer: Mutex<W>,
@@ -80,7 +101,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             self.pending.lock().await.remove(&id);
             return Err(e.to_string());
         }
-        let timeout = *self.call_timeout.lock().unwrap();
+        let timeout = call_limit(*self.call_timeout.lock().unwrap(), method, &params);
         match tokio::time::timeout(timeout, rx).await {
             Ok(r) => r.map_err(|_| "sidecar closed the response channel".to_string())?,
             Err(_) => {
@@ -425,6 +446,39 @@ mod tests {
         transport.set_timeout(std::time::Duration::from_millis(50));
         let err = transport.call("system.ping", json!({})).await.unwrap_err();
         assert!(err.contains("timed out"), "{err}");
+    }
+
+    // The reply comes after the default timeout of the transport.
+    async fn slow_call(method: &str, params: Value) -> Result<Value, String> {
+        let (transport, server_reader, mut server_writer) = transport_pair();
+        transport.set_timeout(std::time::Duration::from_millis(50));
+        tokio::spawn(async move {
+            let line = BufReader::new(server_reader).lines().next_line().await.unwrap().unwrap();
+            let id = serde_json::from_str::<Value>(&line).unwrap()["id"].clone();
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = server_writer.write_all(format!("{{\"id\":{id},\"result\":1}}\n").as_bytes()).await;
+        });
+        transport.call(method, params).await
+    }
+
+    #[tokio::test]
+    async fn a_file_transfer_can_take_longer_than_other_calls() {
+        for method in ["hdfs.download", "hdfs.upload"] {
+            assert_eq!(slow_call(method, json!({})).await, Ok(json!(1)), "{method}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_operation_timeout_of_a_connection_extends_the_call_timeout() {
+        assert_eq!(slow_call("spark.jobs", json!({"timeoutSec": 1})).await, Ok(json!(1)));
+    }
+
+    #[test]
+    fn an_operation_timeout_out_of_range_gives_a_valid_limit() {
+        let base = DEFAULT_CALL_TIMEOUT;
+        let max = base + std::time::Duration::from_secs_f64(MAX_OPERATION_TIMEOUT_SECS);
+        assert_eq!(call_limit(base, "spark.jobs", &json!({"timeoutSec": 1e300})), max);
+        assert_eq!(call_limit(base, "spark.jobs", &json!({"timeoutSec": -5})), base);
     }
 
     #[tokio::test]

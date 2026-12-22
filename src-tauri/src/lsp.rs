@@ -276,17 +276,18 @@ impl LspServer {
 
     /// Asks the server to stop, so that it can stop its own child processes. Kills it if it does not.
     pub async fn stop(&self) {
-        let asked =
-            self.send(SHUTDOWN_REQUEST).await.is_ok() && self.send(EXIT_NOTIFICATION).await.is_ok();
-        let mut child = self.child.lock().await;
-        if asked
-            && tokio::time::timeout(SHUTDOWN_WAIT, child.wait())
-                .await
-                .is_ok()
-        {
+        let stopped = tokio::time::timeout(SHUTDOWN_WAIT, self.request_exit()).await;
+        if matches!(stopped, Ok(Ok(()))) {
             return;
         }
-        let _ = child.kill().await;
+        let _ = self.child.lock().await.kill().await;
+    }
+
+    async fn request_exit(&self) -> Result<(), String> {
+        self.send(SHUTDOWN_REQUEST).await?;
+        self.send(EXIT_NOTIFICATION).await?;
+        self.child.lock().await.wait().await.map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
 
@@ -300,9 +301,11 @@ impl LspState {
     pub fn stop_all(&self) {
         let servers: Vec<_> = self.servers.blocking_lock().drain().collect();
         tauri::async_runtime::block_on(async {
+            let mut stops = tokio::task::JoinSet::new();
             for (_, server) in servers {
-                server.stop().await;
+                stops.spawn(async move { server.stop().await });
             }
+            while stops.join_next().await.is_some() {}
         });
     }
 }
@@ -405,7 +408,9 @@ pub async fn lsp_send(
 
 #[tauri::command]
 pub async fn lsp_stop(state: tauri::State<'_, LspState>, id: u32) -> Result<(), String> {
-    if let Some(server) = state.servers.lock().await.remove(&id) {
+    // A separate `let` releases the map lock before the stop.
+    let server = state.servers.lock().await.remove(&id);
+    if let Some(server) = server {
         server.stop().await;
     }
     Ok(())
@@ -740,6 +745,20 @@ mod tests {
             last = message;
         }
         assert_eq!(last, SERVER_EXIT_NOTIFICATION);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_does_not_read_its_input_still_stops() {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("30");
+        let server = Arc::new(LspServer::spawn(command, |_| {}).unwrap());
+        let sender = server.clone();
+        // The message is larger than the pipe, so the send does not end.
+        let blocked = tokio::spawn(async move { sender.send(&"x".repeat(1 << 20)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let stopped = tokio::time::timeout(std::time::Duration::from_secs(10), server.stop()).await;
+        blocked.abort();
+        assert!(stopped.is_ok(), "stop waits for the blocked send");
     }
 
     #[test]

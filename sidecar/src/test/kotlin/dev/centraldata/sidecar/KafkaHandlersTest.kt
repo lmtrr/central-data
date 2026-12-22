@@ -108,11 +108,12 @@ class KafkaHandlersTest {
         val connection = arrayOf<Pair<String, Any>>(
             "bootstrapServers" to "127.0.0.1:$port", "timeoutSec" to 1,
             "saslMechanism" to "PLAIN", "username" to "u", "password" to SECRET)
-        assertAll(listOf("kafka.topics", "kafka.topic", "kafka.groups", "kafka.group", "kafka.messages").map { method ->
+        assertAll(listOf("kafka.topics", "kafka.topic", "kafka.groups", "kafka.group", "kafka.messages",
+            "kafka.produce", "kafka.group.resetOffsets").map { method ->
             {
                 assertTimeout(Duration.ofSeconds(10)) {
                     val response = call(method, *connection,
-                        "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1)
+                        "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1, "to" to "latest")
                     val message = response["error"]["message"].asText()
                     assertTrue(message.startsWith("Kafka at 127.0.0.1:$port did not answer"), "$method: $message")
                     assertFalse(response.toString().contains(SECRET))

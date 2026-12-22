@@ -210,7 +210,8 @@ input:hover, select:hover, textarea:hover { border-color: var(--control-border-h
 input:focus, select:focus, textarea:focus {
   border-color: var(--accent);
   box-shadow: var(--ring);
-  background: var(--field-focus);
+  /* The short form would remove the arrow of a select. */
+  background-color: var(--field-focus);
 }
 input:disabled, select:disabled, textarea:disabled { opacity: 0.5; }
 input[readonly]:not([type="checkbox"]):not([type="radio"]) { color: var(--muted); }
@@ -1590,6 +1591,7 @@ img.menu-icon { object-fit: contain; }
 }
 .cf-field { flex: 1; display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .cf-field input:not([type="checkbox"]), .cf-field select { width: 100%; }
+.cf-field textarea { width: 100%; font-family: var(--mono); }
 .cf-field input.cf-readonly { color: var(--muted); }
 .cf-inline { display: flex; align-items: center; gap: var(--s-3); }
 .pw-field { position: relative; display: flex; flex: 1; min-width: 0; }

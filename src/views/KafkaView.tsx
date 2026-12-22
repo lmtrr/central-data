@@ -12,6 +12,8 @@ import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError } from "../status";
+import KafkaResetDialog from "./KafkaResetDialog";
+import KafkaSendDialog from "./KafkaSendDialog";
 import { invalidateConnection, type Query, queryClient, sparkQuery } from "./spark/query";
 
 type ViewTab = "Topics" | "Consumer groups" | "Schemas";
@@ -29,6 +31,8 @@ type StartPosition = (typeof START_POSITIONS)[number]["value"];
 const LIMITS = [50, 100, 200, 500];
 const ALL_PARTITIONS = "";
 const CELL_PREVIEW_CHARS = 200;
+// Kafka changes the offsets of a group only while the group has no members.
+const EMPTY_GROUP_STATE = "Empty";
 
 interface KafkaTopic {
   name: string;
@@ -211,6 +215,7 @@ function TopicsTab(props: { conn: () => Connection }) {
   const [showInternal, setShowInternal] = createSignal(false);
   const [selected, setSelected] = createSignal<string | null>(null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
+  const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
 
   return (
@@ -243,7 +248,7 @@ function TopicsTab(props: { conn: () => Connection }) {
         }
         second={
           <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
-            {(topic) => <TopicDetail conn={props.conn} topic={topic} />}
+            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} />}
           </Show>
         }
       />
@@ -251,16 +256,26 @@ function TopicsTab(props: { conn: () => Connection }) {
   );
 }
 
-function TopicDetail(props: { conn: () => Connection; topic: string }) {
+function TopicDetail(props: { conn: () => Connection; topic: string; internal: boolean }) {
+  const [sendOpen, setSendOpen] = createSignal(false);
   const [tab, setTab] = createSignal<TopicTab>("Partitions");
   const detail = sparkQuery<KafkaTopicDetail>(props.conn, "kafka.topic", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
   }));
   const partitions = () => detail.data()?.partitions ?? [];
+  const partitionIds = () => partitions().map((p) => p.partition);
 
   return (
     <div class="pane">
-      <div class="detail-header"><span class="app-name">{props.topic}</span></div>
+      <div class="detail-header">
+        <span class="app-name">{props.topic}</span>
+        <Show when={!props.internal}>
+          <span class="detail-actions"><button onClick={() => setSendOpen(true)}>Send Message…</button></span>
+        </Show>
+      </div>
+      <Show when={sendOpen()}>
+        <KafkaSendDialog conn={props.conn()} topic={props.topic} partitions={partitionIds()} onClose={() => setSendOpen(false)} />
+      </Show>
       <Tabs tabs={TOPIC_TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Partitions"}>
         <DataTable
@@ -276,7 +291,7 @@ function TopicDetail(props: { conn: () => Connection; topic: string }) {
       </Show>
       {/* This pane stays mounted, so the loaded messages stay when the user opens another tab. */}
       <div class="table-host" style={{ display: tab() === "Messages" ? undefined : "none" }}>
-        <MessagesPane conn={props.conn} topic={props.topic} partitions={partitions().map((p) => p.partition)} />
+        <MessagesPane conn={props.conn} topic={props.topic} partitions={partitionIds()} />
       </div>
       <Show when={tab() === "Consumers"}>
         <TopicConsumers conn={props.conn} topic={props.topic} />
@@ -615,9 +630,27 @@ function GroupDetail(props: { conn: () => Connection; groupId: string }) {
   const detail = sparkQuery<KafkaGroupDetail>(props.conn, "kafka.group", () => ({
     ...connectionParams(props.conn()), groupId: props.groupId,
   }));
+  const [resetOpen, setResetOpen] = createSignal(false);
+  const committedTopics = createMemo(() =>
+    [...new Set((detail.data()?.offsets ?? []).filter((o) => o.committed !== null).map((o) => o.topic))]);
+  const resetBlock = () => {
+    const group = detail.data();
+    if (!group) return "The details of the group are not loaded.";
+    if (group.state !== EMPTY_GROUP_STATE) return "Stop the consumers of this group before you reset its offsets.";
+    return committedTopics().length === 0 ? "This group has no committed offsets." : undefined;
+  };
   return (
     <div class="pane">
-      <div class="detail-header"><span class="app-name">{props.groupId}</span></div>
+      <div class="detail-header">
+        <span class="app-name">{props.groupId}</span>
+        {/* A disabled button gets no pointer events, so the hint is on its parent. */}
+        <span class="detail-actions" title={resetBlock()}>
+          <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset Offsets…</button>
+        </span>
+      </div>
+      <Show when={resetOpen()}>
+        <KafkaResetDialog conn={props.conn()} groupId={props.groupId} topics={committedTopics()} onClose={() => setResetOpen(false)} />
+      </Show>
       <Show when={detail.data()}>
         {(group) => (
           <PaneHeader>

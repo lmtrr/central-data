@@ -5,6 +5,7 @@ import type { Connection } from "../connections/types";
 import { requestRefresh } from "../refresh";
 import { fallbackMenu } from "../contextmenu";
 import KafkaView from "./KafkaView";
+import { clearMessages, messages as statusMessages } from "../status";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
@@ -53,7 +54,7 @@ beforeEach(() => {
     return result;
   });
 });
-afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); copyText.mockClear(); });
+afterEach(() => { cleanup(); clearMessages(); queryClient.clear(); call.mockReset(); copyText.mockClear(); });
 
 const mount = (kafka = conn.kafka) => render(() => <KafkaView conn={{ ...conn, kafka }} tabKey="conn:k" />);
 
@@ -261,4 +262,128 @@ it("copies messages as JSON Lines", async () => {
   expect(JSON.parse(await copyFromMenu(cell, "Copy Message as JSON"))).toEqual(messages[0]);
   const lines = (await copyFromMenu(cell, "Copy All Messages as JSON Lines")).split("\n");
   expect(lines.map((line) => JSON.parse(line))).toEqual(messages);
+});
+
+const fill = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
+const dialogButton = (label: string) => screen.getByText<HTMLButtonElement>(label, { selector: ".modal-footer button" });
+
+async function openSendDialog(kafka = conn.kafka) {
+  mount(kafka);
+  fireEvent.click(await screen.findByText("orders"));
+  await screen.findByText("42");
+  fireEvent.click(screen.getByText("Send Message…"));
+}
+
+it("sends a message with a partition, a key and headers, and reads the topic again but not its messages", async () => {
+  overrides["kafka.produce"] = { partition: 1, offset: 42 };
+  await openSendDialog();
+  fireEvent.change(screen.getByLabelText("Partition", { selector: ".modal select" }), { target: { value: "1" } });
+  fill("Key", "k1");
+  fill("Value", "hello");
+  fireEvent.click(screen.getByText("Add header"));
+  fill("Header key", "source");
+  fill("Header value", "test");
+  fireEvent.click(dialogButton("Send"));
+  expect(dialogButton("Sending…").disabled).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.produce")).toEqual([{
+    username: "app", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN",
+    topic: "orders", partition: 1, key: "k1", value: "hello", headers: [{ key: "source", value: "test" }],
+  }]);
+  expect(call.mock.calls.find(([method]) => method === "kafka.produce")![2]).toBe("k");
+  expect(statusMessages()).toMatchObject([{ kind: "success", text: "Sent a message to partition 1 at offset 42" }]);
+  await waitFor(() => expect(callsOf("kafka.topic")).toHaveLength(2));
+  expect(callsOf("kafka.messages")).toHaveLength(0);
+});
+
+it("sends no key and no partition by default, and tells an empty value from a tombstone", async () => {
+  overrides["kafka.produce"] = { partition: 0, offset: 1 };
+  await openSendDialog();
+  fireEvent.click(dialogButton("Send"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByText("Send Message…"));
+  fireEvent.click(screen.getByLabelText("No value (tombstone)"));
+  fireEvent.click(dialogButton("Send"));
+  await waitFor(() => expect(callsOf("kafka.produce").map((p) => p.value)).toEqual(["", null]));
+  expect(callsOf("kafka.produce")[0]).not.toHaveProperty("key");
+  expect(callsOf("kafka.produce")[0]).not.toHaveProperty("partition");
+});
+
+it("keeps the send dialog and its content after an error", async () => {
+  overrides["kafka.produce"] = new Error("The message is too large.");
+  await openSendDialog();
+  fill("Value", "hello");
+  fireEvent.click(dialogButton("Send"));
+  expect((await screen.findByRole("alert")).textContent).toContain("The message is too large.");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Value").value).toBe("hello");
+  expect(dialogButton("Send").disabled).toBe(false);
+});
+
+it("tells that a message is not encoded only when the connection has a registry", async () => {
+  await openSendDialog();
+  expect(screen.queryByText(/does not encode the message/)).toBeNull();
+  cleanup();
+  await openSendDialog({ ...conn.kafka!, schemaRegistryUrl: "http://registry:8081" });
+  expect(screen.getByText(/does not encode the message/)).toBeTruthy();
+});
+
+it("does not offer to send a message to an internal topic", async () => {
+  mount();
+  await screen.findByText("orders");
+  fireEvent.click(screen.getByLabelText("Show internal topics"));
+  fireEvent.click(screen.getByText("__consumer_offsets"));
+  await screen.findByText("42");
+  expect(screen.queryByText("Send Message…")).toBeNull();
+});
+
+const groupOffset = (topic: string, partition: number, committed: number | null) =>
+  ({ topic, partition, committed, end: 17, lag: null, clientId: null });
+
+async function openGroup() {
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  await screen.findByText("Coordinator: broker:9093");
+  return screen.getByText<HTMLButtonElement>("Reset Offsets…");
+}
+
+const emptyGroup = {
+  state: "Empty", coordinator: "broker:9093",
+  offsets: [groupOffset("orders", 0, 3), groupOffset("orders", 1, 4), groupOffset("payments", 0, 5), groupOffset("clicks", 0, null)],
+};
+
+it("does not offer a reset while the group has consumers, and tells why", async () => {
+  const button = await openGroup();
+  expect(button.disabled).toBe(true);
+  expect(screen.getByTitle(/Stop the consumers of this group/)).toBeTruthy();
+});
+
+it("resets the offsets of a topic to a time and reads the group and the group list again", async () => {
+  overrides["kafka.group"] = emptyGroup;
+  overrides["kafka.group.resetOffsets"] = { offsets: [{ partition: 0, offset: 1 }] };
+  fireEvent.click(await openGroup());
+  const topics = screen.getByLabelText<HTMLSelectElement>("Topic");
+  expect([...topics.options].map((o) => o.value)).toEqual(["orders", "payments"]);
+  fireEvent.change(topics, { target: { value: "payments" } });
+  fireEvent.change(screen.getByLabelText("Position"), { target: { value: "time" } });
+  expect(dialogButton("Reset").disabled).toBe(true);
+  fireEvent.input(document.querySelector("input[type=datetime-local]")!, { target: { value: "2026-12-22T10:00:00" } });
+  fireEvent.click(dialogButton("Reset"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.group.resetOffsets")).toEqual([{
+    username: "app", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN",
+    groupId: "billing", topic: "payments", to: "time", time: new Date(2026, 11, 22, 10).getTime(),
+  }]);
+  expect(statusMessages()).toMatchObject([{ kind: "success" }]);
+  await waitFor(() => expect(callsOf("kafka.group")).toHaveLength(2));
+  await waitFor(() => expect(callsOf("kafka.groups")).toHaveLength(2));
+});
+
+it("keeps the reset dialog open after an error", async () => {
+  overrides["kafka.group"] = emptyGroup;
+  overrides["kafka.group.resetOffsets"] = new Error("The group billing is active");
+  fireEvent.click(await openGroup());
+  fireEvent.click(dialogButton("Reset"));
+  expect((await screen.findByRole("alert")).textContent).toContain("The group billing is active");
+  expect(dialogButton("Reset").disabled).toBe(false);
 });

@@ -31,7 +31,9 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
   Glue and S3 connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
-- **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
+- **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
+  **Send Message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
+  **Reset Offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
@@ -369,8 +371,10 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `glue.databases`, `glue.tables`, `glue.table`, `glue.partitions` | Read the AWS Glue Data Catalog. The results have the same form as the `hive` results |
 | `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
 | `kafka.messages` | Read messages of a topic without a consumer group |
+| `kafka.produce` | Send one text message to a topic that exists. The result is its partition and offset |
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
+| `kafka.group.resetOffsets` | Move the offsets of a group without active members to the earliest offset, the latest offset or a time |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
 | `s3.folderSize` | Count the objects of an S3 folder and add up their sizes, with up to 20 list requests in one call |
 | `s3.upload`, `s3.mkdir`, `s3.rename`, `s3.delete`, `s3.deleteFolder` | Upload and rename S3 objects, create folders, and delete objects and folders |

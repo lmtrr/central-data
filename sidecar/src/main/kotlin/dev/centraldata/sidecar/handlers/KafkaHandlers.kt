@@ -43,6 +43,7 @@ import java.nio.charset.CharacterCodingException
 import java.time.Duration
 import java.util.PriorityQueue
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
 
 private const val PLAIN_MODULE = "org.apache.kafka.common.security.plain.PlainLoginModule"
 private const val SCRAM_MODULE = "org.apache.kafka.common.security.scram.ScramLoginModule"
@@ -54,7 +55,7 @@ private val LOGIN_MODULES = mapOf(
 
 private const val MAX_TIMEOUT_SECONDS = 3600L
 private val CONNECT_TIMEOUT = Duration.ofSeconds(20)
-private val CLOSE_TIMEOUT = Duration.ofSeconds(1)
+internal val CLOSE_TIMEOUT = Duration.ofSeconds(1)
 private const val HIDDEN_VALUE = "[hidden]"
 
 private const val MAX_MESSAGES = 500
@@ -92,6 +93,15 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
         val decoder = params.optionalText(REGISTRY_URL)?.let { MessageDecoder(mapper) { path -> registry.get(params, path) } }
         settings.withConsumer { readMessages(it, request, settings.connectTimeout, decoder) }
     }
+    register("kafka.produce") { settings, params ->
+        val message = OutgoingMessage.from(params)
+        settings.withAdmin { requireTarget(it, message) }
+        settings.withProducer { sendMessage(it, message) }
+    }
+    register("kafka.group.resetOffsets") { settings, params ->
+        val request = ResetRequest.from(params)
+        settings.withAdmin { resetOffsets(it, request) }
+    }
     dispatcher.register("kafka.subjects", registry)
     dispatcher.register("kafka.schema", RpcHandler { params -> mapper.valueToTree(registry.schema(params)) })
 }
@@ -108,7 +118,7 @@ internal class KafkaSettings(
 ) {
     class Sasl(val mechanism: String, val username: String, val password: String)
 
-    private val timeout = Duration.ofSeconds(timeoutSec.coerceIn(1, MAX_TIMEOUT_SECONDS))
+    val timeout: Duration = Duration.ofSeconds(timeoutSec.coerceIn(1, MAX_TIMEOUT_SECONDS))
     val connectTimeout: Duration = minOf(timeout, CONNECT_TIMEOUT)
 
     fun clientProperties(): Map<String, Any> {
@@ -163,7 +173,7 @@ internal class KafkaSettings(
         else -> if (tls) "SSL" else "PLAINTEXT"
     }
 
-    private fun <T> translateErrors(call: () -> T): T = try {
+    fun <T> translateErrors(call: () -> T): T = try {
         call()
     } catch (e: TimeoutException) {
         throw RuntimeException(
@@ -208,7 +218,7 @@ private fun jaasQuote(text: String): String {
     return "\"$escaped\""
 }
 
-private fun <T> KafkaFuture<T>.await(): T = try {
+internal fun <T> Future<T>.await(): T = try {
     get()
 } catch (e: ExecutionException) {
     throw e.cause ?: e
@@ -220,7 +230,7 @@ private fun <T> KafkaFuture<T>.awaitOrNull(): T? = try {
     null
 }
 
-private fun Node?.isAvailable(): Boolean = this != null && !isEmpty
+internal fun Node?.isAvailable(): Boolean = this != null && !isEmpty
 
 private fun listTopics(admin: Admin): List<Map<String, Any>> {
     val names = admin.listTopics(ListTopicsOptions().listInternal(true)).names().await()
@@ -249,12 +259,14 @@ internal fun topicRow(topic: TopicDescription): Map<String, Any> = mapOf(
     "underReplicated" to topic.partitions().count { it.isr().size < it.replicas().size },
 )
 
+internal fun describeTopic(admin: Admin, name: String): TopicDescription = try {
+    admin.describeTopics(listOf(name)).topicNameValues().getValue(name).await()
+} catch (e: UnknownTopicOrPartitionException) {
+    throw InvalidParamsException("The topic $name does not exist")
+}
+
 private fun readTopic(admin: Admin, name: String): Map<String, Any?> {
-    val topic = try {
-        admin.describeTopics(listOf(name)).topicNameValues().getValue(name).await()
-    } catch (e: UnknownTopicOrPartitionException) {
-        throw InvalidParamsException("The topic $name does not exist")
-    }
+    val topic = describeTopic(admin, name)
     val partitions = partitionsWithLeader(topic)
     val begin = readOffsets(admin, partitions, OffsetSpec.earliest())
     val end = readOffsets(admin, partitions, OffsetSpec.latest())
@@ -389,6 +401,13 @@ internal fun groupDetail(
     )
 }
 
+internal fun JsonNode?.optionalNumber(name: String, range: LongRange): Long? =
+    if (this == null || !hasNonNull(name)) null else requireNumber(name, range)
+
+internal fun JsonNode?.requireNumber(name: String, range: LongRange): Long =
+    this?.get(name)?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()?.takeIf { it in range }
+        ?: throw InvalidParamsException("$name must be a whole number from ${range.first} to ${range.last}")
+
 internal enum class StartPosition { LATEST, EARLIEST, OFFSET, TIME }
 
 internal class MessageRequest(
@@ -414,13 +433,6 @@ internal class MessageRequest(
                 contains = params.optionalText("contains"),
             )
         }
-
-        private fun JsonNode?.optionalNumber(name: String, range: LongRange): Long? =
-            if (this == null || !hasNonNull(name)) null else requireNumber(name, range)
-
-        private fun JsonNode?.requireNumber(name: String, range: LongRange): Long =
-            this?.get(name)?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()?.takeIf { it in range }
-                ?: throw InvalidParamsException("$name must be a whole number from ${range.first} to ${range.last}")
     }
 }
 

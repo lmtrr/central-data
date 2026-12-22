@@ -9,6 +9,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 ## Connections
 
 Add a connection for Spark History, YARN, HDFS, Hive Metastore, Kafka, S3 or Zeppelin.
+For HTTPS and TLS, the app trusts the certificates that macOS trusts, the CA of your company included.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.

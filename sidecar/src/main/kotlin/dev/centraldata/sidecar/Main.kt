@@ -30,6 +30,7 @@ class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifi
 
 fun main() {
     System.setProperty("java.net.useSystemProxies", "true")
+    trustSystemCertificates()
     val mapper = ObjectMapper().registerKotlinModule()
     val output = RpcOutput(System.out, mapper)
     val dispatcher = Dispatcher(mapper)

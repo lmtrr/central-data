@@ -1,6 +1,6 @@
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -23,6 +23,12 @@ const JVM_FLAGS: [&str; 3] = [
     "-XX:+ExitOnOutOfMemoryError",
     "-Djava.awt.headless=true",
 ];
+
+fn certificates_flag(path: &Path) -> std::ffi::OsString {
+    let mut flag = std::ffi::OsString::from("-Dcentraldata.certificates=");
+    flag.push(path);
+    flag
+}
 
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 // The sidecar stops an upload after 1 hour. This limit is longer, so that its error arrives first.
@@ -267,12 +273,14 @@ pub struct SidecarClient {
 impl SidecarClient {
     pub fn spawn(
         resources_dir: Option<&PathBuf>,
+        certificates: Option<&Path>,
         on_notification: NotificationHandler,
     ) -> Result<Self, String> {
         let java = resolve_java(resources_dir);
         let jar = resolve_jar(resources_dir).ok_or("sidecar jar not found")?;
         let mut child = Command::new(java)
             .args(JVM_FLAGS)
+            .args(certificates.map(certificates_flag))
             .arg("-jar")
             .arg(jar)
             .stdin(Stdio::piped())
@@ -402,7 +410,7 @@ echo '{"id":1,"result":"pong"}'
         std::fs::write(&java, script).unwrap();
         std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dir = resources.path().to_path_buf();
-        let start = || SidecarClient::spawn(Some(&dir), Arc::new(|_| {})).unwrap();
+        let start = || SidecarClient::spawn(Some(&dir), None, Arc::new(|_| {})).unwrap();
 
         let first = start();
         assert_eq!(first.call("system.ping", json!({})).await.unwrap_err(), "sidecar process exited");

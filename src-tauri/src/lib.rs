@@ -1,4 +1,5 @@
 #[cfg(target_os = "macos")]
+mod certificates;
 mod connection_files;
 mod device_auth;
 #[cfg(target_os = "macos")]
@@ -71,8 +72,13 @@ impl SidecarState {
                     log::warn!("cannot forward a sidecar notification: {e}");
                 }
             });
+            let certificates = match self.app.path().app_cache_dir() {
+                Ok(dir) => certificates::export(dir).await,
+                Err(_) => None,
+            };
             *guard = Some(Arc::new(SidecarClient::spawn(
                 self.resources_dir.as_ref(),
+                certificates.as_deref(),
                 forward,
             )?));
         }

@@ -10,6 +10,10 @@ import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
 import { onRefreshRequest } from "../../refresh";
 import { openTab } from "../../store";
+import { promptDialog } from "../../dialogs";
+import { NOTES_CHANGED_EVENT } from "../../dragdrop";
+import { reportError } from "../../status";
+import FilePlus from "lucide-solid/icons/file-plus";
 import SavedTables from "./SavedTables";
 
 const COLUMNS: Col<ZeppelinNoteInfo>[] = [
@@ -102,6 +106,8 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
 
 export default function ZeppelinNotesView(props: { conn: Connection; tabKey: string }) {
   const [inspect, setInspect] = createSignal<ZeppelinNoteInfo>();
+  const [filter, setFilter] = createSignal("");
+  const [selected, setSelected] = createSignal<string | null>(null);
   const notes = cachedQuery<ZeppelinNoteInfo[]>(
     () => [props.conn.id, "zeppelin.notes"],
     () => callSidecar<ZeppelinNoteInfo[]>(
@@ -118,6 +124,22 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
     openTab({ key: `note:${props.conn.id}:${n.id}`, kind: "note", title: (n.path ?? n.name).split("/").pop() ?? n.name,
       connectionType: "zeppelin", connectionId: props.conn.id, noteId: n.id });
   }
+
+  async function create() {
+    const answer = await promptDialog({ title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create" });
+    const path = answer?.trim().replace(/^\/+|\/+$/g, "");
+    if (!path) return;
+    try {
+      const id = await callSidecar<string>("zeppelin.note.create",
+        { url: props.conn.url, ...connExtras(props.conn), path: `/${path}` }, props.conn.id);
+      notes.reload();
+      window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: props.conn.id }));
+      open({ id, name: path, path: `/${path}` });
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   return (
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
       <Show when={props.conn} keyed>{conn =>
@@ -125,19 +147,20 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />
       }</Show>
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
-      <div
-        class="notes-grid"
-        onDblClick={(e) => {
-          const id = (e.target as HTMLElement).closest("tr.row")?.getAttribute("data-row");
-          const n = rows().find((x) => x.id === id);
-          if (n) open(n);
-        }}
-      >
+      <div class="toolbar">
+        <input placeholder="Filter notes" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <button onClick={() => void create()}><FilePlus size={13} /> New note</button>
+      </div>
+      <div class="notes-grid">
         <DataTable
           tableKey={`zeppelin-notes:${props.conn.id}`}
           data={rows()}
           columns={COLUMNS}
           rowKey={(n) => n.id}
+          filter={filter()}
+          selectedKey={selected()}
+          onSelect={(n) => setSelected(n.id)}
+          onOpen={open}
           rowMenu={note => [{ label: "Inspect saved tables on disk", onClick: () => setInspect(note) }]}
           loading={notes.loading()}
           error={notes.error()}

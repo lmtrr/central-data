@@ -246,15 +246,15 @@ export default function ConnectionDialog(props: Props) {
       void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
     }
     upsertConnection(conn);
-    // A stored password without its user name makes each later request fail.
-    if (!f.basicAuth) {
+    // The keychain can show a prompt, so a connection that had no login must not touch it.
+    if (!f.basicAuth && props.conn.authType === "basic") {
       await invoke("secret_delete", { connectionId: conn.id }).catch(reportError);
-    } else if (f.password !== "") {
+    } else if (f.basicAuth && f.password !== "") {
       await invoke("secret_set", { connectionId: conn.id, password: f.password }).catch(reportError);
     }
-    if (isZeppelin() && f.zeppelinAnonymous) {
+    if (isZeppelin() && f.zeppelinAnonymous && props.conn.zeppelinAnonymous === false) {
       await invoke("secret_delete", { connectionId: `${conn.id}:zeppelin` }).catch(reportError);
-    } else if (isZeppelin() && f.zeppelinPassword !== "") {
+    } else if (isZeppelin() && !f.zeppelinAnonymous && f.zeppelinPassword !== "") {
       await invoke("secret_set", { connectionId: `${conn.id}:zeppelin`, password: f.zeppelinPassword }).catch(reportError);
     }
     props.onSaved?.(conn);

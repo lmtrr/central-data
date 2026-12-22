@@ -48,3 +48,19 @@ it("tests a Kafka connection with its security settings and its stored password"
     }),
   });
 });
+
+it("changes the keychain only when a connection stops its login", async () => {
+  const deleted = () => invoke.mock.calls.filter(([command]) => command === "secret_delete").map(([, args]) => args.connectionId);
+  const s3 = { region: "us-east-1", bucket: "logs" };
+  let onSaved = open({ s3 });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(deleted()).toEqual([]);
+
+  cleanup();
+  onSaved = open({ s3, authType: "basic", username: "AKIA" });
+  fireEvent.click(screen.getByLabelText("Use an access key"));
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(deleted()).toEqual(["c1"]);
+});

@@ -271,4 +271,53 @@ class FilePreviewTest {
             assertEquals(listOf("name", "age"), result.get("schema").map { it.get("name").asText() }, file.name)
         }
     }
+
+    @Test
+    fun `a long that JavaScript cannot hold keeps all its digits`() {
+        val schema = SchemaBuilder.record("r").fields()
+            .name("big").type().longType().noDefault()
+            .name("small").type().longType().noDefault().endRecord()
+        val file = File(dir, "long.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>(schema)).use { writer ->
+            writer.create(schema, file)
+            writer.append(GenericData.Record(schema).also { it.put("big", 9007199254740993L); it.put("small", 42L) })
+        }
+        assertEquals("""["9007199254740993",42]""", preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `preview parquet file shows dates timestamps and decimals as values`() {
+        val type = MessageTypeParser.parseMessageType(
+            "message m { required int32 day (DATE); required int64 at (TIMESTAMP(MICROS,true)); " +
+                "required int64 local (TIMESTAMP(MILLIS,false)); required int64 price (DECIMAL(12,2)); }")
+        val file = File(dir, "logical.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(type).build().use { writer ->
+            writer.write(SimpleGroupFactory(type).newGroup()
+                .append("day", 19_724).append("at", 1_704_164_645_123_456L)
+                .append("local", 1_704_164_645_123L).append("price", 12_345L))
+        }
+        assertEquals("""["2024-01-02","2024-01-02T03:04:05.123456Z","2024-01-02T03:04:05.123","123.45"]""",
+            preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `preview orc file shows a timestamp as a date and a time`() {
+        val file = File(dir, "time.orc")
+        val schema = TypeDescription.fromString("struct<at:timestamp>")
+        OrcFile.createWriter(Path(file.toURI()), OrcFile.writerOptions(Configuration()).setSchema(schema)).use { writer ->
+            val batch = schema.createRowBatch()
+            val column = batch.cols[0] as org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
+            column.set(batch.size++, java.sql.Timestamp.valueOf("2024-01-02 03:04:05.123456"))
+            writer.addRowBatch(batch)
+        }
+        assertEquals("2024-01-02T03:04:05.123456", preview(file)["rows"][0][0].asText())
+    }
+
+    @Test
+    fun `preview csv file accepts a byte order mark and a header without a name`() {
+        val file = File(dir, "pandas.csv").apply { writeText("\uFEFFid,,name\n1,2,alice\n") }
+        val result = preview(file)
+        assertEquals(listOf("id", "", "name"), result["schema"].map { it["name"].asText() })
+        assertEquals("""["1","2","alice"]""", result["rows"][0].toString())
+    }
 }

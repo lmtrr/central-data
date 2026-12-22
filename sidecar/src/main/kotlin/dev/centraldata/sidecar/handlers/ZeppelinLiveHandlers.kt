@@ -139,7 +139,7 @@ class ZeppelinLiveSession(
         val data = message.get("data") ?: mapper.createObjectNode()
         if (op == "COMPLETION_LIST") {
             val paragraphId = data.get("id")?.asText() ?: return
-            completions[paragraphId]?.complete(data.get("completions") ?: mapper.createArrayNode())
+            completions[paragraphId]?.complete(data.get("completions")?.takeIf { it.isArray } ?: mapper.createArrayNode())
             return
         }
         if (op in FORWARDED_OPS) emit(op, normalize(op, data))
@@ -214,7 +214,7 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         val base = params.requireText("url").trimEnd('/')
         if (!base.startsWith("http")) throw InvalidParamsException("The Zeppelin URL must start with http or https")
         val origin = URI.create(base).let { "${it.scheme}://${it.rawAuthority}" }
-        val builder = httpClient(params, api(params)).newWebSocketBuilder()
+        val builder = httpClient(params, sessionKey(params)).newWebSocketBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .header("Origin", origin)
         basicCredentials(params)?.let { builder.header("Authorization", it.header()) }

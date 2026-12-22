@@ -4,14 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import org.apache.avro.Conversions
+import org.apache.avro.LogicalTypes
 import org.apache.avro.NameValidator
 import org.apache.avro.Schema
+import org.apache.avro.data.TimeConversions
 import org.apache.avro.file.DataFileReader
+import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.generic.GenericEnumSymbol
 import org.apache.avro.generic.GenericFixed
 import org.apache.avro.generic.GenericRecord
 import org.apache.commons.csv.CSVFormat
+import org.apache.commons.io.input.BOMInputStream
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
@@ -21,6 +26,7 @@ import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
 import org.apache.orc.OrcFile
+import org.apache.orc.Reader
 import org.apache.orc.TypeDescription.Category
 import org.apache.parquet.avro.AvroParquetReader
 import org.apache.parquet.avro.AvroReadSupport
@@ -28,12 +34,18 @@ import org.apache.parquet.avro.AvroSchemaConverter
 import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.ParquetReader
 import org.apache.parquet.hadoop.util.HadoopInputFile
+import org.apache.parquet.schema.GroupType
+import org.apache.parquet.schema.LogicalTypeAnnotation.DecimalLogicalTypeAnnotation
+import org.apache.parquet.schema.LogicalTypeAnnotation.TimeUnit
+import org.apache.parquet.schema.LogicalTypeAnnotation.TimestampLogicalTypeAnnotation
+import org.apache.parquet.schema.Type
 import java.io.File
-import java.io.FileReader
+import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Base64
 
 interface PreviewFormat {
@@ -71,6 +83,7 @@ object ParquetPreview : PreviewFormat {
         // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
         val conf = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
         val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)
+        val parquetSchema = ParquetFileReader.open(input).use { it.fileMetaData.schema }
         val reader: ParquetReader<GenericRecord> = AvroParquetReader.builder<GenericRecord>(input).build()
         val rows = mutableListOf<List<Any?>>()
         var schema: List<Pair<String, String>> = emptyList()
@@ -79,16 +92,13 @@ object ParquetPreview : PreviewFormat {
             var record = r.read()
             while (record != null && rows.size < limit) {
                 if (schema.isEmpty()) schema = avroSchema(record.schema)
-                rows.add(avroRecordFields(record))
+                rows.add(avroRecordFields(record, parquetSchema))
                 record = r.read()
             }
         }
-        if (schema.isEmpty()) schema = avroSchema(footerSchema(input, conf))
+        if (schema.isEmpty()) schema = avroSchema(AvroSchemaConverter(conf).convert(parquetSchema))
         return result("parquet", schema, rows, mapper)
     }
-
-    private fun footerSchema(input: HadoopInputFile, conf: Configuration): Schema =
-        ParquetFileReader.open(input).use { AvroSchemaConverter(conf).convert(it.fileMetaData.schema) }
 }
 
 object AvroPreview : PreviewFormat {
@@ -105,22 +115,90 @@ object AvroPreview : PreviewFormat {
 private fun avroSchema(schema: Schema): List<Pair<String, String>> =
     schema.fields.map { it.name() to it.schema().let { s -> if (s.type == Schema.Type.UNION) s.types.joinToString("|") { t -> t.type.name.lowercase() } else s.type.name.lowercase() } }
 
-private fun avroRecordFields(record: GenericRecord): List<Any?> =
-    record.schema.fields.map { avroValue(record.get(it.name())) }
+private fun avroRecordFields(record: GenericRecord, parquetType: Type? = null): List<Any?> =
+    record.schema.fields.map { avroValue(record.get(it.pos()), it.schema(), fieldType(parquetType, it.name())) }
 
-private fun avroValue(value: Any?): Any? = when (value) {
-    null -> null
-    is org.apache.avro.util.Utf8 -> value.toString()
-    is java.nio.ByteBuffer -> java.util.Base64.getEncoder().encodeToString(value.array())
-    is GenericFixed ->
-        if (value.schema.name == INT96_SCHEMA_NAME) int96Timestamp(value.bytes())
-        else Base64.getEncoder().encodeToString(value.bytes())
-    is GenericEnumSymbol<*> -> value.toString()
-    is GenericRecord -> value.schema.fields.associate { it.name() to avroValue(value.get(it.name())) }
-    is Map<*, *> -> value.entries.associate { (key, item) -> key.toString() to avroValue(item) }
-    is Collection<*> -> value.map { avroValue(it) }
-    else -> value
+private val CONVERSIONS = GenericData().apply {
+    addLogicalTypeConversion(Conversions.DecimalConversion())
+    addLogicalTypeConversion(TimeConversions.DateConversion())
+    addLogicalTypeConversion(TimeConversions.TimeMillisConversion())
+    addLogicalTypeConversion(TimeConversions.TimeMicrosConversion())
+    addLogicalTypeConversion(TimeConversions.TimestampMillisConversion())
+    addLogicalTypeConversion(TimeConversions.TimestampMicrosConversion())
+    addLogicalTypeConversion(TimeConversions.TimestampNanosConversion())
+    addLogicalTypeConversion(TimeConversions.LocalTimestampMillisConversion())
+    addLogicalTypeConversion(TimeConversions.LocalTimestampMicrosConversion())
+    addLogicalTypeConversion(TimeConversions.LocalTimestampNanosConversion())
 }
+
+private fun avroValue(value: Any?, declared: Schema, parquetType: Type?): Any? {
+    if (value == null) return null
+    val schema = valueSchema(value, declared)
+    val logical = logicalValue(value, schema, parquetType)
+    if (logical is BigDecimal) return logical.toPlainString()
+    if (logical != null) return logical.toString()
+    return when (value) {
+        is Long -> jsonLong(value)
+        is org.apache.avro.util.Utf8 -> value.toString()
+        is ByteBuffer -> Base64.getEncoder().encodeToString(ByteArray(value.remaining()).also { value.duplicate().get(it) })
+        is GenericFixed ->
+            if (value.schema.name == INT96_SCHEMA_NAME) int96Timestamp(value.bytes())
+            else Base64.getEncoder().encodeToString(value.bytes())
+        is GenericEnumSymbol<*> -> value.toString()
+        is GenericRecord -> value.schema.fields.map { it.name() }.zip(avroRecordFields(value, parquetType)).toMap()
+        is Map<*, *> -> mapValueType(parquetType).let { type ->
+            value.entries.associate { (key, item) -> key.toString() to avroValue(item, schema.valueType, type) }
+        }
+        is Collection<*> -> elementType(schema.elementType, parquetType).let { type ->
+            value.map { avroValue(it, schema.elementType, type) }
+        }
+        else -> value
+    }
+}
+
+private fun valueSchema(value: Any, declared: Schema): Schema {
+    if (declared.type != Schema.Type.UNION) return declared
+    return declared.types.singleOrNull { it.type != Schema.Type.NULL }
+        ?: declared.types[GenericData.get().resolveUnion(declared, value)]
+}
+
+private fun logicalValue(value: Any, schema: Schema, parquetType: Type?): Any? {
+    val type = schema.logicalType ?: return droppedLogicalValue(value, schema, parquetType)
+    val conversion = CONVERSIONS.getConversionFor<Any>(type) ?: return null
+    return Conversions.convertToLogicalType(value, schema, type, conversion)
+}
+
+// parquet-avro drops the logical type of a decimal on INT32 or INT64 and of a timestamp in nanoseconds.
+private fun droppedLogicalValue(value: Any, schema: Schema, parquetType: Type?): Any? {
+    if (value !is Int && value !is Long) return null
+    val annotation = parquetType?.logicalTypeAnnotation
+    if (annotation is DecimalLogicalTypeAnnotation) {
+        return BigDecimal.valueOf((value as Number).toLong(), annotation.scale)
+    }
+    if (annotation !is TimestampLogicalTypeAnnotation || annotation.unit != TimeUnit.NANOS) return null
+    val type = if (annotation.isAdjustedToUTC) LogicalTypes.timestampNanos() else LogicalTypes.localTimestampNanos()
+    return Conversions.convertToLogicalType(value, schema, type, CONVERSIONS.getConversionFor<Any>(type))
+}
+
+private fun fieldType(type: Type?, name: String): Type? =
+    (type as? GroupType)?.takeIf { it.containsField(name) }?.getType(name)
+
+private fun mapValueType(type: Type?): Type? =
+    ((type as? GroupType)?.fields?.firstOrNull() as? GroupType)?.fields?.getOrNull(1)
+
+// The Parquet list has a repeated group around each element. parquet-avro can show this group as a record.
+private fun elementType(element: Schema, type: Type?): Type? {
+    val repeated = (type as? GroupType)?.fields?.firstOrNull()
+    if (repeated !is GroupType) return repeated
+    val isElement = element.type == Schema.Type.RECORD && element.fields.all { repeated.containsField(it.name()) }
+    return if (isElement) repeated else repeated.fields.firstOrNull()
+}
+
+// JavaScript cannot hold a larger integer without a loss of digits.
+private const val MAX_SAFE_INTEGER = (1L shl 53) - 1
+
+private fun jsonLong(value: Long): Any =
+    if (value in -MAX_SAFE_INTEGER..MAX_SAFE_INTEGER) value else value.toString()
 
 private const val INT96_SCHEMA_NAME = "INT96"
 private const val JULIAN_DAY_OF_EPOCH = 2_440_588L
@@ -136,8 +214,9 @@ private fun int96Timestamp(bytes: ByteArray): String {
 
 object CsvPreview : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        FileReader(file).use { reader ->
-            val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build().parse(reader)
+        BOMInputStream.builder().setFile(file).get().reader().use { reader ->
+            val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true)
+                .setAllowMissingColumnNames(true).build().parse(reader)
             val headers = parser.headerNames
             val schema = headers.map { it to "string" }
             val rows = parser.asSequence().drop(offset).take(limit)
@@ -151,7 +230,12 @@ object CsvPreview : PreviewFormat {
 object OrcPreview : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val conf = Configuration()
-        val reader = OrcFile.createReader(Path(file.toURI()), OrcFile.readerOptions(conf))
+        // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
+        val options = OrcFile.readerOptions(conf).useUTCTimestamp(true)
+        return OrcFile.createReader(Path(file.toURI()), options).use { readOrc(it, limit, mapper, offset) }
+    }
+
+    private fun readOrc(reader: Reader, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val typeDescription = reader.schema
         val rows = mutableListOf<List<Any?>>()
         reader.rows().use { records ->
@@ -179,7 +263,7 @@ object OrcPreview : PreviewFormat {
             is LongColumnVector -> when (category) {
                 Category.BOOLEAN -> col.vector[index] != 0L
                 Category.DATE -> LocalDate.ofEpochDay(col.vector[index]).toString()
-                else -> col.vector[index]
+                else -> jsonLong(col.vector[index])
             }
             is DoubleColumnVector -> col.vector[index]
             is BytesColumnVector -> if (category == Category.BINARY) {
@@ -187,8 +271,16 @@ object OrcPreview : PreviewFormat {
                 Base64.getEncoder().encodeToString(col.vector[index].copyOfRange(start, start + col.length[index]))
             } else col.toString(index)
             is DecimalColumnVector -> col.vector[index].toString()
-            is TimestampColumnVector -> col.time[index]
+            is TimestampColumnVector -> orcTimestamp(col, index, category)
             else -> StringBuilder().also { col.stringifyValue(it, index) }.toString()
         }
     }
+
+    private fun orcTimestamp(col: TimestampColumnVector, index: Int, category: Category): String {
+        val instant = Instant.ofEpochSecond(Math.floorDiv(col.time[index], MILLIS_PER_SECOND), col.nanos[index].toLong())
+        if (category == Category.TIMESTAMP_INSTANT) return instant.toString()
+        return instant.atOffset(ZoneOffset.UTC).toLocalDateTime().toString()
+    }
+
+    private const val MILLIS_PER_SECOND = 1000L
 }

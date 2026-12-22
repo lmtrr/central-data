@@ -19,6 +19,7 @@ dependencies {
     implementation("org.apache.orc:orc-core:1.9.8")
     implementation("org.apache.hive:hive-storage-api:2.8.1")
     implementation("org.apache.commons:commons-csv:1.12.0")
+    implementation("commons-io:commons-io:2.17.0")
     implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0")
     implementation("org.apache.kafka:kafka-clients:3.9.1")
     implementation("software.amazon.awssdk:s3:2.29.52")

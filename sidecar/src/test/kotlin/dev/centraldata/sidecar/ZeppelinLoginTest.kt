@@ -191,4 +191,30 @@ class ZeppelinLoginTest {
         assertEquals("0.12.1", res.at("/result/version").asText(), res.toString())
         assertEquals(0, logins.get())
     }
+
+    @Test
+    fun `two users of one server do not share a session`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/login") { exchange ->
+            val user = Regex("userName=(\\w+)").find(exchange.requestBody.readBytes().decodeToString())!!.groupValues[1]
+            exchange.responseHeaders.add("Set-Cookie", "JSESSIONID=$user; Path=/")
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.createContext("/api/version") { exchange ->
+            val user = exchange.requestHeaders.getFirst("Cookie")?.substringAfter("JSESSIONID=")
+            val bytes = """{"status":"OK","body":{"version":"$user"}}""".toByteArray()
+            exchange.sendResponseHeaders(if (user == null) 401 else 200, if (user == null) -1 else bytes.size.toLong())
+            if (user != null) exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        fun sessionOf(user: String) = call("zeppelin.version", mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "zeppelinUser" to user, "zeppelinPassword" to "x",
+        )).at("/result/version").asText()
+        assertEquals("alice", sessionOf("alice"))
+        assertEquals("bob", sessionOf("bob"))
+        assertEquals("alice", sessionOf("alice"))
+    }
 }

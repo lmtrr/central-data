@@ -31,10 +31,12 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         mapper.readTree(getText(baseUrl, path, credentials, params))
 
     protected fun request(method: String, url: String, credentials: BasicCredentials?,
-                          body: JsonNode?, params: JsonNode?, file: java.nio.file.Path? = null): HttpRequest {
-        val requestBuilder = HttpRequest.newBuilder(URI.create(url))
-            .timeout(Duration.ofSeconds(timeoutSec(params)))
-            .header("Accept-Encoding", "gzip")
+                          body: JsonNode?, params: JsonNode?, file: java.nio.file.Path? = null,
+                          acceptGzip: Boolean = true): HttpRequest {
+        // The timeout of the JDK client includes the time to send the body.
+        val limitSec = if (file == null) timeoutSec(params) else maxOf(timeoutSec(params), UPLOAD_TIMEOUT_SECONDS)
+        val requestBuilder = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(limitSec))
+        if (acceptGzip) requestBuilder.header("Accept-Encoding", "gzip")
         if (file != null) {
             requestBuilder.header("Content-Type", "application/octet-stream")
             requestBuilder.method(method, HttpRequest.BodyPublishers.ofFile(file))
@@ -44,11 +46,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             requestBuilder.header("Content-Type", "application/json")
             requestBuilder.method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
         }
-        if (credentials != null) {
-            val token = Base64.getEncoder().encodeToString(
-                "${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8))
-            requestBuilder.header("Authorization", "Basic $token")
-        }
+        if (credentials != null) requestBuilder.header("Authorization", credentials.header())
         return requestBuilder.build()
     }
 
@@ -57,20 +55,35 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         try {
             httpClient(params, cookieKey).send(request, handler)
         } catch (e: java.net.http.HttpTimeoutException) {
-            throw requestFailure(e, request.uri(), timeoutSec(params))
+            throw requestFailure(e, request.uri(), limitSec(request, params))
         } catch (e: java.net.ConnectException) {
-            throw requestFailure(e, request.uri(), timeoutSec(params))
+            throw requestFailure(e, request.uri(), limitSec(request, params))
         }
+
+    private fun limitSec(request: HttpRequest, params: JsonNode?): Long =
+        request.timeout().map { it.seconds }.orElse(timeoutSec(params))
 
     protected fun send(method: String, baseUrl: String, path: String,
                        credentials: BasicCredentials? = null, body: JsonNode? = null,
                        params: JsonNode? = null, cookieKey: String? = null): String {
+        val response = sendForBytes(method, baseUrl, path, credentials, body, params, cookieKey)
+        return decodeBody(response.body(), response.headers())
+    }
+
+    protected fun getBytes(baseUrl: String, path: String, credentials: BasicCredentials? = null,
+                           params: JsonNode? = null): ByteArray {
+        val response = sendForBytes("GET", baseUrl, path, credentials, null, params, null)
+        return decompressBody(response.body(), response.headers())
+    }
+
+    private fun sendForBytes(method: String, baseUrl: String, path: String, credentials: BasicCredentials?,
+                             body: JsonNode?, params: JsonNode?, cookieKey: String?): HttpResponse<ByteArray> {
         val request = request(method, baseUrl.trimEnd('/') + path, credentials, body, params)
         val response = exchange(request, params, cookieKey, HttpResponse.BodyHandlers.ofByteArray())
         if (response.statusCode() !in 200..299) {
             throw HttpStatusException(response.statusCode(), request.uri().toString())
         }
-        return decodeBody(response.body(), response.headers())
+        return response
     }
 
     protected fun getText(baseUrl: String, path: String, credentials: BasicCredentials? = null,
@@ -95,6 +108,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     companion object {
         const val CONNECT_TIMEOUT_SECONDS = 10L
         const val DEFAULT_TIMEOUT_SECONDS = 15L
+        const val UPLOAD_TIMEOUT_SECONDS = 3600L
         private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>()
 
         fun timeoutSec(params: JsonNode?): Long =
@@ -142,20 +156,20 @@ internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long):
     else -> RuntimeException("Cannot connect to $uri")
 }
 
+internal fun decompressBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): ByteArray {
+    val encoding = headers.firstValue("Content-Encoding").orElse("").trim()
+    if (!encoding.equals("gzip", ignoreCase = true)) return bytes
+    return java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readBytes() }
+}
+
 internal fun decodeBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): String {
-    val raw = if (headers.firstValue("Content-Encoding").orElse("").trim()
-            .equals("gzip", ignoreCase = true)) {
-        java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readBytes() }
-    } else {
-        bytes
-    }
     val charset = headers.firstValue("Content-Type").orElse("")
         .substringAfter("charset=", "")
         .substringBefore(';').trim()
         .takeIf { it.isNotEmpty() }
         ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() }
         ?: Charsets.UTF_8
-    return String(raw, charset)
+    return String(decompressBody(bytes, headers), charset)
 }
 
 data class BasicCredentials(val username: String, val password: String) {

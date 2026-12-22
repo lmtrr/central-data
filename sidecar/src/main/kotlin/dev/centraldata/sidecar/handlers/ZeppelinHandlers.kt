@@ -16,6 +16,14 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun api(params: JsonNode): String =
         params.requireText("url").trimEnd('/') + "/api"
 
+    // Two connections with different users must not share the cookies of one server.
+    protected fun sessionKey(params: JsonNode): String = mapper.createArrayNode()
+        .add(api(params))
+        .add(params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().orEmpty())
+        .add(params.get("zeppelinAnonymous")?.asBoolean() == true)
+        .add(params.get("username")?.takeIf { it.isTextual }?.asText().orEmpty())
+        .toString()
+
     protected fun envelope(body: JsonNode): JsonNode {
         val status = body.get("status")?.asText()
         if (status != "OK") {
@@ -25,7 +33,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     protected fun unwrap(method: String, params: JsonNode, path: String, body: JsonNode? = null): JsonNode {
-        val cookieKey = api(params)
+        val cookieKey = sessionKey(params)
         return try {
             envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
         } catch (e: HttpStatusException) {
@@ -34,7 +42,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
                 if (e.status in REDIRECTS) throw RuntimeException(LOGIN_REQUIRED_MESSAGE, e)
                 throw e
             }
-            login(params, cookieKey)
+            login(params)
             envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
         }
     }
@@ -46,14 +54,14 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val mustLogIn = anonymous.principal == ZeppelinTicket.ANONYMOUS && user.isNotEmpty() &&
             params.get("zeppelinAnonymous")?.asBoolean() != true
         if (!mustLogIn) return anonymous
-        login(params, api(params))
+        login(params)
         return fetchTicket(params)
     }
 
     private fun fetchTicket(params: JsonNode): ZeppelinTicket =
         modelMapper.treeToValue(unwrap("GET", params, "/security/ticket"), ZeppelinTicket::class.java)
 
-    private fun login(params: JsonNode, cookieKey: String) {
+    private fun login(params: JsonNode) {
         val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
             ?: throw RuntimeException("Zeppelin login failed: no user name configured")
         val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
@@ -65,14 +73,10 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             .header("Content-Type", "application/x-www-form-urlencoded")
             .timeout(java.time.Duration.ofSeconds(timeoutSec(params)))
             .POST(java.net.http.HttpRequest.BodyPublishers.ofString(form))
-        basicCredentials(params)?.let { c ->
-            val token = java.util.Base64.getEncoder().encodeToString(
-                "${c.username}:${c.password}".toByteArray(Charsets.UTF_8))
-            requestBuilder.header("Authorization", "Basic $token")
-        }
+        basicCredentials(params)?.let { requestBuilder.header("Authorization", it.header()) }
         val request = requestBuilder.build()
         val response = try {
-            httpClient(params, cookieKey).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+            httpClient(params, sessionKey(params)).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
         } catch (e: java.net.http.HttpTimeoutException) {
             throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
         }

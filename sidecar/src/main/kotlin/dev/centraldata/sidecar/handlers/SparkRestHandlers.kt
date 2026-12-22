@@ -175,7 +175,33 @@ internal fun parseYarnLog(body: String): YarnLog {
     return YarnLog(total, text)
 }
 
-private val LOG_HEADER = Regex("==== Bytes (\\d+)-(\\d+) of (\\d+) of .* ====")
+// The last bytes of a YARN log. The log can grow between two requests, so the start comes from the answer.
+private class YarnLogTail(val total: Long, val bytes: ByteArray) {
+    val start: Long = maxOf(0L, total - bytes.size)
+
+    fun chunk(offset: Long, maxBytes: Long): LogChunk {
+        val from = (offset - start).coerceIn(0L, bytes.size.toLong()).toInt()
+        val slice = bytes.copyOfRange(from, minOf(bytes.size.toLong(), from + maxBytes).toInt())
+        val sliceStart = start + from
+        val atEnd = from + slice.size == bytes.size
+        val head = if (sliceStart == 0L) 0 else partialUtf8Head(slice)
+        val size = slice.size - head - incompleteUtf8Tail(slice)
+        // An empty chunk before the end of the log would make the client ask for the same offset again.
+        if (size == 0 && !atEnd) return logChunk(sliceStart, slice)
+        return logChunk(sliceStart + head, slice.copyOfRange(head, head + size))
+    }
+
+    private fun logChunk(from: Long, content: ByteArray) =
+        LogChunk(from, from + content.size, total, String(content, Charsets.UTF_8))
+}
+
+// In ISO-8859-1 one character is one byte, so the text positions are byte positions.
+private fun yarnLogTail(body: ByteArray): YarnLogTail {
+    val log = parseYarnLog(String(body, Charsets.ISO_8859_1))
+    return YarnLogTail(log.total, log.text.toByteArray(Charsets.ISO_8859_1))
+}
+
+private val LOG_HEADER = Regex("==== Bytes (\\d+)-(\\d+) of (\\d+) of .* ====(\\r?\\n)?")
 
 internal fun parseLogChunk(body: String): LogChunk {
     val match = LOG_HEADER.find(body) ?: throw RuntimeException("Unexpected log response format")
@@ -254,31 +280,22 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val nmPath = "/ws/v1/node/containerlogs/$containerId/$file"
         val fetch = { size: Long ->
             val q = "?size=-$size"
-            if (executorActive) {
+            val body = if (executorActive) {
                 try {
-                    getText(nodeManager, nmPath + q, credentials, params)
+                    getBytes(nodeManager, nmPath + q, credentials, params)
                 } catch (e: Exception) {
-                    getText(jobHistory, jhsPath + q, credentials, params)
+                    getBytes(jobHistory, jhsPath + q, credentials, params)
                 }
             } else {
-                getText(jobHistory, jhsPath + q, credentials, params)
+                getBytes(jobHistory, jhsPath + q, credentials, params)
             }
+            yarnLogTail(body)
         }
-        if (offset == null) {
-            val parsed = parseYarnLog(fetch(byteLength))
-            return LogChunk(parsed.total - parsed.text.length, parsed.total, parsed.total, parsed.text)
-        }
-        val parsed = parseYarnLog(fetch(byteLength))
-        val total = parsed.total
-        val newBytes = total - offset
-        if (newBytes <= 0) return LogChunk(total, total, total, "")
-        if (newBytes <= parsed.text.length) {
-            val text = parsed.text.takeLast(newBytes.toInt())
-            return LogChunk(offset, total, total, text)
-        }
-        val wide = parseYarnLog(fetch(newBytes))
-        val text = wide.text.take(byteLength.toInt())
-        return LogChunk(offset, offset + text.length, wide.total, text)
+        val tail = fetch(byteLength)
+        if (offset == null) return tail.chunk(tail.start, tail.bytes.size.toLong())
+        if (offset >= tail.total) return LogChunk(tail.total, tail.total, tail.total, "")
+        if (offset >= tail.start) return tail.chunk(offset, byteLength)
+        return fetch(tail.total - offset).chunk(offset, byteLength)
     }
 
     private fun workerIdFor(masterUrl: String, logUri: URI, credentials: BasicCredentials?, params: JsonNode): String? {

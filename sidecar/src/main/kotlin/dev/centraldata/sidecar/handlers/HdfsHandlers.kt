@@ -34,8 +34,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return mapper.readTree(decodeBody(response.body(), response.headers()))
     }
 
-    protected fun bytes(params: JsonNode, url: String, method: String = "GET", file: Path? = null): HttpResponse<ByteArray> =
-        exchange(request(method, url, basicCredentials(params), null, params, file), params, null,
+    protected fun bytes(params: JsonNode, url: String, method: String = "GET", file: Path? = null,
+                        acceptGzip: Boolean = true): HttpResponse<ByteArray> =
+        exchange(request(method, url, basicCredentials(params), null, params, file, acceptGzip), params, null,
             HttpResponse.BodyHandlers.ofByteArray())
 
     // WebHDFS puts the reason of a failure in a RemoteException object.
@@ -63,7 +64,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     protected fun download(params: JsonNode, dest: Path): Long {
-        val request = request("GET", dataUrl(params), basicCredentials(params), null, params)
+        val request = request("GET", dataUrl(params), basicCredentials(params), null, params, acceptGzip = false)
         // Keep the old file until the DataNode has sent a complete response.
         val temp = Files.createTempFile(dest.toAbsolutePath().parent, ".central-data-", ".part")
         try {
@@ -119,12 +120,15 @@ class HdfsReadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         requireNotNull(params) { "params are required" }
         val offset = params.get("offset")?.takeIf { it.isIntegralNumber }?.asLong() ?: 0L
         val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: DEFAULT_READ_BYTES
-        val response = bytes(params, dataUrl(params, "&offset=$offset&length=$length"))
+        val response = bytes(params, dataUrl(params, "&offset=$offset&length=$length"), acceptGzip = false)
         if (response.statusCode() !in 200..299) throw failure(response)
         val content = response.body()
         val binary = content.any { it == ZERO_BYTE }
-        val text = if (binary) "" else String(content, Charsets.UTF_8)
-        return mapper.valueToTree(HdfsChunk(offset, content.size, binary, text))
+        if (binary) return mapper.valueToTree(HdfsChunk(offset, content.size, true, ""))
+        // A shorter answer ends at the end of the file, so the limit did not cut a character.
+        val cut = if (content.size < length) 0 else incompleteUtf8Tail(content)
+        val size = content.size - cut
+        return mapper.valueToTree(HdfsChunk(offset, size, false, String(content, 0, size, Charsets.UTF_8)))
     }
 
     companion object {

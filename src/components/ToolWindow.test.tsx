@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
-import { setSetting, setState, state } from "../store";
+import { renameConnection, setSetting, setState, state } from "../store";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
 import DialogHost from "./DialogHost";
@@ -151,4 +151,20 @@ it("deletes a password again at the removal when the dialog could not delete it"
   await choose("history", "Remove…");
   await answer("", "Remove");
   await waitFor(() => expect(deleted).toContain("s"));
+});
+
+it("keeps a rename that comes while the keychain deletes the password", async () => {
+  let finish = () => {};
+  invoke.mockImplementation((command: string) =>
+    (command === "secret_delete" ? new Promise<void>((resolve) => { finish = resolve; }) : Promise.resolve(null)));
+  setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://old", authType: "basic", username: "u", enabled: true }]);
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("history", "Edit Connection…");
+  fireEvent.click(screen.getByLabelText("Enable HTTP basic authentication"));
+  fireEvent.click(dialogButton("OK"));
+  await waitFor(() => expect(state.connections[0].secretsLeft).toBe(true));
+  renameConnection("s", "new name");
+  finish();
+  await waitFor(() => expect(state.connections[0].secretsLeft).toBeFalsy());
+  expect(state.connections[0].name).toBe("new name");
 });

@@ -220,6 +220,13 @@ export function renameConnection(id: string, name: string): void {
   upsertConnection({ ...conn, name: clean });
 }
 
+// The keychain can answer after a later edit or a removal, so this changes only one field of a connection that still exists.
+export function setSecretsLeft(id: string, secretsLeft: true | undefined): void {
+  if (!connectionById(id)) return;
+  setState("connections", (c) => c.id === id, "secretsLeft", secretsLeft);
+  saveState();
+}
+
 export function moveConnection(id: string, groupId: string | null): void {
   const conn = connectionById(id);
   if (!conn) return;

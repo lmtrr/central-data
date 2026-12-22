@@ -6,7 +6,7 @@ import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
 import { testConnection } from "../connections/test";
 import { urlHostPort } from "../connections/params";
-import { upsertConnection } from "../store";
+import { setSecretsLeft, upsertConnection } from "../store";
 import { reportError } from "../status";
 import PasswordField from "./PasswordField";
 
@@ -253,8 +253,9 @@ export default function ConnectionDialog(props: Props) {
     upsertConnection({ ...conn, secretsLeft: unused.length > 0 || undefined });
     try {
       for (const account of unused) await invoke("secret_delete", { connectionId: account });
-      if (unused.length > 0) upsertConnection({ ...conn, secretsLeft: undefined });
+      if (unused.length > 0) setSecretsLeft(conn.id, undefined);
     } catch (e) {
+      setSecretsLeft(conn.id, true);
       reportError(e);
     }
     const typed: Record<string, string> = { [conn.id]: f.password, [zeppelinAccount(conn.id)]: f.zeppelinPassword };

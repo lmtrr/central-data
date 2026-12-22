@@ -21,6 +21,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
+import org.apache.kafka.clients.consumer.OffsetAndTimestamp
 import org.apache.kafka.common.KafkaException
 import org.apache.kafka.common.KafkaFuture
 import org.apache.kafka.common.Node
@@ -58,6 +59,7 @@ private const val HIDDEN_VALUE = "[hidden]"
 
 private const val MAX_MESSAGES = 500
 private val READ_TIME_LIMIT = Duration.ofSeconds(5)
+private val SEARCH_TIME_LIMIT = Duration.ofSeconds(20)
 private val POLL_TIME = Duration.ofMillis(250)
 private const val FETCH_MAX_BYTES = 16 * 1024 * 1024
 private const val WINDOW_GROWTH = 4L
@@ -383,25 +385,29 @@ internal fun groupDetail(
     )
 }
 
-internal enum class StartPosition { LATEST, EARLIEST, OFFSET }
+internal enum class StartPosition { LATEST, EARLIEST, OFFSET, TIME }
 
 internal class MessageRequest(
     val topic: String,
     val partition: Int?,
     val from: StartPosition,
     val offset: Long,
+    val time: Long,
     val limit: Int,
+    val contains: String?,
 ) {
     companion object {
         fun from(params: JsonNode?): MessageRequest {
             val from = StartPosition.entries.find { it.name.lowercase() == params.requireText("from") }
-                ?: throw InvalidParamsException("from must be latest, earliest or offset")
+                ?: throw InvalidParamsException("from must be latest, earliest, offset or time")
             return MessageRequest(
                 topic = params.requireText("topic"),
                 partition = params.optionalNumber("partition", 0L..Int.MAX_VALUE)?.toInt(),
                 from = from,
                 offset = if (from == StartPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0,
+                time = if (from == StartPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0,
                 limit = params.requireNumber("limit", 1L..MAX_MESSAGES).toInt(),
+                contains = params.optionalText("contains"),
             )
         }
 
@@ -428,13 +434,13 @@ internal data class KafkaMessage(
 
 internal data class KafkaHeader(val key: String, val value: String?, val binary: Boolean)
 
-internal data class MessagePage(val messages: List<KafkaMessage>, val complete: Boolean)
+internal data class MessagePage(val messages: List<KafkaMessage>, val complete: Boolean, val scanned: Int)
 
 internal fun readMessages(
     consumer: Consumer<ByteArray, ByteArray>,
     request: MessageRequest,
     connectTimeout: Duration,
-    timeLimit: Duration = READ_TIME_LIMIT,
+    timeLimit: Duration = if (request.contains == null) READ_TIME_LIMIT else SEARCH_TIME_LIMIT,
 ): MessagePage {
     val known = consumer.partitionsFor(request.topic, connectTimeout).orEmpty()
     if (known.isEmpty()) throw InvalidParamsException("The topic ${request.topic} does not exist")
@@ -447,16 +453,29 @@ internal fun readMessages(
 
     val begin = consumer.beginningOffsets(readable, connectTimeout)
     val end = consumer.endOffsets(readable, connectTimeout)
-    val collector = MessageCollector(request.limit, messageOrder(request))
+    val collector = MessageCollector(request.limit, request.contains, messageOrder(request))
     val reader = RangeReader(consumer, collector, System.nanoTime() + timeLimit.toNanos())
     val finished = if (request.from == StartPosition.LATEST) {
         reader.readBackward(begin, end)
     } else {
-        reader.readForward(readable.associateWith {
-            maxOf(begin.getValue(it), request.offset) until end.getValue(it)
-        })
+        val start = startOffsets(consumer, request, begin, end, connectTimeout)
+        reader.readForward(readable.associateWith { start.getValue(it) until end.getValue(it) })
     }
-    return MessagePage(collector.messages(), complete = finished && readable.size == wanted.size)
+    return MessagePage(collector.messages(), finished && readable.size == wanted.size, collector.scanned)
+}
+
+private fun startOffsets(
+    consumer: Consumer<ByteArray, ByteArray>,
+    request: MessageRequest,
+    begin: Map<TopicPartition, Long>,
+    end: Map<TopicPartition, Long>,
+    timeout: Duration,
+): Map<TopicPartition, Long> {
+    if (request.from != StartPosition.TIME) return begin.mapValues { maxOf(it.value, request.offset) }
+    // Kafka gives a null value for a partition without a message at or after the time.
+    val found: Map<TopicPartition, OffsetAndTimestamp?> =
+        consumer.offsetsForTimes(begin.keys.associateWith { request.time }, timeout)
+    return begin.keys.associateWith { found[it]?.offset() ?: end.getValue(it) }
 }
 
 /** The first message in this order is the first message in the result. */
@@ -468,11 +487,19 @@ private fun messageOrder(request: MessageRequest): Comparator<KafkaMessage> {
     return if (request.from == StartPosition.LATEST) ascending.reversed() else ascending
 }
 
-private class MessageCollector(val limit: Int, private val order: Comparator<KafkaMessage>) {
+private class MessageCollector(
+    val limit: Int,
+    private val contains: String?,
+    private val order: Comparator<KafkaMessage>,
+) {
+    var scanned = 0
+        private set
     private val kept = PriorityQueue(order.reversed())
     private val counts = mutableMapOf<TopicPartition, Int>()
 
     fun add(record: ConsumerRecord<ByteArray, ByteArray>) {
+        scanned++
+        if (contains != null && !hasText(record.value(), contains) && !hasText(record.key(), contains)) return
         counts.merge(TopicPartition(record.topic(), record.partition()), 1, Int::plus)
         kept.add(kafkaMessage(record))
         if (kept.size > limit) kept.poll()
@@ -482,6 +509,9 @@ private class MessageCollector(val limit: Int, private val order: Comparator<Kaf
 
     fun messages(): List<KafkaMessage> = kept.sortedWith(order)
 }
+
+private fun hasText(bytes: ByteArray?, text: String): Boolean =
+    bytes != null && String(bytes, Charsets.UTF_8).contains(text, ignoreCase = true)
 
 private class RangeReader(
     private val consumer: Consumer<ByteArray, ByteArray>,

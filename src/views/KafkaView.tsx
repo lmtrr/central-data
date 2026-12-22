@@ -21,6 +21,7 @@ const START_POSITIONS = [
   { value: "latest", label: "Latest" },
   { value: "earliest", label: "Earliest" },
   { value: "offset", label: "From offset" },
+  { value: "time", label: "From time" },
 ] as const;
 type StartPosition = (typeof START_POSITIONS)[number]["value"];
 
@@ -80,7 +81,7 @@ interface KafkaMessage {
   truncated: boolean;
 }
 
-interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean }
+interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean; scanned: number }
 
 const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
   { id: "name", header: "Name", accessor: (t) => t.name, width: 260 },
@@ -321,6 +322,9 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
   const [partition, setPartition] = createSignal(ALL_PARTITIONS);
   const [from, setFrom] = createSignal<StartPosition>("latest");
   const [offset, setOffset] = createSignal("0");
+  const [time, setTime] = createSignal("");
+  const [contains, setContains] = createSignal("");
+  const [searched, setSearched] = createSignal("");
   const [limit, setLimit] = createSignal(LIMITS[0]);
   const [page, setPage] = createSignal<KafkaMessagePage | null>(null);
   const [loading, setLoading] = createSignal(false);
@@ -328,9 +332,21 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   const messages = () => page()?.messages ?? [];
   const selected = createMemo(() => messages().find((m) => messageKey(m) === selectedKey()));
-  const offsetValid = () => from() !== "offset" || /^\d+$/.test(offset().trim());
+  const startValid = () => {
+    if (from() === "offset") return /^\d+$/.test(offset().trim());
+    return from() !== "time" || !Number.isNaN(Date.parse(time()));
+  };
+  const note = () => {
+    const loaded = page();
+    if (!loaded) return null;
+    const reason = "The time limit ended, or a partition has no leader.";
+    if (!searched()) return loaded.complete ? null : `Some messages are missing. ${reason}`;
+    const read = `Read ${loaded.scanned.toLocaleString()} messages to find "${searched()}".`;
+    return loaded.complete ? read : `${read} The search is not complete. ${reason}`;
+  };
 
   async function load() {
+    const text = contains().trim();
     setLoading(true);
     setError(null);
     setSelectedKey(null);
@@ -341,8 +357,11 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         ...(partition() === ALL_PARTITIONS ? {} : { partition: Number(partition()) }),
         from: from(),
         ...(from() === "offset" ? { offset: Number(offset()) } : {}),
+        ...(from() === "time" ? { time: Date.parse(time()) } : {}),
+        ...(text ? { contains: text } : {}),
         limit: limit(),
       }, props.conn().id));
+      setSearched(text);
     } catch (e) {
       setPage(null);
       setError(String(e));
@@ -353,7 +372,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
 
   return (
     <>
-      <div class="toolbar">
+      <form class="toolbar" onSubmit={(e) => { e.preventDefault(); void load(); }}>
         <select aria-label="Partition" value={partition()} onChange={(e) => setPartition(e.currentTarget.value)}>
           <option value={ALL_PARTITIONS}>All partitions</option>
           <For each={props.partitions}>{(p) => <option value={String(p)}>Partition {p}</option>}</For>
@@ -364,15 +383,19 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         <Show when={from() === "offset"}>
           <input aria-label="Offset" type="number" min="0" value={offset()} onInput={(e) => setOffset(e.currentTarget.value)} />
         </Show>
+        <Show when={from() === "time"}>
+          <input aria-label="Start time" type="datetime-local" step="1" value={time()} onInput={(e) => setTime(e.currentTarget.value)} />
+        </Show>
+        <input aria-label="Contains" placeholder="Key or value contains" value={contains()} onInput={(e) => setContains(e.currentTarget.value)} />
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>
-        <button class="primary" disabled={loading() || !offsetValid()} onClick={() => void load()}>
+        <button class="primary" type="submit" disabled={loading() || !startValid()}>
           {loading() ? "Loading..." : "Load"}
         </button>
-      </div>
-      <Show when={page() && !page()!.complete}>
-        <div class="console-note">Some messages are missing. The time limit ended, or a partition has no leader.</div>
+      </form>
+      <Show when={note()}>
+        <div class="console-note">{note()}</div>
       </Show>
       <SplitPane
         direction="vertical"
@@ -387,7 +410,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
             loading={loading()}
             error={error()}
             onRetry={() => void load()}
-            emptyText={page() ? "No messages" : "Click Load to read messages"}
+            emptyText={page() ? (searched() ? "No message has this text" : "No messages") : "Click Load to read messages"}
             selectedKey={selectedKey()}
             onSelect={(m) => setSelectedKey(messageKey(m))}
           />

@@ -23,6 +23,7 @@ import org.apache.kafka.clients.admin.TopicDescription
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.ConsumerRecords
 import org.apache.kafka.clients.consumer.MockConsumer
+import org.apache.kafka.clients.consumer.OffsetAndTimestamp
 import org.apache.kafka.clients.consumer.OffsetResetStrategy
 import org.apache.kafka.common.ConsumerGroupState
 import org.apache.kafka.common.Node
@@ -209,6 +210,12 @@ class KafkaHandlersTest {
                 return ConsumerRecords(
                     found.groupBy { TopicPartition(it.topic(), it.partition()) })
             }
+
+            override fun offsetsForTimes(times: Map<TopicPartition, Long>, timeout: Duration) =
+                times.mapValues { (key, time) ->
+                    records.filter { it.partition() == key.partition() && it.timestamp() >= time }
+                        .minByOrNull { it.offset() }?.let { OffsetAndTimestamp(it.offset(), it.timestamp()) }
+                }
         }.apply {
             val keys = end.mapKeys { TopicPartition(TOPIC, it.key) }
             updatePartitions(TOPIC, end.keys.map { PartitionInfo(TOPIC, it, node1, arrayOf(node1), arrayOf(node1)) })
@@ -247,6 +254,28 @@ class KafkaHandlersTest {
         val pastEnd = read(consumer(mapOf(0 to 10L), records), "from" to "offset", "offset" to 99, "partition" to 0)
         assertEquals(emptyList<Long>(), pastEnd.messages.map { it.offset })
         assertTrue(pastEnd.complete)
+    }
+
+    @Test
+    fun `a start time skips older messages and partitions without newer messages`() {
+        val records = texts(0, 0L..9L) { it * 10 } + texts(1, 0L..9L)
+        val page = read(consumer(mapOf(0 to 10L, 1 to 10L), records), "from" to "time", "time" to 75)
+        assertEquals(listOf("0-8", "0-9"), page.messages.map { it.value })
+        assertTrue(page.complete)
+        assertThrows(InvalidParamsException::class.java) { request("from" to "time") }
+    }
+
+    @Test
+    fun `a search gives the messages with the text in the key or the value and counts the messages that it read`() {
+        val records = listOf(
+            record(0, 0, "Order A-7 paid".toByteArray()),
+            record(0, 1, "other".toByteArray(), key = "a-7".toByteArray()),
+            record(0, 2, null),
+        ) + texts(0, 3L..99L)
+        fun search(from: String) = read(consumer(mapOf(0 to 100L), records), "from" to from, "limit" to 2, "contains" to "a-7")
+        assertEquals(listOf(0L, 1L), search("earliest").messages.map { it.offset })
+        assertEquals(listOf(1L, 0L), search("latest").messages.map { it.offset })
+        assertEquals(100, search("latest").scanned)
     }
 
     @Test

@@ -134,6 +134,21 @@ it("sends the selected partition, start offset and limit", async () => {
   ]));
 });
 
+it("sends the start time and the search text, and tells how many messages it read", async () => {
+  overrides["kafka.messages"] = { messages: [], complete: false, scanned: 12000 };
+  await openMessages();
+  fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "time" } });
+  expect((screen.getByText("Load") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.input(screen.getByLabelText("Start time"), { target: { value: "2026-12-22T10:00:00" } });
+  fireEvent.input(screen.getByLabelText("Contains"), { target: { value: " A-7 " } });
+  fireEvent.click(screen.getByText("Load"));
+  await screen.findByText("No message has this text");
+  expect(callsOf("kafka.messages")).toEqual([
+    expect.objectContaining({ from: "time", time: new Date(2026, 11, 22, 10).getTime(), contains: "A-7" }),
+  ]);
+  expect(screen.getByText(/^Read 12,000 messages to find "A-7"\. The search is not complete/)).toBeTruthy();
+});
+
 it("formats a JSON value and does not change its large numbers", async () => {
   const { container } = await openMessages();
   fireEvent.click(screen.getByText("Load"));

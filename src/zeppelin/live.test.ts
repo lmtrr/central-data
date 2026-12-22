@@ -16,6 +16,13 @@ describe("live events of a note", () => {
     expect(ps[0]).toBe(P1);
   });
 
+  it("shows a waiting cell as running when its output arrives", () => {
+    const append = { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "step 1\n" } } as const;
+    const statusAfter = (status: string) => applyLiveEvent([{ ...P1, status }], append, clean)[0].status;
+    expect(statusAfter("PENDING")).toBe("RUNNING");
+    expect(statusAfter("FINISHED")).toBe("FINISHED");
+  });
+
   it("replaces an output block on an update", () => {
     const withText = applyLiveEvent([P1], { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "old" } }, clean);
     const ps = applyLiveEvent(withText, { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "p1", index: 0, type: "TABLE", data: "a\tb\n1\t2" } }, clean);

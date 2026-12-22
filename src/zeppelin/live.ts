@@ -40,6 +40,11 @@ function withOutput(p: ZeppelinParagraph, index: number, change: (old: ZeppelinM
   return { ...p, results: { ...p.results, msg } };
 }
 
+// Zeppelin 0.12 sends no RUNNING status for some interpreters. Output shows that the wait is over.
+function asRunning(p: ZeppelinParagraph): ZeppelinParagraph {
+  return p.status === "PENDING" ? { ...p, status: "RUNNING" } : p;
+}
+
 function patchById(paragraphs: ZeppelinParagraph[], id: string, change: (p: ZeppelinParagraph) => ZeppelinParagraph): ZeppelinParagraph[] {
   return paragraphs.map((p) => (p.id === id ? change(p) : p));
 }
@@ -71,7 +76,7 @@ export function applyLiveEvent(
     }
     case "PARAGRAPH_APPEND_OUTPUT": {
       const { paragraphId, index, data } = event.data;
-      return patchById(paragraphs, paragraphId, (p) => withOutput(p, index, (old) => ({
+      return patchById(paragraphs, paragraphId, (p) => withOutput(asRunning(p), index, (old) => ({
         type: old?.type ?? DEFAULT_OUTPUT_TYPE, data: (old?.data ?? "") + data,
       })));
     }

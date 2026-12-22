@@ -14,15 +14,18 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val JOB = "0123456789abcdef0123456789abcdef"
+private const val REQUEST = "fedcba9876543210fedcba9876543210"
 
 class FlinkHandlersTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private val requests = CopyOnWriteArrayList<String>()
+    private val bodies = CopyOnWriteArrayList<String>()
     private var answers = mapOf<String, String>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
+            bodies += exchange.requestBody.readBytes().decodeToString()
             val answer = answers[exchange.requestURI.path]
             val text = (answer ?: """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}""").toByteArray()
             exchange.sendResponseHeaders(if (answer == null) 404 else 200, text.size.toLong())
@@ -34,8 +37,8 @@ class FlinkHandlersTest {
     @AfterEach
     fun stop() = server.stop(0)
 
-    private fun call(method: String, jobId: String = JOB): JsonNode {
-        val params = mapOf("baseUrl" to "http://127.0.0.1:${server.address.port}", "jobId" to jobId)
+    private fun call(method: String, jobId: String = JOB, extra: Map<String, Any> = emptyMap()): JsonNode {
+        val params = mapOf("baseUrl" to "http://127.0.0.1:${server.address.port}", "jobId" to jobId) + extra
         val line = mapper.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params))
         return mapper.valueToTree(dispatcher.dispatch(line))
     }
@@ -85,5 +88,61 @@ class FlinkHandlersTest {
         assertEquals("PATCH /jobs/$JOB?mode=cancel", requests.last())
         assertTrue(call("flink.job.cancel", "../jars").has("error"))
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `a savepoint and a stop with a savepoint use their own path and field names`() {
+        val answer = """{"request-id":"$REQUEST"}"""
+        answers = mapOf("/jobs/$JOB/savepoints" to answer, "/jobs/$JOB/stop" to answer)
+        val folder = "targetDirectory" to "s3://b/sp"
+        val savepoint = call("flink.job.savepoint", extra = mapOf("stop" to false, folder))
+        assertEquals(REQUEST, savepoint["result"]["requestId"].asText())
+        call("flink.job.savepoint", extra = mapOf("stop" to true, folder))
+        assertEquals(listOf("POST /jobs/$JOB/savepoints", "POST /jobs/$JOB/stop"), requests)
+        assertEquals(listOf("""{"cancel-job":false,"target-directory":"s3://b/sp"}""",
+            """{"drain":false,"targetDirectory":"s3://b/sp"}"""), bodies)
+    }
+
+    @Test
+    fun `a savepoint without a folder sends no target directory`() {
+        answers = mapOf("/jobs/$JOB/stop" to """{"request-id":"$REQUEST"}""")
+        call("flink.job.savepoint", extra = mapOf("stop" to true))
+        assertEquals("""{"drain":false}""", bodies.last())
+    }
+
+    @Test
+    fun `an answer without a request ID is an error`() {
+        answers = mapOf("/jobs/$JOB/savepoints" to "{}")
+        assertEquals("Flink gave no request ID for the savepoint", call("flink.job.savepoint")["error"]["message"].asText())
+    }
+
+    @Test
+    fun `the savepoint methods refuse an ID that changes the path`() {
+        assertTrue(call("flink.job.savepoint", "../jars").has("error"))
+        assertTrue(call("flink.job.savepoint.status", extra = mapOf("requestId" to "../x")).has("error"))
+        assertEquals(0, requests.size)
+    }
+
+    private fun savepointStatus(answer: String): String {
+        answers = mapOf("/jobs/$JOB/savepoints/$REQUEST" to answer)
+        return call("flink.job.savepoint.status", extra = mapOf("requestId" to REQUEST))["result"].toString()
+    }
+
+    @Test
+    fun `the status shows if the savepoint is complete, and its location`() {
+        assertEquals("""{"completed":false,"location":null,"failure":null}""",
+            savepointStatus("""{"status":{"id":"IN_PROGRESS"},"operation":null}"""))
+        assertEquals("""{"completed":true,"location":"s3://b/sp-1","failure":null}""",
+            savepointStatus("""{"status":{"id":"COMPLETED"},"operation":{"location":"s3://b/sp-1"}}"""))
+    }
+
+    @Test
+    fun `the failure is the last cause, or the first line, or the class`() {
+        fun failure(cause: String) = mapper.readTree(
+            savepointStatus("""{"status":{"id":"COMPLETED"},"operation":{"failure-cause":$cause}}"""))["failure"].asText()
+        assertEquals("a.Root: disk full", failure(
+            """{"class":"a.B","stack-trace":"a.B: x\n\tat C\nCaused by: a.Mid: y\n\tat D\nCaused by: a.Root: disk full\n\tat E"}"""))
+        assertEquals("a.B: x", failure("""{"class":"a.B","stack-trace":"a.B: x\n\tat C"}"""))
+        assertEquals("a.B", failure("""{"class":"a.B"}"""))
     }
 }

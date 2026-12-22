@@ -1,17 +1,19 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
+import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
-import { confirmDialog } from "../dialogs";
+import { confirmDialog, promptDialog } from "../dialogs";
 import { formatTime } from "../format";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const TABS = ["Jobs", "Task managers"] as const;
@@ -168,7 +170,34 @@ function Checkpoints(props: JobPaneProps) {
   );
 }
 
-function JobDetail(props: JobPaneProps & { url: string; onStop: () => void }) {
+function SavepointButton(props: { onSavepoint: (stop: boolean) => void }) {
+  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
+
+  function open(button: HTMLElement) {
+    const { left, bottom } = button.getBoundingClientRect();
+    setMenuAt({ x: left, y: bottom + 2 });
+  }
+
+  return (
+    <>
+      <button onClick={(e) => open(e.currentTarget)}>Savepoint…</button>
+      <Show when={menuAt()}>
+        {(at) => (
+          <PopupMenu
+            x={at().x} y={at().y}
+            onClose={() => setMenuAt(null)}
+            items={[
+              { label: "Make a savepoint…", onClick: () => props.onSavepoint(false) },
+              { label: "Stop with a savepoint…", onClick: () => props.onSavepoint(true) },
+            ]}
+          />
+        )}
+      </Show>
+    </>
+  );
+}
+
+function JobDetail(props: JobPaneProps & { url: string; onStop: () => void; onSavepoint: (stop: boolean) => void }) {
   const [tab, setTab] = createSignal<DetailTab>("Vertices");
   return (
     <div class="pane">
@@ -181,6 +210,7 @@ function JobDetail(props: JobPaneProps & { url: string; onStop: () => void }) {
           </button>
           <Show when={isActive(props.job)}>
             <button class="danger" onClick={props.onStop}><CircleStop size={13} /> Stop job</button>
+            <SavepointButton onSavepoint={props.onSavepoint} />
           </Show>
         </span>
       </div>
@@ -190,6 +220,17 @@ function JobDetail(props: JobPaneProps & { url: string; onStop: () => void }) {
       <Show when={tab() === "Checkpoints"}><Checkpoints conn={props.conn} job={props.job} /></Show>
     </div>
   );
+}
+
+function reportSavepoint(name: string, stop: boolean, status: SavepointStatus) {
+  if (status.failure) {
+    // Flink does not guarantee that the job still runs after a failed stop.
+    const advice = stop ? " Check the state of the job." : "";
+    reportError(`The savepoint of ${name} failed: ${status.failure}.${advice}`);
+    return;
+  }
+  const result = stop ? `Flink made a savepoint of ${name} and stops the job` : `Flink made a savepoint of ${name}`;
+  reportSuccess(status.location ? `${result}: ${status.location}` : result);
 }
 
 export default function FlinkView(props: { conn: Connection; tabKey: string }) {
@@ -205,6 +246,9 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const shownJobs = createMemo(() => (jobs.data() ?? []).filter((job) => inState(job, stateFilter())));
   const selected = createMemo(() => (jobs.data() ?? []).find((job) => job.id === selectedId()));
   useMonitorActions(props.tabKey, () => conn().id, url);
+
+  const removed = new AbortController();
+  onCleanup(() => removed.abort());
 
   const summary = createMemo<[string, string][]>(() => {
     const o = overview.data();
@@ -237,6 +281,34 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       reportError(e);
     }
     invalidateConnection(conn().id);
+  }
+
+  async function savepointJob(job: FlinkJob, stop: boolean) {
+    const name = job.name || job.id;
+    const defaultFolder = "Leave the folder empty to use the default folder of the cluster.";
+    const answer = await promptDialog({
+      title: stop ? `Stop "${name}" with a savepoint` : `Make a savepoint of "${name}"`,
+      message: stop ? `Flink stops the job after the savepoint completes. ${defaultFolder}` : defaultFolder,
+      placeholder: "Folder, for example s3://bucket/savepoints",
+      confirmLabel: stop ? "Stop with savepoint" : "Make savepoint",
+      danger: stop,
+    });
+    if (answer === null) return;
+    const { id, url: baseUrl } = conn();
+    const params = { baseUrl, ...connExtras(conn()), jobId: job.id };
+    const targetDirectory = answer.trim();
+    try {
+      const status = await runTask(`Making a savepoint of ${name}…`, async () => {
+        const { requestId } = await callSidecar<{ requestId: string }>(
+          "flink.job.savepoint", { ...params, stop, ...(targetDirectory ? { targetDirectory } : {}) }, id);
+        return waitForSavepoint(
+          () => callSidecar<SavepointStatus>("flink.job.savepoint.status", { ...params, requestId }, id), removed.signal);
+      });
+      if (status) reportSavepoint(name, stop, status);
+    } catch (e) {
+      reportError(e);
+    }
+    invalidateConnection(id);
   }
 
   return (
@@ -283,7 +355,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
           }
           second={
             <Show when={selected()} fallback={<div class="nothing">Select a job to see its details.</div>}>
-              {(job) => <JobDetail conn={conn} job={job()} url={url()} onStop={() => void stopJob(job())} />}
+              {(job) => <JobDetail conn={conn} job={job()} url={url()} onStop={() => void stopJob(job())} onSavepoint={(stop) => void savepointJob(job(), stop)} />}
             </Show>
           }
         />

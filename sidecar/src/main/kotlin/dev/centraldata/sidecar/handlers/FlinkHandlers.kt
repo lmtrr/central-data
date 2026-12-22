@@ -7,8 +7,10 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection
 
-private val JOB_ID = Regex("[0-9a-f]{32}")
+private val FLINK_ID = Regex("[0-9a-f]{32}")
 private const val MAX_EXCEPTIONS = 20
+private const val COMPLETED = "COMPLETED"
+private const val CAUSE_PREFIX = "Caused by:"
 
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, read: FlinkHandler.(JsonNode?) -> Any) =
@@ -22,6 +24,8 @@ internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     }
     register("flink.job.checkpoints") { params -> checkpoints(params) }
     register("flink.job.cancel") { params -> cancel(params) }
+    register("flink.job.savepoint") { params -> startSavepoint(params) }
+    register("flink.job.savepoint.status") { params -> savepointStatus(get(params, savepointPath(params))) }
     register("flink.taskmanagers") { params -> get(params, "/taskmanagers").path("taskmanagers").map(::taskManager) }
 }
 
@@ -41,6 +45,10 @@ data class FlinkCheckpoint(val id: Long, val status: String?, val kind: String, 
 
 data class FlinkCheckpoints(val enabled: Boolean, val completed: Int, val failed: Int, val history: List<FlinkCheckpoint>)
 
+data class FlinkSavepointRequest(val requestId: String)
+
+data class FlinkSavepointStatus(val completed: Boolean, val location: String?, val failure: String?)
+
 data class FlinkTaskManager(val id: String, val slots: Int?, val freeSlots: Int?, val cpuCores: Int?, val memory: Long?,
     val managedMemory: Long?, val lastHeartbeat: Long?)
 
@@ -52,13 +60,32 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
 
     fun jobPath(params: JsonNode?): String {
         val jobId = params.requireText("jobId")
-        if (!JOB_ID.matches(jobId)) throw InvalidParamsException("Invalid job ID: $jobId")
+        if (!FLINK_ID.matches(jobId)) throw InvalidParamsException("Invalid job ID: $jobId")
         return "/jobs/$jobId"
     }
 
     fun cancel(params: JsonNode?): Any {
         send("PATCH", params.requireText("baseUrl"), "${jobPath(params)}?mode=cancel", basicCredentials(params), params = params)
         return emptyMap<String, String>()
+    }
+
+    fun startSavepoint(params: JsonNode?): FlinkSavepointRequest {
+        val jobPath = jobPath(params)
+        val stop = params?.path("stop")?.asBoolean() == true
+        val body = mapper.createObjectNode().put(if (stop) "drain" else "cancel-job", false)
+        params.optionalText("targetDirectory")?.let { body.put(if (stop) "targetDirectory" else "target-directory", it) }
+        val answer = sendJson("POST", params.requireText("baseUrl"), "$jobPath/${if (stop) "stop" else "savepoints"}",
+            basicCredentials(params), body, params)
+        val requestId = answer.text("request-id")
+            ?: throw IllegalStateException("Flink gave no request ID for the savepoint")
+        return FlinkSavepointRequest(requestId)
+    }
+
+    // Flink gives the status of a stop with a savepoint at the same path.
+    fun savepointPath(params: JsonNode?): String {
+        val requestId = params.requireText("requestId")
+        if (!FLINK_ID.matches(requestId)) throw InvalidParamsException("Invalid request ID: $requestId")
+        return "${jobPath(params)}/savepoints/$requestId"
     }
 
     fun checkpoints(params: JsonNode?): FlinkCheckpoints {
@@ -115,6 +142,18 @@ private fun checkpoint(body: JsonNode) = FlinkCheckpoint(
     body.path("id").asLong(), body.text("status"), if (body.path("is_savepoint").asBoolean()) "Savepoint" else "Checkpoint",
     body.long("trigger_timestamp"), body.long("end_to_end_duration"), body.long("state_size"),
     body.text("external_path"), body.text("failure_message"))
+
+private fun savepointStatus(body: JsonNode): FlinkSavepointStatus {
+    val operation = body.path("operation")
+    val failure = operation.path("failure-cause").takeIf { it.isObject }?.let(::failureCause)
+    return FlinkSavepointStatus(body.path("status").text("id") == COMPLETED, operation.text("location"), failure)
+}
+
+private fun failureCause(cause: JsonNode): String {
+    val lines = cause.text("stack-trace")?.trim()?.lines().orEmpty()
+    val rootCause = lines.lastOrNull { it.startsWith(CAUSE_PREFIX) }?.removePrefix(CAUSE_PREFIX)?.trim()
+    return rootCause ?: lines.firstOrNull() ?: cause.text("class") ?: "Flink gave no cause"
+}
 
 private fun taskManager(body: JsonNode): FlinkTaskManager {
     val hardware = body.path("hardware")

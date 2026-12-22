@@ -24,6 +24,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   For a Spark application, **Open in Spark** shows it in a Spark History connection.
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
+  **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement. This view is read-only.
   It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS or S3 connection.
   Kerberos, TLS and HTTP transport are not supported.
@@ -353,6 +354,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |
 | `flink.job.vertices`, `flink.job.exceptions`, `flink.job.checkpoints` | Details of a Flink job |
 | `flink.job.cancel` | Cancel a Flink job without a savepoint |
+| `flink.job.savepoint` | Start a savepoint of a Flink job, and optionally stop the job |
+| `flink.job.savepoint.status` | Read the status, the location or the failure of a savepoint |
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |

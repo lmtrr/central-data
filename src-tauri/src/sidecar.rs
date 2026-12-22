@@ -17,10 +17,17 @@ pub const SIDECAR_EXIT_METHOD: &str = "sidecar.exit";
 const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
 const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";
 
+const JVM_FLAGS: [&str; 3] = [
+    "-XX:MaxRAMPercentage=25",
+    // A JVM without memory gives unreliable replies. The next call starts a new process.
+    "-XX:+ExitOnOutOfMemoryError",
+    "-Djava.awt.headless=true",
+];
+
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 // The sidecar stops an upload after 1 hour. This limit is longer, so that its error arrives first.
 const FILE_TRANSFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
-const FILE_TRANSFER_METHODS: [&str; 2] = ["hdfs.download", "hdfs.upload"];
+const FILE_TRANSFER_METHODS: [&str; 3] = ["hdfs.download", "hdfs.upload", "s3.download"];
 const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
 const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
 
@@ -41,7 +48,7 @@ fn call_limit(base: std::time::Duration, method: &str, params: &Value) -> std::t
 }
 
 pub struct SidecarTransport<W> {
-    writer: Mutex<W>,
+    writer: Arc<Mutex<W>>,
     pending: PendingCalls,
     next_id: AtomicU64,
     closed: AtomicBool,
@@ -56,7 +63,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
     {
         let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
         let transport = Arc::new(Self {
-            writer: Mutex::new(writer),
+            writer: Arc::new(Mutex::new(writer)),
             pending: pending.clone(),
             next_id: AtomicU64::new(1),
             closed: AtomicBool::new(false),
@@ -97,26 +104,41 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
         });
         let mut line = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
         line.push(b'\n');
-        if let Err(e) = self.writer.lock().await.write_all(&line).await {
-            self.pending.lock().await.remove(&id);
-            return Err(e.to_string());
-        }
+        // The write is a task, because a cancelled write leaves a part of a line in the pipe.
+        // The rest of that line would then be the start of the next request.
+        let write = tokio::spawn(write_request(self.writer.clone(), self.pending.clone(), id, line));
+        let reply = async {
+            write.await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+            rx.await.map_err(|_| "sidecar closed the response channel".to_string())?
+        };
         let timeout = call_limit(*self.call_timeout.lock().unwrap(), method, &params);
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(r) => r.map_err(|_| "sidecar closed the response channel".to_string())?,
-            Err(_) => {
-                self.pending.lock().await.remove(&id);
-                Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
-            }
-        }
+        let result = tokio::time::timeout(timeout, reply).await.unwrap_or_else(|_| {
+            Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
+        });
+        self.pending.lock().await.remove(&id);
+        result
     }
+}
+
+async fn write_request<W: AsyncWrite + Unpin>(
+    writer: Arc<Mutex<W>>,
+    pending: PendingCalls,
+    id: u64,
+    line: Vec<u8>,
+) -> std::io::Result<()> {
+    let mut writer = writer.lock().await;
+    // The caller stopped its wait before the pipe was free.
+    if !pending.lock().await.contains_key(&id) {
+        return Ok(());
+    }
+    writer.write_all(&line).await
 }
 
 const STREAM_THRESHOLD: usize = 256 * 1024;
 
 async fn read_message<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
-) -> std::io::Result<Option<Value>> {
+) -> std::io::Result<Option<serde_json::Result<Value>>> {
     let mut prefix = Vec::new();
     loop {
         let bytes = reader.fill_buf().await?;
@@ -128,7 +150,7 @@ async fn read_message<R: AsyncRead + Unpin>(
             if size == 0 && end.is_none() && prefix.is_empty() {
                 return Ok(None);
             }
-            return Ok(Some(serde_json::from_slice(&prefix).unwrap_or(Value::Null)));
+            return Ok(Some(serde_json::from_slice(&prefix)));
         }
         if prefix.len() >= STREAM_THRESHOLD {
             break;
@@ -138,7 +160,7 @@ async fn read_message<R: AsyncRead + Unpin>(
     let (mut writer, input) = tokio::io::duplex(STREAM_THRESHOLD);
     let decoder = tokio::task::spawn_blocking(move || {
         let stream = std::io::Read::chain(prefix.as_slice(), SyncIoBridge::new(input));
-        serde_json::from_reader(std::io::BufReader::new(stream)).unwrap_or(Value::Null)
+        serde_json::from_reader(std::io::BufReader::new(stream))
     });
     loop {
         let bytes = reader.fill_buf().await?;
@@ -160,8 +182,11 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let mut reader = BufReader::new(reader);
-    while let Ok(Some(msg)) = read_message(&mut reader).await {
-        dispatch_message(msg, &transport).await;
+    while let Ok(Some(frame)) = read_message(&mut reader).await {
+        match frame {
+            Ok(msg) => dispatch_message(msg, &transport).await,
+            Err(e) => log::warn!("the sidecar sent a frame that is not valid JSON: {e}"),
+        }
     }
     {
         let mut pending = transport.pending.lock().await;
@@ -247,6 +272,7 @@ impl SidecarClient {
         let java = resolve_java(resources_dir);
         let jar = resolve_jar(resources_dir).ok_or("sidecar jar not found")?;
         let mut child = Command::new(java)
+            .args(JVM_FLAGS)
             .arg("-jar")
             .arg(jar)
             .stdin(Stdio::piped())
@@ -339,6 +365,41 @@ mod tests {
         assert!(dev[0].ends_with(format!("sidecar/build/libs/{SIDECAR_JAR_NAME}")));
         assert_eq!(dev[1], bundled);
         assert_eq!(jar_candidates(Some(&resources), false), vec![bundled]);
+    }
+
+    #[tokio::test]
+    async fn a_frame_that_is_not_json_is_an_error_and_the_next_frame_is_read() {
+        let wire = b"Terminating due to java.lang.OutOfMemoryError\n{\"id\":1}\n";
+        let mut reader = BufReader::new(wire.as_slice());
+        assert!(read_message(&mut reader).await.unwrap().unwrap().is_err());
+        assert_eq!(read_message(&mut reader).await.unwrap().unwrap().unwrap(), json!({"id": 1}));
+        assert!(read_message(&mut reader).await.unwrap().is_none());
+    }
+
+    // The first process exits during a call, as a JVM without memory does. The second one replies.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_process_answers_after_the_sidecar_exits() {
+        use std::os::unix::fs::PermissionsExt;
+        let resources = tempfile::tempdir().unwrap();
+        let bin = resources.path().join("sidecar/jre/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(resources.path().join("sidecar").join(SIDECAR_JAR_NAME), "").unwrap();
+        let java = bin.join("java");
+        let script = r#"#!/bin/sh
+read -r request
+[ -e "$0.exited" ] || { touch "$0.exited"; exit 3; }
+echo '{"id":1,"result":"pong"}'
+"#;
+        std::fs::write(&java, script).unwrap();
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = resources.path().to_path_buf();
+        let start = || SidecarClient::spawn(Some(&dir), Arc::new(|_| {})).unwrap();
+
+        let first = start();
+        assert_eq!(first.call("system.ping", json!({})).await.unwrap_err(), "sidecar process exited");
+        assert!(first.is_closed());
+        assert_eq!(start().call("system.ping", json!({})).await, Ok(json!("pong")));
     }
 
     #[tokio::test]
@@ -448,6 +509,37 @@ mod tests {
         assert!(err.contains("timed out"), "{err}");
     }
 
+    // The request is larger than the pipe, so the write does not end until the server reads.
+    #[tokio::test]
+    async fn a_timeout_during_the_write_keeps_the_next_request_complete() {
+        let (transport, server_reader, mut server_writer) = transport_pair();
+        transport.set_timeout(std::time::Duration::from_millis(50));
+        let large = json!({"text": "x".repeat(64 * 1024)});
+        let call = transport.call("large", large.clone());
+        let blocked = tokio::time::timeout(std::time::Duration::from_secs(2), call).await;
+        assert!(blocked.expect("the timeout covers the write").unwrap_err().contains("timed out"));
+        assert!(transport.call("late", json!({})).await.unwrap_err().contains("timed out"));
+
+        transport.set_timeout(std::time::Duration::from_secs(5));
+        let server = tokio::spawn(async move {
+            let mut lines = BufReader::new(server_reader).lines();
+            let mut requests = Vec::new();
+            loop {
+                let line = lines.next_line().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(&line).expect("a complete request");
+                requests.push(request["method"].as_str().unwrap().to_string());
+                if request["method"] == "next" {
+                    let reply = format!("{{\"id\":{},\"result\":1}}\n", request["id"]);
+                    server_writer.write_all(reply.as_bytes()).await.unwrap();
+                    return requests;
+                }
+            }
+        });
+        assert_eq!(transport.call("next", json!({})).await, Ok(json!(1)));
+        // A request that timed out before its write started is not sent.
+        assert_eq!(server.await.unwrap(), ["large", "next"]);
+    }
+
     // The reply comes after the default timeout of the transport.
     async fn slow_call(method: &str, params: Value) -> Result<Value, String> {
         let (transport, server_reader, mut server_writer) = transport_pair();
@@ -463,7 +555,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_transfer_can_take_longer_than_other_calls() {
-        for method in ["hdfs.download", "hdfs.upload"] {
+        for method in ["hdfs.download", "hdfs.upload", "s3.download"] {
             assert_eq!(slow_call(method, json!({})).await, Ok(json!(1)), "{method}");
         }
     }

@@ -65,9 +65,10 @@ class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val prefix = params.get("prefix")?.takeIf { it.isTextual }?.asText().orEmpty()
+        val search = prefix + params.get("startsWith")?.takeIf { it.isTextual }?.asText().orEmpty()
         val response = withS3(params, metadataLimit(params)) { s3 ->
             s3.listObjectsV2 {
-                it.bucket(bucket).prefix(prefix.ifEmpty { null }).delimiter(DELIMITER).maxKeys(MAX_KEYS)
+                it.bucket(bucket).prefix(search.ifEmpty { null }).delimiter(DELIMITER).maxKeys(MAX_KEYS)
                     .continuationToken(optionalText(params, "continuationToken"))
             }
         }

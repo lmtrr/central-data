@@ -103,6 +103,14 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `a search by the start of a name keeps the full names`() {
+        serve { it.reply(200, listing("<Contents><Key>data/a.txt</Key><Size>3</Size></Contents>")) }
+        val page = result("s3.list", "prefix" to "data/", "startsWith" to "a.")
+        assertTrue(requests.single().query.split("&").contains("prefix=data/a."), requests.single().query)
+        assertEquals("a.txt", page["objects"][0]["name"].asText())
+    }
+
+    @Test
     fun `list continues from the token of the page before`() {
         serve {
             val more = !it.requestURI.query.contains("continuation-token=page-2")

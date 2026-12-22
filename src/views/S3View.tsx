@@ -106,16 +106,19 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
   const [prefix, setPrefix] = createSignal(ROOT);
   const [draft, setDraft] = createSignal(ROOT);
   const [filter, setFilter] = createSignal("");
+  // S3 finds the names that start with this text. The filter finds a text in the loaded items only.
+  const [startsWith, setStartsWith] = createSignal("");
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
 
   // The prefix is a part of the query key, so a late answer for a different folder does not show.
   const listing = createInfiniteQuery(() => {
     const folder = prefix();
+    const search = startsWith();
     return {
-      queryKey: [conn().id, "s3.list", conn().s3, folder] as const,
+      queryKey: [conn().id, "s3.list", conn().s3, folder, search] as const,
       queryFn: ({ pageParam }: { pageParam: string | null }) => callSidecar<S3Page>(
         "s3.list",
-        { ...connExtras(conn()), prefix: folder, ...(pageParam ? { continuationToken: pageParam } : {}) },
+        { ...connExtras(conn()), prefix: folder, ...(search ? { startsWith: search } : {}), ...(pageParam ? { continuationToken: pageParam } : {}) },
         conn().id,
       ),
       initialPageParam: null as string | null,
@@ -138,6 +141,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     setDraft(next);
     setSelectedKey(null);
     setFilter("");
+    setStartsWith("");
   }
 
   onFolderRequest(conn().id, go);
@@ -203,7 +207,16 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
       <Show when={listing.hasNextPage}>
         <div class="console-note info">
           <span>This list is partial. {entries().length} items are loaded. The filter and the sort use only these items.</span>
+          <Show when={filter().trim() && filter().trim() !== startsWith()}>
+            <button onClick={() => setStartsWith(filter().trim())}>Find names that start with "{filter().trim()}"</button>
+          </Show>
           <button disabled={listing.isFetching} onClick={loadMore}>Load more</button>
+        </div>
+      </Show>
+      <Show when={startsWith()}>
+        <div class="console-note info">
+          <span>The list shows only the names that start with "{startsWith()}". Uppercase and lowercase are different.</span>
+          <button onClick={() => { setStartsWith(""); setFilter(""); }}>Show all</button>
         </div>
       </Show>
       <SplitPane

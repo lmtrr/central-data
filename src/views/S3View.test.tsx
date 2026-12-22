@@ -198,3 +198,17 @@ it("copies a temporary link of an object, but not of a folder", async () => {
   fireEvent.click(await screen.findByText("Copy Temporary Link"));
   await waitFor(() => expect(copyText).toHaveBeenCalledWith("https://signed/a.txt"));
 });
+
+it("finds the names in a partial list that start with the filter text", async () => {
+  answers["s3.list"] = ({ startsWith }) => startsWith
+    ? page([], [object("zeta.txt")])
+    : page([], [object("a.txt")], "next");
+  show();
+  await screen.findByText("a.txt");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "ze" } });
+  fireEvent.click(await screen.findByText('Find names that start with "ze"'));
+  await screen.findByText("zeta.txt");
+  expect(callsOf("s3.list").at(-1)).toMatchObject({ prefix: "", startsWith: "ze" });
+  fireEvent.click(screen.getByText("Show all"));
+  await screen.findByText("a.txt");
+});

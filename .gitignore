@@ -3,4 +3,5 @@ dist/
 src-tauri/target/
 sidecar/build/
 sidecar/.gradle/
+sidecar/.kotlin/
 .DS_Store

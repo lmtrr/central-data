@@ -5,6 +5,8 @@
       <pattern>%d{HH:mm:ss.SSS} %-5level %logger{24} - %msg%n</pattern>
     </encoder>
   </appender>
+  <!-- While a broker is down, the client writes a warning each second. The request itself returns the error. -->
+  <logger name="org.apache.kafka" level="ERROR"/>
   <root level="WARN">
     <appender-ref ref="STDERR"/>
   </root>

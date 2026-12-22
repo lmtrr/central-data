@@ -1,8 +1,9 @@
-import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import PaneHeader from "../components/PaneHeader";
 import SplitPane from "../components/SplitPane";
+import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { formatTime } from "../format";
@@ -181,18 +182,21 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
 
   const refresh = () => invalidateConnection(conn().id);
   onCleanup(onRefreshRequest(props.tabKey, refresh));
+  createEffect(() => registerHeaderActions(props.tabKey,
+    <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>));
+  onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   return (
     <div class="editor">
       <Subtabs tabs={VIEW_TABS} active={tab()} onSelect={setTab} />
-      <Show when={tab() === "Topics"} fallback={<GroupsTab conn={conn} onRefresh={refresh} />}>
-        <TopicsTab conn={conn} onRefresh={refresh} />
+      <Show when={tab() === "Topics"} fallback={<GroupsTab conn={conn} />}>
+        <TopicsTab conn={conn} />
       </Show>
     </div>
   );
 }
 
-function TopicsTab(props: { conn: () => Connection; onRefresh: () => void }) {
+function TopicsTab(props: { conn: () => Connection }) {
   const [filter, setFilter] = createSignal("");
   const [showInternal, setShowInternal] = createSignal(false);
   const [selected, setSelected] = createSignal<string | null>(null);
@@ -202,7 +206,6 @@ function TopicsTab(props: { conn: () => Connection; onRefresh: () => void }) {
   return (
     <>
       <div class="toolbar">
-        <button class="icon-btn" title="Refresh" onClick={props.onRefresh}><RefreshCw /></button>
         <input placeholder="Filter topics" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         <label>
           <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
@@ -432,7 +435,7 @@ function MessageDetail(props: { message: KafkaMessage }) {
   );
 }
 
-function GroupsTab(props: { conn: () => Connection; onRefresh: () => void }) {
+function GroupsTab(props: { conn: () => Connection }) {
   const [filter, setFilter] = createSignal("");
   const [selected, setSelected] = createSignal<string | null>(null);
   const groups = sparkQuery<KafkaGroup[]>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
@@ -440,7 +443,6 @@ function GroupsTab(props: { conn: () => Connection; onRefresh: () => void }) {
   return (
     <>
       <div class="toolbar">
-        <button class="icon-btn" title="Refresh" onClick={props.onRefresh}><RefreshCw /></button>
         <input placeholder="Filter groups" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
       </div>
       <SplitPane

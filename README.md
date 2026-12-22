@@ -19,6 +19,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   **Attempts** has a link to the logs of each attempt.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
   It shows up to 1,000 partitions of a table. Kerberos, TLS and HTTP transport are not supported.
+- **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
+  It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.
 - **S3:** Browse, preview and download objects. This view is read-only. It works with MinIO and other compatible servers.
   Use an access key, or leave it out to use the AWS credentials of the Mac, SSO profiles included.
 
@@ -318,7 +320,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
-| `kafka.topics` | List topics and partition counts |
+| `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
+| `kafka.messages` | Read messages of a topic without a consumer group |
+| `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
 | `cloud.*` | Reserved. Returns not implemented |
 

@@ -284,17 +284,26 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const next = e.key === "ArrowDown"
       ? Math.min(index + 1, rows.length - 1)
       : Math.max(index - 1, 0);
-    const id = rows[next].id;
     props.onSelect?.(rows[next].original);
-    const long = virtualizer();
-    if (long) { long.scrollToIndex(next); return; }
-    requestAnimationFrame(() => {
-      const el = wrap
-        ? Array.from(wrap.querySelectorAll("tr[data-row]")).find((r) => r.getAttribute("data-row") === id)
-        : undefined;
-      if (el) scrollVertically(wrap!, el as HTMLElement);
-    });
   }
+
+  function showRow(index: number, id: string) {
+    const long = virtualizer();
+    if (long) return long.scrollToIndex(index);
+    const el = Array.from(wrap?.querySelectorAll<HTMLElement>("tr[data-row]") ?? []).find((r) => r.dataset.row === id);
+    if (el) scrollVertically(wrap!, el);
+  }
+
+  let shownKey: string | null | undefined;
+  createEffect(() => {
+    const key = props.selectedKey;
+    if (key === shownKey) return;
+    const index = key == null ? -1 : flatRows().findIndex((r) => r.id === key);
+    // The row of a link can come later. A refresh must not scroll back to a row that the user saw.
+    if (key != null && index < 0) return;
+    shownKey = key;
+    if (key != null) requestAnimationFrame(() => showRow(index, key));
+  });
 
   const visibleCols = createMemo(() => props.columns.filter((c) => visibility()[c.id] !== false));
   type Point = { row: number; col: number };

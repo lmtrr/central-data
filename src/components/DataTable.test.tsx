@@ -53,6 +53,24 @@ it("selects rows with the arrow keys past the rows in the page", () => {
   expect(selected()).toBe("row-3000");
 });
 
+it("scrolls to a row that a link selects, and not again after a refresh", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(30 * ROWS.length);
+  HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
+    this.scrollTop = (to as ScrollToOptions).top ?? 0;
+    fireEvent.scroll(this);
+  } as typeof HTMLElement.prototype.scrollTo;
+  const [rows, setRows] = createSignal<Row[]>([]);
+  render(() => <DataTable tableKey="link" data={rows()} columns={COLUMNS} rowKey={(r) => r.id} selectedKey="row-3000" onSelect={() => {}} />);
+  setRows(ROWS);
+  await waitFor(() => expect(shown()).toContain("row-3000"));
+  const wrap = document.querySelector(".table-wrap")!;
+  wrap.scrollTop = 0;
+  fireEvent.scroll(wrap);
+  setRows([...ROWS]);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(shown()).toContain("row-0");
+});
+
 it("opens a row with Enter or a double-click", () => {
   const onOpen = vi.fn();
   render(() => <DataTable tableKey="open" data={ROWS.slice(0, 3)} columns={COLUMNS} rowKey={(r) => r.id} selectedKey="row-1" onOpen={onOpen} />);

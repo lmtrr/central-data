@@ -109,7 +109,7 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         val message = e.message ?: e.javaClass.simpleName
         if (message.startsWith(NO_CREDENTIALS)) {
             return "No usable AWS credentials were found. Add an access key to the connection, " +
-                "or put static keys in the default AWS profile."
+                "or sign in to your default AWS profile."
         }
         val cause = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IOException } ?: return message
         return "The S3 request failed: ${cause.message ?: cause.javaClass.simpleName}"

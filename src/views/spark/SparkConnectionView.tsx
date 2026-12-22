@@ -19,7 +19,7 @@ import { onRefreshRequest } from "../../refresh";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
-import type { TabCount } from "./panes";
+import type { TabCount } from "./common";
 
 const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "status", header: LABELS.app.status, kind: "status", accessor: appStatus, width: 110 },
@@ -68,6 +68,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
   const [selected, setSelected] = createSignal<SparkApplication | null>(null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Info");
   const [jumpStage, setJumpStage] = createSignal<number | null>(null);
+  const [jumpJob, setJumpJob] = createSignal<number | null>(null);
   const [openMenu, setOpenMenu] = createSignal<"states" | "limit" | "refresh" | null>(null);
   const [menuPos, setMenuPos] = createSignal({ x: 0, y: 0 });
   const [counts, setCounts] = createSignal<Record<string, TabCount | undefined>>({});
@@ -218,6 +219,11 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     setJumpStage(stageId);
   }
 
+  function jumpToJob(jobId: number) {
+    setDetailTab("Jobs");
+    setJumpJob(jobId);
+  }
+
   function toggleState(s: "RUNNING" | "COMPLETED") {
     const next = new Set(states());
     if (next.has(s) && next.size === 1) return;
@@ -354,7 +360,14 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                 <Show when={detailTab() === "Console"}><ConsolePane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "Info"}><InfoPane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "Jobs"}>
-                  <JobsPane conn={conn} app={app()} onStageClick={jumpToStage} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />
+                  <JobsPane
+                    conn={conn}
+                    app={app()}
+                    jumpTo={jumpJob}
+                    onJumped={() => setJumpJob(null)}
+                    onStageClick={jumpToStage}
+                    onCounts={(u) => setCounts((c) => ({ ...c, ...u }))}
+                  />
                 </Show>
                 <Show when={detailTab() === "Stages"}>
                   <StagesPane
@@ -370,7 +383,9 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                 </Show>
                 <Show when={detailTab() === "Environment"}><EnvironmentPane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "Storage"}><StoragePane conn={conn} app={app()} /></Show>
-                <Show when={detailTab() === "SQL"}><SqlPane conn={conn} app={app()} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} /></Show>
+                <Show when={detailTab() === "SQL"}>
+                  <SqlPane conn={conn} app={app()} onJobClick={jumpToJob} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />
+                </Show>
                     </>
                   )}
                 </Show>

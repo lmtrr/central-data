@@ -166,4 +166,22 @@ class HttpHandlersTest {
             java.net.http.HttpTimeoutException("request timed out"), uri, 15).message
         assertEquals("Request to $uri timed out after 15 s", slow)
     }
+
+    @Test
+    fun `spark stage tasks asks the server for the failed or the slowest tasks`() {
+        val queries = mutableListOf<String>()
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/api/v1/applications/app-1/stages/7/0/taskList") { exchange ->
+            queries.add(exchange.requestURI.query)
+            exchange.sendResponseHeaders(200, 2)
+            exchange.responseBody.use { it.write("[]".toByteArray()) }
+        }
+        s.start()
+        server = s
+        val stage = mapOf("baseUrl" to "http://127.0.0.1:${s.address.port}", "appId" to "app-1", "stageId" to "7", "stageAttemptId" to "0")
+        call("spark.stage.tasks", stage)
+        call("spark.stage.tasks", stage + ("tasks" to "failed"))
+        call("spark.stage.tasks", stage + ("tasks" to "slowest"))
+        assertEquals(listOf("length=500", "length=500&status=failed", "length=500&sortBy=-runtime"), queries)
+    }
 }

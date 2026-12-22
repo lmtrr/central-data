@@ -1,0 +1,108 @@
+import { createMemo, createSignal, For, Show } from "solid-js";
+import DataTable, { type Col } from "../../components/DataTable";
+import SplitPane from "../../components/SplitPane";
+import PaneHeader from "../../components/PaneHeader";
+import { LABELS } from "../../spark/labels";
+import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
+import { reportCount, SubTabs, type PaneProps } from "./common";
+import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+
+const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
+  { id: "id", header: LABELS.sql.id, kind: "number", accessor: (s) => s.id, width: 60 },
+  { id: "status", header: LABELS.sql.status, kind: "status", accessor: (s) => s.status, width: 110 },
+  { id: "description", header: LABELS.sql.description, accessor: (s) => s.description, width: 300 },
+  { id: "submitted", header: LABELS.sql.submitted, kind: "date", accessor: (s) => s.submissionTime, width: 170 },
+  { id: "duration", header: LABELS.sql.duration, kind: "duration", accessor: (s) => s.duration, width: 100 },
+  { id: "running", header: LABELS.sql.runningJobs, accessor: (s) => s.runningJobIds.join(", "), width: 110 },
+  { id: "succeeded", header: LABELS.sql.succeededJobs, accessor: (s) => s.successJobIds.join(", "), width: 120 },
+  { id: "failed", header: LABELS.sql.failedJobs, accessor: (s) => s.failedJobIds.join(", "), width: 100 },
+];
+
+export default function SqlPane(props: PaneProps) {
+  const sql = sparkQuery<SqlExecutionInfo[]>(props.conn, "spark.sql", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const [selectedId, setSelectedId] = createSignal<number | null>(null);
+  const selected = createMemo(() => sql.data()?.find((s) => s.id === selectedId()));
+  reportCount(props, "SQL", () => sql.data()?.length);
+  return (
+    <SplitPane
+      direction="horizontal"
+      persistKey={`sql:${props.conn().id}`}
+      defaultRatio={0.5}
+      minPx={280}
+      first={
+        <DataTable
+          tableKey={`spark-sql:${props.conn().id}`}
+          data={sql.data() ?? []}
+          columns={SQL_COLUMNS}
+          rowKey={(s) => String(s.id)}
+          loading={sql.loading()}
+          error={sql.error()}
+          onRetry={sql.reload}
+          emptyText="No SQL executions"
+          selectedKey={selected() ? String(selected()!.id) : null}
+          onSelect={(s) => setSelectedId(s.id)}
+        />
+      }
+      second={
+        <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+          {(execution) => <SqlDetail {...props} execution={execution()} />}
+        </Show>
+      }
+    />
+  );
+}
+
+/** Spark gives "total (min, med, max (stageId: taskId))\n62 ms (14 ms, 16 ms, 16 ms (stage 0.0: task 3))". */
+export function metricParts({ value }: SqlMetric): { total: string; spread?: string } {
+  const text = value.slice(value.indexOf("\n") + 1);
+  const [, total, spread] = /^(.*?) \((.*)\)$/.exec(text) ?? [];
+  return total === undefined ? { total: text } : { total, spread: `min, median, max: ${spread}` };
+}
+
+function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
+  const [tab, setTab] = createSignal("Operators");
+  const detail = sparkQuery<SqlExecutionDetail>(props.conn, "spark.sql.execution",
+    () => ({ ...appParams(props.app), executionId: String(props.execution.id) }), () => appDetailStaleMs(props.app));
+  const operators = createMemo(() => (detail.data()?.nodes ?? []).filter((node) => node.metrics.length > 0)
+    .sort((a, b) => a.nodeId - b.nodeId));
+  const jobIds = () => [...props.execution.runningJobIds, ...props.execution.failedJobIds, ...props.execution.successJobIds];
+  return (
+    <div class="pane">
+      <PaneHeader right={(
+        <For each={jobIds()}>
+          {(id) => <button class="link-button" onClick={() => props.onJobClick?.(id)}>Job {id}</button>}
+        </For>
+      )}>
+        <SubTabs tabs={["Operators", "Plan"]} active={tab} onPick={setTab} />
+      </PaneHeader>
+      <Show when={detail.error()}>
+        <div class="error-banner"><span class="msg">{detail.error()}</span><button onClick={detail.reload}>Retry</button></div>
+      </Show>
+      <Show when={detail.data()} fallback={<Show when={detail.loading()}><div class="nothing">Loading…</div></Show>}>
+        <Show when={tab() === "Plan"}>
+          <pre class="sql-plan">{detail.data()!.planDescription || "The server gives no plan for this query."}</pre>
+        </Show>
+        <Show when={tab() === "Operators"}>
+          <div class="sql-operators">
+            <For each={operators()} fallback={<div class="nothing">No operator metrics</div>}>
+              {(node) => (
+                <div class="kv-section kv-grid">
+                  <div class="head">{node.nodeName}</div>
+                  <table>
+                    <For each={node.metrics}>
+                      {(metric) => (
+                        <tr title={metricParts(metric).spread}>
+                          <td class="k">{metric.name}</td><td>{metricParts(metric).total}</td>
+                        </tr>
+                      )}
+                    </For>
+                  </table>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+    </div>
+  );
+}

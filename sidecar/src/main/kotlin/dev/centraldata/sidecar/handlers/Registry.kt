@@ -14,10 +14,12 @@ object Methods {
     const val SPARK_JOBS = "spark.jobs"
     const val SPARK_STAGES = "spark.stages"
     const val SPARK_STAGE_TASKS = "spark.stage.tasks"
+    const val SPARK_STAGE_SUMMARY = "spark.stage.summary"
     const val SPARK_EXECUTORS = "spark.executors"
     const val SPARK_ENVIRONMENT = "spark.environment"
     const val SPARK_STORAGE = "spark.storage"
     const val SPARK_SQL = "spark.sql"
+    const val SPARK_SQL_EXECUTION = "spark.sql.execution"
     const val YARN_VERSION = "yarn.version"
     const val SPARK_DAG_JOB = "spark.dag.job"
     const val SPARK_DAG_STAGE = "spark.dag.stage"
@@ -82,10 +84,12 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.SPARK_JOBS, SparkJobsHandler(mapper))
     dispatcher.register(Methods.SPARK_STAGES, SparkStagesHandler(mapper))
     dispatcher.register(Methods.SPARK_STAGE_TASKS, SparkStageTasksHandler(mapper))
+    dispatcher.register(Methods.SPARK_STAGE_SUMMARY, SparkStageSummaryHandler(mapper))
     dispatcher.register(Methods.SPARK_EXECUTORS, SparkExecutorsHandler(mapper))
     dispatcher.register(Methods.SPARK_ENVIRONMENT, SparkEnvironmentHandler(mapper))
     dispatcher.register(Methods.SPARK_STORAGE, SparkStorageHandler(mapper))
     dispatcher.register(Methods.SPARK_SQL, SparkSqlHandler(mapper))
+    dispatcher.register(Methods.SPARK_SQL_EXECUTION, SparkSqlExecutionHandler(mapper))
     dispatcher.register(Methods.YARN_VERSION, YarnInfoHandler(mapper))
     dispatcher.register(Methods.YARN_METRICS, YarnMetricsHandler(mapper))
     dispatcher.register(Methods.YARN_NODES, YarnNodesHandler(mapper))

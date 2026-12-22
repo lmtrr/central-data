@@ -4,51 +4,20 @@ import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
-import { formatBytes, formatDuration, formatDurationNs, formatTime, latestAttempt } from "../../format";
+import { formatDuration, formatTime, latestAttempt } from "../../format";
 import type {
-  EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, SqlExecutionInfo, StageData, TaskData,
+  EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, StageData,
 } from "../../spark/types";
-import type { Connection } from "../../connections/types";
-import type { SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
+import { reportCount, SubTabs, type PaneProps } from "./common";
+import FailureReason from "./FailureReason";
+import StageDetail from "./StageDetail";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 
 export { default as ConsolePane } from "./ConsolePane";
-
-interface PaneProps {
-  conn: () => Connection;
-  app: SparkApplication;
-  onCounts?: (update: Record<string, TabCount | undefined>) => void;
-  onStageClick?: (stageId: number) => void;
-  jumpTo?: () => number | null;
-  onJumped?: () => void;
-}
-
-export interface TabCount {
-  total: number;
-  running: number;
-}
-
-function reportCount(props: PaneProps, name: string, n: () => number | undefined, running: () => number = () => 0): void {
-  createEffect(() => {
-    const total = n();
-    props.onCounts?.({ [name]: total === undefined ? undefined : { total, running: running() } });
-  });
-}
-
-function SubTabs(props: { tabs: string[]; active: () => string; onPick: (t: string) => void }) {
-  return (
-    <div class="subtabs">
-      <For each={props.tabs}>
-        {(t) => (
-          <div class={`subtab ${props.active() === t ? "active" : ""}`} onClick={() => props.onPick(t)}>{t}</div>
-        )}
-      </For>
-    </div>
-  );
-}
+export { default as SqlPane } from "./SqlPane";
 
 export function InfoPane(props: PaneProps) {
   const attempt = () => latestAttempt(props.app);
@@ -80,6 +49,12 @@ export function InfoPane(props: PaneProps) {
   );
 }
 
+function elapsed(start: number | null | undefined, end: number | null | undefined, running: boolean): number | null {
+  if (start == null) return null;
+  if (end != null) return end - start;
+  return running ? Date.now() - start : null;
+}
+
 const JOB_COLUMNS: Col<JobData>[] = [
   { id: "id", header: LABELS.job.id, kind: "number", accessor: (j) => j.id, width: 70 },
   { id: "status", header: LABELS.job.status, kind: "status", accessor: (j) => j.status, width: 110 },
@@ -91,26 +66,22 @@ const JOB_COLUMNS: Col<JobData>[] = [
   },
   {
     id: "duration", header: LABELS.job.duration, kind: "duration", width: 100,
-    accessor: (j) => (j.submissionTime != null && j.completionTime != null
-      ? j.completionTime - j.submissionTime
-      : null),
+    accessor: (j) => elapsed(j.submissionTime, j.completionTime, j.status === "RUNNING"),
   },
 ];
 
 const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
+  { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, width: 100 },
   { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 280 },
   {
     id: "duration", header: LABELS.stage.duration, kind: "duration", width: 100,
-    accessor: (s) => (s.firstTaskLaunchedTime != null && s.completionTime != null
-      ? s.completionTime - s.firstTaskLaunchedTime
-      : s.executorRunTime || null),
+    accessor: (s) => elapsed(s.firstTaskLaunchedTime, s.completionTime, s.status === "ACTIVE"),
   },
   {
     id: "tasks", header: LABELS.stage.tasks, kind: "progress",
     accessor: (s) => s.numCompleteTasks, progressTotal: (s) => s.numTasks, width: 140,
   },
-  { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, width: 100 },
   { id: "input", header: LABELS.stage.input, kind: "bytes", accessor: (s) => s.inputBytes, width: 100 },
   { id: "output", header: LABELS.stage.output, kind: "bytes", accessor: (s) => s.outputBytes, width: 100 },
   { id: "shuffleRead", header: LABELS.stage.shuffleRead, kind: "bytes", accessor: (s) => s.shuffleReadBytes, width: 120 },
@@ -119,16 +90,6 @@ const STAGE_COLUMNS: Col<StageData>[] = [
 
 const stageKey = (stage: StageData) => `${stage.id}:${stage.attemptId}`;
 
-const TASK_COLUMNS: Col<TaskData>[] = [
-  { id: "id", header: LABELS.task.id, kind: "number", accessor: (t) => t.id, width: 80 },
-  { id: "index", header: LABELS.task.index, kind: "number", accessor: (t) => t.index, width: 70 },
-  { id: "launchTime", header: LABELS.task.launchTime, kind: "date", accessor: (t) => t.launchTime, width: 170 },
-  { id: "host", header: LABELS.task.host, accessor: (t) => t.host, width: 140 },
-  { id: "speculative", header: LABELS.task.speculative, accessor: (t) => (t.speculative ? "Yes" : "No"), width: 90 },
-  { id: "duration", header: LABELS.task.duration, kind: "duration", accessor: (t) => t.duration, width: 90 },
-  { id: "status", header: LABELS.task.status, kind: "status", accessor: (t) => t.status, width: 100 },
-];
-
 export function JobsPane(props: PaneProps) {
   const jobs = sparkQuery<JobData[]>(props.conn, "spark.jobs", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
@@ -136,6 +97,12 @@ export function JobsPane(props: PaneProps) {
   const selected = createMemo(() => (jobs.data() ?? []).find((j) => j.id === selectedId()) ?? null);
   const [rightTab, setRightTab] = createSignal("Stages");
   const [jobFilter, setJobFilter] = createSignal("");
+  createEffect(() => {
+    const id = props.jumpTo?.();
+    if (id == null || !(jobs.data() ?? []).some((j) => j.id === id)) return;
+    setSelectedId(id);
+    props.onJumped?.();
+  });
   reportCount(props, "Jobs", () => jobs.data()?.length, () => (jobs.data() ?? []).filter((j) => j.status === "RUNNING").length);
   const dag = sparkQuery<DagResult>(props.conn, "spark.dag.job", () => ({
     ...appParams(props.app),
@@ -194,6 +161,9 @@ export function JobsPane(props: PaneProps) {
             >
               <SubTabs tabs={["Stages", "DAG"]} active={rightTab} onPick={setRightTab} />
             </PaneHeader>
+            <For each={jobStages()?.filter((stage) => stage.failureReason)}>
+              {(stage) => <FailureReason title={`Stage ${stage.id}`} text={stage.failureReason!} />}
+            </For>
             <Show when={rightTab() === "Stages"}>
               <Show when={jobStages()}>
                 {(list) => (
@@ -280,102 +250,6 @@ export function StagesPane(props: PaneProps) {
         </Show>
       }
     />
-  );
-}
-
-type MetricKind = "number" | "bytes" | "ns" | "ms" | "date" | "text";
-
-const STAGE_METRIC_KEYS: [keyof StageData, string, MetricKind][] = [
-  ["numTasks", LABELS.stage.tasks, "number"],
-  ["executorRunTime", LABELS.stage.executorRunTime, "ms"],
-  ["executorCpuTime", LABELS.stage.executorCpuTime, "ns"],
-  ["jvmGcTime", LABELS.stage.jvmGcTime, "ms"],
-  ["inputBytes", LABELS.stage.input, "bytes"],
-  ["outputBytes", LABELS.stage.output, "bytes"],
-  ["shuffleReadBytes", LABELS.stage.shuffleRead, "bytes"],
-  ["shuffleWriteBytes", LABELS.stage.shuffleWrite, "bytes"],
-  ["memoryBytesSpilled", LABELS.stage.memoryBytesSpilled, "bytes"],
-  ["diskBytesSpilled", LABELS.stage.diskBytesSpilled, "bytes"],
-  ["submissionTime", LABELS.stage.submissionTime, "date"],
-  ["completionTime", LABELS.stage.completionTime, "date"],
-  ["schedulingPool", LABELS.stage.schedulingPool, "text"],
-];
-
-function formatMetric(value: unknown, kind: MetricKind): string {
-  if (value == null || value === "") return "—";
-  switch (kind) {
-    case "bytes": return formatBytes(Number(value));
-    case "ns": return formatDurationNs(Number(value));
-    case "ms": return formatDuration(Number(value));
-    case "date": return formatTime(value as number);
-    default: return String(value);
-  }
-}
-
-function StageDetail(props: {
-  conn: () => Connection;
-  app: SparkApplication;
-  stage: StageData;
-  onStageClick?: (stageId: number) => void;
-}) {
-  const [tab, setTab] = createSignal("Metrics");
-  const tasks = sparkQuery<TaskData[]>(props.conn, "spark.stage.tasks", () => ({
-    ...appParams(props.app),
-    stageId: String(props.stage.id),
-    stageAttemptId: String(props.stage.attemptId),
-  }), () => appDetailStaleMs(props.app));
-  const dag = sparkQuery<DagResult>(props.conn, "spark.dag.stage", () => ({
-    ...appParams(props.app),
-    stageId: String(props.stage.id),
-    stageAttemptId: String(props.stage.attemptId),
-  }), () => appDetailStaleMs(props.app));
-  const metricRows = createMemo(() =>
-    STAGE_METRIC_KEYS.map(([key, label, kind]): [string, string] =>
-      [label, formatMetric(props.stage[key], kind)]),
-  );
-  return (
-    <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
-      <PaneHeader
-        right={(
-          <Show when={tab() === "Tasks"}>
-            <ColumnsChooser tableKey={`spark-tasks:${props.conn().id}`} />
-          </Show>
-        )}
-      >
-        <SubTabs tabs={["Metrics", "Tasks", "DAG"]} active={tab} onPick={setTab} />
-      </PaneHeader>
-      <Show when={tab() === "Metrics"}>
-        <div class="kv-grid" style={{ flex: 1, overflow: "auto" }}>
-          <table>
-            <For each={metricRows()}>
-              {([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}
-            </For>
-          </table>
-        </div>
-      </Show>
-      <Show when={tab() === "Tasks"}>
-        <DataTable
-          tableKey={`spark-tasks:${props.conn().id}`}
-          data={tasks.data() ?? []}
-          columns={TASK_COLUMNS}
-          rowKey={(t) => String(t.id)}
-          loading={tasks.loading()}
-          error={tasks.error()}
-          onRetry={tasks.reload}
-          emptyText="No tasks"
-          hideChooser
-        />
-      </Show>
-      <Show when={tab() === "DAG"}>
-        <DagView
-          dag={dag.data()}
-          loading={dag.loading()}
-          error={dag.error()}
-          onRetry={dag.reload}
-          onStageClick={props.onStageClick}
-        />
-      </Show>
-    </div>
   );
 }
 
@@ -509,34 +383,6 @@ export function StoragePane(props: PaneProps) {
       error={rdds.error()}
       onRetry={rdds.reload}
       emptyText="No cached RDDs"
-    />
-  );
-}
-
-const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
-  { id: "id", header: LABELS.sql.id, kind: "number", accessor: (s) => s.id, width: 60 },
-  { id: "status", header: LABELS.sql.status, kind: "status", accessor: (s) => s.status, width: 110 },
-  { id: "description", header: LABELS.sql.description, accessor: (s) => s.description, width: 300 },
-  { id: "submitted", header: LABELS.sql.submitted, kind: "date", accessor: (s) => s.submissionTime, width: 170 },
-  { id: "duration", header: LABELS.sql.duration, kind: "duration", accessor: (s) => s.duration, width: 100 },
-  { id: "running", header: LABELS.sql.runningJobs, accessor: (s) => s.runningJobIds.join(", "), width: 110 },
-  { id: "succeeded", header: LABELS.sql.succeededJobs, accessor: (s) => s.successJobIds.join(", "), width: 120 },
-  { id: "failed", header: LABELS.sql.failedJobs, accessor: (s) => s.failedJobIds.join(", "), width: 100 },
-];
-
-export function SqlPane(props: PaneProps) {
-  const sql = sparkQuery<SqlExecutionInfo[]>(props.conn, "spark.sql", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  reportCount(props, "SQL", () => sql.data()?.length);
-  return (
-    <DataTable
-      tableKey={`spark-sql:${props.conn().id}`}
-      data={sql.data() ?? []}
-      columns={SQL_COLUMNS}
-      rowKey={(s) => String(s.id)}
-      loading={sql.loading()}
-      error={sql.error()}
-      onRetry={sql.reload}
-      emptyText="No SQL executions"
     />
   );
 }

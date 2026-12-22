@@ -47,6 +47,7 @@ export const LABELS = {
   task: {
     id: "Task ID",
     index: "Index",
+    attempt: "Attempt",
     launchTime: "Launch Time",
     host: "Host",
     speculative: "Speculative",

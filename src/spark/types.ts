@@ -106,3 +106,24 @@ export interface SqlExecutionInfo {
   successJobIds: number[];
   failedJobIds: number[];
 }
+
+export interface SqlMetric { name: string; value: string }
+
+export interface SqlExecutionDetail {
+  planDescription?: string;
+  nodes: { nodeId: number; nodeName: string; metrics: SqlMetric[] }[];
+}
+
+/** Each list has the minimum, the quartiles and the maximum. */
+export interface TaskSummary {
+  duration?: number[];
+  jvmGcTime?: number[];
+  schedulerDelay?: number[];
+  memoryBytesSpilled?: number[];
+  diskBytesSpilled?: number[];
+  peakExecutionMemory?: number[];
+  inputMetrics?: { bytesRead: number[] };
+  outputMetrics?: { bytesWritten: number[] };
+  shuffleReadMetrics?: { readBytes: number[] };
+  shuffleWriteMetrics?: { writeBytes: number[] };
+}

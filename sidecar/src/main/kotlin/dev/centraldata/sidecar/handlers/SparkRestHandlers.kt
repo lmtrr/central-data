@@ -58,11 +58,22 @@ class SparkStageTasksHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode): String {
         val stageId = params.requireText("stageId")
         val stageAttemptId = params.requireText("stageAttemptId")
-        return "/stages/$stageId/$stageAttemptId/taskList?length=$TASK_LIST_LENGTH"
+        val choice = when (params.get("tasks")?.asText()) {
+            "failed" -> "&status=failed"
+            "slowest" -> "&sortBy=-runtime"
+            else -> ""
+        }
+        return "/stages/$stageId/$stageAttemptId/taskList?length=$TASK_LIST_LENGTH$choice"
     }
     override fun read(body: JsonNode) =
         modelMapper.readValue(body.traverse(), object : TypeReference<List<TaskData>>() {})
     companion object { const val TASK_LIST_LENGTH = 500 }
+}
+
+class SparkStageSummaryHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+    override fun pathSuffix(params: JsonNode) =
+        "/stages/${params.requireText("stageId")}/${params.requireText("stageAttemptId")}/taskSummary?quantiles=0,0.25,0.5,0.75,1"
+    override fun read(body: JsonNode) = body
 }
 
 class SparkExecutorsHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
@@ -89,6 +100,12 @@ class SparkSqlHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun read(body: JsonNode) =
         modelMapper.readValue(body.traverse(), object : TypeReference<List<SqlExecutionInfo>>() {})
     companion object { const val SQL_LIST_LENGTH = 1000 }
+}
+
+class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+    override fun pathSuffix(params: JsonNode) =
+        "/sql/${params.requireText("executionId")}?details=true&planDescription=true"
+    override fun read(body: JsonNode) = body
 }
 
 class YarnInfoHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {

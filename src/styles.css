@@ -679,6 +679,9 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
   animation: slide-down var(--dur-base) var(--ease-snap);
 }
 .error-banner .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.failure-reason { display: block; }
+.failure-reason summary { cursor: default; overflow-wrap: anywhere; }
+.failure-reason pre { max-height: 240px; overflow: auto; margin: var(--s-2) 0 0; color: var(--text); font-size: 12px; user-select: text; }
 .draft-review { flex-wrap: wrap; }
 .draft-review summary { cursor: pointer; }
 .draft-copies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: var(--s-3); }
@@ -904,6 +907,8 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .pane-header .subtabs { border-bottom: none; padding: 0; margin-left: var(--s-2-neg); align-self: stretch; }
 .pane-header .subtab { height: auto; }
 .pane-header .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
+.link-button { height: auto; padding: 0; border: none; background: none; box-shadow: none; color: var(--accent); font-size: 12px; white-space: nowrap; }
+.link-button:hover { background: none; text-decoration: underline; }
 .columns-chooser { position: relative; display: flex; }
 .columns-chooser .popup { position: absolute; right: 0; top: 100%; margin-top: var(--s-1); transform-origin: top right; }
 .th-chooser {
@@ -943,6 +948,15 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .kv-grid td:first-child { padding-left: var(--page-inset); }
 .kv-grid td:last-child { padding-right: var(--page-inset); }
 .kv-grid td.k { width: 220px; color: var(--muted); }
+.task-distribution th { height: var(--table-row-h); padding: 0 var(--s-2); color: var(--muted); font-size: 12px; font-weight: 500; text-align: right; }
+.task-distribution th:first-child { padding-left: var(--page-inset); text-align: left; }
+.task-distribution td:not(.k) { text-align: right; font-variant-numeric: tabular-nums; }
+.kv-grid.task-distribution table { table-layout: auto; }
+.task-distribution td.k { width: auto; }
+.task-distribution td.skewed { color: var(--error-text); font-weight: 600; }
+.hint-line { margin: 0; padding: var(--s-2) var(--page-inset); color: var(--muted); font-size: 12px; }
+.sql-operators { flex: 1; min-height: 0; overflow: auto; }
+.sql-plan { flex: 1; min-height: 0; margin: 0; padding: var(--s-2) var(--page-inset); overflow: auto; font-size: 12px; user-select: text; }
 .kv-section .head {
   display: flex;
   align-items: center;

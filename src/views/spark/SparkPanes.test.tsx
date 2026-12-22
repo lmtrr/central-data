@@ -6,7 +6,7 @@ import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import { LABELS } from "../../spark/labels";
 import { queryClient } from "./query";
-import { ConsolePane, JobsPane, StagesPane } from "./panes";
+import { ConsolePane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
 
 const call = vi.hoisted(() => vi.fn());
@@ -95,4 +95,74 @@ it("continues from the end of the log when follow starts", async () => {
   await screen.findByText("abc");
   fireEvent.click(screen.getByText("Follow"));
   await waitFor(() => expect(offsets).toEqual([undefined, 3]));
+});
+
+const FAILED_STAGE = {
+  id: 7, attemptId: 0, name: "scan", status: "FAILED", numTasks: 900, numCompleteTasks: 3,
+  failureReason: "Job aborted: java.io.IOException: disk is full\n\tat a.B",
+};
+
+it("shows why a stage failed, in the stage and in its job", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.stages") return [FAILED_STAGE];
+    return method === "spark.jobs" ? [{ id: 3, name: "count", status: "FAILED", stageIds: [7], numTasks: 1, numCompletedTasks: 0 }] : [];
+  });
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("scan"));
+  await screen.findByText(/Job aborted: java.io.IOException: disk is full$/);
+  cleanup();
+  render(() => <JobsPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("count"));
+  await screen.findByText(/Job aborted: java.io.IOException: disk is full$/);
+});
+
+it("asks the server for the failed tasks and shows the error of the selected task", async () => {
+  const task = (id: number, status: string) => ({ id, index: id, attempt: 0, status, duration: 5, executorId: "1", host: "node-1" });
+  call.mockImplementation(async (method: string, params: { tasks?: string }) => {
+    if (method === "spark.stages") return [FAILED_STAGE];
+    if (method !== "spark.stage.tasks") return null;
+    if (params.tasks === "failed") return [{ ...task(812, "FAILED"), errorMessage: "ValueError: bad record\n\tat x" }];
+    return Array.from({ length: 500 }, (_, i) => task(i, "SUCCESS"));
+  });
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("scan"));
+  fireEvent.click(screen.getByText("Tasks"));
+  await screen.findByText("500 of 900 tasks");
+  fireEvent.change(screen.getByLabelText("Tasks to show"), { target: { value: "failed" } });
+  fireEvent.click(await screen.findByText("ValueError: bad record"));
+  expect((await screen.findByText("Task 812:")).parentElement!.textContent).toBe("Task 812: ValueError: bad record");
+});
+
+it("marks a metric when the largest task is far from the median", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.stages") return [FAILED_STAGE];
+    return method === "spark.stage.summary"
+      ? { duration: [1, 2, 10, 11, 12], shuffleReadMetrics: { readBytes: [1, 2, 1024, 2048, 10240] }, diskBytesSpilled: [0, 0, 0, 0, 0] } : [];
+  });
+  const { container } = render(() => <StagesPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("scan"));
+  fireEvent.click(screen.getByText("Distribution"));
+  await screen.findByText(/Shuffle read of the largest task is 10.0 times the median/);
+  expect([...container.querySelectorAll(".skewed")].map((cell) => cell.textContent)).toEqual(["10.0 KiB"]);
+  expect(screen.queryByText("Disk spill")).toBeNull();
+});
+
+it("shows the operators and the plan of a query, and goes to its job", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.sql") {
+      return [{ id: 1, status: "COMPLETED", description: "collect", duration: 5, runningJobIds: [], successJobIds: [4], failedJobIds: [] }];
+    }
+    return method === "spark.sql.execution" ? {
+      planDescription: "== Physical Plan ==",
+      nodes: [{ nodeId: 1, nodeName: "Exchange", metrics: [{ name: "data size", value: "total (min, med, max (stageId: taskId))\n31.3 KiB (7.8 KiB, 7.8 KiB, 7.9 KiB (stage 0.0: task 2))" }] }],
+    } : [];
+  });
+  const onJobClick = vi.fn();
+  render(() => <SqlPane conn={() => conn} app={app} onJobClick={onJobClick} />);
+  fireEvent.click(await screen.findByText("collect"));
+  expect((await screen.findByText("31.3 KiB")).closest("tr")!.title).toContain("7.9 KiB (stage 0.0: task 2)");
+  fireEvent.click(screen.getByText("Plan"));
+  await screen.findByText("== Physical Plan ==");
+  fireEvent.click(screen.getByText("Job 4"));
+  expect(onJobClick).toHaveBeenCalledWith(4);
 });

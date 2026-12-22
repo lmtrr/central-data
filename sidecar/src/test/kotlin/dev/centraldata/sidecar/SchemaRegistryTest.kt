@@ -27,6 +27,23 @@ private const val ORDER = """{"type":"record","name":"Order","namespace":"shop",
     {"name":"price","type":{"type":"bytes","logicalType":"decimal","precision":9,"scale":2}},
     {"name":"day","type":{"type":"int","logicalType":"date"}}]}"""
 
+private const val MONEY = """syntax = "proto3"; package shop; message Money { int64 units = 1; }"""
+private val MONEY_REFERENCE = mapOf("name" to "shop/money.proto", "subject" to "money", "version" to 1)
+private const val PAYMENT = """
+    syntax = "proto3";
+    package shop;
+    import "shop/money.proto";
+    import "google/protobuf/timestamp.proto";
+    message Payment {
+      enum State { NEW = 0; PAID = 1; }
+      message Buyer { string name = 1; }
+      message Voucher { string code = 1; }
+      Money amount = 1;
+      google.protobuf.Timestamp paid_at = 2;
+      State state = 3;
+    }
+    message Other { string id = 1; }"""
+
 class SchemaRegistryTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val requests = mutableListOf<String>()
@@ -92,14 +109,42 @@ class SchemaRegistryTest {
     fun `a message that does not agree with its schema has the name of the schema and no text`() {
         val decoder = decoder(mapOf(
             "/schemas/ids/1" to mapOf("schema" to "\"bytes\""),
-            "/schemas/ids/2" to mapOf("schema" to "syntax = \"proto3\";", "schemaType" to "PROTOBUF")))
+            "/schemas/ids/2" to mapOf("schema" to PAYMENT, "schemaType" to "PROTOBUF", "references" to listOf(MONEY_REFERENCE)),
+            "/subjects/money/versions/1" to mapOf("schema" to MONEY)))
         val hugeLength = byteArrayOf(-2, -1, -1, -1, 15)
         for (body in listOf(hugeLength, byteArrayOf(2, 65, 66), byteArrayOf())) {
             assertNull(decoder.decode(framed(1, body))!!.text)
         }
-        val protobuf = decoder.decode(framed(2, byteArrayOf(0, 8, 1)))!!
+        val protobuf = decoder.decode(framed(2, byteArrayOf(0, 10, 99)))!!
         assertNull(protobuf.text)
         assertEquals("Protobuf, ID 2", protobuf.schema)
+    }
+
+    @Test
+    fun `a Protobuf message becomes JSON with its imports and its nested type`() {
+        val decoder = decoder(mapOf(
+            "/schemas/ids/6" to mapOf("schema" to PAYMENT, "schemaType" to "PROTOBUF", "references" to listOf(MONEY_REFERENCE)),
+            "/subjects/money/versions/1" to mapOf("schema" to MONEY)))
+        val amount = byteArrayOf(10, 2, 8, 5)
+        val time = byteArrayOf(18, 2, 8, 60)
+        val state = byteArrayOf(24, 1)
+        assertEquals("""{"amount":{"units":"5"},"paid_at":"1970-01-01T00:01:00Z","state":"PAID"}""",
+            decoder.decode(framed(6, byteArrayOf(0) + amount + time + state))?.text)
+        // The path of the type is [0, 1]: the second message type in Payment.
+        assertEquals("""{"code":"x"}""", decoder.decode(framed(6, byteArrayOf(4, 0, 2, 10, 1, 120)))?.text)
+        assertNull(decoder.error)
+    }
+
+    @Test
+    fun `a schema that the app cannot read does not stop the other schemas`() {
+        val decoder = decoder(mapOf(
+            "/schemas/ids/1" to mapOf("schema" to "syntax = \"proto3\"; import \"gone.proto\";", "schemaType" to "PROTOBUF"),
+            "/schemas/ids/2" to mapOf("schema" to "{", "references" to listOf(MONEY_REFERENCE)),
+            "/schemas/ids/3" to mapOf("schema" to "{}", "schemaType" to "JSON")))
+        assertEquals("Protobuf, ID 1", decoder.decode(framed(1, byteArrayOf(0)))?.schema)
+        assertEquals("Avro, ID 2", decoder.decode(framed(2, byteArrayOf(0)))?.schema)
+        assertEquals("1", decoder.decode(framed(3, "1".toByteArray()))?.text)
+        assertNull(decoder.error)
     }
 
     @Test

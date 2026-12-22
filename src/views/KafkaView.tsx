@@ -458,7 +458,7 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
     const bytes = "The value is binary. These are its first bytes in hexadecimal.";
     if (valueSchema) return `${bytes} The app cannot decode it with its schema (${valueSchema}).`;
     if (props.hasRegistry || !mayHaveSchema(value)) return bytes;
-    return `${bytes} If it is an Avro message, set the schema registry URL in the connection.`;
+    return `${bytes} If it is an Avro or Protobuf message, set the schema registry URL in the connection.`;
   };
 
   return (

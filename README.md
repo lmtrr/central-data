@@ -28,7 +28,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
-  It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro and JSON Schema messages. It does not decode Protobuf.
+  It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages.
 - **S3:** Browse, preview and download objects. This view is read-only. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.

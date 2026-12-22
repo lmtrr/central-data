@@ -516,10 +516,10 @@ export default function ConnectionDialog(props: Props) {
               </select>
             </Field>
           </Show>
-          <Field label="Schema registry URL (optional)" error={errors().registryUrl}>
+          <Field label="Schema registry URL" error={errors().registryUrl}>
             <input value={form().registryUrl} placeholder="http://localhost:8081"
               onInput={(e) => patch({ registryUrl: e.currentTarget.value })} />
-            <span class="cf-hint">Decodes the Avro messages of a topic.</span>
+            <span class="cf-hint">Optional. Decodes Avro, Protobuf and JSON Schema messages.</span>
           </Field>
           <Show when={form().registryUrl.trim()}>
             <Field label="Registry user (optional)">

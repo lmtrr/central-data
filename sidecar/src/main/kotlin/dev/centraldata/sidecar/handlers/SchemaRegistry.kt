@@ -16,7 +16,8 @@ private const val MAGIC_BYTE: Byte = 0
 private const val HEADER_BYTES = 1 + Int.SIZE_BYTES
 private const val AVRO = "AVRO"
 private const val JSON = "JSON"
-private val FORMAT_LABELS = mapOf(AVRO to "Avro", JSON to "JSON", "PROTOBUF" to "Protobuf")
+private const val PROTOBUF = "PROTOBUF"
+private val FORMAT_LABELS = mapOf(AVRO to "Avro", JSON to "JSON", PROTOBUF to "Protobuf")
 
 internal const val REGISTRY_URL = "schemaRegistryUrl"
 
@@ -39,7 +40,9 @@ internal class SchemaRegistryHandler(mapper: ObjectMapper) : HttpGetHandler(mapp
 /** The text is null when the app cannot decode the message with its schema. */
 internal class SchemaText(val text: String?, val schema: String)
 
-private class RegisteredSchema(val label: String, val isJson: Boolean, val avro: Schema?)
+private class RegisteredSchema(val label: String, val read: (ByteArray) -> String?)
+
+private class Reference(val name: String, val text: String)
 
 /** Decodes messages that start with a zero byte and the ID of their schema. One instance serves one request. */
 internal class MessageDecoder(private val mapper: ObjectMapper, private val get: (String) -> JsonNode) {
@@ -52,11 +55,8 @@ internal class MessageDecoder(private val mapper: ObjectMapper, private val get:
     fun decode(bytes: ByteArray?): SchemaText? {
         if (bytes == null || bytes.size < HEADER_BYTES || bytes[0] != MAGIC_BYTE) return null
         val schema = schema(ByteBuffer.wrap(bytes).getInt(1)) ?: return null
-        val text = when {
-            schema.isJson -> String(bytes, HEADER_BYTES, bytes.size - HEADER_BYTES, Charsets.UTF_8)
-            schema.avro != null -> avroText(schema.avro, bytes)
-            else -> null
-        }
+        // The bytes can be for a different schema, and each library has its own exceptions for this.
+        val text = runCatching { schema.read(bytes.copyOfRange(HEADER_BYTES, bytes.size)) }.getOrNull()
         return SchemaText(text, schema.label)
     }
 
@@ -66,52 +66,61 @@ internal class MessageDecoder(private val mapper: ObjectMapper, private val get:
         return load(id).also { schemas[id] = it }
     }
 
-    private fun load(id: Int): RegisteredSchema? = try {
-        val reply = get("/schemas/ids/$id")
+    private fun load(id: Int): RegisteredSchema? {
+        val reply = runCatching { fetch("/schemas/ids/$id") }.getOrNull() ?: return null
         // The registry gives no type for Avro.
         val type = reply.path("schemaType").asText(AVRO)
-        RegisteredSchema("${FORMAT_LABELS[type] ?: type}, ID $id", type == JSON, if (type == AVRO) parse(reply) else null)
+        val read = runCatching { reader(type, reply) }.getOrDefault { null }
+        return RegisteredSchema("${FORMAT_LABELS[type] ?: type}, ID $id", read)
+    }
+
+    private fun fetch(path: String): JsonNode = try {
+        get(path)
     } catch (e: Exception) {
-        // A binary message without a schema can also start with a zero byte.
+        // A binary message without a schema can also start with a zero byte, and then the registry does not know the ID.
         if ((e as? HttpStatusException)?.status != HttpURLConnection.HTTP_NOT_FOUND) error = e.message ?: e.toString()
-        null
+        throw e
     }
 
-    private fun parse(reply: JsonNode): Schema {
-        val parser = Schema.Parser(NameValidator.NO_VALIDATION).setValidateDefaults(false)
-        addReferences(parser, reply, mutableSetOf())
-        return parser.parse(reply.path("schema").asText())
+    private fun reader(type: String, reply: JsonNode): (ByteArray) -> String? {
+        val text = reply.path("schema").asText()
+        return when (type) {
+            AVRO -> avroReader(text, references(reply))
+            JSON -> { body -> String(body, Charsets.UTF_8) }
+            PROTOBUF -> ProtobufSchema(text, references(reply).associate { it.name to it.text })::json
+            else -> { _ -> null }
+        }
     }
 
-    private fun addReferences(parser: Schema.Parser, reply: JsonNode, added: MutableSet<String>) {
-        for (reference in reply.path("references")) {
+    /** Gives the schemas that the reply uses. A schema comes after the schemas that it uses. */
+    private fun references(reply: JsonNode, paths: MutableSet<String> = mutableSetOf()): List<Reference> =
+        reply.path("references").flatMap { reference ->
             val subject = URLEncoder.encode(reference.path("subject").asText(), Charsets.UTF_8).replace("+", "%20")
             val path = "/subjects/$subject/versions/${reference.path("version").asInt()}"
-            if (!added.add(path)) continue
-            val referenced = get(path)
-            addReferences(parser, referenced, added)
-            parser.parse(referenced.path("schema").asText())
+            if (!paths.add(path)) return@flatMap emptyList()
+            val referenced = fetch(path)
+            references(referenced, paths) + Reference(reference.path("name").asText(), referenced.path("schema").asText())
         }
+
+    private fun avroReader(text: String, references: List<Reference>): (ByteArray) -> String? {
+        val parser = Schema.Parser(NameValidator.NO_VALIDATION).setValidateDefaults(false)
+        references.forEach { parser.parse(it.text) }
+        val schema = parser.parse(text)
+        return { body -> if (matches(schema, body)) avroText(schema, body) else null }
     }
 
-    private fun avroText(schema: Schema, bytes: ByteArray): String? = try {
-        if (!matches(schema, bytes)) null
-        else {
-            val value = avroJsonValue(GenericDatumReader<Any?>(schema).read(null, body(bytes)), schema)
-            if (value is String) value else mapper.writeValueAsString(value)
-        }
-    } catch (e: Exception) {
-        null
+    private fun avroText(schema: Schema, body: ByteArray): String {
+        val value = avroJsonValue(GenericDatumReader<Any?>(schema).read(null, avroDecoder(body)), schema)
+        return value as? String ?: mapper.writeValueAsString(value)
     }
 
     // A read of other data can ask for a very large array, and an OutOfMemoryError stops the sidecar.
     // A skip finds such data and allocates nothing.
-    private fun matches(schema: Schema, bytes: ByteArray): Boolean {
-        val decoder = body(bytes)
+    private fun matches(schema: Schema, body: ByteArray): Boolean {
+        val decoder = avroDecoder(body)
         GenericDatumReader.skip(schema, decoder)
         return decoder.isEnd
     }
 
-    private fun body(bytes: ByteArray) =
-        DecoderFactory.get().binaryDecoder(bytes, HEADER_BYTES, bytes.size - HEADER_BYTES, null)
+    private fun avroDecoder(body: ByteArray) = DecoderFactory.get().binaryDecoder(body, null)
 }

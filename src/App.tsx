@@ -391,7 +391,7 @@ export default function App() {
               <div class="welcome">
                 <div class="welcome-title">Central Data</div>
                 <div class="welcome-hint">
-                  Look into Spark, YARN, HDFS, Hive, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
+                  Look into Spark, Flink, YARN, HDFS, Hive, Glue, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
                 </div>
                 <div class="welcome-actions">
                   <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>

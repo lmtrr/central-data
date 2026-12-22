@@ -9,14 +9,22 @@ import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import java.io.File
 
+private val TEXT_FORMATS = mapOf(
+    "csv" to CsvPreview,
+    "tsv" to TsvPreview,
+    "json" to JsonLinesPreview,
+    "jsonl" to JsonLinesPreview,
+    "ndjson" to JsonLinesPreview,
+)
+
 internal fun previewFormat(name: String): PreviewFormat {
-    if (name.endsWith(".csv$GZIP_SUFFIX", ignoreCase = true)) return CsvPreview
+    val textExtension = name.lowercase().removeSuffix(GZIP_SUFFIX).substringAfterLast('.', "")
+    TEXT_FORMATS[textExtension]?.let { return it }
     val extension = name.substringAfterLast('.', "")
     return when (extension.lowercase()) {
         "parquet" -> ParquetPreview
         "avro" -> AvroPreview
         "orc" -> OrcPreview
-        "csv" -> CsvPreview
         else -> throw InvalidParamsException("Unsupported file extension: $extension")
     }
 }

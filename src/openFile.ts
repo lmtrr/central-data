@@ -2,7 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { reportError } from "./status";
 import { openTab } from "./store";
 
-const FILE_EXTENSIONS = ["parquet", "avro", "orc", "csv", "gz"];
+const FILE_EXTENSIONS = ["parquet", "avro", "orc", "csv", "tsv", "json", "jsonl", "ndjson", "gz"];
 
 export async function openLocalFile(): Promise<void> {
   try {

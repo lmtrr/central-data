@@ -29,21 +29,27 @@ export default function PreviewTable(props: Props) {
       accessor: (row) => cellValue(row[i]),
     })),
   );
+  // The table keeps its sort and its hidden columns by position, so other columns need a new table.
+  const columnNames = createMemo(() => JSON.stringify((props.preview?.schema ?? []).map((f) => f.name)));
   return (
     <>
       <Show when={props.preview?.note}>
         {(note) => <div class="console-note info"><span>{note()}</span></div>}
       </Show>
-      <DataTable
-        tableKey={props.tableKey}
-        data={props.preview?.rows ?? []}
-        columns={columns()}
-        rowKey={(_, index) => String(index)}
-        loading={props.loading}
-        error={props.error}
-        onRetry={props.onRetry}
-        emptyText="No rows"
-      />
+      <Show when={columnNames()} keyed>
+        {(names) => (
+          <DataTable
+            tableKey={`${props.tableKey}:${names}`}
+            data={props.preview?.rows ?? []}
+            columns={columns()}
+            rowKey={(_, index) => String(index)}
+            loading={props.loading}
+            error={props.error}
+            onRetry={props.onRetry}
+            emptyText="No rows"
+          />
+        )}
+      </Show>
     </>
   );
 }

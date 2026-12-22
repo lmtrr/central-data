@@ -164,6 +164,22 @@ it("shows the start of a gzip text file and a compressed CSV file as a table", a
   expect(callsOf("s3.preview").map((p) => p.key)).toEqual(["t.csv.gz"]);
 });
 
+it("opens a JSON Lines file as a table and reads its text only after the switch", async () => {
+  answers["s3.list"] = () => page([], [object("a.jsonl"), object("b.jsonl")]);
+  show();
+  fireEvent.click(await screen.findByText("a.jsonl"));
+  await screen.findByText("row-1");
+  expect(callsOf("s3.read")).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Text" }));
+  await screen.findByText("hello");
+  expect(screen.queryByText("row-1")).toBeNull();
+  expect(callsOf("s3.read").map((p) => p.key)).toEqual(["a.jsonl"]);
+  fireEvent.click(screen.getByText("b.jsonl"));
+  await screen.findByText("row-1");
+  expect(callsOf("s3.preview").map((p) => p.key)).toEqual(["a.jsonl", "b.jsonl"]);
+  expect(callsOf("s3.read")).toHaveLength(1);
+});
+
 it("reads only the last object when the arrow keys move the selection fast", async () => {
   answers["s3.list"] = () => page([], [object("1.txt"), object("2.txt"), object("3.txt")]);
   show();

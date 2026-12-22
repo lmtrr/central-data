@@ -46,6 +46,7 @@ import org.apache.parquet.schema.MessageType
 import org.apache.parquet.schema.Type
 import java.io.File
 import java.io.InputStream
+import java.io.InputStreamReader
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -246,7 +247,7 @@ private fun elementType(element: Schema, type: Type?): Type? {
 // JavaScript cannot hold a larger integer without a loss of digits.
 private const val MAX_SAFE_INTEGER = (1L shl 53) - 1
 
-private fun jsonLong(value: Long): Any =
+internal fun jsonLong(value: Long): Any =
     if (value in -MAX_SAFE_INTEGER..MAX_SAFE_INTEGER) value else value.toString()
 
 private const val INT96_SCHEMA_NAME = "INT96"
@@ -261,7 +262,17 @@ private fun int96Timestamp(bytes: ByteArray): String {
     return Instant.ofEpochSecond((julianDay - JULIAN_DAY_OF_EPOCH) * SECONDS_PER_DAY, nanosOfDay).toString()
 }
 
-object CsvPreview : PreviewFormat {
+/** Opens the text of a file. It decompresses a gzip file and removes a byte order mark. */
+internal fun textReader(input: InputStream, name: String): InputStreamReader {
+    val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(input) else input
+    return BOMInputStream.builder().setInputStream(content).get().reader()
+}
+
+object CsvPreview : DelimitedPreview("csv", ',')
+
+object TsvPreview : DelimitedPreview("tsv", '\t')
+
+sealed class DelimitedPreview(private val format: String, private val delimiter: Char) : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
         readCsv(file.inputStream(), file.name, limit, mapper, offset)
 
@@ -270,16 +281,14 @@ object CsvPreview : PreviewFormat {
 
     private fun readCsv(input: InputStream, name: String, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         input.use { raw ->
-            val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(raw) else raw
-            val reader = BOMInputStream.builder().setInputStream(content).get().reader()
-            val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true)
-                .setAllowMissingColumnNames(true).build().parse(reader)
+            val parser = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true)
+                .setAllowMissingColumnNames(true).build().parse(textReader(raw, name))
             val headers = parser.headerNames
             val schema = headers.map { it to "string" }
             val rows = parser.asSequence().drop(offset).take(limit)
                 .map { rec -> headers.indices.map { i -> if (i < rec.size()) rec.get(i) else null } }
                 .toList()
-            return result("csv", schema, rows, mapper)
+            return result(format, schema, rows, mapper)
         }
     }
 }

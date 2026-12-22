@@ -301,6 +301,13 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `preview reads the rows of a compressed JSON file`() {
+        val content = gzip("{\"id\":1}\n{\"id\":2}\n")
+        serve { if (it.requestMethod == "HEAD") it.replySize(content.size.toLong()) else it.reply(200, content) }
+        assertEquals("[[1],[2]]", result("s3.preview", "key" to "dir/t.json.gz").get("rows").toString())
+    }
+
+    @Test
     fun `preview reads the rows of a table file`() {
         val csv = "id,name\n1,a\n2,b\n"
         serve { if (it.requestMethod == "HEAD") it.replySize(csv.length.toLong()) else it.reply(200, csv) }

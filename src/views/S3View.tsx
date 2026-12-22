@@ -8,8 +8,7 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import Upload from "lucide-solid/icons/upload";
 import DataTable, { type Col } from "../components/DataTable";
-import RemoteTextPreview from "../components/RemoteTextPreview";
-import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
+import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
@@ -17,18 +16,16 @@ import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
-import { isTableName } from "../fileNames";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
-import { queryClient, sparkQuery } from "./spark/query";
+import { queryClient } from "./spark/query";
 
 const ROOT = "";
 const STALE_MS = 10_000;
-const TABLE_PREVIEW_ROWS = 200;
 // The arrow keys change the selection fast. The preview waits until the selection stays the same.
 const PREVIEW_DELAY_MS = 250;
 
@@ -77,20 +74,6 @@ function toEntries(page: S3Page): S3Entry[] {
   ];
 }
 
-function TablePreview(props: { conn: () => Connection; entry: S3Entry }) {
-  const preview = sparkQuery<PreviewResult>(
-    props.conn, "s3.preview", () => ({ key: props.entry.key, limit: TABLE_PREVIEW_ROWS }), STALE_MS);
-  return (
-    <PreviewTable
-      tableKey={`s3-preview:${props.conn().id}`}
-      preview={preview.data()}
-      loading={preview.loading()}
-      error={preview.error()}
-      onRetry={preview.reload}
-    />
-  );
-}
-
 function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
   const [settled, setSettled] = createSignal(false);
   const timer = setTimeout(() => setSettled(true), PREVIEW_DELAY_MS);
@@ -98,9 +81,7 @@ function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
   return (
     <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
       <Show when={settled()}>
-        <Show when={isTableName(props.entry.name)} fallback={<RemoteTextPreview conn={props.conn} method="s3.read" name={props.entry.name} target={{ key: props.entry.key }} size={props.entry.size ?? 0} />}>
-          <TablePreview conn={props.conn} entry={props.entry} />
-        </Show>
+        <RemotePreview conn={props.conn} service="s3" name={props.entry.name} target={{ key: props.entry.key }} size={props.entry.size ?? 0} />
       </Show>
     </Show>
   );

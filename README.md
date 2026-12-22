@@ -2,7 +2,7 @@
 
 Central Data is a macOS desktop app for looking into big-data services.
 It can preview local files and query remote services.
-Open a CSV, Parquet, ORC or Avro file to read 200 rows at a time.
+Open a CSV, TSV, JSON Lines, Parquet, ORC or Avro file to read 200 rows at a time.
 Use **Previous** and **Next** to change pages. Sorting applies to the current page.
 ORC can seek to a row. The other readers skip earlier records on each request.
 
@@ -15,9 +15,9 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.
 
-- **HDFS:** Browse, preview and download files. Previews also open gzip text and `.csv.gz` files. **New folder**, **Rename** and **Delete** change the cluster.
+- **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename** and **Delete** change the cluster.
   A delete asks for confirmation.
-  HDFS and S3 previews of Parquet, Avro and CSV files above 64 MB read only the necessary parts of the file.
+  HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
@@ -34,7 +34,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
-- **S3:** Browse, preview and download objects. Previews also open gzip text and `.csv.gz` files. **Upload**, **New folder** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+- **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
@@ -332,7 +332,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.open`, `zeppelin.live.close` | Start or stop a notebook WebSocket session |
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
-| `file.preview` | Preview parquet, avro, orc, or csv files |
+| `file.preview` | Preview parquet, avro, orc, csv, tsv, or JSON Lines files |
 | `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |
 | `spark.application` | Read one application by its ID. The result is null when the server does not have it |
 | `spark.jobs`, `spark.stages`, `spark.executors`, `spark.storage`, `spark.environment` | Read the parts of a Spark application |

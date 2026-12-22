@@ -155,6 +155,16 @@ class HdfsTransferTest {
         assertEquals("""[["1","a"]]""", response.at("/result/rows").toString(), response.toString())
     }
 
+    @Test
+    fun `preview reads the rows of compressed JSON and TSV files`() {
+        val files = mapOf("/t.json.gz" to "{\"id\":\"1\"}", "/t.tsv.gz" to "id\n1\n")
+        for ((path, content) in files) {
+            val base = webHdfs { it.reply(200, gzip(content)) }
+            val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to path))
+            assertEquals("[[\"1\"]]", response.at("/result/rows").toString(), response.toString())
+        }
+    }
+
     /** Serves a file with a status of more than 64 MB. The data address keeps the offset and the length. */
     private fun largeWebHdfs(data: (HttpExchange) -> Unit): String {
         val base = webHdfs(data)

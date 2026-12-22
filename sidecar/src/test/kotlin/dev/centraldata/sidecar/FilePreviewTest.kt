@@ -340,6 +340,82 @@ class FilePreviewTest {
         assertEquals("""["1","2","alice"]""", result["rows"][0].toString())
     }
 
+    private fun textFile(name: String, content: String) = File(dir, name).apply { writeText(content) }
+
+    private fun previewFailure(file: File): String =
+        assertThrows(RuntimeException::class.java) { previewFormat(file.name).preview(file, 100, mapper) }.message!!
+
+    private fun columnTypes(result: JsonNode) = result["schema"].map { it["name"].asText() to it["type"].asText() }
+
+    @Test
+    fun `preview JSON Lines file gives the union of the keys in the order of first appearance`() {
+        val result = preview(textFile("events.jsonl",
+            """
+            {"id":1,"name":"a","empty":null}
+            {"tags":[1, "x"],"id":"two","ok":true}
+
+            {"name":null,"info":{"n": 1.50}}
+            """.trimIndent()))
+        assertEquals(listOf("id" to "mixed", "name" to "string", "empty" to "null", "tags" to "array",
+            "ok" to "boolean", "info" to "object"), columnTypes(result))
+        assertEquals(mapper.readTree(
+            """[[1,"a",null,null,null,null],["two",null,null,"[1,\"x\"]",true,null],[null,null,null,null,null,"{\"n\":1.50}"]]"""),
+            result["rows"])
+    }
+
+    @Test
+    fun `preview JSON Lines file keeps all digits of a number`() {
+        val result = preview(textFile("numbers.ndjson",
+            """{"a":42,"b":9007199254740993,"c":123456789012345678901234567890,"d":0.1,"e":0.12345678901234567890,"f":1e400}"""))
+        assertEquals(
+            """[42,"9007199254740993","123456789012345678901234567890",0.1,"0.12345678901234567890","1E+400"]""",
+            result["rows"][0].toString())
+        assertTrue(columnTypes(result).all { (_, type) -> type == "number" }, result.toString())
+    }
+
+    @Test
+    fun `preview JSON file reads the objects of a top-level array`() {
+        val file = textFile("list.json", "\uFEFF[\n  {\"id\": 1},\n  {\"id\": 2}\n]\n")
+        assertEquals("[[1],[2]]", preview(file)["rows"].toString())
+    }
+
+    @Test
+    fun `preview JSON Lines file tells the line that is not valid`() {
+        assertEquals("The JSON is not valid in line 2. Open the file as text.",
+            previewFailure(textFile("bad.jsonl", "{\"id\":1}\n{\"id\":oops}\n")))
+    }
+
+    @Test
+    fun `preview JSON Lines file refuses a value that is not an object`() {
+        val message = "The file has a value that is not a JSON object. Open it as text."
+        for (value in listOf("5", "null", "[1]")) {
+            assertEquals(message, previewFailure(textFile("values.jsonl", "{\"id\":1}\n$value\n")), value)
+        }
+    }
+
+    @Test
+    fun `paging of a compressed JSON Lines file starts at the offset`() {
+        val file = File(dir, "page.JSONL.gz")
+        GZIPOutputStream(file.outputStream()).use { it.write("{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n".toByteArray()) }
+        val response = dispatcher.dispatch(
+            """{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"${file.absolutePath}","offset":1,"limit":1}}""")
+        val page = mapper.valueToTree<JsonNode>(response)["result"]
+        assertEquals("[[2,null]]", page["rows"].toString())
+        assertEquals(true, page["hasMore"].asBoolean())
+    }
+
+    @Test
+    fun `preview tsv file separates the cells at tabs`() {
+        val result = preview(textFile("data.tsv", "id\tname\n1\ta,b\n"))
+        assertEquals("tsv", result["format"].asText())
+        assertEquals("""[["1","a,b"]]""", result["rows"].toString())
+    }
+
+    @Test
+    fun `a compressed parquet file is not supported`() {
+        assertThrows(InvalidParamsException::class.java) { previewFormat("data.parquet.gz") }
+    }
+
     /** A server that gives ranges of [file] and records them. */
     private class RangeServer(private val file: File) {
         val ranges = mutableListOf<LongRange>()
@@ -358,7 +434,7 @@ class FilePreviewTest {
 
     private fun assertRemotePreviewIsEqual(file: File) {
         val server = RangeServer(file)
-        assertEquals(preview(file), previewRanges(server, name = file.name))
+        assertEquals(preview(file).toString(), previewRanges(server, name = file.name).toString())
         assertTrue(server.bytes < file.length() / 2, "${server.bytes} of ${file.length()} bytes")
     }
 
@@ -424,6 +500,11 @@ class FilePreviewTest {
         val file = File(dir, "large.csv")
         file.writeText("name,age\n" + people(5000).joinToString("") { "${it["name"]},${it["age"]}\n" })
         assertRemotePreviewIsEqual(file)
+    }
+
+    @Test
+    fun `a remote JSON Lines preview gives the rows of the local preview from a part of the file`() {
+        assertRemotePreviewIsEqual(textFile("large.jsonl", people(5000).joinToString("\n")))
     }
 
     @Test

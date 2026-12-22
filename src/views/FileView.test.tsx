@@ -20,3 +20,18 @@ it("reads a page from disk and hides its lookahead row", async () => {
   expect(app.getByText("Next").hasAttribute("disabled")).toBe(true);
   app.unmount();
 });
+
+it("does not apply the sort of a page to a page with different columns", async () => {
+  preview.mockResolvedValueOnce({ schema: [{ name: "a" }], hasMore: true, rows: [["x1"], ["x2"]] })
+    .mockResolvedValueOnce({ schema: [{ name: "b" }], hasMore: false, rows: [["y"], ["z"]] });
+  const app = render(() => <FileView filePath="rows.jsonl" tabKey="pages" />);
+  const cells = () => [...app.container.querySelectorAll("tr[data-row] td")].map((cell) => cell.textContent);
+  await waitFor(() => expect(cells()).toEqual(["x1", "x2"]));
+  const header = app.getByText("a", { selector: "th, th *" });
+  fireEvent.click(header);
+  fireEvent.click(header);
+  await waitFor(() => expect(cells()).toEqual(["x2", "x1"]));
+  fireEvent.click(app.getByText("Next"));
+  await waitFor(() => expect(cells()).toEqual(["y", "z"]));
+  app.unmount();
+});

@@ -10,14 +10,12 @@ import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { hdfsBrowserUrl, openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
-import RemoteTextPreview from "../components/RemoteTextPreview";
-import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
+import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
-import { isTableName } from "../fileNames";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -29,7 +27,6 @@ import { queryClient, sparkQuery } from "./spark/query";
 const ROOT = "/";
 const FOLDER = "DIRECTORY";
 const LIST_STALE_MS = 10_000;
-const TABLE_PREVIEW_ROWS = 200;
 
 interface HdfsEntry {
   pathSuffix: string;
@@ -98,20 +95,6 @@ function FolderInfo(props: { conn: () => Connection; entry: HdfsEntry }) {
         <For each={rows()}>{([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}</For>
       </table>
     </div>
-  );
-}
-
-function TablePreview(props: { conn: () => Connection; entry: HdfsEntry }) {
-  const preview = sparkQuery<PreviewResult>(
-    props.conn, "hdfs.preview", () => ({ path: props.entry.path, limit: TABLE_PREVIEW_ROWS }), LIST_STALE_MS);
-  return (
-    <PreviewTable
-      tableKey={`hdfs-preview:${props.conn().id}`}
-      preview={preview.data()}
-      loading={preview.loading()}
-      error={preview.error()}
-      onRetry={preview.reload}
-    />
   );
 }
 
@@ -286,11 +269,8 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
                       </span>
                     </div>
                     <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} /></Show>
-                    <Show when={!isFolder(entry()) && isTableName(entry().pathSuffix)}>
-                      <TablePreview conn={conn} entry={entry()} />
-                    </Show>
-                    <Show when={!isFolder(entry()) && !isTableName(entry().pathSuffix)}>
-                      <RemoteTextPreview conn={conn} method="hdfs.read" name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
+                    <Show when={!isFolder(entry())}>
+                      <RemotePreview conn={conn} service="hdfs" name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
                     </Show>
                   </div>
                 )}

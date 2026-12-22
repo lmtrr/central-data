@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import HdfsView from "./HdfsView";
+import { queryClient } from "./spark/query";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+
+const conn = { id: "h", name: "h", type: "hdfs", url: "http://nn:9870" } as Connection;
+const file = (name: string) => ({ pathSuffix: name, path: `/${name}`, type: "FILE", length: 5 });
+const answers: Record<string, unknown> = {
+  "hdfs.list": [file("a.json"), file("b.parquet"), file("c.log")],
+  "hdfs.read": { bytes: 5, binary: false, text: "hello" },
+  "hdfs.preview": { schema: [{ name: "id" }], rows: [["row-1"]] },
+};
+const pathsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params.path);
+
+afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
+
+it("opens a JSON file as text and reads its rows only after the switch", async () => {
+  call.mockImplementation(async (method: string) => answers[method]);
+  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("a.json"));
+  await screen.findByText("hello");
+  expect(pathsOf("hdfs.preview")).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Table" }));
+  await screen.findByText("row-1");
+  expect(pathsOf("hdfs.preview")).toEqual(["/a.json"]);
+  expect(pathsOf("hdfs.read")).toEqual(["/a.json"]);
+});
+
+it("shows the switch only for a file that can be text and a table", async () => {
+  call.mockImplementation(async (method: string) => answers[method]);
+  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("b.parquet"));
+  await screen.findByText("row-1");
+  expect(screen.queryByRole("button", { name: "Text" })).toBeNull();
+  fireEvent.click(screen.getByText("c.log"));
+  await screen.findByText("hello");
+  expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
+});

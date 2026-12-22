@@ -159,7 +159,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     const c = conn();
     const upd: Record<string, TabCount | undefined> = {};
     for (const [tab, method] of COUNTED_DETAILS) {
-      const d = queryClient.getQueryData([c.id, method, appParams(app)]) as { status?: string }[] | undefined;
+      const d = queryClient.getQueryData<{ status?: string }[]>([c.id, method, appParams(app)]);
       upd[tab] = d ? { total: d.length, running: runningCount(d) } : undefined;
     }
     setCounts((prev) => ({ ...prev, ...upd }));

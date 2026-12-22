@@ -417,6 +417,7 @@ function TextOutput(props: { data: string }) {
     return text.slice(0, end);
   });
   return <>
+    {/* eslint-disable-next-line solid/no-innerhtml -- ansi_up escapes the HTML of the text */}
     <pre class="result-text" innerHTML={ansiFor(themeName()).ansi_to_html(visible())} />
     <Show when={props.data.length > limit()}>
       <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>

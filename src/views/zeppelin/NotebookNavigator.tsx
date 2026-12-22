@@ -49,7 +49,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
   if (mode === "Open notes" || across) {
     for (const source of sources()) {
       if (across && source.connection !== props.connection) continue;
-      source.revision;
+      void source.revision;
       const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [], defaultInterpreter: source.defaultInterpreter },
         across ? "Usages" : "Symbols", query, { filter });
       for (const hit of hits) {
@@ -121,7 +121,7 @@ export default function NotebookNavigator(props: Props) {
   let input!: HTMLInputElement;
   onMount(() => input.focus());
   const hits = createMemo(() => {
-    props.revision;
+    void props.revision;
     const filtered = mode() === "Usages" && kind();
     if (filtered && (syntax.loading || syntax.error || syntax()?.kind !== filtered)) return [];
     return matches(props, mode(), query(), { matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),

@@ -3,7 +3,7 @@ import { prefetchPlan } from "./views/spark/query";
 import type { SparkApplication } from "./format";
 
 function app(id: string, completed: boolean): SparkApplication {
-  return { id, name: id, attempts: [{ attemptId: "1", startTime: 1, lastUpdated: 1, completed, duration: 1, sparkUser: "u" }] } as SparkApplication;
+  return { id, name: id, attempts: [{ attemptId: "1", startTime: 1, lastUpdated: 1, completed, duration: 1, sparkUser: "u" }] };
 }
 
 const COMPLETED = [

@@ -51,7 +51,7 @@ export function cachedQuery<T>(
 export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> {
   const q = createQuery(options, () => queryClient);
   return {
-    data: () => (q.data ?? null) as T | null,
+    data: () => (q.data ?? null),
     loading: () => q.isLoading,
     error: () => (q.error ? String(q.error) : null),
     reload: () => void q.refetch(),

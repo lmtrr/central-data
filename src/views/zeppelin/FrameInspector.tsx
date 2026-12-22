@@ -37,7 +37,7 @@ export default function FrameInspector(props: {
         const parent = rhs.match(/^(\w+)\.(\w+)\(/);
         const upstream = parent && found.get(parent[1]);
         const origin = rhs.match(/^spark\.(?:read\.)?table\(["']([\w.]+)["']\)/)?.[1];
-        const path = upstream ? [...upstream, parent![2]] : origin ? [origin] : [];
+        const path = upstream ? [...upstream, parent[2]] : origin ? [origin] : [];
         found.set(match[1], [...path.slice(-20), match[1]]);
       }
     }

@@ -50,6 +50,7 @@ interface CellAddress {
   cellId: string;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the message
 type Json = Record<string, any>;
 
 const DIRECTIVE = /^\s*%[\w.-]+(\([^)]*\))?[ \t]*/;

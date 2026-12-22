@@ -160,7 +160,7 @@ export default function ConnectionDialog(props: Props) {
     if (props.isNew) return;
     const { id } = props.conn;
     const [http, zeppelin, registry] = await Promise.all([id, zeppelinAccount(id), registryAccount(id)]
-      .map((account) => secretAccounts(props.conn).includes(account) && isStored(account)));
+      .map(async (account) => secretAccounts(props.conn).includes(account) && isStored(account)));
     setStoredPasswords({ http, zeppelin, registry });
   });
 

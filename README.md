@@ -391,6 +391,7 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # or /opt/homebrew/opt/openjd
 npm run sidecar:build      # build the sidecar fat jar
 npm run tauri dev          # run the app in dev mode
 npm run tauri build        # build the .app bundle
+npm run lint               # check the frontend with ESLint
 node scripts/check-release.mjs  # compare JARs and check the bundled JVM against local HTTP fixtures
 ```
 

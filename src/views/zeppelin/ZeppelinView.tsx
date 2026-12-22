@@ -885,7 +885,7 @@ export default function ZeppelinView(props: Props) {
     } catch { /* not in tauri */ }
     if (!shouldNotify(durationMs, settings, focused, props.active !== false)) return;
     try {
-      await sendNotification({
+      sendNotification({
         title: `Paragraph finished: ${title}`,
         body: `${status} in ${formatDuration(durationMs)}`,
       });
@@ -1705,7 +1705,7 @@ export default function ZeppelinView(props: Props) {
                   }>{_visible => {
                   const editor = intelligence.editor(pid);
                   let resultHeight = 0;
-                  const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last!, byId().get(pid)!);
+                  const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last, byId().get(pid)!);
                   return (
                   <>
                     <div class={`pg-gap ${gapVisible(i()) ? "visible" : ""}`}

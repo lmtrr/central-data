@@ -184,7 +184,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
       proxy.closeNote(noteKey);
     },
     cellUri: (noteKey, cellId) => proxy.cellUri(noteKey, cellId),
-    cellExtension: (noteKey, cellId) => client!.plugin(proxy.cellUri(noteKey, cellId), proxy.languageId),
+    cellExtension: (noteKey, cellId) => client.plugin(proxy.cellUri(noteKey, cellId), proxy.languageId),
   };
 }
 

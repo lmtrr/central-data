@@ -464,7 +464,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         <colgroup>
                           <col class="c-name" /><col class="c-value" /><col class="c-type" /><col /><col class="c-act" />
                         </colgroup>
-                        <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th></th></tr></thead>
+                        <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th /></tr></thead>
                         <tbody>
                           <For each={Object.keys(s().properties ?? {})}>
                             {(key) => {
@@ -493,7 +493,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     <div class="zs-deps-wrap">
                       <table class="zs-table">
                         <colgroup><col /><col /><col class="c-act" /></colgroup>
-                        <thead><tr><th>Artifact</th><th>Exclude</th><th></th></tr></thead>
+                        <thead><tr><th>Artifact</th><th>Exclude</th><th /></tr></thead>
                         <tbody>
                           <Index each={s().dependencies ?? []}>
                             {(d, i) => (

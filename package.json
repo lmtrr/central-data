@@ -11,6 +11,7 @@
     "sidecar:build": "cd sidecar && ./gradlew fatJar",
     "sidecar:dist": "./scripts/bundle-sidecar.sh",
     "dev:mock": "VITE_MOCK_IPC=1 vite",
+    "lint": "eslint src",
     "test": "vitest run"
   },
   "dependencies": {
@@ -52,9 +53,12 @@
     "@solidjs/testing-library": "0.8.10",
     "@tauri-apps/cli": "2.13.0",
     "@types/papaparse": "5.5.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-solid": "0.20.1",
     "fake-indexeddb": "6.2.9",
     "jsdom": "25.0.1",
     "typescript": "^5.9.3",
+    "typescript-eslint": "8.77.0",
     "vite": "^7.2.4",
     "vite-plugin-solid": "^2.11.9",
     "vitest": "5.1.2"

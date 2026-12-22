@@ -58,8 +58,9 @@ function MenuIcon(props: { icon: string }) {
     }>
       <span
         class="menu-icon brand-icon"
-        style={{ color: iconColor(def()!.hex, themeName()) }}
-        innerHTML={def()!.svg}
+        style={{ color: iconColor(def().hex, themeName()) }}
+        // eslint-disable-next-line solid/no-innerhtml -- the app bundles the SVG
+        innerHTML={def().svg}
       />
     </Show>
   );

@@ -60,6 +60,7 @@ import { type MenuItem } from "./PopupMenu";
 import { copyText, openContextMenu } from "../contextmenu";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
+import { isDropKind } from "../dragdrop";
 
 const NEW_GROUP_NAME = "New Group";
 const GROUP_KEY_PREFIX = "group:";
@@ -805,7 +806,7 @@ export default function ToolWindow() {
         data-depth={props.depth}
         data-container={containerOfConn(conn()) ?? ""}
         aria-expanded={expanded()[conn().id] === true}
-        data-drop-kind={conn().type === "zeppelin" || conn().type === "hdfs" ? conn().type : undefined}
+        data-drop-kind={isDropKind(conn().type) ? conn().type : undefined}
         data-drop-conn={conn().id}
         data-drop-path={conn().type === "hdfs" ? "/" : ""}
         style={indentStyle(props.depth)}

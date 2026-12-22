@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.S3UploadHandler
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -28,7 +29,7 @@ class S3HandlersTest {
     private var server: HttpServer? = null
 
     private data class Request(val method: String, val path: String, val query: String, val range: String?, val auth: String?,
-        val sessionToken: String?)
+        val sessionToken: String?, val contentType: String?, val body: String)
 
     @AfterEach
     fun stop() {
@@ -43,7 +44,8 @@ class S3HandlersTest {
             createContext("/") { exchange ->
                 requests += Request(exchange.requestMethod, exchange.requestURI.path, exchange.requestURI.query.orEmpty(),
                     exchange.requestHeaders.getFirst("Range"), exchange.requestHeaders.getFirst("Authorization"),
-                    exchange.requestHeaders.getFirst("X-Amz-Security-Token"))
+                    exchange.requestHeaders.getFirst("X-Amz-Security-Token"), exchange.requestHeaders.getFirst("Content-Type"),
+                    exchange.requestBody.readBytes().decodeToString())
                 exchange.use(answer)
             }
             start()
@@ -283,5 +285,134 @@ class S3HandlersTest {
         assertFalse(url.contains(SECRET))
         assertEquals("content", java.net.URI(url).toURL().readText())
         assertEquals("/my-bucket/a b/c+d.txt", requests.single().path)
+    }
+
+    private fun source(text: String) = File(dir, "a.csv").apply { writeText(text) }.path
+
+    private fun operations() = requests.map { "${it.method} ${it.query}".trim() }
+
+    @Test
+    fun `an upload sends the content and the content type of the file`() {
+        serve { it.reply(if (it.requestMethod == "HEAD") 404 else 200, "") }
+        assertEquals(4L, result("s3.upload", "key" to "data/a.csv", "source" to source("id,1"))["bytes"].asLong())
+        val put = requests.last()
+        assertEquals(listOf("PUT", "/my-bucket/data/a.csv", "text/csv", "id,1"), listOf(put.method, put.path, put.contentType, put.body))
+    }
+
+    @Test
+    fun `an upload replaces an existing key only with overwrite`() {
+        serve { it.reply(200, "") }
+        val params = arrayOf<Pair<String, Any>>("key" to "a.csv", "source" to source("new"))
+        assertEquals("a.csv already exists.", failure("s3.upload", *params))
+        assertEquals(listOf("HEAD"), operations())
+        result("s3.upload", *params, "overwrite" to true)
+        assertEquals(listOf("HEAD", "PUT"), operations())
+    }
+
+    // The real limits need a file of more than 64 MB.
+    private fun useSmallParts() =
+        dispatcher.register("s3.upload", S3UploadHandler(mapper, multipartThreshold = 4, minPartBytes = 4))
+
+    private fun HttpExchange.startMultipart() =
+        reply(200, "<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>")
+
+    @Test
+    fun `a large file goes up in ordered parts`() {
+        useSmallParts()
+        serve {
+            val query = it.requestURI.query
+            if (query == "uploads") return@serve it.startMultipart()
+            if (it.requestMethod == "POST") return@serve it.reply(200, "<CompleteMultipartUploadResult/>")
+            it.responseHeaders.add("ETag", "etag-${query.substringAfter("partNumber=").substringBefore("&")}")
+            it.reply(200, "")
+        }
+        result("s3.upload", "key" to "a.csv", "source" to source("0123456789"), "overwrite" to true)
+        assertEquals("text/csv", requests.first().contentType)
+        val parts = requests.filter { it.method == "PUT" }
+        assertEquals(listOf("0123", "4567", "89"), parts.map { it.body })
+        assertEquals(listOf(1, 2, 3).map { setOf("partNumber=$it", "uploadId=up-1") }, parts.map { it.query.split("&").toSet() })
+        val complete = requests.last()
+        assertEquals("POST uploadId=up-1", "${complete.method} ${complete.query}")
+        val completed = Regex("<ETag>(.*?)</ETag><PartNumber>(.*?)</PartNumber>|<PartNumber>(.*?)</PartNumber><ETag>(.*?)</ETag>")
+            .findAll(complete.body).map { match -> match.groupValues.drop(1).filter { it.isNotEmpty() }.toSet() }.toList()
+        assertEquals(listOf(1, 2, 3).map { setOf("etag-$it", "$it") }, completed)
+    }
+
+    @Test
+    fun `a failed part aborts the upload and gives the first error`() {
+        useSmallParts()
+        serve {
+            when {
+                it.requestURI.query == "uploads" -> it.startMultipart()
+                it.requestMethod == "DELETE" -> it.reply(403, error("AccessDenied", "No abort."))
+                it.requestURI.query.contains("partNumber=2") -> it.reply(400, error("BadDigest", "The part is damaged."))
+                else -> it.reply(200, "")
+            }
+        }
+        assertEquals("BadDigest: The part is damaged.",
+            failure("s3.upload", "key" to "a.csv", "source" to source("0123456789"), "overwrite" to true))
+        assertEquals("DELETE uploadId=up-1", operations().last())
+        assertEquals(2, requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun `a new folder is an empty object with a slash at the end`() {
+        serve { it.reply(if (it.requestMethod == "HEAD") 404 else 200, "") }
+        result("s3.mkdir", "key" to "data/new/")
+        val put = requests.last()
+        assertEquals(listOf("PUT", "/my-bucket/data/new/", ""), listOf(put.method, put.path, put.body))
+        assertEquals(RpcErrorCodes.INVALID_PARAMS, call("s3.mkdir", "key" to "data/new")["error"]["code"].asInt())
+    }
+
+    @Test
+    fun `a new folder does not replace an existing one`() {
+        serve { it.reply(200, "") }
+        assertEquals("data/ already exists.", failure("s3.mkdir", "key" to "data/"))
+        assertEquals(listOf("HEAD"), operations())
+    }
+
+    @Test
+    fun `delete removes one object and refuses an empty key`() {
+        serve { it.reply(204, "") }
+        result("s3.delete", "key" to "data/a.csv")
+        assertEquals(RpcErrorCodes.INVALID_PARAMS, call("s3.delete", "key" to "")["error"]["code"].asInt())
+        assertEquals("DELETE /my-bucket/data/a.csv", requests.single().let { "${it.method} ${it.path}" })
+    }
+
+    private fun serveTwoPages(deleteReply: (String) -> String) = serve {
+        if (it.requestMethod == "POST") return@serve it.reply(200, "<DeleteResult>${deleteReply(requests.last().body)}</DeleteResult>")
+        val second = it.requestURI.query.contains("continuation-token=page-2")
+        it.reply(200, listing(if (second) "<IsTruncated>false</IsTruncated><Contents><Key>data/c</Key></Contents>"
+            else "<IsTruncated>true</IsTruncated><NextContinuationToken>page-2</NextContinuationToken>" +
+                "<Contents><Key>data/a</Key></Contents><Contents><Key>data/x/b</Key></Contents>"))
+    }
+
+    @Test
+    fun `a folder delete follows all pages and counts the objects`() {
+        serveTwoPages { "" }
+        assertEquals(3L, result("s3.deleteFolder", "prefix" to "data/")["deleted"].asLong())
+        val lists = requests.filter { it.method == "GET" }.map { it.query.split("&") }
+        assertTrue(lists.all { query -> "prefix=data/" in query && query.none { it.startsWith("delimiter") } }, lists.toString())
+        val keys = requests.filter { it.method == "POST" }
+            .map { request -> Regex("<Key>(.*?)</Key>").findAll(request.body).map { it.groupValues[1] }.toList() }
+        assertEquals(listOf(listOf("data/a", "data/x/b"), listOf("data/c")), keys)
+    }
+
+    @Test
+    fun `a folder delete refuses a prefix that is empty or has no slash`() {
+        serve { it.reply(200, "") }
+        for (prefix in listOf("", "data")) {
+            assertEquals(RpcErrorCodes.INVALID_PARAMS, call("s3.deleteFolder", "prefix" to prefix)["error"]["code"].asInt())
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `a folder delete with an error names the key and the number of deleted objects`() {
+        serveTwoPages { body ->
+            if (body.contains("data/c")) "<Error><Key>data/c</Key><Code>AccessDenied</Code><Message>Locked.</Message></Error>" else ""
+        }
+        assertEquals("The delete stopped after 2 objects. data/c: AccessDenied: Locked.",
+            failure("s3.deleteFolder", "prefix" to "data/"))
     }
 }

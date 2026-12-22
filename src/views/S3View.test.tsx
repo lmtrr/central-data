@@ -4,19 +4,23 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { Show } from "solid-js";
 import BreadcrumbTrail from "../components/BreadcrumbTrail";
+import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { dropTargetOf } from "../dragdrop";
+import { messages } from "../status";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import S3View, { normalizePrefix, parentPrefix } from "./S3View";
 
 const call = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());
+const open = vi.hoisted(() => vi.fn());
 const dragOut = vi.hoisted(() => vi.fn());
 vi.mock("../dragout", () => ({ dragOut }));
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ save }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save, open }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
 const conn = {
@@ -32,6 +36,13 @@ type Params = Record<string, unknown>;
 let answers: Record<string, (params: Params) => unknown>;
 const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Params);
 const show = () => render(() => <S3View conn={conn} tabKey="conn:c" />);
+const showWithMenus = () => render(() => (
+  <>
+    <S3View conn={conn} tabKey="conn:c" />
+    <DialogHost />
+    <Show when={fallbackMenu()}>{(menu) => <PopupMenu {...menu()} onClose={() => setFallbackMenu(null)} />}</Show>
+  </>
+));
 const pathInput = () => screen.getByLabelText("Path") as HTMLInputElement;
 
 beforeEach(() => {
@@ -45,7 +56,7 @@ beforeEach(() => {
   };
   call.mockImplementation(async (method: string, params: Params) => answers[method](params));
 });
-afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); });
 
 it("opens a folder above the current one from the header", async () => {
   setState({ activeTab: "conn:c" });
@@ -191,7 +202,7 @@ it("finds the parent of a prefix", () => {
 
 it("copies a temporary link of an object, but not of a folder", async () => {
   answers["s3.link"] = ({ key }) => ({ url: `https://signed/${String(key)}` });
-  render(() => <><S3View conn={conn} tabKey="conn:c" /><Show when={fallbackMenu()}>{(menu) => <PopupMenu {...menu()} onClose={() => setFallbackMenu(null)} />}</Show></>);
+  showWithMenus();
   fireEvent.contextMenu(await screen.findByText("data"));
   expect(screen.queryByText("Copy Temporary Link")).toBeNull();
   fireEvent.contextMenu(screen.getByText("a.txt"));
@@ -211,4 +222,76 @@ it("finds the names in a partial list that start with the filter text", async ()
   expect(callsOf("s3.list").at(-1)).toMatchObject({ prefix: "", startsWith: "ze" });
   fireEvent.click(screen.getByText("Show all"));
   await screen.findByText("a.txt");
+});
+
+it("uploads files to the open folder and replaces a file only after a confirmation", async () => {
+  setState("connections", [conn]);
+  open.mockResolvedValue(["/tmp/new.txt", "/tmp/inner.txt"]);
+  answers["s3.upload"] = ({ key, overwrite }) => {
+    if (key === "data/inner.txt" && !overwrite) throw new Error("data/inner.txt already exists.");
+    return { bytes: 5 };
+  };
+  showWithMenus();
+  fireEvent.dblClick(await screen.findByText("data"));
+  await screen.findByText("inner.txt");
+  fireEvent.click(screen.getByText("Upload"));
+  await screen.findByText('Replace "inner.txt"?');
+  expect(screen.getByText(/already in s3:\/\/b\/data\//)).toBeTruthy();
+  const sent = () => callsOf("s3.upload").map((p) => [p.key, p.source, p.overwrite]);
+  const first = [["data/new.txt", "/tmp/new.txt", false], ["data/inner.txt", "/tmp/inner.txt", false]];
+  expect(sent()).toEqual(first);
+  const lists = callsOf("s3.list").length;
+  fireEvent.click(screen.getByText("Replace"));
+  await waitFor(() => expect(sent()).toEqual([...first, ["data/inner.txt", "/tmp/inner.txt", true]]));
+  await waitFor(() => expect(callsOf("s3.list").length).toBeGreaterThan(lists));
+});
+
+it("finds the open S3 folder as the target of dropped files", async () => {
+  show();
+  const row = await screen.findByText("a.txt");
+  expect(dropTargetOf(row)).toEqual({ kind: "s3", connId: "c", path: "" });
+  fireEvent.dblClick(screen.getByText("data"));
+  expect(dropTargetOf(await screen.findByText("inner.txt"))).toEqual({ kind: "s3", connId: "c", path: "data/" });
+});
+
+it("creates a folder in the open folder and refuses a name that is not valid", async () => {
+  answers["s3.mkdir"] = () => ({});
+  showWithMenus();
+  fireEvent.dblClick(await screen.findByText("data"));
+  await screen.findByText("inner.txt");
+  for (const name of ["", "..", "a/b", "new"]) {
+    fireEvent.click(screen.getByText("New folder"));
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText("Create"));
+  }
+  await waitFor(() => expect(callsOf("s3.mkdir").map((p) => p.key)).toEqual(["data/new/"]));
+});
+
+async function askToDelete(name: string) {
+  fireEvent.contextMenu(await screen.findByText(name));
+  fireEvent.click(await screen.findByText("Delete…"));
+  await screen.findByText(`Delete "${name}"?`);
+}
+
+const confirmDelete = () => fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
+
+it("deletes an object only after a confirmation and loads the list again after a failure", async () => {
+  answers["s3.delete"] = () => { throw new Error("AccessDenied"); };
+  showWithMenus();
+  await askToDelete("a.txt");
+  expect(callsOf("s3.delete")).toEqual([]);
+  confirmDelete();
+  await waitFor(() => expect(callsOf("s3.delete")).toEqual([expect.objectContaining({ bucket: "b", key: "a.txt" })]));
+  await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
+});
+
+it("deletes a folder only after a confirmation and shows the number of objects", async () => {
+  answers["s3.deleteFolder"] = () => ({ deleted: 3 });
+  showWithMenus();
+  await askToDelete("data");
+  expect(screen.getByText(/all objects whose key starts with data\//)).toBeTruthy();
+  expect(callsOf("s3.deleteFolder")).toEqual([]);
+  confirmDelete();
+  await waitFor(() => expect(callsOf("s3.deleteFolder")).toEqual([expect.objectContaining({ prefix: "data/" })]));
+  await waitFor(() => expect(messages().map((m) => m.text)).toContain('Deleted "data" (3 objects)'));
 });

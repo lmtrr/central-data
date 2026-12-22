@@ -165,14 +165,19 @@ class HdfsPreviewHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     }
 }
 
+internal fun uploadSource(params: JsonNode): Path {
+    val source = Path.of(params.requireText("source"))
+    if (Files.isDirectory(source)) {
+        throw RuntimeException("\"${source.fileName}\" is a folder. Only files can be uploaded.")
+    }
+    if (!Files.isRegularFile(source)) throw InvalidParamsException("File not found: $source")
+    return source
+}
+
 class HdfsUploadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val source = Path.of(params.requireText("source"))
-        if (Files.isDirectory(source)) {
-            throw RuntimeException("\"${source.fileName}\" is a folder. Only files can be uploaded.")
-        }
-        if (!Files.isRegularFile(source)) throw InvalidParamsException("File not found: $source")
+        val source = uploadSource(params)
         val overwrite = params.get("overwrite")?.asBoolean() == true
         val target = dataUrl(params, "&overwrite=$overwrite", op = "CREATE", method = "PUT")
         val response = bytes(params, target, "PUT", source)

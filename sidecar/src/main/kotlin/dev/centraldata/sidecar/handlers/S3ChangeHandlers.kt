@@ -1,0 +1,177 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.requireText
+import org.apache.commons.io.input.BoundedInputStream
+import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.http.ContentStreamProvider
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.CompletedPart
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier
+import java.io.FileInputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.nio.file.Files
+import java.nio.file.Path
+
+abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+    // Without a key, the path of a request is the path of the bucket itself.
+    protected fun objectKey(params: JsonNode): String =
+        params.requireText("key").ifEmpty { throw InvalidParamsException("key must not be empty") }
+
+    protected fun refuseExisting(s3: S3Client, bucket: String, key: String) {
+        try {
+            s3.headObject { it.bucket(bucket).key(key) }
+        } catch (e: AwsServiceException) {
+            if (e.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return
+            throw e
+        }
+        throw RuntimeException("$key already exists.")
+    }
+}
+
+private class ObjectTarget(val bucket: String, val key: String)
+
+class S3UploadHandler(
+    mapper: ObjectMapper,
+    private val multipartThreshold: Long = MULTIPART_THRESHOLD,
+    private val minPartBytes: Long = MIN_PART_BYTES,
+) : S3ChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val target = ObjectTarget(params.requireText("bucket"), objectKey(params))
+        val source = uploadSource(params)
+        val overwrite = params.get("overwrite")?.asBoolean() == true
+        val size = Files.size(source)
+        withS3(params, limit = null) { s3 ->
+            if (!overwrite) refuseExisting(s3, target.bucket, target.key)
+            if (size > multipartThreshold) uploadInParts(s3, target, source, size) else uploadAtOnce(s3, target, source)
+        }
+        return mapper.createObjectNode().put("bytes", size)
+    }
+
+    private fun uploadAtOnce(s3: S3Client, target: ObjectTarget, source: Path) {
+        val body = RequestBody.fromFile(source)
+        s3.putObject({ it.bucket(target.bucket).key(target.key).contentType(body.contentType()) }, body)
+    }
+
+    private fun uploadInParts(s3: S3Client, target: ObjectTarget, source: Path, size: Long) {
+        val contentType = RequestBody.fromFile(source).contentType()
+        val uploadId = s3.createMultipartUpload {
+            it.bucket(target.bucket).key(target.key).contentType(contentType)
+        }.uploadId()
+        try {
+            val parts = sendParts(s3, target, uploadId, source, size)
+            s3.completeMultipartUpload { request ->
+                request.bucket(target.bucket).key(target.key).uploadId(uploadId).multipartUpload { it.parts(parts) }
+            }
+        } catch (e: Throwable) {
+            abort(s3, target, uploadId, e)
+            throw e
+        }
+    }
+
+    private fun sendParts(s3: S3Client, target: ObjectTarget, uploadId: String, source: Path, size: Long): List<CompletedPart> {
+        val partBytes = maxOf(minPartBytes, Math.ceilDiv(size, MAX_PARTS))
+        return (0 until size step partBytes).mapIndexed { index, offset ->
+            val number = index + 1
+            val length = minOf(partBytes, size - offset)
+            val etag = FilePart(source, offset, length).use { part ->
+                s3.uploadPart(
+                    { it.bucket(target.bucket).key(target.key).uploadId(uploadId).partNumber(number) },
+                    RequestBody.fromContentProvider(part, length, PART_CONTENT_TYPE),
+                ).eTag()
+            }
+            CompletedPart.builder().partNumber(number).eTag(etag).build()
+        }
+    }
+
+    // The server keeps, and bills, the parts of an upload that has no end.
+    private fun abort(s3: S3Client, target: ObjectTarget, uploadId: String, cause: Throwable) {
+        try {
+            s3.abortMultipartUpload { it.bucket(target.bucket).key(target.key).uploadId(uploadId) }
+        } catch (e: Exception) {
+            cause.addSuppressed(e)
+        }
+    }
+
+    companion object {
+        const val MULTIPART_THRESHOLD = 64L * HdfsPreviewHandler.BYTES_PER_MB
+        const val MIN_PART_BYTES = 16L * HdfsPreviewHandler.BYTES_PER_MB
+        const val MAX_PARTS = 10_000L
+        private const val PART_CONTENT_TYPE = "application/octet-stream"
+    }
+}
+
+/** Opens one part of a file again for the signature and for each retry. */
+private class FilePart(private val file: Path, private val offset: Long, private val length: Long) :
+    ContentStreamProvider, AutoCloseable {
+    private var current: InputStream? = null
+
+    override fun newStream(): InputStream {
+        close()
+        val input = FileInputStream(file.toFile())
+        current = input
+        input.channel.position(offset)
+        return BoundedInputStream.builder().setInputStream(input).setMaxCount(length).get()
+    }
+
+    override fun close() {
+        current?.close()
+        current = null
+    }
+}
+
+class S3MkdirHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val bucket = params.requireText("bucket")
+        val key = objectKey(params)
+        if (!key.endsWith(DELIMITER)) throw InvalidParamsException("key must end with $DELIMITER")
+        withS3(params, metadataLimit(params)) { s3 ->
+            refuseExisting(s3, bucket, key)
+            s3.putObject({ it.bucket(bucket).key(key) }, RequestBody.empty())
+        }
+        return mapper.createObjectNode()
+    }
+}
+
+class S3DeleteHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val bucket = params.requireText("bucket")
+        val key = objectKey(params)
+        withS3(params, metadataLimit(params)) { s3 -> s3.deleteObject { it.bucket(bucket).key(key) } }
+        return mapper.createObjectNode()
+    }
+}
+
+class S3DeleteFolderHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val bucket = params.requireText("bucket")
+        val prefix = params.requireText("prefix")
+        // An empty prefix selects the full bucket, and "data" also selects "database/".
+        if (!prefix.endsWith(DELIMITER)) throw InvalidParamsException("prefix must not be empty and must end with $DELIMITER")
+        // The SDK applies the limit to each request, not to the full operation.
+        val deleted = withS3(params, metadataLimit(params)) { deleteAll(it, bucket, prefix) }
+        return mapper.createObjectNode().put("deleted", deleted)
+    }
+
+    private fun deleteAll(s3: S3Client, bucket: String, prefix: String): Long {
+        val pages = s3.listObjectsV2Paginator { it.bucket(bucket).prefix(prefix).maxKeys(S3ListHandler.MAX_KEYS) }
+        return pages.fold(0L) { deleted, page -> deleted + deletePage(s3, bucket, page.contents().map { it.key() }, deleted) }
+    }
+
+    private fun deletePage(s3: S3Client, bucket: String, keys: List<String>, deletedBefore: Long): Int {
+        if (keys.isEmpty()) return 0
+        val objects = keys.map { ObjectIdentifier.builder().key(it).build() }
+        val errors = s3.deleteObjects { request -> request.bucket(bucket).delete { it.objects(objects).quiet(true) } }.errors()
+        val first = errors.firstOrNull() ?: return keys.size
+        val deleted = deletedBefore + keys.size - errors.size
+        throw RuntimeException("The delete stopped after $deleted objects. ${first.key()}: ${first.code()}: ${first.message()}")
+    }
+}

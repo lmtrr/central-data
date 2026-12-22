@@ -31,17 +31,18 @@ fn certificates_flag(path: &Path) -> std::ffi::OsString {
 }
 
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
-// The sidecar stops an upload after 1 hour. This limit is longer, so that its error arrives first.
-const FILE_TRANSFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
-const FILE_TRANSFER_METHODS: [&str; 3] = ["hdfs.download", "hdfs.upload", "s3.download"];
+// The sidecar stops an HDFS upload after 1 hour. This limit is longer, so that its error arrives first.
+const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+const LONG_METHODS: [&str; 5] =
+    ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.deleteFolder"];
 const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
 const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
 
 // One call can make more than one request, for example a login and a retry.
 // Thus the operation timeout is added to the base limit.
 fn call_limit(base: std::time::Duration, method: &str, params: &Value) -> std::time::Duration {
-    let base = if FILE_TRANSFER_METHODS.contains(&method) {
-        FILE_TRANSFER_TIMEOUT
+    let base = if LONG_METHODS.contains(&method) {
+        LONG_TIMEOUT
     } else {
         base
     };
@@ -570,8 +571,8 @@ echo '{"id":1,"result":"pong"}'
     }
 
     #[tokio::test]
-    async fn a_file_transfer_can_take_longer_than_other_calls() {
-        for method in ["hdfs.download", "hdfs.upload", "s3.download"] {
+    async fn a_file_transfer_or_folder_delete_can_take_longer_than_other_calls() {
+        for method in ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.deleteFolder"] {
             assert_eq!(slow_call(method, json!({})).await, Ok(json!(1)), "{method}");
         }
     }

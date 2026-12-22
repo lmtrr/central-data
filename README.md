@@ -30,7 +30,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
-- **S3:** Browse, preview and download objects. This view is read-only. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+- **S3:** Browse, preview and download objects. **Upload**, **New folder** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+  You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
@@ -358,6 +359,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
+| `s3.upload`, `s3.mkdir`, `s3.delete`, `s3.deleteFolder` | Upload S3 objects, create folders, and delete objects and folders |
 | `s3.link` | Sign a link that reads one S3 object for one hour |
 | `cloud.*` | Reserved. Returns not implemented |
 

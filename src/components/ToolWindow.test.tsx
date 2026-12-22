@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
 import { renameConnection, setSetting, setState, state } from "../store";
+import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
 import DialogHost from "./DialogHost";
@@ -193,4 +194,13 @@ it("fills the known settings of an S3 provider that the user picks in the menu",
   screen.getByText("New Google Cloud Storage Connection");
   expect(field("Endpoint").value).toBe("https://storage.googleapis.com");
   expect(field("Region").value).toBe("auto");
+});
+
+it("accepts dropped files on the connections that can store them", async () => {
+  const s3 = { ...zeppelin("store"), type: "s3" } as Connection;
+  const kafka = { ...zeppelin("queue"), type: "kafka" } as Connection;
+  setState("connections", [s3, kafka]);
+  render(() => <ToolWindow />);
+  expect(dropTargetOf(await row("store"))).toEqual({ kind: "s3", connId: "store", path: "" });
+  expect(dropTargetOf(await row("queue"))).toBeNull();
 });

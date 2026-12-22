@@ -18,7 +18,7 @@ import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.util.UUID
 
-private const val DELIMITER = "/"
+internal const val DELIMITER = "/"
 
 internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register("s3.list", S3ListHandler(mapper))
@@ -26,6 +26,10 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register("s3.preview", S3PreviewHandler(mapper))
     dispatcher.register("s3.download", S3DownloadHandler(mapper))
     dispatcher.register("s3.link", S3LinkHandler(mapper))
+    dispatcher.register("s3.upload", S3UploadHandler(mapper))
+    dispatcher.register("s3.mkdir", S3MkdirHandler(mapper))
+    dispatcher.register("s3.delete", S3DeleteHandler(mapper))
+    dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper))
 }
 
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
@@ -35,6 +39,8 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         withAws(params, "S3", limit) { aws ->
             val builder = S3Client.builder().region(aws.region).credentialsProvider(aws.credentials)
                 .overrideConfiguration { it.apiCallTimeout(limit) }
+                // Some S3-compatible servers, for example GCS, refuse the aws-chunked encoding.
+                .serviceConfiguration(S3Configuration.builder().chunkedEncodingEnabled(false).build())
             aws.endpoint?.let { builder.endpointOverride(it).forcePathStyle(pathStyle(params)) }
             builder.build().use(action)
         }

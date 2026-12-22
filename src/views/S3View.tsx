@@ -5,6 +5,8 @@ import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import FolderOpen from "lucide-solid/icons/folder-open";
+import FolderPlus from "lucide-solid/icons/folder-plus";
+import Upload from "lucide-solid/icons/upload";
 import DataTable, { type Col } from "../components/DataTable";
 import RemoteTextPreview from "../components/RemoteTextPreview";
 import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
@@ -13,12 +15,14 @@ import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
+import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
+import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "";
@@ -60,6 +64,10 @@ export function normalizePrefix(raw: string, bucket: string): string {
 
 export function parentPrefix(prefix: string): string {
   return prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
+}
+
+function isValidName(name: string): boolean {
+  return name !== "" && name !== "." && name !== ".." && !name.includes("/");
 }
 
 function toEntries(page: S3Page): S3Entry[] {
@@ -164,6 +172,38 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     }
   }
 
+  async function change<T>(method: string, params: Record<string, unknown>, label: string, done: (result: T) => string) {
+    try {
+      const result = await runTask(label, () => callSidecar<T>(method, { ...connExtras(conn()), ...params }, conn().id));
+      reportSuccess(done(result));
+    } catch (e) {
+      reportError(e);
+    }
+    void queryClient.invalidateQueries({ queryKey: [conn().id, "s3.list"] });
+  }
+
+  async function createFolder() {
+    const parent = prefix();
+    const name = (await promptDialog({ title: `New folder in ${s3Uri(parent)}`, confirmLabel: "Create", placeholder: "Name" }))?.trim();
+    if (name === undefined) return;
+    if (!isValidName(name)) { reportError('A name cannot be empty, "." or "..", and cannot contain /'); return; }
+    await change("s3.mkdir", { key: `${parent}${name}/` }, `Creating "${name}"…`, () => `Created "${name}"`);
+  }
+
+  async function remove(entry: S3Entry) {
+    const confirmed = await confirmDialog({
+      title: `Delete "${entry.name}"?`,
+      message: `${entry.folder ? `The app deletes all objects whose key starts with ${entry.key}` : `The app deletes ${entry.key}`} from the bucket ${bucket()}. You cannot undo this, unless the bucket keeps versions.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
+    const label = `Deleting "${entry.name}"…`;
+    if (!entry.folder) { await change("s3.delete", { key: entry.key }, label, () => `Deleted "${entry.name}"`); return; }
+    await change<{ deleted: number }>("s3.deleteFolder", { prefix: entry.key }, label,
+      ({ deleted }) => `Deleted "${entry.name}" (${deleted} object${deleted === 1 ? "" : "s"})`);
+  }
+
   async function copyLink(entry: S3Entry) {
     try {
       const { url } = await callSidecar<{ url: string }>("s3.link", { ...connExtras(conn()), key: entry.key }, conn().id);
@@ -190,7 +230,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   return (
-    <div class="editor">
+    <div class="editor" data-drop-kind="s3" data-drop-conn={conn().id} data-drop-path={prefix()} data-drop-label={`Upload to ${s3Uri(prefix())}`}>
       <div class="toolbar">
         <button class="icon-btn" title="Up" disabled={prefix() === ROOT} onClick={() => go(parentPrefix(prefix()))}><ArrowUp /></button>
         <input
@@ -203,6 +243,10 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
           onKeyDown={(e) => { if (e.key === "Enter") submitPath(); }}
         />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <button title="Upload files to this folder" onClick={() => void pickAndUpload({ kind: "s3", connId: conn().id, path: prefix() })}>
+          <Upload size={13} /> Upload
+        </button>
+        <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
       </div>
       <Show when={listing.hasNextPage}>
         <div class="console-note info">
@@ -244,6 +288,8 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
                 { label: "Copy S3 URI", onClick: () => copy(s3Uri(e.key)) },
                 { label: "Copy Key", onClick: () => copy(e.key) },
                 ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),
+                { label: "", separator: true },
+                { label: "Delete…", onClick: () => void remove(e) },
               ]}
             />
           </div>

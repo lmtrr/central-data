@@ -211,6 +211,17 @@ class HiveHandlersTest {
     }
 
     @Test
+    fun `does not ask for the partition names of a table with too many partitions`() {
+        val orders = table("orders", listOf(id), partitionKeys = listOf(day))
+        val uri = metastore(mapOf(
+            "get_table_req" to { _ -> GetTableResult(orders) },
+            "get_num_partitions_by_filter" to { _ -> 2_000_000 }))
+        val error = failure("hive.partitions", uri, "database" to "sales", "table" to "orders", "limit" to 1)
+        assertTrue("2,000,000 partitions" in error.get("message").asText(), error.toString())
+        assertTrue("get_partition_names" !in calls, calls.toString())
+    }
+
+    @Test
     fun `gives no partitions for a table without partition keys`() {
         val uri = metastoreWith(table("flat", listOf(id)))
         val partitions = result("hive.partitions", uri, "database" to "sales", "table" to "flat")

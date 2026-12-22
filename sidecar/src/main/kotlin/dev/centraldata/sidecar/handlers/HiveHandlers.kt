@@ -31,9 +31,13 @@ import org.apache.thrift.transport.TSocket
 import org.apache.thrift.transport.TTransportException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Locale
 
 private const val MAX_PARTITIONS = 10_000
 private const val NO_LIMIT: Short = -1
+private const val NO_FILTER = ""
+// The names of more partitions can fill the memory, and that stops the sidecar.
+private const val MAX_LISTED_PARTITIONS = 500_000
 private const val MAX_TIMEOUT_SECONDS = 24 * 60 * 60L
 private const val MILLIS_PER_SECOND = 1000L
 private const val MIN_CONNECT_TIMEOUT_MS = 1000
@@ -83,9 +87,15 @@ internal fun partitionLimit(params: JsonNode?): Int =
 
 private fun readPartitions(metastore: HiveMetastore, database: String, table: String, limit: Int): HivePartitions {
     if (metastore.table(database, table).partitionKeys.isNullOrEmpty()) return HivePartitions(emptyList(), 0)
+    metastore.partitionCount(database, table)?.let(::checkPartitionCount)
     // A limit in the request gives the oldest names, for example the first days. The newest names are more useful.
     val names = metastore.partitionNames(database, table)
     return newestPartitions(names, limit)
+}
+
+internal fun checkPartitionCount(count: Int) = check(count <= MAX_LISTED_PARTITIONS) {
+    "This table has ${"%,d".format(Locale.ROOT, count)} partitions or more. " +
+        "The app can list the partitions of a table with a maximum of ${"%,d".format(Locale.ROOT, MAX_LISTED_PARTITIONS)}."
 }
 
 internal fun newestPartitions(names: List<String>, limit: Int) =
@@ -180,6 +190,15 @@ private class HiveMetastore(private val protocol: TProtocol) {
     fun databases(): List<String> = client.get_all_databases().sorted()
 
     fun tables(database: String): List<String> = client.get_all_tables(database).sorted()
+
+    /** Gives null for an old server that cannot count. */
+    fun partitionCount(database: String, table: String): Int? = try {
+        client.get_num_partitions_by_filter(database, table, NO_FILTER)
+    } catch (_: TApplicationException) {
+        null
+    } catch (_: MetaException) {
+        null
+    }
 
     fun partitionNames(database: String, table: String): List<String> =
         client.get_partition_names(database, table, NO_LIMIT)

@@ -66,6 +66,7 @@ private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
     val names = mutableListOf<String>()
     for (page in pages) {
         page.partitions().mapTo(names) { partition -> keys.zip(partition.values()).joinToString("/") { (k, v) -> "$k=$v" } }
+        checkPartitionCount(names.size)
         // Glue gives no order, so a part of the partitions cannot show the newest ones.
         check(System.nanoTime() < end) {
             "Glue did not send all partitions in ${ALL_PARTITIONS_LIMIT.toMinutes()} minutes. It sent ${names.size} partitions."

@@ -10,6 +10,8 @@ import org.apache.avro.NameValidator
 import org.apache.avro.Schema
 import org.apache.avro.data.TimeConversions
 import org.apache.avro.file.DataFileReader
+import org.apache.avro.file.SeekableFileInput
+import org.apache.avro.file.SeekableInput
 import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.generic.GenericEnumSymbol
@@ -33,13 +35,17 @@ import org.apache.parquet.avro.AvroReadSupport
 import org.apache.parquet.avro.AvroSchemaConverter
 import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.ParquetReader
+import org.apache.parquet.hadoop.metadata.ParquetMetadata
 import org.apache.parquet.hadoop.util.HadoopInputFile
+import org.apache.parquet.io.InputFile
 import org.apache.parquet.schema.GroupType
 import org.apache.parquet.schema.LogicalTypeAnnotation.DecimalLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimeUnit
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimestampLogicalTypeAnnotation
+import org.apache.parquet.schema.MessageType
 import org.apache.parquet.schema.Type
 import java.io.File
+import java.io.InputStream
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -52,7 +58,11 @@ import java.util.zip.GZIPInputStream
 interface PreviewFormat {
     fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int = 0): JsonNode
 
-    fun result(format: String, schema: List<Pair<String, String>>, rows: List<List<Any?>>, mapper: ObjectMapper): JsonNode {
+    /** Reads only the necessary ranges of a file that is too large for a download. */
+    fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode
+
+    fun result(format: String, schema: List<Pair<String, String>>, rows: List<List<Any?>>, mapper: ObjectMapper,
+               note: String? = null): JsonNode {
         val schemaNode = mapper.createArrayNode()
         schema.forEach { (name, type) ->
             schemaNode.add(mapper.createObjectNode().put("name", name).put("type", type))
@@ -63,53 +73,89 @@ interface PreviewFormat {
         node.put("format", format)
         node.set<JsonNode>("schema", schemaNode)
         node.set<JsonNode>("rows", rowsNode)
+        if (note != null) node.put("note", note)
         return node
     }
 }
 
 object ParquetPreview : PreviewFormat {
+    // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
+    private fun configuration() = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
+
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = withAnyName {
+        val conf = configuration()
+        val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)
+        val records = readRecords(readerBuilder(input, conf), limit, offset)
+        table(records, footer(input).fileMetaData.schema, mapper)
+    }
+
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = withAnyName {
+        val input = RemoteParquetInput(file)
+        val footer = footer(input)
+        val parquetSchema = footer.fileMetaData.schema
+        val group = footer.blocks.firstOrNull() ?: return@withAnyName table(emptyList(), parquetSchema, mapper)
+        if (group.compressedSize > file.limits.rowGroupBytes) {
+            return@withAnyName table(emptyList(), parquetSchema, mapper, largeGroupNote(group.compressedSize))
+        }
+        // The reader loads complete row groups. This range keeps it from the second one.
+        val builder = readerBuilder(input, configuration())
+            .withFileRange(group.startingPos, group.startingPos + group.compressedSize)
+        val records = readRecords(builder, limit)
+        val rowsAreMissing = records.size < limit && footer.blocks.size > 1
+        table(records, parquetSchema, mapper, FIRST_GROUP_NOTE.takeIf { rowsAreMissing })
+    }
+
+    private fun largeGroupNote(bytes: Long): String =
+        "The first row group has ${Math.ceilDiv(bytes, HdfsPreviewHandler.BYTES_PER_MB)} MB. " +
+            "The app shows only the columns. Download the file to see its rows."
+
+    private const val FIRST_GROUP_NOTE =
+        "The app shows only the rows of the first row group. Download the file to see all rows."
+
     @Suppress("DEPRECATION")
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+    private fun withAnyName(action: () -> JsonNode): JsonNode {
         // Parquet permits names that Avro rejects. Avro 1.12 keeps this validator per thread.
         val previous = Schema.getNameValidator()
         try {
             Schema.setNameValidator(NameValidator.NO_VALIDATION)
-            return readParquet(file, limit, mapper, offset)
+            return action()
         } finally {
             Schema.setNameValidator(previous)
         }
     }
 
-    private fun readParquet(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
-        val conf = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
-        val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)
-        val parquetSchema = ParquetFileReader.open(input).use { it.fileMetaData.schema }
-        val reader: ParquetReader<GenericRecord> = AvroParquetReader.builder<GenericRecord>(input).build()
-        val rows = mutableListOf<List<Any?>>()
-        var schema: List<Pair<String, String>> = emptyList()
-        reader.use { r ->
-            for (i in 0 until offset) if (r.read() == null) break
-            var record = r.read()
-            while (record != null && rows.size < limit) {
-                if (schema.isEmpty()) schema = avroSchema(record.schema)
-                rows.add(avroRecordFields(record, parquetSchema))
-                record = r.read()
-            }
+    private fun footer(input: InputFile): ParquetMetadata = ParquetFileReader.open(input).use { it.footer }
+
+    private fun readerBuilder(input: InputFile, conf: Configuration): ParquetReader.Builder<GenericRecord> =
+        AvroParquetReader.builder<GenericRecord>(input).withConf(conf)
+
+    private fun readRecords(builder: ParquetReader.Builder<GenericRecord>, limit: Int, offset: Int = 0): List<GenericRecord> =
+        builder.build().use { reader ->
+            generateSequence { reader.read() }.drop(offset).take(limit).toList()
         }
-        if (schema.isEmpty()) schema = avroSchema(AvroSchemaConverter(conf).convert(parquetSchema))
-        return result("parquet", schema, rows, mapper)
+
+    private fun table(records: List<GenericRecord>, parquetSchema: MessageType, mapper: ObjectMapper,
+                      note: String? = null): JsonNode {
+        val schema = records.firstOrNull()?.schema ?: AvroSchemaConverter(configuration()).convert(parquetSchema)
+        return result("parquet", avroSchema(schema), records.map { avroRecordFields(it, parquetSchema) }, mapper, note)
     }
 }
 
 object AvroPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
+        readAvro(SeekableFileInput(file), limit, mapper, offset)
+
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
+        readAvro(RemoteAvroInput(file), limit, mapper, offset = 0)
+
+    // DataFileReader does not close its input when the header is not valid.
+    private fun readAvro(input: SeekableInput, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = input.use {
+        val reader = DataFileReader(it, GenericDatumReader<GenericRecord>())
+        for (i in 0 until offset) if (reader.hasNext()) reader.next() else break
         val rows = mutableListOf<List<Any?>>()
-        DataFileReader(file, GenericDatumReader<GenericRecord>()).use { r ->
-            for (i in 0 until offset) if (r.hasNext()) r.next() else break
-            while (r.hasNext() && rows.size < limit) rows.add(avroRecordFields(r.next()))
-            return result("avro", avroSchema(r.schema), rows, mapper)
-        }
+        // hasNext() can load a block, so the limit comes first.
+        while (rows.size < limit && reader.hasNext()) rows.add(avroRecordFields(reader.next()))
+        result("avro", avroSchema(reader.schema), rows, mapper)
     }
 }
 
@@ -216,9 +262,15 @@ private fun int96Timestamp(bytes: ByteArray): String {
 }
 
 object CsvPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        file.inputStream().use { raw ->
-            val content = if (file.name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(raw) else raw
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
+        readCsv(file.inputStream(), file.name, limit, mapper, offset)
+
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
+        readCsv(RemoteInputStream(file), file.name, limit, mapper, offset = 0)
+
+    private fun readCsv(input: InputStream, name: String, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+        input.use { raw ->
+            val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(raw) else raw
             val reader = BOMInputStream.builder().setInputStream(content).get().reader()
             val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true)
                 .setAllowMissingColumnNames(true).build().parse(reader)
@@ -238,6 +290,11 @@ object OrcPreview : PreviewFormat {
         // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
         val options = OrcFile.readerOptions(conf).useUTCTimestamp(true)
         return OrcFile.createReader(Path(file.toURI()), options).use { readOrc(it, limit, mapper, offset) }
+    }
+
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode {
+        val maxMb = file.limits.fileBytes / HdfsPreviewHandler.BYTES_PER_MB
+        throw RuntimeException("The file is larger than $maxMb MB. Download it to see its content.")
     }
 
     private fun readOrc(reader: Reader, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {

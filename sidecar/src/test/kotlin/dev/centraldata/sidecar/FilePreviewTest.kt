@@ -3,8 +3,13 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
-import dev.centraldata.sidecar.handlers.registerHandlers
+import dev.centraldata.sidecar.handlers.CsvPreview
 import dev.centraldata.sidecar.handlers.ParquetPreview
+import dev.centraldata.sidecar.handlers.PreviewLimits
+import dev.centraldata.sidecar.handlers.RemoteFile
+import dev.centraldata.sidecar.handlers.previewFormat
+import dev.centraldata.sidecar.handlers.previewRemoteFile
+import dev.centraldata.sidecar.handlers.registerHandlers
 import org.apache.avro.Schema
 import org.apache.avro.SchemaBuilder
 import org.apache.avro.file.DataFileWriter
@@ -18,14 +23,20 @@ import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
 import org.apache.orc.OrcFile
 import org.apache.orc.TypeDescription
 import org.apache.parquet.avro.AvroParquetWriter
+import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.ParquetWriter
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
+import org.apache.parquet.hadoop.util.HadoopInputFile
 import org.apache.parquet.hadoop.util.HadoopOutputFile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileWriter
+import java.time.Duration
+import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
 import org.apache.parquet.example.data.simple.NanoTime
@@ -327,5 +338,120 @@ class FilePreviewTest {
         val result = preview(file)
         assertEquals(listOf("id", "", "name"), result["schema"].map { it["name"].asText() })
         assertEquals("""["1","2","alice"]""", result["rows"][0].toString())
+    }
+
+    /** A server that gives ranges of [file] and records them. */
+    private class RangeServer(private val file: File) {
+        val ranges = mutableListOf<LongRange>()
+        val bytes get() = ranges.sumOf { it.last - it.first + 1 }
+
+        fun open(limits: PreviewLimits) = RemoteFile(file.name, file.length(), limits) { offset, length ->
+            ranges += offset until offset + length
+            file.readBytes().copyOfRange(offset.toInt(), offset.toInt() + length)
+        }
+    }
+
+    private val smallLimits = PreviewLimits(blockBytes = 4096)
+
+    private fun previewRanges(server: RangeServer, limits: PreviewLimits = smallLimits, name: String, limit: Int = 100): JsonNode =
+        previewRemoteFile(previewFormat(name), server.open(limits), limit, mapper)
+
+    private fun assertRemotePreviewIsEqual(file: File) {
+        val server = RangeServer(file)
+        assertEquals(preview(file), previewRanges(server, name = file.name))
+        assertTrue(server.bytes < file.length() / 2, "${server.bytes} of ${file.length()} bytes")
+    }
+
+    private fun people(count: Int): List<GenericRecord> =
+        (0 until count).map { record(avroSchema(), "$it-${UUID(it * 7919L, it * 104729L)}", it) }
+
+    private fun writeParquet(rowGroupBytes: Long): File {
+        val file = File(dir, "large.parquet")
+        AvroParquetWriter.builder<GenericRecord>(HadoopOutputFile.fromPath(Path(file.toURI()), Configuration()))
+            .withSchema(avroSchema()).withRowGroupSize(rowGroupBytes).withPageSize(1024).build()
+            .use { writer -> people(5000).forEach(writer::write) }
+        return file
+    }
+
+    private fun rowGroups(file: File) =
+        ParquetFileReader.open(HadoopInputFile.fromPath(Path(file.toURI()), Configuration())).use { it.footer.blocks }
+
+    @Test
+    fun `a remote parquet preview reads only the first row group`() {
+        val file = writeParquet(rowGroupBytes = 20_000)
+        assertRemotePreviewIsEqual(file)
+        val server = RangeServer(file)
+        previewRanges(server, name = file.name)
+        val (_, second) = rowGroups(file)
+        val lastGroupEnd = rowGroups(file).last().let { it.startingPos + it.compressedSize }
+        assertTrue(server.ranges.none { it.first in second.startingPos until lastGroupEnd }, server.ranges.toString())
+    }
+
+    @Test
+    fun `a remote parquet preview tells that the rows after the first row group are missing`() {
+        val file = writeParquet(rowGroupBytes = 20_000)
+        val result = previewRanges(RangeServer(file), name = file.name, limit = 5000)
+        assertEquals(rowGroups(file).first().rowCount, result["rows"].size().toLong())
+        assertEquals("The app shows only the rows of the first row group. Download the file to see all rows.",
+            result["note"].asText())
+    }
+
+    @Test
+    fun `a remote parquet preview with a large first row group gives only the schema and a note`() {
+        val file = writeParquet(rowGroupBytes = 10_000_000)
+        val server = RangeServer(file)
+        val result = previewRanges(server, smallLimits.copy(rowGroupBytes = 1000), file.name)
+        assertEquals(preview(file)["schema"], result["schema"])
+        assertEquals(0, result["rows"].size())
+        assertEquals("The first row group has 1 MB. The app shows only the columns. Download the file to see its rows.",
+            result["note"].asText())
+        val dataEnd = rowGroups(file).single().let { it.startingPos + it.compressedSize }
+        assertTrue(server.ranges.all { it.first >= dataEnd }, server.ranges.toString())
+    }
+
+    @Test
+    fun `a remote avro preview gives the rows of the local preview from a part of the file`() {
+        val file = File(dir, "large.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { writer ->
+            writer.create(avroSchema(), file)
+            people(5000).forEach(writer::append)
+        }
+        assertRemotePreviewIsEqual(file)
+    }
+
+    @Test
+    fun `a remote csv preview gives the rows of the local preview from a part of the file`() {
+        val file = File(dir, "large.csv")
+        file.writeText("name,age\n" + people(5000).joinToString("") { "${it["name"]},${it["age"]}\n" })
+        assertRemotePreviewIsEqual(file)
+    }
+
+    @Test
+    fun `a remote preview of a compressed csv file reads all members of the gzip file`() {
+        val file = File(dir, "large.csv.gz")
+        val lines = listOf("name,age\n") + people(2000).map { "${it["name"]},${it["age"]}\n" }
+        file.outputStream().use { out ->
+            lines.forEach { line -> GZIPOutputStream(out).also { it.write(line.toByteArray()) }.finish() }
+        }
+        assertRemotePreviewIsEqual(file)
+    }
+
+    private fun remoteFailure(read: (Long, Int) -> ByteArray, limits: PreviewLimits = smallLimits): String? {
+        val file = RemoteFile("t.csv", 100_000, limits, read)
+        return assertThrows(RuntimeException::class.java) { previewRemoteFile(CsvPreview, file, 100, mapper) }.message
+    }
+
+    @Test
+    fun `one time limit applies to all reads of a remote preview`() {
+        // The header has no end, so the preview needs all blocks.
+        val slowRead = { _: Long, length: Int -> Thread.sleep(400); "a".repeat(length).toByteArray() }
+        assertEquals("The preview did not complete in 1 s. Download the file to see its content.",
+            remoteFailure(slowRead, smallLimits.copy(time = Duration.ofSeconds(1))))
+    }
+
+    @Test
+    fun `a short answer of the server gives an error and not wrong rows`() {
+        assertEquals("The server sent 4 bytes and not 4096 bytes. The file possibly changed. Try again.",
+            remoteFailure({ _, _ -> "a\n1\n".toByteArray() }))
     }
 }

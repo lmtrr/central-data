@@ -1,10 +1,12 @@
-import { createMemo } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import DataTable, { type Col } from "./DataTable";
 
 export interface PreviewResult {
   format?: string;
   schema?: { name: string; type?: string }[];
   rows?: unknown[][];
+  /** Tells why rows are missing. */
+  note?: string;
 }
 
 function cellValue(value: unknown): unknown {
@@ -28,15 +30,20 @@ export default function PreviewTable(props: Props) {
     })),
   );
   return (
-    <DataTable
-      tableKey={props.tableKey}
-      data={props.preview?.rows ?? []}
-      columns={columns()}
-      rowKey={(r) => JSON.stringify(r)}
-      loading={props.loading}
-      error={props.error}
-      onRetry={props.onRetry}
-      emptyText="No rows"
-    />
+    <>
+      <Show when={props.preview?.note}>
+        {(note) => <div class="console-note info"><span>{note()}</span></div>}
+      </Show>
+      <DataTable
+        tableKey={props.tableKey}
+        data={props.preview?.rows ?? []}
+        columns={columns()}
+        rowKey={(_, index) => String(index)}
+        loading={props.loading}
+        error={props.error}
+        onRetry={props.onRetry}
+        emptyText="No rows"
+      />
+    </>
   );
 }

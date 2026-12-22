@@ -17,6 +17,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 
 - **HDFS:** Browse, preview and download files. Previews also open gzip text and `.csv.gz` files. **New folder**, **Rename** and **Delete** change the cluster.
   A delete asks for confirmation.
+  HDFS and S3 previews of Parquet, Avro and CSV files above 64 MB read only the necessary parts of the file.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.

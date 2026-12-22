@@ -59,6 +59,12 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return dataNode.trimEnd('/') + uri.rawPath + "?" + uri.rawQuery
     }
 
+    protected fun readRange(params: JsonNode, offset: Long, length: Long): ByteArray {
+        val response = bytes(params, dataUrl(params, "&offset=$offset&length=$length"), acceptGzip = false)
+        if (response.statusCode() !in 200..299) throw failure(response)
+        return response.body()
+    }
+
     protected fun download(params: JsonNode, dest: Path): Long {
         val request = request("GET", dataUrl(params), basicCredentials(params), null, params, acceptGzip = false)
         // Keep the old file until the DataNode has sent a complete response.
@@ -134,9 +140,7 @@ class HdfsReadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: DEFAULT_READ_BYTES
         val gzip = params.get("gzip")?.asBoolean() == true
         if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
-        val response = bytes(params, dataUrl(params, "&offset=$offset&length=$length"), acceptGzip = false)
-        if (response.statusCode() !in 200..299) throw failure(response)
-        val content = response.body()
+        val content = readRange(params, offset, length)
         if (gzip) return mapper.valueToTree(gzipChunk(content, length))
         // A shorter answer ends at the end of the file, so the limit did not cut a character.
         return mapper.valueToTree(textChunk(offset, content, content.size >= length))
@@ -147,15 +151,16 @@ class HdfsReadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     }
 }
 
-class HdfsPreviewHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+class HdfsPreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits = PreviewLimits()) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val name = fsPath(params).substringAfterLast('/')
         val format = previewFormat(name)
         val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
         val size = getJson(params, "GETFILESTATUS").get("FileStatus")?.get("length")?.asLong() ?: 0L
-        if (size > MAX_PREVIEW_BYTES) {
-            throw RuntimeException("The file is larger than ${MAX_PREVIEW_BYTES / BYTES_PER_MB} MB. Download it to see its content.")
+        if (size > limits.fileBytes) {
+            val file = RemoteFile(name, size, limits) { offset, length -> readRange(params, offset, length.toLong()) }
+            return previewRemoteFile(format, file, limit, mapper)
         }
         val local = File.createTempFile("central-data-hdfs", ".${name.substringAfterLast('.')}")
         try {

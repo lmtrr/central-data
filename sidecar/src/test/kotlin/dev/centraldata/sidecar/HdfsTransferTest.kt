@@ -9,6 +9,7 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 import org.junit.jupiter.api.AfterEach
@@ -152,5 +153,40 @@ class HdfsTransferTest {
         val base = webHdfs { it.reply(200, gzip("id,name\n1,a\n")) }
         val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to "/t.csv.gz"))
         assertEquals("""[["1","a"]]""", response.at("/result/rows").toString(), response.toString())
+    }
+
+    /** Serves a file with a status of more than 64 MB. The data address keeps the offset and the length. */
+    private fun largeWebHdfs(data: (HttpExchange) -> Unit): String {
+        val base = webHdfs(data)
+        server!!.removeContext("/webhdfs")
+        server!!.createContext("/webhdfs") {
+            val query = it.requestURI.query
+            val isStatus = query.contains("op=GETFILESTATUS")
+            val answer = if (isStatus) """{"FileStatus":{"length":${64 * MB + 1}}}""" else """{"Location":"$base/data?$query"}"""
+            it.reply(200, answer.toByteArray())
+        }
+        return base
+    }
+
+    @Test
+    fun `preview reads only the start of a CSV file that is larger than 64 MB`() {
+        val queries = CopyOnWriteArrayList<String>()
+        val block = "id,name\n".plus("1,a\n".repeat(MB)).toByteArray().copyOf(MB)
+        val base = largeWebHdfs {
+            queries += it.requestURI.query
+            it.reply(200, block)
+        }
+        val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to "/t.csv", "limit" to 2))
+        assertEquals("""[["1","a"],["1","a"]]""", response.at("/result/rows").toString(), response.toString())
+        assertTrue(queries.single().contains("offset=0&length=$MB"), queries.toString())
+    }
+
+    @Test
+    fun `preview does not read an ORC file that is larger than 64 MB`() {
+        var reads = 0
+        val base = largeWebHdfs { reads++; it.reply(200, ByteArray(0)) }
+        val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to "/t.orc"))
+        assertEquals("The file is larger than 64 MB. Download it to see its content.", response.at("/error/message").asText())
+        assertEquals(0, reads)
     }
 }

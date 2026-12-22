@@ -62,6 +62,11 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         }
     }
 
+    protected fun readRange(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long): ByteArray {
+        val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").build()
+        return s3.getObjectAsBytes(request).asByteArray()
+    }
+
     protected fun objectRequest(params: JsonNode, key: String): GetObjectRequest.Builder =
         GetObjectRequest.builder().bucket(params.requireText("bucket")).key(key)
 }
@@ -108,17 +113,16 @@ class S3ReadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         if (length !in 1..MAX_READ_BYTES) throw InvalidParamsException("length must be from 1 to $MAX_READ_BYTES")
         val gzip = params.get("gzip")?.asBoolean() == true
         if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
-        val content = readRange(params, key, offset, length)
+        val content = readText(params, key, offset, length)
         if (gzip) return mapper.valueToTree(gzipChunk(content, length))
         // A shorter answer ends at the end of the object, so the limit did not cut a character.
         return mapper.valueToTree(textChunk(offset, content, content.size >= length))
     }
 
-    private fun readRange(params: JsonNode, key: String, offset: Long, length: Long): ByteArray =
+    private fun readText(params: JsonNode, key: String, offset: Long, length: Long): ByteArray =
         withS3(params, metadataLimit(params)) { s3 ->
-            val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").build()
             try {
-                s3.getObjectAsBytes(request).asByteArray()
+                readRange(s3, params, key, offset, length)
             } catch (e: AwsServiceException) {
                 // S3 gives this status when no byte exists at the offset, for example in an empty object.
                 if (e.statusCode() != RANGE_NOT_SATISFIABLE) throw e
@@ -132,7 +136,7 @@ class S3ReadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     }
 }
 
-class S3PreviewHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+class S3PreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits = PreviewLimits()) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
@@ -143,22 +147,19 @@ class S3PreviewHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         val size = withS3(params, metadataLimit(params)) { s3 ->
             s3.headObject { it.bucket(bucket).key(key) }.contentLength() ?: 0L
         }
-        if (size > HdfsPreviewHandler.MAX_PREVIEW_BYTES) {
-            val maxMb = HdfsPreviewHandler.MAX_PREVIEW_BYTES / HdfsPreviewHandler.BYTES_PER_MB
-            throw RuntimeException("The file is larger than $maxMb MB. Download it to see its content.")
+        if (size > limits.fileBytes) {
+            return withS3(params, limits.time) { s3 ->
+                val file = RemoteFile(name, size, limits) { offset, length -> readRange(s3, params, key, offset, length.toLong()) }
+                previewRemoteFile(format, file, limit, mapper)
+            }
         }
         val local = File.createTempFile("central-data-s3", ".${name.substringAfterLast('.')}")
         try {
-            download(params, key, local.toPath(), PREVIEW_TRANSFER_LIMIT)
+            download(params, key, local.toPath(), limits.time)
             return format.preview(local, limit, mapper)
         } finally {
             local.delete()
         }
-    }
-
-    companion object {
-        // The Rust shell stops the call at 120 s plus timeoutSec. This limit ends the transfer before that.
-        private val PREVIEW_TRANSFER_LIMIT: Duration = Duration.ofSeconds(110)
     }
 }
 

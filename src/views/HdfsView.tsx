@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
@@ -10,6 +10,7 @@ import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { hdfsBrowserUrl, openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
+import RemoteTextPreview from "../components/RemoteTextPreview";
 import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
 import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
@@ -19,14 +20,13 @@ import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { reportError, reportInfo, reportSuccess, runTask, trackLoading } from "../status";
+import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const FOLDER = "DIRECTORY";
 const LIST_STALE_MS = 10_000;
-const TEXT_PREVIEW_BYTES = 65536;
 const TABLE_PREVIEW_ROWS = 200;
 const TABLE_FORMATS = new Set(["parquet", "orc", "avro", "csv"]);
 
@@ -43,7 +43,6 @@ interface HdfsEntry {
   modificationTime?: number;
 }
 
-interface HdfsChunk { bytes: number; binary: boolean; text: string }
 interface HdfsSummary { directoryCount?: number; fileCount?: number; length?: number; spaceConsumed?: number }
 
 const isFolder = (e: HdfsEntry) => e.type === FOLDER;
@@ -112,57 +111,6 @@ function TablePreview(props: { conn: () => Connection; entry: HdfsEntry }) {
       error={preview.error()}
       onRetry={preview.reload}
     />
-  );
-}
-
-function TextPreview(props: { conn: () => Connection; entry: HdfsEntry }) {
-  const chunk = sparkQuery<HdfsChunk>(
-    props.conn, "hdfs.read", () => ({ path: props.entry.path, length: TEXT_PREVIEW_BYTES }), LIST_STALE_MS);
-  // The parts after the first one. New data for the first part makes them invalid.
-  const [more, setMore] = createSignal<HdfsChunk[]>([]);
-  const [loadingMore, setLoadingMore] = createSignal(false);
-  createEffect(on(chunk.data, () => setMore([])));
-  const shownBytes = () => [chunk.data(), ...more()].reduce((sum, c) => sum + (c?.bytes ?? 0), 0);
-  const text = () => [chunk.data(), ...more()].map((c) => c?.text ?? "").join("");
-  const partial = () => props.entry.length > shownBytes();
-  trackLoading(chunk.loading);
-
-  async function showMore() {
-    const first = chunk.data();
-    setLoadingMore(true);
-    try {
-      const next = await callSidecar<HdfsChunk>("hdfs.read", {
-        baseUrl: props.conn().url, ...connExtras(props.conn()),
-        path: props.entry.path, offset: shownBytes(), length: TEXT_PREVIEW_BYTES,
-      }, props.conn().id);
-      if (first !== chunk.data()) return;
-      if (next.binary) reportInfo("The next part of the file is not text. Download the file to see it.");
-      else setMore((parts) => [...parts, next]);
-    } catch (e) {
-      reportError(e);
-    } finally {
-      setLoadingMore(false);
-    }
-  }
-  return (
-    <>
-      <Show when={chunk.error()}>
-        <div class="error-banner"><span class="msg">{chunk.error()}</span><button onClick={chunk.reload}>Retry</button></div>
-      </Show>
-      <Show when={chunk.data()}>
-        {(c) => (
-          <Show when={!c().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
-            <Show when={partial()}>
-              <div class="console-note">
-                The first {formatBytes(shownBytes())} of {formatBytes(props.entry.length)} are shown.
-                <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>
-              </div>
-            </Show>
-            <div class="console-text nowrap"><pre class="hdfs-text">{text()}</pre></div>
-          </Show>
-        )}
-      </Show>
-    </>
   );
 }
 
@@ -345,7 +293,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
                       <TablePreview conn={conn} entry={entry()} />
                     </Show>
                     <Show when={!isFolder(entry()) && !TABLE_FORMATS.has(extension(entry()))}>
-                      <TextPreview conn={conn} entry={entry()} />
+                      <RemoteTextPreview conn={conn} method="hdfs.read" target={{ path: entry().path }} size={entry().length} />
                     </Show>
                   </div>
                 )}

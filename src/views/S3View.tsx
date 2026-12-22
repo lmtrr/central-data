@@ -6,6 +6,7 @@ import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import DataTable, { type Col } from "../components/DataTable";
+import RemoteTextPreview from "../components/RemoteTextPreview";
 import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
 import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
@@ -15,12 +16,11 @@ import { copyText } from "../contextmenu";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { reportError, reportSuccess, runTask, trackLoading } from "../status";
+import { reportError, reportSuccess, runTask } from "../status";
 import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "";
 const STALE_MS = 10_000;
-const TEXT_PREVIEW_BYTES = 65536;
 const TABLE_PREVIEW_ROWS = 200;
 const TABLE_FORMATS = new Set(["parquet", "orc", "avro", "csv"]);
 // The arrow keys change the selection fast. The preview waits until the selection stays the same.
@@ -29,7 +29,6 @@ const PREVIEW_DELAY_MS = 250;
 interface S3Folder { name: string; path: string }
 interface S3Object { name: string; key: string; size: number; lastModified: string | null; storageClass: string | null }
 interface S3Page { folders: S3Folder[]; objects: S3Object[]; nextToken: string | null }
-interface S3Chunk { bytes: number; binary: boolean; text: string }
 
 interface S3Entry {
   name: string;
@@ -84,32 +83,6 @@ function TablePreview(props: { conn: () => Connection; entry: S3Entry }) {
   );
 }
 
-function TextPreview(props: { conn: () => Connection; entry: S3Entry }) {
-  const chunk = sparkQuery<S3Chunk>(
-    props.conn, "s3.read", () => ({ key: props.entry.key, length: TEXT_PREVIEW_BYTES }), STALE_MS);
-  const partial = () => (props.entry.size ?? 0) > (chunk.data()?.bytes ?? 0);
-  trackLoading(chunk.loading);
-  return (
-    <>
-      <Show when={chunk.error()}>
-        <div class="error-banner"><span class="msg">{chunk.error()}</span><button onClick={chunk.reload}>Retry</button></div>
-      </Show>
-      <Show when={chunk.data()}>
-        {(c) => (
-          <Show when={!c().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
-            <Show when={partial()}>
-              <div class="console-note">
-                The first {formatBytes(c().bytes)} of {formatBytes(props.entry.size)} are shown.
-              </div>
-            </Show>
-            <div class="console-text nowrap"><pre class="hdfs-text">{c().text}</pre></div>
-          </Show>
-        )}
-      </Show>
-    </>
-  );
-}
-
 function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
   const [settled, setSettled] = createSignal(false);
   const timer = setTimeout(() => setSettled(true), PREVIEW_DELAY_MS);
@@ -117,7 +90,7 @@ function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
   return (
     <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
       <Show when={settled()}>
-        <Show when={isTable(props.entry)} fallback={<TextPreview conn={props.conn} entry={props.entry} />}>
+        <Show when={isTable(props.entry)} fallback={<RemoteTextPreview conn={props.conn} method="s3.read" target={{ key: props.entry.key }} size={props.entry.size ?? 0} />}>
           <TablePreview conn={props.conn} entry={props.entry} />
         </Show>
       </Show>

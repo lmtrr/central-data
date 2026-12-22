@@ -1,0 +1,70 @@
+import { createEffect, createSignal, on, Show } from "solid-js";
+import type { Connection } from "../connections/types";
+import { connExtras } from "../connections/params";
+import { formatBytes } from "../format";
+import { callSidecar } from "../sidecar";
+import { reportError, reportInfo, trackLoading } from "../status";
+import { sparkQuery } from "../views/spark/query";
+
+const PART_BYTES = 65536;
+const STALE_MS = 10_000;
+
+interface TextPart { bytes: number; binary: boolean; text: string }
+
+interface Props {
+  conn: () => Connection;
+  // A method that takes offset and length, for example hdfs.read.
+  method: string;
+  target: Record<string, string>;
+  size: number;
+}
+
+/** Shows the start of a remote text file, and more of it on request. */
+export default function RemoteTextPreview(props: Props) {
+  const first = sparkQuery<TextPart>(props.conn, props.method, () => ({ ...props.target, length: PART_BYTES }), STALE_MS);
+  // New data for the first part makes the other parts invalid.
+  const [more, setMore] = createSignal<TextPart[]>([]);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  createEffect(on(first.data, () => setMore([])));
+  const parts = () => [first.data() ?? [], more()].flat();
+  const shownBytes = () => parts().reduce((sum, part) => sum + part.bytes, 0);
+  trackLoading(first.loading);
+
+  async function showMore() {
+    const start = first.data();
+    setLoadingMore(true);
+    try {
+      const next = await callSidecar<TextPart>(props.method, {
+        baseUrl: props.conn().url, ...connExtras(props.conn()), ...props.target, offset: shownBytes(), length: PART_BYTES,
+      }, props.conn().id);
+      if (start !== first.data()) return;
+      if (next.binary) reportInfo("The next part of the file is not text. Download the file to see it.");
+      else setMore((list) => [...list, next]);
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <>
+      <Show when={first.error()}>
+        <div class="error-banner"><span class="msg">{first.error()}</span><button onClick={first.reload}>Retry</button></div>
+      </Show>
+      <Show when={first.data()}>
+        {(start) => (
+          <Show when={!start().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
+            <Show when={props.size > shownBytes()}>
+              <div class="console-note info">
+                <span>The first {formatBytes(shownBytes())} of {formatBytes(props.size)} are shown.</span>
+                <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>
+              </div>
+            </Show>
+            <div class="console-text nowrap"><pre class="hdfs-text">{parts().map((part) => part.text).join("")}</pre></div>
+          </Show>
+        )}
+      </Show>
+    </>
+  );
+}

@@ -117,3 +117,17 @@ it("reports a password that the keychain does not save", async () => {
   fireEvent.click(dialogButton("OK"));
   await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
 });
+
+it("tells the user when the password of a removed connection stays in the keychain", async () => {
+  setState({ connections: [{ ...zeppelin("prod"), zeppelinAnonymous: false }, zeppelin("open")] });
+  invoke.mockImplementation(async (command: string) => { if (command === "secret_delete") throw new Error("keychain is locked"); });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("open", "Remove…");
+  await answer("", "Remove");
+  await waitFor(() => expect(state.connections).toHaveLength(1));
+  expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(false);
+  await choose("prod", "Remove…");
+  await answer("", "Remove");
+  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
+  expect(state.connections).toHaveLength(0);
+});

@@ -1,3 +1,4 @@
+import { secretAccounts, zeppelinAccount } from "../connections/secrets";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -118,7 +119,6 @@ export default function ConnectionDialog(props: Props) {
   const isHttpService = () => isSpark() || isHadoop();
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
-  const zeppelinAccount = () => `${props.conn.id}:zeppelin`;
   const [storedPasswords, setStoredPasswords] = createSignal({ http: false, zeppelin: false });
   const isStored = (account: string) => invoke<boolean>("secret_exists", { connectionId: account }).catch(() => false);
 
@@ -127,7 +127,8 @@ export default function ConnectionDialog(props: Props) {
   });
   onMount(async () => {
     if (props.isNew) return;
-    const [http, zeppelin] = await Promise.all([isStored(props.conn.id), isStored(zeppelinAccount())]);
+    const [http, zeppelin] = await Promise.all([props.conn.id, zeppelinAccount(props.conn.id)]
+      .map((account) => secretAccounts(props.conn).includes(account) && isStored(account)));
     setStoredPasswords({ http, zeppelin });
   });
 
@@ -247,15 +248,13 @@ export default function ConnectionDialog(props: Props) {
     }
     upsertConnection(conn);
     // The keychain can show a prompt, so a connection that had no login must not touch it.
-    if (!f.basicAuth && props.conn.authType === "basic") {
-      await invoke("secret_delete", { connectionId: conn.id }).catch(reportError);
-    } else if (f.basicAuth && f.password !== "") {
-      await invoke("secret_set", { connectionId: conn.id, password: f.password }).catch(reportError);
+    const accounts = secretAccounts(conn);
+    for (const account of secretAccounts(props.conn).filter((a) => !accounts.includes(a))) {
+      await invoke("secret_delete", { connectionId: account }).catch(reportError);
     }
-    if (isZeppelin() && f.zeppelinAnonymous && props.conn.zeppelinAnonymous === false) {
-      await invoke("secret_delete", { connectionId: `${conn.id}:zeppelin` }).catch(reportError);
-    } else if (isZeppelin() && !f.zeppelinAnonymous && f.zeppelinPassword !== "") {
-      await invoke("secret_set", { connectionId: `${conn.id}:zeppelin`, password: f.zeppelinPassword }).catch(reportError);
+    const typed: Record<string, string> = { [conn.id]: f.password, [zeppelinAccount(conn.id)]: f.zeppelinPassword };
+    for (const account of accounts.filter((a) => typed[a] !== "")) {
+      await invoke("secret_set", { connectionId: account, password: typed[account] }).catch(reportError);
     }
     props.onSaved?.(conn);
     props.onClose();
@@ -441,7 +440,7 @@ export default function ConnectionDialog(props: Props) {
                 value={form().zeppelinPassword}
                 onInput={(zeppelinPassword) => patch({ zeppelinPassword })}
                 stored={storedPasswords().zeppelin && !form().zeppelinAnonymous}
-                account={zeppelinAccount()}
+                account={zeppelinAccount(props.conn.id)}
                 owner={props.conn.name}
                 disabled={form().zeppelinAnonymous}
               />

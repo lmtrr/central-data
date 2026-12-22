@@ -251,7 +251,8 @@ class HiveHandlersTest {
         val uri = "thrift://127.0.0.1:${closedPort()}"
         val started = System.nanoTime()
         val message = failure("hive.databases", uri).get("message").asText()
-        assertEquals("Cannot connect to the Hive Metastore at $uri (Connection refused)", message)
+        // The JDK gives a longer reason on Linux than on macOS.
+        assertTrue(message.startsWith("Cannot connect to the Hive Metastore at $uri (Connection refused"), message)
         assertTrue(System.nanoTime() - started < 5_000_000_000)
     }
 

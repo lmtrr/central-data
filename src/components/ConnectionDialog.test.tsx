@@ -9,11 +9,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-function open(conn: Partial<Connection>) {
+function open(conn: Partial<Connection>, isNew = true) {
   invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? [] : null));
   const onSaved = vi.fn();
   render(() => (
-    <ConnectionDialog isNew conn={{ id: "c1", name: "Test", authType: "none", type: "s3", ...conn }} onClose={vi.fn()} onSaved={onSaved} />
+    <ConnectionDialog isNew={isNew} conn={{ id: "c1", name: "Test", authType: "none", type: "s3", ...conn }} onClose={vi.fn()} onSaved={onSaved} />
   ));
   return onSaved;
 }
@@ -52,13 +52,14 @@ it("tests a Kafka connection with its security settings and its stored password"
 it("changes the keychain only when a connection stops its login", async () => {
   const deleted = () => invoke.mock.calls.filter(([command]) => command === "secret_delete").map(([, args]) => args.connectionId);
   const s3 = { region: "us-east-1", bucket: "logs" };
-  let onSaved = open({ s3 });
+  let onSaved = open({ s3 }, false);
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(deleted()).toEqual([]);
+  expect(invoke.mock.calls.filter(([command]) => command.startsWith("secret_"))).toEqual([]);
 
   cleanup();
-  onSaved = open({ s3, authType: "basic", username: "AKIA" });
+  onSaved = open({ s3, authType: "basic", username: "AKIA" }, false);
   fireEvent.click(screen.getByLabelText("Use an access key"));
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());

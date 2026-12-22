@@ -27,6 +27,7 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
+import { secretAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
@@ -193,8 +194,9 @@ export default function ToolWindow() {
       danger: true,
     });
     if (!confirmed) return;
-    for (const account of [conn.id, `${conn.id}:zeppelin`]) {
-      void invoke("secret_delete", { connectionId: account }).catch(() => {});
+    for (const account of secretAccounts(conn)) {
+      void invoke("secret_delete", { connectionId: account }).catch((e) =>
+        reportError(`The password of "${conn.name}" is still in the keychain: ${String(e)}`));
     }
     closeTunnelFor(conn.id);
     removeConnection(conn.id);

@@ -43,3 +43,8 @@ it.each([
   "SELECT amount FROM db.orders UNION ALL SELECT name FROM db.people",
   "WITH x AS (SELECT amount AS cost FROM db.orders) SELECT cost FROM x",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));
+
+it("checks a statement at the end of a long cell", async () => {
+  const comments = "-- a line that makes the cell longer than the first parse\n".repeat(500);
+  expect((await warnings(`${comments}SELECT o.missing FROM db.orders o`))[0]).toContain("o.missing: missing is not");
+});

@@ -1,6 +1,6 @@
 import type { Completion, CompletionContext, CompletionSource } from "@codemirror/autocomplete";
 import { schemaCompletionSource } from "@codemirror/lang-sql";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { linter, type Diagnostic } from "@codemirror/lint";
 import type { EditorState, Extension } from "@codemirror/state";
 import { SparkSQL } from "./sparkSql";
@@ -12,8 +12,16 @@ type Node = ReturnType<typeof syntaxTree>["topNode"];
 type Token = { name: string; text: string; from: number; to: number; group?: Node; projection?: string[] };
 type Source = { ref: string; fields: string[] };
 
+const LINT_PARSE_MS = 200;
+const COMPLETION_PARSE_MS = 50;
+
+// The editor parses a long or slow cell in parts. A part of the tree hides statements.
+function parsedTree(state: EditorState, upTo: number, limitMs: number) {
+  return ensureSyntaxTree(state, upTo, limitMs) ?? syntaxTree(state);
+}
+
 function statement({ state, pos }: CompletionContext, fields: Map<string, string[]>) {
-  const tree = syntaxTree(state);
+  const tree = parsedTree(state, pos, COMPLETION_PARSE_MS);
   const at = tree.resolveInner(pos, -1);
   if (/Comment|String/.test(at.name)) return;
   const node = tree.topNode.childBefore(pos);
@@ -169,7 +177,7 @@ export function sqlDiagnostics(columns: Map<string, string[]>, listed: ReadonlyS
   const fields = new Map([...columns].map(([key, names]) => [normalize(key), names]));
   return linter(({ state }) => {
     const warnings: Diagnostic[] = [];
-    for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
+    for (let node = parsedTree(state, state.doc.length, LINT_PARSE_MS).topNode.firstChild; node; node = node.nextSibling) {
       if (node.name !== "Statement") continue;
       const tokens = simpleTokens(state, node);
       if (!tokens) continue;

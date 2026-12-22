@@ -279,3 +279,38 @@ it("finds a query by its text and a setting by its value", async () => {
   expect(screen.queryByText("spark.app.name")).toBeNull();
   screen.getByText("spark.master");
 });
+
+it("opens a stage from the list of its job", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.stages") return [FAILED_STAGE];
+    return method === "spark.jobs" ? [{ id: 3, name: "count", status: "FAILED", stageIds: [7], numTasks: 1, numCompletedTasks: 0 }] : [];
+  });
+  const onStageClick = vi.fn();
+  render(() => <JobsPane conn={() => conn} app={app} onStageClick={onStageClick} />);
+  fireEvent.click(await screen.findByText("count"));
+  fireEvent.dblClick(await screen.findByText("scan"));
+  fireEvent.contextMenu(screen.getByText("scan"));
+  menus.items.find((item) => item.label === "Open Stage")!.onClick!();
+  expect(onStageClick.mock.calls).toEqual([[7], [7]]);
+});
+
+it("does not use a jump to a missing job in the next application", async () => {
+  const other = { ...listed, id: "app-10", name: "other job" };
+  call.mockImplementation(async (method: string, params: { appId?: string }) => {
+    if (method === "spark.applications") return [listed, other];
+    if (method === "spark.sql") {
+      return [{ id: 1, status: "COMPLETED", description: "select a", duration: 5, runningJobIds: [], successJobIds: [9], failedJobIds: [] }];
+    }
+    if (method !== "spark.jobs" || params.appId !== "app-10") return method === "spark.sql.execution" ? null : [];
+    return [{ id: 9, name: "count", status: "SUCCEEDED", stageIds: [], numTasks: 1, numCompletedTasks: 1 }];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("listed job"));
+  fireEvent.click(screen.getByText("SQL"));
+  fireEvent.click(await screen.findByText("select a"));
+  fireEvent.click(await screen.findByText("Job 9"));
+  await screen.findByText("No jobs");
+  fireEvent.click(screen.getByText("other job"));
+  await screen.findByText("count");
+  expect(screen.getByText(LABELS.nothingSelected)).toBeTruthy();
+});

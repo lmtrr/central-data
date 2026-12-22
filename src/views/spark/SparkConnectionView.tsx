@@ -111,6 +111,10 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
 
   function select(app: SparkApplication) {
     selectionGen++;
+    if (app.id !== selected()?.id) {
+      setJumpStage(null);
+      setJumpJob(null);
+    }
     setSelected(app);
   }
 

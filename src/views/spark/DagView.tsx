@@ -9,6 +9,7 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
 const FIT_PAD = 16;
 const KEY_ZOOM = 1.2;
+const DRAG_MIN_PX = 4;
 
 interface Props {
   dag: DagResult | null;
@@ -26,6 +27,7 @@ export default function DagView(props: Props) {
   let viewport: HTMLDivElement | undefined;
   trackLoading(() => props.loading && !props.dag);
   let dragging = false;
+  let dragged = false;
   let last = { x: 0, y: 0 };
 
   createEffect(() => {
@@ -47,6 +49,7 @@ export default function DagView(props: Props) {
           el.setAttribute("height", String(size.height));
         }
         el.addEventListener("click", (e) => {
+          if (dragged) return;
           const g = (e.target as Element).closest("g.cluster");
           const title = g?.querySelector("title")?.textContent ?? "";
           const match = /cluster_stage_(\d+)/.exec(title);
@@ -93,9 +96,11 @@ export default function DagView(props: Props) {
 
   function onPointerDown(e: PointerEvent) {
     dragging = true;
+    dragged = false;
     last = { x: e.clientX, y: e.clientY };
     const move = (ev: PointerEvent) => {
       if (!dragging) return;
+      dragged ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= DRAG_MIN_PX;
       const v = view();
       setView({ ...v, x: v.x + ev.clientX - last.x, y: v.y + ev.clientY - last.y });
       last = { x: ev.clientX, y: ev.clientY };

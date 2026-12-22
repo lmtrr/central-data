@@ -50,6 +50,13 @@ class ClusterChangeTest {
     }
 
     @Test
+    fun `the list of a path that is a file has the name and the path of the file`() {
+        answer = { 200 to """{"FileStatuses":{"FileStatus":[{"pathSuffix":"","type":"FILE","length":5}]}}""" }
+        val entry = call("hdfs.list", "path" to "/data/a.csv")["result"][0]
+        assertEquals(listOf("a.csv", "/data/a.csv"), listOf(entry["pathSuffix"].asText(), entry["path"].asText()))
+    }
+
+    @Test
     fun `a rename does not move the item into an existing folder`() {
         assertEquals("/data/new already exists.", error(call("hdfs.rename", "path" to "/data/old", "destination" to "/data/new")))
         assertTrue(requests.none { it.contains("op=RENAME") }, requests.toString())

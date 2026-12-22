@@ -106,7 +106,11 @@ class HdfsListHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         val parent = fsPath(params).trimEnd('/')
         val entries = getJson(params, "LISTSTATUS").get("FileStatuses")?.get("FileStatus")?.toList().orEmpty()
         val sorted = entries
-            .onEach { (it as ObjectNode).put("path", "$parent/${it.get("pathSuffix").asText()}") }
+            .onEach {
+                // The path of a file gives the file itself, without a name.
+                val path = "$parent/${it.get("pathSuffix").asText()}".trimEnd('/')
+                (it as ObjectNode).put("path", path).put("pathSuffix", path.substringAfterLast('/'))
+            }
             .sortedWith(compareBy({ it.get("type")?.asText() != DIRECTORY }, { it.get("pathSuffix").asText().lowercase() }))
         return mapper.createArrayNode().addAll(sorted)
     }

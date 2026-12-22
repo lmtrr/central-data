@@ -74,9 +74,10 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             .timeout(java.time.Duration.ofSeconds(timeoutSec(params)))
             .POST(java.net.http.HttpRequest.BodyPublishers.ofString(form))
         basicCredentials(params)?.let { requestBuilder.header("Authorization", it.header()) }
+        tunneledAuthority(params, java.net.URI.create(api(params)))?.let { requestBuilder.header("Host", it) }
         val request = requestBuilder.build()
         val response = try {
-            httpClient(params, sessionKey(params)).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+            httpClient(params, request.uri(), sessionKey(params)).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
         } catch (e: java.net.http.HttpTimeoutException) {
             throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
         }

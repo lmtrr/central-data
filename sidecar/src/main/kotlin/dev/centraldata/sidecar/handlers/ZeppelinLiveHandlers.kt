@@ -213,10 +213,13 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
     private fun connect(params: JsonNode, session: ZeppelinLiveSession): WebSocket {
         val base = params.requireText("url").trimEnd('/')
         if (!base.startsWith("http")) throw InvalidParamsException("The Zeppelin URL must start with http or https")
-        val origin = URI.create(base).let { "${it.scheme}://${it.rawAuthority}" }
-        val builder = httpClient(params, sessionKey(params)).newWebSocketBuilder()
+        val baseUri = URI.create(base)
+        val realAuthority = tunneledAuthority(params, baseUri)
+        val origin = "${baseUri.scheme}://${realAuthority ?: baseUri.rawAuthority}"
+        val builder = httpClient(params, baseUri, sessionKey(params)).newWebSocketBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .header("Origin", origin)
+        realAuthority?.let { builder.header("Host", it) }
         basicCredentials(params)?.let { builder.header("Authorization", it.header()) }
         val uri = URI.create("ws" + base.removePrefix("http") + "/ws")
         return try {

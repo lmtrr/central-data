@@ -40,6 +40,7 @@ class ZeppelinLiveTest {
     private val connector = ServerConnector(server).apply { host = "127.0.0.1" }
     @Volatile private var serverSession: Session? = null
     @Volatile private var loginRequired = false
+    @Volatile private var upgradeHeaders = emptyList<String>()
 
     inner class ZeppelinSocket : Session.Listener.AbstractAutoDemanding() {
         override fun onWebSocketOpen(session: Session) {
@@ -62,7 +63,10 @@ class ZeppelinLiveTest {
         server.addConnector(connector)
         val context = ContextHandler("/")
         val upgrade = WebSocketUpgradeHandler.from(server, context) { container ->
-            container.addMapping("/ws") { _, _, _ -> ZeppelinSocket() }
+            container.addMapping("/ws") { request, _, _ ->
+                upgradeHeaders = listOf(request.headers["Host"], request.headers["Origin"])
+                ZeppelinSocket()
+            }
         }
         upgrade.handler = object : Handler.Abstract() {
             override fun handle(request: Request, response: Response, callback: Callback): Boolean {
@@ -101,6 +105,12 @@ class ZeppelinLiveTest {
             assertEquals("zeppelin.live.event", notification.get("method").asText())
             if (notification.get("params").get("op").asText() == op) return notification.get("params")
         }
+    }
+
+    @Test
+    fun `a server behind a tunnel gets its own name in the Host and Origin headers`() {
+        open(mapOf("tunnelHosts" to mapOf("${connector.localPort}" to "zeppelin.test:8080")))
+        assertEquals(listOf("zeppelin.test:8080", "http://zeppelin.test:8080"), upgradeHeaders)
     }
 
     @Test

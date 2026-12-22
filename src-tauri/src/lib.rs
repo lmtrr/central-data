@@ -213,6 +213,7 @@ async fn with_vault<T: Send + 'static>(
 
 const PRIMARY_URL_KEYS: [&str; 2] = ["baseUrl", "url"];
 const DATA_NODE_URL_KEY: &str = "dataNodeUrl";
+const TUNNEL_HOSTS_KEY: &str = "tunnelHosts";
 
 fn rewrite_url_param(params: Value, key: &str, local_port: u16) -> Value {
     let Value::Object(mut map) = params else {
@@ -235,10 +236,25 @@ fn rewrite_url_param(params: Value, key: &str, local_port: u16) -> Value {
     Value::Object(map)
 }
 
-fn rewrite_base_url(params: Value, local_port: u16) -> Value {
-    PRIMARY_URL_KEYS
+// The sidecar needs the real address for the Host header and for the name in the TLS certificate.
+fn through_tunnel(params: Value, keys: &[&str], local_port: u16) -> Value {
+    let authority = keys
         .iter()
-        .fold(params, |params, key| rewrite_url_param(params, key, local_port))
+        .find_map(|key| url::Url::parse(params.get(key)?.as_str()?).ok())
+        .and_then(|url| {
+            let host = url.host_str()?;
+            Some(match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_string(),
+            })
+        });
+    let mut params = keys
+        .iter()
+        .fold(params, |params, key| rewrite_url_param(params, key, local_port));
+    if let Some(authority) = authority {
+        params[TUNNEL_HOSTS_KEY][local_port.to_string()] = Value::String(authority);
+    }
+    params
 }
 
 fn data_node_tunnel_id(connection_id: &str) -> String {
@@ -325,7 +341,7 @@ async fn call_sidecar(
     let mut params = params;
     if let Some(conn_id) = connection_id {
         if let Some(local_port) = ensure_tunnel(state, conn_id, &params, &PRIMARY_URL_KEYS)? {
-            params = rewrite_base_url(params, local_port);
+            params = through_tunnel(params, &PRIMARY_URL_KEYS, local_port);
         }
         // HDFS file data comes from a DataNode, which is a second host behind the same SSH host.
         let data_node = ensure_tunnel(
@@ -335,7 +351,7 @@ async fn call_sidecar(
             &[DATA_NODE_URL_KEY],
         )?;
         if let Some(local_port) = data_node {
-            params = rewrite_url_param(params, DATA_NODE_URL_KEY, local_port);
+            params = through_tunnel(params, &[DATA_NODE_URL_KEY], local_port);
         }
     }
     let params = add_stored_passwords(&state.vault, connection_id, params).await?;
@@ -934,19 +950,21 @@ mod tests {
     }
 
     #[test]
-    fn rewrite_base_url_replaces_host_and_port() {
+    fn through_tunnel_replaces_host_and_port() {
         let params =
-            rewrite_base_url(json!({"baseUrl": "http://spark.internal:18080"}), 51234);
+            through_tunnel(json!({"baseUrl": "http://spark.internal:18080"}), &PRIMARY_URL_KEYS, 51234);
         assert_eq!(params["baseUrl"], "http://127.0.0.1:51234");
     }
 
     #[test]
-    fn rewrite_base_url_keeps_scheme_and_path() {
-        let params = rewrite_base_url(
+    fn through_tunnel_keeps_scheme_and_path() {
+        let params = through_tunnel(
             json!({"url": "https://example.com/zeppelin", "other": 1}),
+            &PRIMARY_URL_KEYS,
             54444,
         );
         assert_eq!(params["url"], "https://127.0.0.1:54444/zeppelin");
+        assert_eq!(params["tunnelHosts"]["54444"], "example.com");
         assert_eq!(params["other"], 1);
     }
 
@@ -964,10 +982,14 @@ mod tests {
             tunnel_target(&params, &[DATA_NODE_URL_KEY]).unwrap(),
             Some(("datanode".to_string(), 9864))
         );
-        let params = rewrite_base_url(params, 50001);
-        let params = rewrite_url_param(params, DATA_NODE_URL_KEY, 50002);
+        let params = through_tunnel(params, &PRIMARY_URL_KEYS, 50001);
+        let params = through_tunnel(params, &[DATA_NODE_URL_KEY], 50002);
         assert_eq!(params["baseUrl"], "http://127.0.0.1:50001");
         assert_eq!(params["dataNodeUrl"], "http://127.0.0.1:50002");
+        assert_eq!(
+            params["tunnelHosts"],
+            json!({"50001": "namenode:9870", "50002": "datanode:9864"})
+        );
     }
 
     #[test]
@@ -977,8 +999,8 @@ mod tests {
     }
 
     #[test]
-    fn rewrite_base_url_uses_explicit_port_when_given() {
-        let params = rewrite_base_url(json!({"baseUrl": "http://h:4040/api/v1"}), 50001);
+    fn through_tunnel_uses_explicit_port_when_given() {
+        let params = through_tunnel(json!({"baseUrl": "http://h:4040/api/v1"}), &PRIMARY_URL_KEYS, 50001);
         assert_eq!(params["baseUrl"], "http://127.0.0.1:50001/api/v1");
     }
 }

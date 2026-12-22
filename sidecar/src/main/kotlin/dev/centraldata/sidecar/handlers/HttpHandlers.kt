@@ -16,6 +16,9 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Base64
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLParameters
 
 class HttpStatusException(val status: Int, uri: String) : RuntimeException(
     if (status == 401) "HTTP 401 from $uri: authentication failed" else "HTTP $status from $uri")
@@ -35,7 +38,9 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
                           acceptGzip: Boolean = true): HttpRequest {
         // The timeout of the JDK client includes the time to send the body.
         val limitSec = if (file == null) timeoutSec(params) else maxOf(timeoutSec(params), UPLOAD_TIMEOUT_SECONDS)
-        val requestBuilder = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(limitSec))
+        val uri = URI.create(url)
+        val requestBuilder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(limitSec))
+        tunneledAuthority(params, uri)?.let { requestBuilder.header("Host", it) }
         if (acceptGzip) requestBuilder.header("Accept-Encoding", "gzip")
         if (file != null) {
             requestBuilder.header("Content-Type", "application/octet-stream")
@@ -53,7 +58,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun <T> exchange(request: HttpRequest, params: JsonNode?, cookieKey: String?,
                                handler: HttpResponse.BodyHandler<T>): HttpResponse<T> =
         try {
-            httpClient(params, cookieKey).send(request, handler)
+            httpClient(params, request.uri(), cookieKey).send(request, handler)
         } catch (e: java.net.http.HttpTimeoutException) {
             throw requestFailure(e, request.uri(), limitSec(request, params))
         } catch (e: java.net.ConnectException) {
@@ -111,6 +116,15 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         const val UPLOAD_TIMEOUT_SECONDS = 3600L
         private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>()
 
+        init {
+            // The JDK client refuses a Host header without this property. It reads the property one time.
+            System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
+        }
+
+        /** The real host and port of a server that the shell reaches through an SSH tunnel on a local port. */
+        fun tunneledAuthority(params: JsonNode?, uri: URI): String? =
+            params?.get("tunnelHosts")?.get(uri.port.toString())?.asText()
+
         fun timeoutSec(params: JsonNode?): Long =
             params?.get("timeoutSec")?.takeIf { it.isNumber }?.asLong()?.takeIf { it > 0 }
                 ?: DEFAULT_TIMEOUT_SECONDS
@@ -129,19 +143,36 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             }
         }
 
-        fun httpClient(params: JsonNode?, cookieKey: String? = null): HttpClient {
+        fun httpClient(params: JsonNode?, uri: URI, cookieKey: String? = null): HttpClient {
+            val authority = tunneledAuthority(params, uri)
             val proxyKey = params?.get("proxy")?.toString() ?: "none"
-            val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}"
+            val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}"
             return clients.computeIfAbsent(key) {
                 val builder = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
                 // Without an explicit selector the client uses the system proxy.
                 builder.proxy(proxySelector(params) ?: HttpClient.Builder.NO_PROXY)
+                if (authority != null) {
+                    // HTTP/2 takes the host from the URL and not from the Host header.
+                    builder.version(HttpClient.Version.HTTP_1_1).sslParameters(tlsParametersFor(authority))
+                }
                 if (cookieKey != null) {
                     builder.cookieHandler(java.net.CookieManager())
                 }
                 builder.build()
             }
+        }
+
+        // Java compares the certificate with this name before it tries the host of the URL, which is 127.0.0.1.
+        private fun tlsParametersFor(authority: String): SSLParameters {
+            val parameters = SSLContext.getDefault().defaultSSLParameters
+            val host = URI.create("//$authority").host ?: return parameters
+            try {
+                parameters.serverNames = listOf(SNIHostName(host))
+            } catch (_: IllegalArgumentException) {
+                // An IPv6 address is not a valid server name.
+            }
+            return parameters
         }
     }
 }

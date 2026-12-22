@@ -8,6 +8,8 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SparkLogsTest {
@@ -47,6 +49,18 @@ class SparkLogsTest {
         val bytes = log.toByteArray()
         "LogType:stderr\nLogLength:${bytes.size}\nLogContents:\n".toByteArray() +
             bytes.copyOfRange(maxOf(0, bytes.size - size), bytes.size) + trailer.toByteArray()
+    }
+
+    @Test
+    fun `a YARN log needs no address of the node, because Spark tells it`() {
+        val base = yarn("one\n")
+        assertEquals("one\n", logs(base, mapOf("nodeManagerUrl" to "", "jobHistoryUrl" to ""))["text"].asText())
+        assertEquals("one\n", logs(base, mapOf("nodeManagerUrl" to "http://127.0.0.1:1"))["text"].asText())
+        val failure = assertThrows(IllegalStateException::class.java) {
+            logs(base, mapOf("nodeManagerUrl" to "http://127.0.0.1:1", "jobHistoryUrl" to ""))
+        }
+        assertTrue("${RpcErrorCodes.YARN_LOGS_UNAVAILABLE}" in failure.message!!)
+        assertTrue("Cannot connect to http://127.0.0.1:1" in failure.message!!)
     }
 
     // Hadoop 3 does not start a new line for the end mark of a running container.

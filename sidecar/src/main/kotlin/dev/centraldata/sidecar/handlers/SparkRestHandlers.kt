@@ -218,7 +218,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val yarn = YARN_CONTAINERLOGS.find(logUri.rawPath)
         if (yarn != null) {
             return mapper.valueToTree(
-                yarnLogChunk(params, executor.active, yarn, byteLength, offset, credentials))
+                yarnLogChunk(params, executor.active, logUri, yarn, byteLength, offset, credentials))
         }
 
         val range = if (offset == null) "byteLength=$byteLength"
@@ -240,29 +240,35 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     private fun yarnLogChunk(
         params: JsonNode,
         executorActive: Boolean,
+        logUri: URI,
         match: MatchResult,
         byteLength: Long,
         offset: Long?,
         credentials: BasicCredentials?,
     ): LogChunk {
-        val nodeManager = params.get("nodeManagerUrl")?.takeIf { it.isTextual }?.asText()?.trimEnd('/').orEmpty()
-        val jobHistory = params.get("jobHistoryUrl")?.takeIf { it.isTextual }?.asText()?.trimEnd('/').orEmpty()
-        if (nodeManager.isEmpty() || jobHistory.isEmpty()) {
-            throw RpcException(RpcErrorCodes.YARN_LOGS_UNAVAILABLE,
-                "Set the NodeManager and JobHistory URLs on this connection to read YARN executor logs.")
-        }
         val (containerId, file) = match.destructured
-        val jhsPath = "/ws/v1/history/containerlogs/$containerId/$file"
-        val nmPath = "/ws/v1/node/containerlogs/$containerId/$file"
-        return readYarnLog(byteLength, offset) { size ->
-            val query = "?size=-$size"
-            if (!executorActive) return@readYarnLog getBytes(jobHistory, jhsPath + query, credentials, params)
-            try {
-                getBytes(nodeManager, nmPath + query, credentials, params)
-            } catch (e: Exception) {
-                getBytes(jobHistory, jhsPath + query, credentials, params)
-            }
+        val nodeManager = params.optionalText("nodeManagerUrl")
+        val jobHistory = params.optionalText("jobHistoryUrl")
+        val fromNode = { query: String ->
+            // The address in the log link comes from Spark, so only the user's own address gets the login.
+            getBytes(nodeManager ?: "${logUri.scheme}://${logUri.authority}",
+                "/ws/v1/node/containerlogs/$containerId/$file$query", credentials.takeIf { nodeManager != null }, params)
         }
+        val fromHistory = jobHistory?.let { url ->
+            { query: String -> getBytes(url, "/ws/v1/history/containerlogs/$containerId/$file$query", credentials, params) }
+        }
+        // YARN can move the logs to the JobHistory server after the end of an application.
+        val sources = listOfNotNull(fromNode, fromHistory).let { if (executorActive) it else it.reversed() }
+        return readYarnLog(byteLength, offset) { size -> firstAnswer(sources, "?size=-$size") }
+    }
+
+    private fun firstAnswer(sources: List<(String) -> ByteArray>, query: String): ByteArray {
+        val failures = sources.map { read ->
+            runCatching { read(query) }.onSuccess { return it }.exceptionOrNull()?.message
+        }
+        throw RpcException(RpcErrorCodes.YARN_LOGS_UNAVAILABLE, "YARN did not give the log. ${failures.joinToString(". ")}. " +
+            "If the node is not reachable, set the NodeManager URL in the connection. " +
+            "If YARN moved the log, set the JobHistory URL.")
     }
 
     private fun workerIdFor(masterUrl: String, logUri: URI, credentials: BasicCredentials?, params: JsonNode): String? {

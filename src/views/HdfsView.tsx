@@ -17,6 +17,7 @@ import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
+import { isTableName } from "../fileNames";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -29,7 +30,6 @@ const ROOT = "/";
 const FOLDER = "DIRECTORY";
 const LIST_STALE_MS = 10_000;
 const TABLE_PREVIEW_ROWS = 200;
-const TABLE_FORMATS = new Set(["parquet", "orc", "avro", "csv"]);
 
 interface HdfsEntry {
   pathSuffix: string;
@@ -222,8 +222,6 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
   });
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
-  const extension = (e: HdfsEntry) => e.pathSuffix.slice(e.pathSuffix.lastIndexOf(".") + 1).toLowerCase();
-
   return (
     <div class="editor" data-drop-kind="hdfs" data-drop-conn={conn().id} data-drop-path={path()} data-drop-label={`Upload to ${path()}`}>
       <div class="toolbar">
@@ -288,11 +286,11 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
                       </span>
                     </div>
                     <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} /></Show>
-                    <Show when={!isFolder(entry()) && TABLE_FORMATS.has(extension(entry()))}>
+                    <Show when={!isFolder(entry()) && isTableName(entry().pathSuffix)}>
                       <TablePreview conn={conn} entry={entry()} />
                     </Show>
-                    <Show when={!isFolder(entry()) && !TABLE_FORMATS.has(extension(entry()))}>
-                      <RemoteTextPreview conn={conn} method="hdfs.read" target={{ path: entry().path }} size={entry().length} />
+                    <Show when={!isFolder(entry()) && !isTableName(entry().pathSuffix)}>
+                      <RemoteTextPreview conn={conn} method="hdfs.read" name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
                     </Show>
                   </div>
                 )}

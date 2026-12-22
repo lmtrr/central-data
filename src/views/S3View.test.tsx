@@ -151,6 +151,19 @@ it("shows a text preview, a table preview, or a note for an empty object", async
   expect(callsOf("s3.preview").map((p) => p.key)).toEqual(["t.csv"]);
 });
 
+it("shows the start of a gzip text file and a compressed CSV file as a table", async () => {
+  answers["s3.list"] = () => page([], [object("a.log.gz", 5e6), object("t.csv.gz")]);
+  answers["s3.read"] = () => ({ offset: 0, bytes: 1048576, binary: false, text: "hello", truncated: true });
+  show();
+  fireEvent.click(await screen.findByText("a.log.gz"));
+  await screen.findByText("The first 1.0 MiB of the decompressed file are shown. Download the file to see all of it.");
+  expect(callsOf("s3.read")).toEqual([expect.objectContaining({ key: "a.log.gz", gzip: true, length: 1048576 })]);
+  expect(screen.queryByText("Show more")).toBeNull();
+  fireEvent.click(screen.getByText("t.csv.gz"));
+  await screen.findByText("row-1");
+  expect(callsOf("s3.preview").map((p) => p.key)).toEqual(["t.csv.gz"]);
+});
+
 it("reads only the last object when the arrow keys move the selection fast", async () => {
   answers["s3.list"] = () => page([], [object("1.txt"), object("2.txt"), object("3.txt")]);
   show();

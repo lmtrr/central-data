@@ -47,6 +47,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Base64
+import java.util.zip.GZIPInputStream
 
 interface PreviewFormat {
     fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int = 0): JsonNode
@@ -216,7 +217,9 @@ private fun int96Timestamp(bytes: ByteArray): String {
 
 object CsvPreview : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        BOMInputStream.builder().setFile(file).get().reader().use { reader ->
+        file.inputStream().use { raw ->
+            val content = if (file.name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(raw) else raw
+            val reader = BOMInputStream.builder().setInputStream(content).get().reader()
             val parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true)
                 .setAllowMissingColumnNames(true).build().parse(reader)
             val headers = parser.headerNames

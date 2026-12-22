@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileWriter
+import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
 import org.apache.parquet.example.data.simple.NanoTime
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
@@ -183,6 +184,13 @@ class FilePreviewTest {
         writer.addRowBatch(batch)
         writer.close()
         assertEquals("[1, 2]", preview(file).get("rows")[0][0].asText())
+    }
+
+    @Test
+    fun `preview compressed csv file with a name in any letter case`() {
+        val file = File(dir, "DATA.Csv.GZ")
+        GZIPOutputStream(file.outputStream()).use { it.write("id,name\n1,alice\n".toByteArray()) }
+        assertEquals("""[["1","alice"]]""", preview(file).get("rows").toString())
     }
 
     @Test

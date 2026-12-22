@@ -106,13 +106,12 @@ class S3ReadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: HdfsReadHandler.DEFAULT_READ_BYTES
         if (offset < 0) throw InvalidParamsException("offset must be 0 or more")
         if (length !in 1..MAX_READ_BYTES) throw InvalidParamsException("length must be from 1 to $MAX_READ_BYTES")
+        val gzip = params.get("gzip")?.asBoolean() == true
+        if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
         val content = readRange(params, key, offset, length)
-        val binary = content.any { it == HdfsReadHandler.ZERO_BYTE }
-        if (binary) return mapper.valueToTree(HdfsChunk(offset, content.size, true, ""))
+        if (gzip) return mapper.valueToTree(gzipChunk(content, length))
         // A shorter answer ends at the end of the object, so the limit did not cut a character.
-        val cut = if (content.size < length) 0 else incompleteUtf8Tail(content)
-        val size = content.size - cut
-        return mapper.valueToTree(HdfsChunk(offset, size, false, String(content, 0, size, Charsets.UTF_8)))
+        return mapper.valueToTree(textChunk(offset, content, content.size >= length))
     }
 
     private fun readRange(params: JsonNode, key: String, offset: Long, length: Long): ByteArray =
@@ -138,8 +137,8 @@ class S3PreviewHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val key = params.requireText("key")
-        val extension = key.substringAfterLast('/').substringAfterLast('.', "")
-        val format = previewFormat(extension)
+        val name = key.substringAfterLast('/')
+        val format = previewFormat(name)
         val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
         val size = withS3(params, metadataLimit(params)) { s3 ->
             s3.headObject { it.bucket(bucket).key(key) }.contentLength() ?: 0L
@@ -148,7 +147,7 @@ class S3PreviewHandler(mapper: ObjectMapper) : S3Handler(mapper) {
             val maxMb = HdfsPreviewHandler.MAX_PREVIEW_BYTES / HdfsPreviewHandler.BYTES_PER_MB
             throw RuntimeException("The file is larger than $maxMb MB. Download it to see its content.")
         }
-        val local = File.createTempFile("central-data-s3", ".$extension")
+        val local = File.createTempFile("central-data-s3", ".${name.substringAfterLast('.')}")
         try {
             download(params, key, local.toPath(), PREVIEW_TRANSFER_LIMIT)
             return format.preview(local, limit, mapper)

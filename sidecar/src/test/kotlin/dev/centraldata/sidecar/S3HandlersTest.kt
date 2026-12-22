@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -21,6 +22,7 @@ import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.GZIPOutputStream
 
 private const val SECRET = "very-secret-value"
 private const val MB = 1024L * 1024L
@@ -272,6 +274,30 @@ class S3HandlersTest {
         for (range in listOf("offset" to -1, "length" to 0, "length" to 9 * MB)) {
             assertEquals(RpcErrorCodes.INVALID_PARAMS, call("s3.read", "key" to "a", range).get("error").get("code").asInt())
         }
+    }
+
+    private fun gzip(text: String): ByteArray =
+        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(text.toByteArray()) } }.toByteArray()
+
+    @Test
+    fun `read gives the decompressed text of a gzip object`() {
+        serve { it.reply(206, gzip("hello")) }
+        val chunk = result("s3.read", "key" to "a.txt.gz", "gzip" to true, "length" to MB)
+        assertEquals("bytes=0-${MB - 1}", requests.single().range)
+        assertEquals(mapper.readTree("""{"offset":0,"bytes":5,"binary":false,"text":"hello","truncated":false}"""), chunk)
+    }
+
+    @Test
+    fun `a gzip read accepts only offset 0`() {
+        val response = call("s3.read", "key" to "a.txt.gz", "gzip" to true, "offset" to 1)
+        assertEquals(RpcErrorCodes.INVALID_PARAMS, response.at("/error/code").asInt())
+    }
+
+    @Test
+    fun `preview reads the rows of a compressed CSV file`() {
+        val content = gzip("id,name\n1,a\n")
+        serve { if (it.requestMethod == "HEAD") it.replySize(content.size.toLong()) else it.reply(200, content) }
+        assertEquals("""[["1","a"]]""", result("s3.preview", "key" to "dir/t.csv.gz").get("rows").toString())
     }
 
     @Test

@@ -13,8 +13,11 @@ import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+
+private const val MB = 1024 * 1024
 
 class HdfsTransferTest {
     @TempDir lateinit var dir: File
@@ -97,5 +100,57 @@ class HdfsTransferTest {
         val result = call("hdfs.read", mapOf("baseUrl" to base, "path" to "/f.txt", "length" to 4)).get("result")
         assertEquals("caf", result.get("text").asText())
         assertEquals(3, result.get("bytes").asInt())
+    }
+
+    private fun readGzip(content: ByteArray, vararg extra: Pair<String, Any>): JsonNode {
+        val base = webHdfs { it.reply(200, content) }
+        return call("hdfs.read", mapOf("baseUrl" to base, "path" to "/f.txt.gz", "gzip" to true, "length" to MB) + extra)
+    }
+
+    @Test
+    fun `a gzip file gives its decompressed text`() {
+        assertEquals(mapper.readTree("""{"offset":0,"bytes":5,"binary":false,"text":"caf\u00e9","truncated":false}"""),
+            readGzip(gzip("caf\u00e9")).get("result"))
+    }
+
+    @Test
+    fun `a cut gzip stream gives the first part of the text`() {
+        val text = (1..5000).joinToString("\n")
+        val cutSize = 1000
+        val result = readGzip(gzip(text).copyOf(cutSize), "length" to cutSize).get("result")
+        val part = result.get("text").asText()
+        assertTrue(part.isNotEmpty() && text.startsWith(part), part)
+        assertEquals(true, result.get("truncated").asBoolean())
+    }
+
+    @Test
+    fun `the decompressed text stops at 1 MB`() {
+        val result = readGzip(gzip("a".repeat(2 * MB))).get("result")
+        assertEquals(MB, result.get("text").asText().length)
+        assertEquals(true, result.get("truncated").asBoolean())
+    }
+
+    @Test
+    fun `data that is not gzip gives a clear error`() {
+        assertEquals("The file is not valid gzip data.", readGzip("plain data".toByteArray()).at("/error/message").asText())
+    }
+
+    @Test
+    fun `an empty gzip file gives an empty text`() {
+        val result = readGzip(ByteArray(0)).get("result")
+        assertEquals("", result.get("text").asText())
+        assertEquals(false, result.get("truncated").asBoolean())
+    }
+
+    @Test
+    fun `a gzip read accepts only offset 0`() {
+        assertEquals(RpcErrorCodes.INVALID_PARAMS, readGzip(gzip("text"), "offset" to 1).at("/error/code").asInt())
+    }
+
+    @Test
+    fun `preview reads the rows of a compressed CSV file`() {
+        val base = webHdfs { it.reply(200, gzip("id,name\n1,a\n")) }
+        val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to "/t.csv.gz"))
+        assertEquals("""[["1","a"]]""", response.at("/result/rows").toString(), response.toString())
     }
 }

@@ -1,27 +1,32 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
+import { isGzipName } from "../fileNames";
 import { formatBytes } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, trackLoading } from "../status";
 import { sparkQuery } from "../views/spark/query";
 
 const PART_BYTES = 65536;
+const GZIP_READ_BYTES = 1024 * 1024;
 const STALE_MS = 10_000;
 
-interface TextPart { bytes: number; binary: boolean; text: string }
+interface TextPart { bytes: number; binary: boolean; text: string; truncated?: boolean }
 
 interface Props {
   conn: () => Connection;
   // A method that takes offset and length, for example hdfs.read.
   method: string;
+  name: string;
   target: Record<string, string>;
   size: number;
 }
 
 /** Shows the start of a remote text file, and more of it on request. */
 export default function RemoteTextPreview(props: Props) {
-  const first = sparkQuery<TextPart>(props.conn, props.method, () => ({ ...props.target, length: PART_BYTES }), STALE_MS);
+  const first = sparkQuery<TextPart>(props.conn, props.method, () => ({
+    ...props.target, ...(isGzipName(props.name) ? { gzip: true, length: GZIP_READ_BYTES } : { length: PART_BYTES }),
+  }), STALE_MS);
   // New data for the first part makes the other parts invalid.
   const [more, setMore] = createSignal<TextPart[]>([]);
   const [loadingMore, setLoadingMore] = createSignal(false);
@@ -55,7 +60,12 @@ export default function RemoteTextPreview(props: Props) {
       <Show when={first.data()}>
         {(start) => (
           <Show when={!start().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
-            <Show when={props.size > shownBytes()}>
+            <Show when={start().truncated}>
+              <div class="console-note info">
+                <span>The first {formatBytes(shownBytes())} of the decompressed file are shown. Download the file to see all of it.</span>
+              </div>
+            </Show>
+            <Show when={!isGzipName(props.name) && props.size > shownBytes()}>
               <div class="console-note info">
                 <span>The first {formatBytes(shownBytes())} of {formatBytes(props.size)} are shown.</span>
                 <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>

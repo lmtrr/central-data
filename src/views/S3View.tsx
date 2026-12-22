@@ -17,6 +17,7 @@ import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
+import { isTableName } from "../fileNames";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -28,7 +29,6 @@ import { queryClient, sparkQuery } from "./spark/query";
 const ROOT = "";
 const STALE_MS = 10_000;
 const TABLE_PREVIEW_ROWS = 200;
-const TABLE_FORMATS = new Set(["parquet", "orc", "avro", "csv"]);
 // The arrow keys change the selection fast. The preview waits until the selection stays the same.
 const PREVIEW_DELAY_MS = 250;
 
@@ -77,8 +77,6 @@ function toEntries(page: S3Page): S3Entry[] {
   ];
 }
 
-const isTable = (e: S3Entry) => TABLE_FORMATS.has(e.name.slice(e.name.lastIndexOf(".") + 1).toLowerCase());
-
 function TablePreview(props: { conn: () => Connection; entry: S3Entry }) {
   const preview = sparkQuery<PreviewResult>(
     props.conn, "s3.preview", () => ({ key: props.entry.key, limit: TABLE_PREVIEW_ROWS }), STALE_MS);
@@ -100,7 +98,7 @@ function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
   return (
     <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
       <Show when={settled()}>
-        <Show when={isTable(props.entry)} fallback={<RemoteTextPreview conn={props.conn} method="s3.read" target={{ key: props.entry.key }} size={props.entry.size ?? 0} />}>
+        <Show when={isTableName(props.entry.name)} fallback={<RemoteTextPreview conn={props.conn} method="s3.read" name={props.entry.name} target={{ key: props.entry.key }} size={props.entry.size ?? 0} />}>
           <TablePreview conn={props.conn} entry={props.entry} />
         </Show>
       </Show>

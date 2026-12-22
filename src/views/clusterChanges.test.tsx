@@ -64,6 +64,22 @@ it("reads the next part of an HDFS text file on request", async () => {
   expect(screen.queryByText("Show more")).toBeNull();
 });
 
+it("shows a gzip text file and a compressed CSV table from HDFS", async () => {
+  const file = (name: string) => ({ pathSuffix: name, path: `/${name}`, type: "FILE", length: 5e6 });
+  answer({
+    "hdfs.list": [file("a.log.gz"), file("t.csv.gz")],
+    "hdfs.read": { bytes: 4, binary: false, text: "abcd", truncated: true },
+    "hdfs.preview": { schema: [{ name: "id" }], rows: [["row-1"]] },
+  });
+  render(() => <HdfsView conn={conn} tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("a.log.gz"));
+  await screen.findByText("The first 4 B of the decompressed file are shown. Download the file to see all of it.");
+  expect(calls("hdfs.read")).toEqual([expect.objectContaining({ path: "/a.log.gz", gzip: true, length: 1048576 })]);
+  expect(screen.queryByText("Show more")).toBeNull();
+  fireEvent.click(screen.getByText("t.csv.gz"));
+  await screen.findByText("row-1");
+});
+
 const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
 
 it("shows YARN applications by state and stops only an active one after a confirmation", async () => {

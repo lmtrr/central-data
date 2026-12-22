@@ -1,0 +1,47 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import DataTable, { type Col } from "./DataTable";
+
+interface Row { id: string }
+
+const ROWS = Array.from({ length: 5000 }, (_, i) => ({ id: `row-${i}` }));
+const COLUMNS: Col<Row>[] = [{ id: "id", header: "ID", accessor: (r) => r.id }];
+
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const shown = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
+
+it("keeps only the rows near the visible part of a long table in the page", async () => {
+  // jsdom has no layout, so the virtualizer reads its size from clientHeight.
+  render(() => <DataTable tableKey="long" data={ROWS} columns={COLUMNS} rowKey={(r) => r.id} />);
+  await waitFor(() => expect(shown()[0]).toBe("row-0"));
+  expect(shown().length).toBeLessThan(60);
+  const wrap = document.querySelector(".table-wrap")!;
+  wrap.scrollTop = 30 * 3000;
+  fireEvent.scroll(wrap);
+  expect(shown()).toContain("row-3000");
+  expect(shown()).not.toContain("row-0");
+});
+
+it("shows every row of a table that a filter makes short", () => {
+  const [filter, setFilter] = createSignal("");
+  render(() => <DataTable tableKey="filtered" data={ROWS} columns={COLUMNS} rowKey={(r) => r.id} filter={filter()} />);
+  setFilter("row-499");
+  expect(shown()).toHaveLength(11);
+});
+
+it("selects rows with the arrow keys past the rows in the page", () => {
+  const [selected, setSelected] = createSignal<string | null>("row-2999");
+  render(() => (
+    <DataTable tableKey="keys" data={ROWS} columns={COLUMNS} rowKey={(r) => r.id}
+      selectedKey={selected()} onSelect={(r) => setSelected(r.id)} />
+  ));
+  fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowDown" });
+  expect(selected()).toBe("row-3000");
+});

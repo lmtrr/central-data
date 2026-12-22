@@ -7,6 +7,7 @@ import {
   type SortingState,
   type VisibilityState,
 } from "@tanstack/solid-table";
+import { createVirtualizer } from "@tanstack/solid-virtual";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { formatBytes, formatDuration, formatTime, statusLabel } from "../format";
 import StatusIcon from "./StatusIcon";
@@ -18,6 +19,12 @@ import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
 
 const SCROLL_SPACE = 160;
+// A longer table keeps only the rows near the visible part in the page.
+const VIRTUAL_MIN_ROWS = 200;
+const VIRTUAL_OVERSCAN = 15;
+// The same value as --table-row-h in styles.css.
+const ROW_HEIGHT = 30;
+const HEADER_HEIGHT = 30;
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -209,7 +216,21 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   const flatRows = () => table.getRowModel().rows;
   const pages = () => props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1;
-  const displayed = createMemo(flatRows);
+  const isLong = createMemo(() => !props.pageSize && flatRows().length > VIRTUAL_MIN_ROWS);
+  const virtualizer = createMemo(() => isLong() ? createVirtualizer<HTMLDivElement, HTMLTableRowElement>({
+    get count() { return flatRows().length; },
+    getScrollElement: () => wrap ?? null,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: VIRTUAL_OVERSCAN,
+    scrollPaddingStart: HEADER_HEIGHT,
+  }) : undefined);
+  const windowed = () => virtualizer()?.getVirtualItems();
+  const displayed = createMemo(() => {
+    const rows = flatRows();
+    return windowed()?.flatMap((item) => rows[item.index] ?? []) ?? rows;
+  });
+  const spaceAbove = () => windowed()?.[0]?.start ?? 0;
+  const spaceBelow = () => (virtualizer()?.getTotalSize() ?? 0) - (windowed()?.at(-1)?.end ?? 0);
   const exportRows = () => {
     if (!props.pageSize) return flatRows().map(r => r.original);
     const data = ordered();
@@ -220,7 +241,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   function scrollVertically(container: HTMLElement, el: HTMLElement): void {
     const top = el.offsetTop;
     const bottom = top + el.offsetHeight;
-    if (top < container.scrollTop) container.scrollTop = top;
+    if (top - HEADER_HEIGHT < container.scrollTop) container.scrollTop = top - HEADER_HEIGHT;
     else if (bottom > container.scrollTop + container.clientHeight) {
       container.scrollTop = bottom - container.clientHeight;
     }
@@ -241,6 +262,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       : Math.max(index - 1, 0);
     const id = rows[next].id;
     props.onSelect?.(rows[next].original);
+    const long = virtualizer();
+    if (long) { long.scrollToIndex(next); return; }
     requestAnimationFrame(() => {
       const el = wrap
         ? Array.from(wrap.querySelectorAll("tr[data-row]")).find((r) => r.getAttribute("data-row") === id)
@@ -453,6 +476,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             </For>
           </thead>
           <tbody>
+            <Show when={spaceAbove() > 0}><tr class="row-space" style={{ height: `${spaceAbove()}px` }} /></Show>
             <For each={displayed()}>
               {(row, rowIndex) => (
                 <tr
@@ -474,6 +498,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 </tr>
               )}
             </For>
+            <Show when={spaceBelow() > 0}><tr class="row-space" style={{ height: `${spaceBelow()}px` }} /></Show>
           </tbody>
         </table>
         <Show when={range()}>

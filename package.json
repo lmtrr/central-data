@@ -29,6 +29,7 @@
     "@lezer/highlight": "1.2.5",
     "@tanstack/solid-query": "5.108.4",
     "@tanstack/solid-table": "8.21.3",
+    "@tanstack/solid-virtual": "3.14.4",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-clipboard-manager": "2.5.0",
     "@tauri-apps/plugin-dialog": "^2.4.1",

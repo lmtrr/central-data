@@ -7,7 +7,7 @@ import { selectionExport } from "../../zeppelin/selectionExport";
 const invoke = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../../contextmenu", () => ({ copyText: copy }));
-const chart = vi.hoisted(() => ({ dispose: vi.fn(), setOption: vi.fn() }));
+const chart = vi.hoisted(() => ({ dispose: vi.fn(), setOption: vi.fn(), resize: vi.fn() }));
 vi.mock("./charts", () => ({ init: () => chart }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 afterEach(cleanup);
@@ -199,7 +199,7 @@ it("draws the filtered series and releases the canvas on return to the table", a
   fireEvent.input(getByLabelText("Filter results"), { target: { value: "two" } });
   fireEvent.click(getByText("Bar"));
   await waitFor(() => expect(chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-    series: [{ type: "bar", data: [2] }],
+    series: [{ type: "bar", name: "value", data: [2] }],
   })));
   fireEvent.click(getByText("Table"));
   expect(chart.dispose).toHaveBeenCalledOnce();
@@ -209,6 +209,26 @@ it("leaves missing and invalid chart values empty instead of showing false zeros
   const ui = mount("x\ty\na\t0\nb\t \nc\tNaN\nd\ne\tInfinity\nf\t-4");
   fireEvent.click(ui.getByText("Line"));
   await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toEqual([0, null, null, null, null, -4]));
+});
+
+it("fits a chart to its pane and names the values in the tooltip", async () => {
+  let resized: (entries: unknown[]) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: typeof resized) { resized = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    const { getByText } = mount("day\tamount\nMon\t1");
+    fireEvent.click(getByText("Bar"));
+    await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0]).toMatchObject({
+      tooltip: { trigger: "axis", renderMode: "richText" }, series: [{ name: "amount" }],
+    }));
+    resized([{ contentRect: { width: 0 } }]);
+    expect(chart.resize).not.toHaveBeenCalled();
+    resized([{ contentRect: { width: 300 } }]);
+    expect(chart.resize).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it("samples the full chart range including its last point on request", async () => {

@@ -310,6 +310,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     const m = mode();
     if (m === "Table" || (large() && !index())) return;
     const theme = themeName();
+    const name = table().headers[yCol()];
     const sample = preview();
     const xs = sample.map((r) => r[xCol()] ?? "");
     const ys = sample.map(r => {
@@ -318,18 +319,25 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     });
     let cancelled = false;
     let chart: import("echarts/core").ECharts | undefined;
-    onCleanup(() => { cancelled = true; chart?.dispose(); });
+    let observer: ResizeObserver | undefined;
+    onCleanup(() => { cancelled = true; observer?.disconnect(); chart?.dispose(); });
     void import("./charts").then(({ init }) => {
       if (cancelled || !chartHost) return;
       chart = init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
       chart.setOption({
         backgroundColor: "transparent",
+        // The result can have any text, so the tooltip must not read it as HTML.
+        tooltip: { trigger: m === "Pie" ? "item" : "axis", renderMode: "richText", confine: true },
         xAxis: m === "Pie" ? { show: false } : { type: "category", data: xs },
         yAxis: m === "Pie" ? { show: false } : { type: "value" },
         series: [m === "Pie"
-          ? { type: "pie", data: xs.map((x, i) => ({ name: x, value: ys[i] })) }
-          : { type: m === "Bar" ? "bar" : "line", data: ys }],
+          ? { type: "pie", name, data: xs.map((x, i) => ({ name: x, value: ys[i] })) }
+          : { type: m === "Bar" ? "bar" : "line", name, data: ys }],
       });
+      if (typeof ResizeObserver === "undefined") return;
+      // A hidden tab has no width. The chart keeps its size then.
+      observer = new ResizeObserver(([entry]) => { if (entry.contentRect.width) chart?.resize(); });
+      observer.observe(chartHost);
     }).catch(reportError);
   });
 

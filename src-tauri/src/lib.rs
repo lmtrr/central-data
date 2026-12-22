@@ -465,19 +465,30 @@ fn file_name_for_drag(name: &str) -> String {
 }
 
 // A drop must not replace a file of the user. Finder uses the same "name 2" form.
-fn free_destination(dest: std::path::PathBuf) -> std::path::PathBuf {
-    if !dest.exists() {
-        return dest;
-    }
+// An empty file reserves the name, because exFAT has no rename that keeps an existing file.
+fn publish_download(
+    draft: &std::path::Path,
+    dest: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
     let stem = dest.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let extension = dest
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
-    (2u32..)
-        .map(|n| dest.with_file_name(format!("{stem} {n}{extension}")))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or(dest)
+    let other_names = (2u32..).map(|n| dest.with_file_name(format!("{stem} {n}{extension}")));
+    for candidate in std::iter::once(dest.to_path_buf()).chain(other_names) {
+        match std::fs::File::create_new(&candidate) {
+            Ok(_) => {
+                return std::fs::rename(draft, &candidate)
+                    .inspect_err(|_| drop(std::fs::remove_file(&candidate)))
+                    .map(|()| candidate)
+                    .map_err(|e| e.to_string())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("no free file name".to_string())
 }
 
 fn promised_download_params(
@@ -533,19 +544,25 @@ impl PromisedDownload {
     async fn run(&self, dest: std::path::PathBuf) -> Result<(), String> {
         let id = NEXT_DRAG_DOWNLOAD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.notify(id, "started", None);
-        let dest = free_destination(dest);
-        let state = self.app.state::<SidecarState>();
-        let result = match promised_download_params(&self.method, self.params.clone(), &dest) {
-            Ok(params) => call_sidecar(&state, &self.method, params, self.connection_id.as_deref())
-                .await
-                .map(|_| ()),
-            Err(e) => Err(e),
-        };
+        let result = self.download(&dest).await;
         match &result {
             Ok(()) => self.notify(id, "finished", None),
             Err(e) => self.notify(id, "failed", Some(e.clone())),
         }
         result
+    }
+
+    async fn download(&self, dest: &std::path::Path) -> Result<(), String> {
+        let folder = dest.parent().ok_or("the destination has no folder")?;
+        let draft_folder = tempfile::Builder::new()
+            .prefix(".central-data-")
+            .tempdir_in(folder)
+            .map_err(|e| e.to_string())?;
+        let draft = draft_folder.path().join("download");
+        let params = promised_download_params(&self.method, self.params.clone(), &draft)?;
+        let state = self.app.state::<SidecarState>();
+        call_sidecar(&state, &self.method, params, self.connection_id.as_deref()).await?;
+        publish_download(&draft, dest).map(|_| ())
     }
 
     #[cfg(target_os = "macos")]
@@ -923,15 +940,17 @@ mod tests {
 
     #[test]
     fn a_drop_does_not_replace_a_file_that_is_already_there() {
-        let dir = std::env::temp_dir().join(format!("cd-drag-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let wanted = dir.join("note.zpln");
-        assert_eq!(free_destination(wanted.clone()), wanted);
-        std::fs::write(&wanted, "old").unwrap();
-        assert_eq!(free_destination(wanted.clone()), dir.join("note 2.zpln"));
-        std::fs::write(dir.join("note 2.zpln"), "old").unwrap();
-        assert_eq!(free_destination(wanted), dir.join("note 3.zpln"));
-        std::fs::remove_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let wanted = dir.path().join("note.zpln");
+        for (content, name) in [("1", "note.zpln"), ("2", "note 2.zpln"), ("3", "note 3.zpln")] {
+            let draft = dir.path().join("draft");
+            std::fs::write(&draft, content).unwrap();
+            let published = publish_download(&draft, &wanted).unwrap();
+            assert_eq!(published, dir.path().join(name));
+        }
+        assert!(publish_download(&dir.path().join("missing"), &wanted).is_err());
+        assert_eq!(std::fs::read_to_string(&wanted).unwrap(), "1");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
     #[test]

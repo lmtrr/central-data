@@ -24,6 +24,8 @@ import {
 const BYTES_PER_MB = 1024 * 1024;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
 type Tab = (typeof TABS)[number];
+const DETAIL_TABS = ["Details", "Attempts"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
 
 const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
 type AppStateFilter = (typeof APP_STATES)[number];
@@ -59,6 +61,14 @@ interface YarnApp {
   runningContainers?: number;
   memorySeconds?: number;
   vcoreSeconds?: number;
+}
+
+interface YarnAttempt {
+  id: number;
+  nodeId?: string | null;
+  startTime?: number;
+  finishedTime?: number;
+  logsLink?: string | null;
 }
 
 interface YarnMetrics {
@@ -166,9 +176,36 @@ function appDetails(app: YarnApp): [string, string][] {
   ];
 }
 
+function Attempts(props: { conn: () => Connection; appId: string }) {
+  const attempts = sparkQuery<YarnAttempt[]>(
+    props.conn, "yarn.application.attempts", () => ({ appId: props.appId }), APPS_STALE_MS);
+  const columns: Col<YarnAttempt>[] = [
+    { id: "id", header: "Attempt", kind: "number", accessor: (a) => a.id, width: 80 },
+    { id: "node", header: "Node", accessor: (a) => a.nodeId, width: 220 },
+    { id: "start", header: "Start Time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
+    { id: "finish", header: "Finish Time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
+    { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), width: 110 },
+  ];
+  return (
+    <DataTable
+      tableKey={`yarn-attempts:${props.conn().id}`}
+      data={attempts.data() ?? []}
+      columns={columns}
+      rowKey={(a) => String(a.id)}
+      loading={attempts.loading()}
+      error={attempts.error()}
+      onRetry={attempts.reload}
+      emptyText="YARN has no attempts for this application"
+      onSelect={(a) => { if (a.logsLink) void openLink(a.logsLink); }}
+      hideChooser
+    />
+  );
+}
+
 export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [tab, setTab] = createSignal<Tab>("Applications");
+  const [detailTab, setDetailTab] = createSignal<DetailTab>("Details");
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
@@ -328,13 +365,24 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                       </Show>
                     </span>
                   </div>
-                  <div class="kv-grid" style={{ flex: 1 }}>
-                    <table>
-                      <For each={appDetails(app())}>
-                        {([k, v]) => <tr><td class="k">{k}</td><td title={v}>{v}</td></tr>}
-                      </For>
-                    </table>
+                  <div class="subtabs">
+                    <For each={DETAIL_TABS}>
+                      {(t) => (
+                        <div class={`subtab ${detailTab() === t ? "active" : ""}`} onClick={() => setDetailTab(t)}>
+                          <span class="subtab-label">{t}</span>
+                        </div>
+                      )}
+                    </For>
                   </div>
+                  <Show when={detailTab() === "Details"} fallback={<Attempts conn={conn} appId={app().id} />}>
+                    <div class="kv-grid" style={{ flex: 1 }}>
+                      <table>
+                        <For each={appDetails(app())}>
+                          {([k, v]) => <tr><td class="k">{k}</td><td title={v}>{v}</td></tr>}
+                        </For>
+                      </table>
+                    </div>
+                  </Show>
                 </div>
               )}
             </Show>

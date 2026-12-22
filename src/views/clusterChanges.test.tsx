@@ -10,6 +10,8 @@ import { queryClient } from "./spark/query";
 import YarnView from "./YarnView";
 
 const call = vi.hoisted(() => vi.fn());
+const openUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 
 afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); call.mockReset(); });
@@ -62,8 +64,9 @@ it("reads the next part of an HDFS text file on request", async () => {
   expect(screen.queryByText("Show more")).toBeNull();
 });
 
+const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
+
 it("shows YARN applications by state and stops only an active one after a confirmation", async () => {
-  const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
   answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED"), app("bad", "FINISHED", "FAILED"), app("good", "FINISHED", "SUCCEEDED")] });
   render(() => <><YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" /><DialogHost /></>);
   const rows = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
@@ -79,4 +82,17 @@ it("shows YARN applications by state and stops only an active one after a confir
   fireEvent.click(await screen.findByText("Stop"));
   fireEvent.click(await screen.findByText("Stop application"));
   await waitFor(() => expect(calls("yarn.application.kill")).toEqual([expect.objectContaining({ appId: "run" })]));
+});
+
+it("opens the logs of a YARN application attempt", async () => {
+  answer({
+    "yarn.applications": [app("bad", "FINISHED", "FAILED")],
+    "yarn.application.attempts": [{ id: 1, nodeId: "node:8041", startTime: 1, logsLink: "//node:8042/logs" }],
+  });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=bad]")).not.toBeNull());
+  fireEvent.click(document.querySelector("tr[data-row=bad]")!);
+  fireEvent.click(await screen.findByText("Attempts"));
+  fireEvent.click(await screen.findByText("Open logs"));
+  expect(openUrl).toHaveBeenCalledWith("http://node:8042/logs");
 });

@@ -14,10 +14,24 @@ class YarnMetricsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
 private val YARN_APPLICATION_ID = Regex("application_\\d+_\\d+")
 
+private fun requireApplicationId(params: JsonNode?): String {
+    val appId = params.requireText("appId")
+    if (!YARN_APPLICATION_ID.matches(appId)) throw InvalidParamsException("Invalid application ID: $appId")
+    return appId
+}
+
+class YarnAttemptsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val path = "/ws/v1/cluster/apps/${requireApplicationId(params)}/appattempts"
+        val body = get(params.requireText("baseUrl"), path, basicCredentials(params), params)
+        // YARN gives null in place of an empty list.
+        return body.path("appAttempts").get("appAttempt")?.takeIf { it.isArray } ?: mapper.createArrayNode()
+    }
+}
+
 class YarnApplicationKillHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val appId = params.requireText("appId")
-        if (!YARN_APPLICATION_ID.matches(appId)) throw InvalidParamsException("Invalid application ID: $appId")
+        val appId = requireApplicationId(params)
         val body = mapper.createObjectNode().put("state", "KILLED")
         return try {
             sendJson("PUT", params.requireText("baseUrl"), "/ws/v1/cluster/apps/$appId/state${userQuery(params)}",

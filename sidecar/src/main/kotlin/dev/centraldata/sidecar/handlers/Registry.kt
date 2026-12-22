@@ -36,6 +36,7 @@ object Methods {
     const val HDFS_MKDIR = "hdfs.mkdir"
     const val HDFS_RENAME = "hdfs.rename"
     const val HDFS_DELETE = "hdfs.delete"
+    const val YARN_APPLICATION_ATTEMPTS = "yarn.application.attempts"
     const val YARN_APPLICATION_KILL = "yarn.application.kill"
     const val ZEPPELIN_NOTE_EXPORT = "zeppelin.note.export"
     const val ZEPPELIN_NOTE_IMPORT = "zeppelin.note.import"
@@ -99,6 +100,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.HDFS_MKDIR, HdfsMkdirHandler(mapper))
     dispatcher.register(Methods.HDFS_RENAME, HdfsRenameHandler(mapper))
     dispatcher.register(Methods.HDFS_DELETE, HdfsDeleteHandler(mapper))
+    dispatcher.register(Methods.YARN_APPLICATION_ATTEMPTS, YarnAttemptsHandler(mapper))
     dispatcher.register(Methods.YARN_APPLICATION_KILL, YarnApplicationKillHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_EXPORT, ZeppelinNoteExportHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_IMPORT, ZeppelinNoteImportHandler(mapper))

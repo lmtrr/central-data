@@ -16,6 +16,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **HDFS:** Browse, preview and download files. **New folder**, **Rename** and **Delete** change the cluster.
   A delete asks for confirmation.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
+  **Attempts** has a link to the logs of each attempt.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
   It shows up to 1,000 partitions of a table. Kerberos, TLS and HTTP transport are not supported.
 - **S3:** Browse, preview and download objects. This view is read-only. It works with MinIO and other compatible servers.
@@ -308,6 +309,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `file.preview` | Preview parquet, avro, orc, or csv files |
 | `spark.applications` | List applications from a Spark History Server |
 | `yarn.applications` | List applications from a YARN ResourceManager |
+| `yarn.application.attempts` | List the attempts of a YARN application and their log links |
 | `yarn.application.kill` | Stop a YARN application |
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |

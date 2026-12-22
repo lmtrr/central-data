@@ -80,4 +80,15 @@ class ClusterChangeTest {
         assertEquals("""PUT /ws/v1/cluster/apps/application_1_0002/state {"state":"KILLED"}""", requests.single())
         assertEquals("Invalid application ID: ../x", error(call("yarn.application.kill", "appId" to "../x")))
     }
+
+    @Test
+    fun `the attempts of an application are a list also when YARN has none`() {
+        answer = { 200 to """{"appAttempts":{"appAttempt":[{"id":1,"logsLink":"//node:8042/logs"}]}}""" }
+        val attempts = call("yarn.application.attempts", "appId" to "application_1_2").get("result")
+        assertEquals("//node:8042/logs", attempts.single().get("logsLink").asText())
+        assertEquals("GET /ws/v1/cluster/apps/application_1_2/appattempts", requests.single())
+
+        answer = { 200 to """{"appAttempts":null}""" }
+        assertEquals(0, call("yarn.application.attempts", "appId" to "application_1_2").get("result").size())
+    }
 }

@@ -1,6 +1,8 @@
+import { onCleanup } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import type { Connection } from "../connections/types";
+import { onRefreshRequest } from "../refresh";
 import { sparkQuery } from "./spark/query";
 
 interface KafkaTopic { name: string; partitions?: number; numPartitions?: number }
@@ -19,6 +21,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   function refresh() {
     topics.reload();
   }
+  onCleanup(onRefreshRequest(props.tabKey, refresh));
 
   return (
     <div class="editor">

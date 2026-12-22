@@ -8,6 +8,7 @@ import DataTable, { type Col } from "../../components/DataTable";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
+import { onRefreshRequest } from "../../refresh";
 import { openTab } from "../../store";
 import SavedTables from "./SavedTables";
 
@@ -107,6 +108,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
       "zeppelin.notes", { url: props.conn.url, ...connExtras(props.conn) }, props.conn.id),
     NOTES_STALE_MS,
   );
+  onCleanup(onRefreshRequest(props.tabKey, notes.reload));
 
   const rows = createMemo(() =>
     [...(notes.data() ?? [])].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)),

@@ -8,6 +8,7 @@ import { trackLoading } from "../../status";
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
 const FIT_PAD = 16;
+const KEY_ZOOM = 1.2;
 
 interface Props {
   dag: DagResult | null;
@@ -109,18 +110,22 @@ export default function DagView(props: Props) {
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey)) return;
-    if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomAt(1.2, viewport!.clientWidth / 2, viewport!.clientHeight / 2); }
-    if (e.key === "-") { e.preventDefault(); zoomAt(1 / 1.2, viewport!.clientWidth / 2, viewport!.clientHeight / 2); }
+    if (!(e.metaKey || e.ctrlKey) || !["=", "+", "-"].includes(e.key)) return;
+    // An inactive tab stays mounted with display: none.
+    if (!viewport?.clientWidth) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    zoomAt(e.key === "-" ? 1 / KEY_ZOOM : KEY_ZOOM, viewport.clientWidth / 2, viewport.clientHeight / 2);
   }
 
   onMount(() => {
-    window.addEventListener("keydown", onKeyDown);
+    // The capture phase runs before the zoom shortcut of the app.
+    window.addEventListener("keydown", onKeyDown, true);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     if (viewport) observer?.observe(viewport);
     onCleanup(() => observer?.disconnect());
   });
-  onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+  onCleanup(() => window.removeEventListener("keydown", onKeyDown, true));
 
   return (
     <div class="dag-wrap">

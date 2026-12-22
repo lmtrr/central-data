@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import type { Component } from "solid-js";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import { requestRefresh } from "../refresh";
+import HiveView from "./HiveView";
+import KafkaView from "./KafkaView";
+import S3View from "./S3View";
+import { queryClient } from "./spark/query";
+import ZeppelinNotesView from "./zeppelin/ZeppelinNotesView";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+
+afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); });
+
+const conn = {
+  id: "c", name: "c", type: "hive", url: "http://localhost", authType: "none",
+  hive: { uri: "thrift://localhost:9083" }, kafka: { bootstrapServers: "localhost:9092" }, s3: { bucket: "b", region: "r" },
+} as Connection;
+const methods = () => call.mock.calls.map(([method]) => method);
+
+it.each<[string, Component<{ conn: Connection; tabKey: string }>]>([
+  ["hive.databases", HiveView],
+  ["kafka.topics", KafkaView],
+  ["s3.list", S3View],
+  ["zeppelin.notes", ZeppelinNotesView],
+])("reads %s again when the user refreshes the tab", async (method, View) => {
+  call.mockResolvedValue([]);
+  render(() => <View conn={conn} tabKey="conn:c" />);
+  await waitFor(() => expect(methods()).toContain(method));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  call.mockClear();
+  requestRefresh("conn:c");
+  await waitFor(() => expect(methods()).toEqual([method]));
+});
+
+it("reads the tables of the selected Hive database again on a refresh", async () => {
+  call.mockImplementation(async method => method === "hive.databases" ? ["sales"] : ["orders"]);
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("sales"));
+  await waitFor(() => expect(methods()).toContain("hive.tables"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  call.mockClear();
+  requestRefresh("conn:c");
+  await waitFor(() => expect(methods().sort()).toEqual(["hive.databases", "hive.tables"]));
+});

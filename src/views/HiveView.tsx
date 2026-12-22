@@ -1,11 +1,12 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import SplitPane from "../components/SplitPane";
 import PaneHeader from "../components/PaneHeader";
 import { ColumnsChooser } from "../components/ColumnsChooser";
 import type { Connection } from "../connections/types";
-import { sparkQuery } from "./spark/query";
+import { onRefreshRequest } from "../refresh";
+import { invalidateConnection, sparkQuery } from "./spark/query";
 import { LABELS } from "../spark/labels";
 
 const DB_COLUMNS: Col<{ name: string }>[] = [
@@ -25,8 +26,9 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const dbNames = () => (dbs.data() ?? []).map((d) => (typeof d === "string" ? d : d.name));
 
   function refresh() {
-    dbs.reload();
+    invalidateConnection(conn().id);
   }
+  onCleanup(onRefreshRequest(props.tabKey, refresh));
 
   return (
     <div class="editor">

@@ -1,42 +1,501 @@
-import { onCleanup } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
+import PaneHeader from "../components/PaneHeader";
+import SplitPane from "../components/SplitPane";
+import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
+import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
-import { sparkQuery } from "./spark/query";
+import { callSidecar } from "../sidecar";
+import { invalidateConnection, type Query, queryClient, sparkQuery } from "./spark/query";
 
-interface KafkaTopic { name: string; partitions?: number; numPartitions?: number }
+const VIEW_TABS = ["Topics", "Consumer groups"] as const;
+type ViewTab = (typeof VIEW_TABS)[number];
+const TOPIC_TABS = ["Partitions", "Messages", "Consumers", "Config"] as const;
+type TopicTab = (typeof TOPIC_TABS)[number];
 
-const COLUMNS: Col<KafkaTopic>[] = [
-  { id: "name", header: "Name", accessor: (t) => t.name, width: 320 },
-  { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions ?? t.numPartitions, width: 100 },
+const START_POSITIONS = [
+  { value: "latest", label: "Latest" },
+  { value: "earliest", label: "Earliest" },
+  { value: "offset", label: "From offset" },
+] as const;
+type StartPosition = (typeof START_POSITIONS)[number]["value"];
+
+const LIMITS = [50, 100, 200, 500];
+const ALL_PARTITIONS = "";
+const CELL_PREVIEW_CHARS = 200;
+
+interface KafkaTopic {
+  name: string;
+  partitions: number;
+  replication: number;
+  internal: boolean;
+  underReplicated: number;
+}
+
+interface KafkaPartition {
+  partition: number;
+  leader: number | null;
+  replicas: number[];
+  isr: number[];
+  beginOffset: number | null;
+  endOffset: number | null;
+}
+
+interface KafkaConfig { name: string; value: string | null }
+
+interface KafkaTopicDetail {
+  partitions: KafkaPartition[];
+  configs: KafkaConfig[];
+  configError?: string;
+}
+
+interface KafkaGroup { groupId: string; state: string | null; members: number | null; lag: number | null }
+
+interface KafkaGroupOffset {
+  topic: string;
+  partition: number;
+  committed: number | null;
+  end: number | null;
+  lag: number | null;
+  clientId: string | null;
+}
+
+interface KafkaGroupDetail { state: string; coordinator: string | null; offsets: KafkaGroupOffset[] }
+
+interface KafkaMessage {
+  partition: number;
+  offset: number;
+  timestamp: number | null;
+  key: string | null;
+  value: string | null;
+  headers: { key: string; value: string | null; binary: boolean }[];
+  keyBinary: boolean;
+  valueBinary: boolean;
+  truncated: boolean;
+}
+
+interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean }
+
+const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
+  { id: "name", header: "Name", accessor: (t) => t.name, width: 260 },
+  { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions, width: 90 },
+  { id: "replication", header: "Replication", kind: "number", accessor: (t) => t.replication, width: 100 },
+  { id: "underReplicated", header: "Under-replicated", kind: "number", accessor: (t) => t.underReplicated, width: 130 },
 ];
+
+const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
+  { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 90 },
+  { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 80 },
+  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 120 },
+  { id: "isr", header: "In Sync", accessor: (p) => p.isr.join(", "), width: 120 },
+  { id: "begin", header: "Begin Offset", kind: "number", accessor: (p) => p.beginOffset, width: 120 },
+  { id: "end", header: "End Offset", kind: "number", accessor: (p) => p.endOffset, width: 120 },
+];
+
+const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
+  { id: "name", header: "Name", accessor: (c) => c.name, width: 280 },
+  { id: "value", header: "Value", accessor: (c) => c.value, width: 280 },
+];
+
+const GROUP_COLUMNS: Col<KafkaGroup>[] = [
+  { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 240 },
+  { id: "state", header: "State", accessor: (g) => g.state, width: 130 },
+  { id: "members", header: "Members", kind: "number", accessor: (g) => g.members, width: 90 },
+  { id: "lag", header: "Lag", kind: "number", accessor: (g) => g.lag, width: 100 },
+];
+
+const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
+  { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 220 },
+  { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 90 },
+  { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 110 },
+  { id: "end", header: "End Offset", kind: "number", accessor: (o) => o.end, width: 110 },
+  { id: "lag", header: "Lag", kind: "number", accessor: (o) => o.lag, width: 90 },
+  { id: "clientId", header: "Client", accessor: (o) => o.clientId, width: 180 },
+];
+
+const MESSAGE_COLUMNS: Col<KafkaMessage>[] = [
+  { id: "partition", header: "Partition", kind: "number", accessor: (m) => m.partition, width: 80 },
+  { id: "offset", header: "Offset", kind: "number", accessor: (m) => m.offset, width: 100 },
+  { id: "timestamp", header: "Time", kind: "date", accessor: (m) => m.timestamp, width: 170 },
+  { id: "key", header: "Key", accessor: (m) => m.key?.slice(0, CELL_PREVIEW_CHARS), width: 140 },
+  { id: "value", header: "Value", accessor: (m) => m.value?.slice(0, CELL_PREVIEW_CHARS), width: 320 },
+];
+
+const messageKey = (m: KafkaMessage) => `${m.partition}:${m.offset}`;
+
+const JSON_TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|\{\s*\}|\[\s*\]|[{}[\],:]|\s+/g;
+
+/** Returns null when the text is not a JSON object or array. */
+function prettyJson(text: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === null || typeof parsed !== "object") return null;
+  } catch {
+    return null;
+  }
+  // JSON.stringify would change numbers that are larger than 2^53, so only the spaces change here.
+  let depth = 0;
+  const newLine = () => `\n${"  ".repeat(depth)}`;
+  return text.replace(JSON_TOKENS, (token) => {
+    if (token.startsWith('"')) return token;
+    if (!token.trim()) return "";
+    if (token.length > 1) return token[0] + token[token.length - 1];
+    switch (token) {
+      case "{": case "[": depth++; return token + newLine();
+      case "}": case "]": depth--; return newLine() + token;
+      case ",": return token + newLine();
+      default: return `${token} `;
+    }
+  });
+}
+
+function connectionParams(conn: Connection) {
+  return { bootstrapServers: conn.kafka?.bootstrapServers };
+}
+
+function Subtabs<T extends string>(props: { tabs: readonly T[]; active: T; onSelect: (tab: T) => void }) {
+  return (
+    <div class="subtabs">
+      <For each={props.tabs}>
+        {(tab) => (
+          <div class={`subtab ${props.active === tab ? "active" : ""}`} onClick={() => props.onSelect(tab)}>
+            <span class="subtab-label">{tab}</span>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function Nothing(props: { children: JSX.Element }) {
+  return <div class="nothing">{props.children}</div>;
+}
 
 export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
-  const topics = sparkQuery<KafkaTopic[]>(conn, "kafka.topics", () => ({
-    bootstrapServers: conn().kafka?.bootstrapServers,
-  }));
+  const [tab, setTab] = createSignal<ViewTab>("Topics");
+  // A second try doubles the time until the user sees that a broker is down.
+  queryClient.setQueryDefaults([props.conn.id], { retry: false });
 
-  function refresh() {
-    topics.reload();
-  }
+  const refresh = () => invalidateConnection(conn().id);
   onCleanup(onRefreshRequest(props.tabKey, refresh));
 
   return (
     <div class="editor">
+      <Subtabs tabs={VIEW_TABS} active={tab()} onSelect={setTab} />
+      <Show when={tab() === "Topics"} fallback={<GroupsTab conn={conn} onRefresh={refresh} />}>
+        <TopicsTab conn={conn} onRefresh={refresh} />
+      </Show>
+    </div>
+  );
+}
+
+function TopicsTab(props: { conn: () => Connection; onRefresh: () => void }) {
+  const [filter, setFilter] = createSignal("");
+  const [showInternal, setShowInternal] = createSignal(false);
+  const [selected, setSelected] = createSignal<string | null>(null);
+  const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
+  const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
+
+  return (
+    <>
       <div class="toolbar">
-        <button class="icon-btn" title="Refresh" onClick={refresh}><RefreshCw /></button>
+        <button class="icon-btn" title="Refresh" onClick={props.onRefresh}><RefreshCw /></button>
+        <input placeholder="Filter topics" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <label>
+          <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
+          Show internal topics
+        </label>
       </div>
+      <SplitPane
+        direction="horizontal"
+        persistKey={`kafka-topics:${props.conn().id}`}
+        defaultRatio={0.4}
+        first={
+          <DataTable
+            tableKey={`kafka-topics:${props.conn().id}`}
+            data={rows()}
+            columns={TOPIC_COLUMNS}
+            rowKey={(t) => t.name}
+            loading={topics.loading()}
+            error={topics.error()}
+            onRetry={topics.reload}
+            emptyText="No topics"
+            filter={filter()}
+            selectedKey={selected()}
+            onSelect={(t) => setSelected(t.name)}
+          />
+        }
+        second={
+          <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
+            {(topic) => <TopicDetail conn={props.conn} topic={topic} />}
+          </Show>
+        }
+      />
+    </>
+  );
+}
+
+function TopicDetail(props: { conn: () => Connection; topic: string }) {
+  const [tab, setTab] = createSignal<TopicTab>("Partitions");
+  const detail = sparkQuery<KafkaTopicDetail>(props.conn, "kafka.topic", () => ({
+    ...connectionParams(props.conn()), topic: props.topic,
+  }));
+  const partitions = () => detail.data()?.partitions ?? [];
+
+  return (
+    <div class="pane">
+      <div class="detail-header"><span class="app-name">{props.topic}</span></div>
+      <Subtabs tabs={TOPIC_TABS} active={tab()} onSelect={setTab} />
+      <Show when={tab() === "Partitions"}>
+        <DataTable
+          tableKey={`kafka-partitions:${props.conn().id}`}
+          data={partitions()}
+          columns={PARTITION_COLUMNS}
+          rowKey={(p) => String(p.partition)}
+          loading={detail.loading()}
+          error={detail.error()}
+          onRetry={detail.reload}
+          emptyText="No partitions"
+        />
+      </Show>
+      {/* This pane stays mounted, so the loaded messages stay when the user opens another tab. */}
+      <div class="table-host" style={{ display: tab() === "Messages" ? undefined : "none" }}>
+        <MessagesPane conn={props.conn} topic={props.topic} partitions={partitions().map((p) => p.partition)} />
+      </div>
+      <Show when={tab() === "Consumers"}>
+        <TopicConsumers conn={props.conn} topic={props.topic} />
+      </Show>
+      <Show when={tab() === "Config"}>
+        <ConfigPane conn={props.conn} detail={detail} />
+      </Show>
+    </div>
+  );
+}
+
+function ConfigPane(props: { conn: () => Connection; detail: Query<KafkaTopicDetail> }) {
+  const configError = () => props.detail.data()?.configError;
+  return (
+    <DataTable
+      tableKey={`kafka-config:${props.conn().id}`}
+      data={props.detail.data()?.configs ?? []}
+      columns={CONFIG_COLUMNS}
+      rowKey={(c) => c.name}
+      loading={props.detail.loading()}
+      error={props.detail.error() ?? (configError() ? `Cannot read the config: ${configError()}` : null)}
+      onRetry={props.detail.reload}
+      emptyText="All settings have their default values"
+    />
+  );
+}
+
+function TopicConsumers(props: { conn: () => Connection; topic: string }) {
+  const groups = sparkQuery<KafkaGroup[]>(props.conn, "kafka.groups", () => ({
+    ...connectionParams(props.conn()), topic: props.topic,
+  }));
+  return (
+    <DataTable
+      tableKey={`kafka-consumers:${props.conn().id}`}
+      data={groups.data() ?? []}
+      columns={GROUP_COLUMNS}
+      rowKey={(g) => g.groupId}
+      loading={groups.loading()}
+      error={groups.error()}
+      onRetry={groups.reload}
+      emptyText="No consumer group reads this topic"
+    />
+  );
+}
+
+function MessagesPane(props: { conn: () => Connection; topic: string; partitions: number[] }) {
+  const [partition, setPartition] = createSignal(ALL_PARTITIONS);
+  const [from, setFrom] = createSignal<StartPosition>("latest");
+  const [offset, setOffset] = createSignal("0");
+  const [limit, setLimit] = createSignal(LIMITS[0]);
+  const [page, setPage] = createSignal<KafkaMessagePage | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
+  const messages = () => page()?.messages ?? [];
+  const selected = createMemo(() => messages().find((m) => messageKey(m) === selectedKey()));
+  const offsetValid = () => from() !== "offset" || /^\d+$/.test(offset().trim());
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    setSelectedKey(null);
+    try {
+      setPage(await callSidecar<KafkaMessagePage>("kafka.messages", {
+        ...connExtras(props.conn()),
+        topic: props.topic,
+        ...(partition() === ALL_PARTITIONS ? {} : { partition: Number(partition()) }),
+        from: from(),
+        ...(from() === "offset" ? { offset: Number(offset()) } : {}),
+        limit: limit(),
+      }, props.conn().id));
+    } catch (e) {
+      setPage(null);
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <div class="toolbar">
+        <select aria-label="Partition" value={partition()} onChange={(e) => setPartition(e.currentTarget.value)}>
+          <option value={ALL_PARTITIONS}>All partitions</option>
+          <For each={props.partitions}>{(p) => <option value={String(p)}>Partition {p}</option>}</For>
+        </select>
+        <select aria-label="Start position" value={from()} onChange={(e) => setFrom(e.currentTarget.value as StartPosition)}>
+          <For each={START_POSITIONS}>{(s) => <option value={s.value}>{s.label}</option>}</For>
+        </select>
+        <Show when={from() === "offset"}>
+          <input aria-label="Offset" type="number" min="0" value={offset()} onInput={(e) => setOffset(e.currentTarget.value)} />
+        </Show>
+        <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
+          <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
+        </select>
+        <button class="primary" disabled={loading() || !offsetValid()} onClick={() => void load()}>
+          {loading() ? "Loading..." : "Load"}
+        </button>
+      </div>
+      <Show when={page() && !page()!.complete}>
+        <div class="console-note">Some messages are missing. The time limit ended, or a partition has no leader.</div>
+      </Show>
+      <SplitPane
+        direction="vertical"
+        persistKey={`kafka-messages:${props.conn().id}`}
+        defaultRatio={0.55}
+        first={
+          <DataTable
+            tableKey={`kafka-messages:${props.conn().id}`}
+            data={messages()}
+            columns={MESSAGE_COLUMNS}
+            rowKey={messageKey}
+            loading={loading()}
+            error={error()}
+            onRetry={() => void load()}
+            emptyText={page() ? "No messages" : "Click Load to read messages"}
+            selectedKey={selectedKey()}
+            onSelect={(m) => setSelectedKey(messageKey(m))}
+          />
+        }
+        second={
+          <Show when={selected()} fallback={<Nothing>Select a message to see its content</Nothing>}>
+            {(message) => <MessageDetail message={message()} />}
+          </Show>
+        }
+      />
+    </>
+  );
+}
+
+function binaryLabel(text: string | null, binary: boolean): string {
+  if (text === null) return "null";
+  return binary ? `${text} (binary, hex)` : text;
+}
+
+function MessageDetail(props: { message: KafkaMessage }) {
+  const fields = createMemo<[string, string][]>(() => [
+    ["Partition / Offset", `${props.message.partition} / ${props.message.offset}`],
+    ["Time", formatTime(props.message.timestamp)],
+    ["Key", binaryLabel(props.message.key, props.message.keyBinary)],
+    ...props.message.headers.map((h): [string, string] => [`Header ${h.key}`, binaryLabel(h.value, h.binary)]),
+  ]);
+  const content = createMemo(() => {
+    const { value, valueBinary } = props.message;
+    if (value === null) return "No value (tombstone)";
+    return (valueBinary ? null : prettyJson(value)) ?? value;
+  });
+
+  return (
+    <div class="pane">
+      <div class="kv-grid">
+        <table>
+          <tbody>
+            <For each={fields()}>{([name, value]) => <tr><td class="k">{name}</td><td title={value}>{value}</td></tr>}</For>
+          </tbody>
+        </table>
+      </div>
+      <Show when={props.message.valueBinary}>
+        <div class="console-note">The value is binary. These are its first bytes in hexadecimal.</div>
+      </Show>
+      <Show when={props.message.truncated}>
+        <div class="console-note">This message is too long. Only the start of it is shown.</div>
+      </Show>
+      <div class="console-text wrap"><div class="log-line">{content()}</div></div>
+    </div>
+  );
+}
+
+function GroupsTab(props: { conn: () => Connection; onRefresh: () => void }) {
+  const [filter, setFilter] = createSignal("");
+  const [selected, setSelected] = createSignal<string | null>(null);
+  const groups = sparkQuery<KafkaGroup[]>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
+
+  return (
+    <>
+      <div class="toolbar">
+        <button class="icon-btn" title="Refresh" onClick={props.onRefresh}><RefreshCw /></button>
+        <input placeholder="Filter groups" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+      </div>
+      <SplitPane
+        direction="horizontal"
+        persistKey={`kafka-groups:${props.conn().id}`}
+        defaultRatio={0.4}
+        first={
+          <DataTable
+            tableKey={`kafka-groups:${props.conn().id}`}
+            data={groups.data() ?? []}
+            columns={GROUP_COLUMNS}
+            rowKey={(g) => g.groupId}
+            loading={groups.loading()}
+            error={groups.error()}
+            onRetry={groups.reload}
+            emptyText="No consumer groups"
+            filter={filter()}
+            selectedKey={selected()}
+            onSelect={(g) => setSelected(g.groupId)}
+          />
+        }
+        second={
+          <Show when={selected()} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
+            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} />}
+          </Show>
+        }
+      />
+    </>
+  );
+}
+
+function GroupDetail(props: { conn: () => Connection; groupId: string }) {
+  const detail = sparkQuery<KafkaGroupDetail>(props.conn, "kafka.group", () => ({
+    ...connectionParams(props.conn()), groupId: props.groupId,
+  }));
+  return (
+    <div class="pane">
+      <div class="detail-header"><span class="app-name">{props.groupId}</span></div>
+      <Show when={detail.data()}>
+        {(group) => (
+          <PaneHeader>
+            <span class="pane-title">State: {group().state}</span>
+            <span class="pane-title">Coordinator: {group().coordinator ?? "—"}</span>
+          </PaneHeader>
+        )}
+      </Show>
       <DataTable
-        tableKey={`kafka-topics:${conn().id}`}
-        data={topics.data() ?? []}
-        columns={COLUMNS}
-        rowKey={(t) => t.name}
-        loading={topics.loading()}
-        error={topics.error()}
-        onRetry={refresh}
-        emptyText="No topics"
+        tableKey={`kafka-group-offsets:${props.conn().id}`}
+        data={detail.data()?.offsets ?? []}
+        columns={OFFSET_COLUMNS}
+        rowKey={(o) => `${o.topic}:${o.partition}`}
+        loading={detail.loading()}
+        error={detail.error()}
+        onRetry={detail.reload}
+        emptyText="No committed offsets"
       />
     </div>
   );

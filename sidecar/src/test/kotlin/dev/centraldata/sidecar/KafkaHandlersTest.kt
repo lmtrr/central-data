@@ -1,0 +1,290 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.KafkaSettings
+import dev.centraldata.sidecar.handlers.MessageRequest
+import dev.centraldata.sidecar.handlers.configRows
+import dev.centraldata.sidecar.handlers.groupDetail
+import dev.centraldata.sidecar.handlers.kafkaMessage
+import dev.centraldata.sidecar.handlers.partitionRow
+import dev.centraldata.sidecar.handlers.readMessages
+import dev.centraldata.sidecar.handlers.registerHandlers
+import dev.centraldata.sidecar.handlers.topicRow
+import dev.centraldata.sidecar.handlers.totalLag
+import org.apache.kafka.clients.admin.Config
+import org.apache.kafka.clients.admin.ConfigEntry
+import org.apache.kafka.clients.admin.ConsumerGroupDescription
+import org.apache.kafka.clients.admin.MemberAssignment
+import org.apache.kafka.clients.admin.MemberDescription
+import org.apache.kafka.clients.admin.TopicDescription
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.ConsumerRecords
+import org.apache.kafka.clients.consumer.MockConsumer
+import org.apache.kafka.clients.consumer.OffsetResetStrategy
+import org.apache.kafka.common.ConsumerGroupState
+import org.apache.kafka.common.Node
+import org.apache.kafka.common.PartitionInfo
+import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.TopicPartitionInfo
+import org.apache.kafka.common.config.types.Password
+import org.apache.kafka.common.header.internals.RecordHeaders
+import org.apache.kafka.common.record.TimestampType
+import org.apache.kafka.common.security.JaasContext
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTimeout
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertAll
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.time.Duration
+import java.util.Optional
+
+private const val TOPIC = "orders"
+private const val SECRET = "s3cret-value"
+
+class KafkaHandlersTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private val node1 = Node(1, "broker-1", 9092)
+    private val node2 = Node(2, "broker-2", 9092)
+
+    private fun call(method: String, vararg params: Pair<String, Any>): JsonNode =
+        mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(mapper.writeValueAsString(
+            mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params.toMap())))))
+
+    private fun settings(vararg params: Pair<String, Any>) =
+        KafkaSettings.from(mapper.valueToTree(mapOf("bootstrapServers" to "b:9092") + params))
+
+    private fun request(vararg params: Pair<String, Any>) =
+        MessageRequest.from(mapper.valueToTree(mapOf("topic" to TOPIC, "limit" to 10) + params))
+
+    @Test
+    fun `tls and the SASL mechanism give the security protocol`() {
+        fun protocol(vararg params: Pair<String, Any>) = settings(*params).clientProperties()["security.protocol"]
+        val login = arrayOf("saslMechanism" to "PLAIN", "username" to "u", "password" to "p")
+        assertEquals("PLAINTEXT", protocol())
+        assertEquals("SSL", protocol("tls" to true))
+        assertEquals("SASL_PLAINTEXT", protocol(*login))
+        assertEquals("SASL_SSL", protocol("tls" to true, *login))
+    }
+
+    @Test
+    fun `the JAAS parser reads back a user name and a password with special characters`() {
+        val username = """do"main\user"""
+        val password = "a\"b\\c;\n d='e'\\\""
+        val jaas = settings("saslMechanism" to "SCRAM-SHA-512", "username" to username, "password" to password)
+            .clientProperties().getValue("sasl.jaas.config") as String
+        val entry = JaasContext.loadClientContext(mapOf("sasl.jaas.config" to Password(jaas)))
+            .configurationEntries().single()
+        assertEquals("org.apache.kafka.common.security.scram.ScramLoginModule", entry.loginModuleName)
+        assertEquals(username, entry.options["username"])
+        assertEquals(password, entry.options["password"])
+    }
+
+    @Test
+    fun `an incomplete SASL login is an invalid param and the error has no secret`() {
+        val noUser = call("kafka.topics", "bootstrapServers" to "b:9092", "saslMechanism" to "PLAIN", "password" to SECRET)
+        val noPassword = call("kafka.topics", "bootstrapServers" to "b:9092", "saslMechanism" to "PLAIN", "username" to "u")
+        val unknown = call("kafka.topics", "bootstrapServers" to "b:9092", "saslMechanism" to "GSSAPI", "password" to SECRET)
+        for (response in listOf(noUser, noPassword, unknown)) {
+            assertEquals(RpcErrorCodes.INVALID_PARAMS, response["error"]["code"].asInt(), response.toString())
+            assertFalse(response.toString().contains(SECRET))
+        }
+    }
+
+    @Test
+    fun `a broker that is down gives one clear error for each method`() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val connection = arrayOf<Pair<String, Any>>(
+            "bootstrapServers" to "127.0.0.1:$port", "timeoutSec" to 1,
+            "saslMechanism" to "PLAIN", "username" to "u", "password" to SECRET)
+        assertAll(listOf("kafka.topics", "kafka.topic", "kafka.groups", "kafka.group", "kafka.messages").map { method ->
+            {
+                assertTimeout(Duration.ofSeconds(10)) {
+                    val response = call(method, *connection,
+                        "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1)
+                    val message = response["error"]["message"].asText()
+                    assertTrue(message.startsWith("Kafka at 127.0.0.1:$port did not answer"), "$method: $message")
+                    assertFalse(response.toString().contains(SECRET))
+                }
+            }
+        })
+    }
+
+    @Test
+    fun `an invalid server address is an invalid param`() {
+        val response = call("kafka.topics", "bootstrapServers" to "no-port")
+        assertEquals(RpcErrorCodes.INVALID_PARAMS, response["error"]["code"].asInt(), response.toString())
+        assertTrue(response["error"]["message"].asText().contains("no-port"))
+    }
+
+    @Test
+    fun `a topic row counts the replicas that are not in sync`() {
+        val topic = TopicDescription(TOPIC, false, listOf(
+            TopicPartitionInfo(0, node1, listOf(node1, node2), listOf(node1, node2)),
+            TopicPartitionInfo(1, node1, listOf(node1, node2), listOf(node1))))
+        assertEquals(
+            mapOf("name" to TOPIC, "partitions" to 2, "replication" to 2, "internal" to false, "underReplicated" to 1),
+            topicRow(topic))
+    }
+
+    @Test
+    fun `a partition without a leader has null values`() {
+        val row = partitionRow(TopicPartitionInfo(3, null, listOf(node1, node2), emptyList()), null, null)
+        assertEquals(
+            mapOf("partition" to 3, "leader" to null, "replicas" to listOf(1, 2), "isr" to emptyList<Int>(),
+                "beginOffset" to null, "endOffset" to null),
+            row)
+    }
+
+    @Test
+    fun `the configs have no default values and hide sensitive values`() {
+        fun entry(name: String, value: String, source: ConfigEntry.ConfigSource, sensitive: Boolean = false) =
+            ConfigEntry(name, value, source, sensitive, false, emptyList(), ConfigEntry.ConfigType.STRING, null)
+        val rows = configRows(Config(listOf(
+            entry("secret.key", SECRET, ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG, sensitive = true),
+            entry("cleanup.policy", "compact", ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG),
+            entry("retention.ms", "1", ConfigEntry.ConfigSource.DEFAULT_CONFIG))))
+        assertEquals(
+            listOf(mapOf("name" to "cleanup.policy", "value" to "compact"),
+                mapOf("name" to "secret.key", "value" to "[hidden]")),
+            rows)
+    }
+
+    @Test
+    fun `the total lag is null when an end offset is unknown`() {
+        val p0 = TopicPartition(TOPIC, 0)
+        val p1 = TopicPartition(TOPIC, 1)
+        assertEquals(7, totalLag(mapOf(p0 to 5L, p1 to 8L), mapOf(p0 to 10L, p1 to 10L)))
+        assertNull(totalLag(mapOf(p0 to 5L, p1 to 8L), mapOf(p0 to 10L)))
+    }
+
+    @Test
+    fun `the group detail joins the committed offsets and the assigned partitions`() {
+        val p0 = TopicPartition(TOPIC, 0)
+        val p1 = TopicPartition(TOPIC, 1)
+        val gone = TopicPartition("deleted", 0)
+        val member = MemberDescription("m", Optional.empty(), "client-1", "/h", MemberAssignment(setOf(p0, p1)))
+        val group = ConsumerGroupDescription("g", false, listOf(member), "range", ConsumerGroupState.STABLE, node1)
+        val detail = groupDetail(group, mapOf(p0 to 4L, gone to 2L), mapOf(p0 to 10L, p1 to 3L))
+        fun row(key: TopicPartition, committed: Long?, end: Long?, lag: Long?, client: String?) = mapOf(
+            "topic" to key.topic(), "partition" to key.partition(),
+            "committed" to committed, "end" to end, "lag" to lag, "clientId" to client)
+        assertEquals("Stable", detail["state"])
+        assertEquals("broker-1:9092", detail["coordinator"])
+        assertEquals(
+            listOf(row(gone, 2, null, null, null), row(p0, 4, 10, 6, "client-1"), row(p1, null, 3, null, "client-1")),
+            detail["offsets"])
+    }
+
+    private fun record(partition: Int, offset: Long, value: ByteArray?, key: ByteArray? = null, time: Long = offset) =
+        ConsumerRecord<ByteArray, ByteArray>(TOPIC, partition, offset, time, TimestampType.CREATE_TIME, 0, 0, key, value,
+            RecordHeaders(), Optional.empty())
+
+    /** Gives a consumer that returns the records of the assigned partitions, from the current position. */
+    private fun consumer(end: Map<Int, Long>, records: List<ConsumerRecord<ByteArray, ByteArray>>) =
+        object : MockConsumer<ByteArray, ByteArray>(OffsetResetStrategy.EARLIEST) {
+            override fun poll(timeout: Duration): ConsumerRecords<ByteArray, ByteArray> {
+                val found = records.filter {
+                    val key = TopicPartition(it.topic(), it.partition())
+                    key in assignment() && it.offset() >= position(key)
+                }
+                assignment().forEach { seek(it, end.getValue(it.partition())) }
+                return ConsumerRecords(
+                    found.groupBy { TopicPartition(it.topic(), it.partition()) })
+            }
+        }.apply {
+            val keys = end.mapKeys { TopicPartition(TOPIC, it.key) }
+            updatePartitions(TOPIC, end.keys.map { PartitionInfo(TOPIC, it, node1, arrayOf(node1), arrayOf(node1)) })
+            updateBeginningOffsets(keys.mapValues { 0L })
+            updateEndOffsets(keys)
+        }
+
+    private fun read(consumer: MockConsumer<ByteArray, ByteArray>, vararg params: Pair<String, Any>) =
+        readMessages(consumer, request(*params), Duration.ofSeconds(1))
+
+    private fun texts(partition: Int, offsets: LongRange, time: (Long) -> Long = { it }) =
+        offsets.map { record(partition, it, "$partition-$it".toByteArray(), time = time(it)) }
+
+    @Test
+    fun `latest gives the newest messages of all partitions first`() {
+        val records = texts(0, 0L..9L) { it * 10 } + texts(1, 0L..9L) { it * 10 + 5 }
+        val page = read(consumer(mapOf(0 to 10L, 1 to 10L), records), "from" to "latest", "limit" to 3)
+        assertEquals(listOf("1-9", "0-9", "1-8"), page.messages.map { it.value })
+        assertTrue(page.complete)
+    }
+
+    @Test
+    fun `latest reads older offsets when the end of a partition has gaps`() {
+        val page = read(consumer(mapOf(0 to 100L), texts(0, 0L..4L)), "from" to "latest", "limit" to 2)
+        assertEquals(listOf(4L, 3L), page.messages.map { it.offset })
+        assertTrue(page.complete)
+    }
+
+    @Test
+    fun `earliest and offset give the oldest messages first from the start position`() {
+        val records = texts(0, 0L..9L)
+        val earliest = read(consumer(mapOf(0 to 10L), records), "from" to "earliest", "limit" to 2)
+        assertEquals(listOf(0L, 1L), earliest.messages.map { it.offset })
+        val offset = read(consumer(mapOf(0 to 10L), records), "from" to "offset", "offset" to 8, "partition" to 0)
+        assertEquals(listOf(8L, 9L), offset.messages.map { it.offset })
+        val pastEnd = read(consumer(mapOf(0 to 10L), records), "from" to "offset", "offset" to 99, "partition" to 0)
+        assertEquals(emptyList<Long>(), pastEnd.messages.map { it.offset })
+        assertTrue(pastEnd.complete)
+    }
+
+    @Test
+    fun `a read that reaches the time limit ends and is not complete`() {
+        val silent = object : MockConsumer<ByteArray, ByteArray>(OffsetResetStrategy.EARLIEST) {}.apply {
+            val key = TopicPartition(TOPIC, 0)
+            updatePartitions(TOPIC, listOf(PartitionInfo(TOPIC, 0, node1, arrayOf(node1), arrayOf(node1))))
+            updateBeginningOffsets(mapOf(key to 0L))
+            updateEndOffsets(mapOf(key to 5L))
+        }
+        val page = readMessages(silent, request("from" to "latest"), Duration.ofSeconds(1), Duration.ofMillis(50))
+        assertFalse(page.complete)
+        assertEquals(0, page.messages.size)
+    }
+
+    @Test
+    fun `an unknown topic, an unknown partition and a limit out of range are invalid params`() {
+        val consumer = consumer(mapOf(0 to 1L), emptyList())
+        assertThrows(InvalidParamsException::class.java) { read(consumer, "topic" to "other", "from" to "latest") }
+        assertThrows(InvalidParamsException::class.java) { read(consumer, "partition" to 7, "from" to "latest") }
+        assertThrows(InvalidParamsException::class.java) { request("from" to "latest", "limit" to 501) }
+        assertThrows(InvalidParamsException::class.java) { request("from" to "offset") }
+    }
+
+    @Test
+    fun `text stays text and other bytes become a hex preview`() {
+        val text = kafkaMessage(record(0, 0, "grüße".toByteArray(), key = byteArrayOf(0xC3.toByte(), 0x28)))
+        assertEquals("grüße", text.value)
+        assertFalse(text.valueBinary)
+        assertEquals("c3 28", text.key)
+        assertTrue(text.keyBinary)
+        val avro = kafkaMessage(record(0, 0, byteArrayOf(0, 0, 0, 0, 5, 65)))
+        assertEquals("00 00 00 00 05 41", avro.value)
+        assertTrue(avro.valueBinary)
+    }
+
+    @Test
+    fun `a tombstone has a null value and no binary mark`() {
+        val message = kafkaMessage(record(0, 0, null, key = "k".toByteArray()))
+        assertNull(message.value)
+        assertFalse(message.valueBinary)
+    }
+
+    @Test
+    fun `a long value is cut at a character boundary and marked`() {
+        val message = kafkaMessage(record(0, 0, ("a" + "é".repeat(40_000)).toByteArray()))
+        assertEquals("a" + "é".repeat(32_767), message.value)
+        assertTrue(message.truncated)
+        assertFalse(message.valueBinary)
+    }
+}

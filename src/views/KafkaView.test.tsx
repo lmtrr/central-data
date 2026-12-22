@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import { requestRefresh } from "../refresh";
+import KafkaView from "./KafkaView";
+import { queryClient } from "./spark/query";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+
+const conn: Connection = {
+  id: "k", name: "k", type: "kafka", authType: "basic", username: "app",
+  kafka: { bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN" },
+};
+
+const message = (offset: number, value: string | null, extra = {}) => ({
+  partition: 0, offset, timestamp: 1_700_000_000_000, key: `key-${offset}`, value, headers: [],
+  keyBinary: false, valueBinary: false, truncated: false, ...extra,
+});
+
+const results: Record<string, unknown> = {
+  "kafka.topics": [
+    { name: "__consumer_offsets", partitions: 50, replication: 1, internal: true, underReplicated: 0 },
+    { name: "orders", partitions: 2, replication: 3, internal: false, underReplicated: 1 },
+    { name: "payments", partitions: 1, replication: 3, internal: false, underReplicated: 0 },
+  ],
+  "kafka.topic": {
+    partitions: [
+      { partition: 0, leader: 1, replicas: [1, 2], isr: [1], beginOffset: 5, endOffset: 42 },
+      { partition: 1, leader: null, replicas: [2], isr: [], beginOffset: null, endOffset: null },
+    ],
+    configs: [{ name: "cleanup.policy", value: "compact" }],
+  },
+  "kafka.groups": [{ groupId: "billing", state: "Stable", members: 2, lag: 7 }],
+  "kafka.group": {
+    state: "Stable", coordinator: "broker:9093",
+    offsets: [{ topic: "orders", partition: 1, committed: 10, end: 17, lag: 7, clientId: "client-a" }],
+  },
+  "kafka.messages": { messages: [message(41, '{"id":12345678901234567890,"tags":[]}'), message(40, null)], complete: true },
+};
+const callsOf = (method: string) => call.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
+
+let overrides: Record<string, unknown>;
+beforeEach(() => {
+  overrides = {};
+  call.mockImplementation(async (method: string) => {
+    const result = overrides[method] ?? results[method];
+    if (result instanceof Error) throw result;
+    return result;
+  });
+});
+afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); });
+
+const mount = () => render(() => <KafkaView conn={conn} tabKey="conn:k" />);
+
+async function openTopic(tab: string) {
+  const view = mount();
+  fireEvent.click(await screen.findByText("orders"));
+  fireEvent.click(await screen.findByText(tab, { selector: ".subtab-label" }));
+  return view;
+}
+
+async function openMessages() {
+  const view = await openTopic("Messages");
+  await screen.findByText("Partition 1");
+  return view;
+}
+
+it("hides internal topics until the user shows them, and filters by name", async () => {
+  mount();
+  await screen.findByText("orders");
+  expect(screen.queryByText("__consumer_offsets")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Show internal topics"));
+  expect(screen.getByText("__consumer_offsets")).toBeTruthy();
+  fireEvent.input(screen.getByPlaceholderText("Filter topics"), { target: { value: "pay" } });
+  expect(screen.queryByText("orders")).toBeNull();
+  expect(screen.getByText("payments")).toBeTruthy();
+});
+
+it("shows a connection error after one try", async () => {
+  overrides["kafka.topics"] = new Error("Kafka did not answer");
+  mount();
+  await screen.findByText(/Kafka did not answer/);
+  expect(callsOf("kafka.topics")).toHaveLength(1);
+});
+
+it("shows the partitions and the config of the selected topic", async () => {
+  await openTopic("Partitions");
+  expect(await screen.findByText("42")).toBeTruthy();
+  expect(callsOf("kafka.topic")[0]).toMatchObject({
+    topic: "orders", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN", username: "app",
+  });
+  fireEvent.click(screen.getByText("Config"));
+  expect(screen.getByText("cleanup.policy")).toBeTruthy();
+});
+
+it("shows why the config is not available", async () => {
+  overrides["kafka.topic"] = { partitions: [], configs: [], configError: "Topic authorization failed." };
+  await openTopic("Config");
+  expect(await screen.findByText(/Topic authorization failed/)).toBeTruthy();
+});
+
+it("shows the consumer groups of the selected topic", async () => {
+  await openTopic("Consumers");
+  expect(await screen.findByText("billing")).toBeTruthy();
+  expect(callsOf("kafka.groups")).toEqual([expect.objectContaining({ topic: "orders" })]);
+});
+
+it("loads messages only when the user clicks Load, also after a refresh", async () => {
+  await openMessages();
+  requestRefresh("conn:k");
+  await waitFor(() => expect(callsOf("kafka.topic")).toHaveLength(2));
+  expect(callsOf("kafka.messages")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Load"));
+  expect(await screen.findByText("key-41")).toBeTruthy();
+  expect(callsOf("kafka.messages")).toEqual([{
+    username: "app", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN",
+    topic: "orders", from: "latest", limit: 50,
+  }]);
+});
+
+it("sends the selected partition, start offset and limit", async () => {
+  await openMessages();
+  fireEvent.change(screen.getByLabelText("Partition"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "offset" } });
+  fireEvent.input(screen.getByLabelText("Offset"), { target: { value: "" } });
+  expect((screen.getByText("Load") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.input(screen.getByLabelText("Offset"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("Limit"), { target: { value: "200" } });
+  fireEvent.click(screen.getByText("Load"));
+  await waitFor(() => expect(callsOf("kafka.messages")).toEqual([
+    expect.objectContaining({ partition: 1, from: "offset", offset: 12, limit: 200 }),
+  ]));
+});
+
+it("formats a JSON value and does not change its large numbers", async () => {
+  const { container } = await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(await screen.findByText("key-41"));
+  expect(container.querySelector(".console-text")?.textContent)
+    .toBe('{\n  "id": 12345678901234567890,\n  "tags": []\n}');
+});
+
+it("tells the user about tombstones, binary values, cut values and missing messages", async () => {
+  overrides["kafka.messages"] = {
+    messages: [message(3, null), message(2, "00 ff", { valueBinary: true, truncated: true })], complete: false,
+  };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(await screen.findByText("key-3"));
+  expect(screen.getByText("No value (tombstone)")).toBeTruthy();
+  fireEvent.click(screen.getByText("key-2"));
+  expect(screen.getByText(/The value is binary/)).toBeTruthy();
+  expect(screen.getByText(/This message is too long/)).toBeTruthy();
+  expect(screen.getByText(/Some messages are missing/)).toBeTruthy();
+});
+
+it("shows the lag of each partition of a consumer group", async () => {
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  expect(await screen.findByText("client-a")).toBeTruthy();
+  expect(screen.getByText("Coordinator: broker:9093")).toBeTruthy();
+  expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
+});

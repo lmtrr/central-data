@@ -6,12 +6,16 @@ use std::sync::Mutex;
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
-pub fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
-    app.dialog()
+pub async fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    let dialog = app
+        .dialog()
         .file()
         .add_filter("CSV", &["csv"])
-        .set_file_name("result.csv")
-        .blocking_save_file()
+        .set_file_name("result.csv");
+    // The user can keep the dialog open for a long time. An async worker must stay free for other calls.
+    tokio::task::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|e| e.to_string())?
         .map(|file| file.into_path().map_err(|e| e.to_string()))
         .transpose()
 }
@@ -63,7 +67,7 @@ pub async fn start_csv(
     app: tauri::AppHandle,
     state: tauri::State<'_, Exports>,
 ) -> Result<Option<u32>, String> {
-    destination(&app)?.map(|path| state.open(path)).transpose()
+    destination(&app).await?.map(|path| state.open(path)).transpose()
 }
 
 #[tauri::command]

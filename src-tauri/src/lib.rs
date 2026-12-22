@@ -44,7 +44,7 @@ fn write_export(
 
 #[tauri::command]
 async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, String> {
-    let Some(path) = result_files::destination(&app)? else {
+    let Some(path) = result_files::destination(&app).await? else {
         return Ok(false);
     };
     tokio::task::spawn_blocking(move || write_export(&path, |file| file.write_all(csv.as_bytes())))

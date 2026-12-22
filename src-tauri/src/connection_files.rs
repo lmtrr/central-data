@@ -35,27 +35,30 @@ fn read(path: &Path) -> Result<String, String> {
 /// The result is false when the user closes the dialog.
 #[tauri::command]
 pub async fn save_json(app: tauri::AppHandle, name: String, text: String) -> Result<bool, String> {
-    let file = app
+    let dialog = app
         .dialog()
         .file()
         .add_filter("JSON", &["json"])
-        .set_file_name(name)
-        .blocking_save_file();
-    match chosen(file)? {
+        .set_file_name(name);
+    tokio::task::spawn_blocking(move || match chosen(dialog.blocking_save_file())? {
         Some(path) => write(&path, &text).map(|()| true),
         None => Ok(false),
-    }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The result is `None` when the user closes the dialog.
 #[tauri::command]
 pub async fn open_json(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let file = app
-        .dialog()
-        .file()
-        .add_filter("JSON", &["json"])
-        .blocking_pick_file();
-    chosen(file)?.map(|path| read(&path)).transpose()
+    let dialog = app.dialog().file().add_filter("JSON", &["json"]);
+    tokio::task::spawn_blocking(move || {
+        chosen(dialog.blocking_pick_file())?
+            .map(|path| read(&path))
+            .transpose()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

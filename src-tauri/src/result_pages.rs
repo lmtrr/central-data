@@ -512,7 +512,7 @@ pub async fn export_saved_csv(
     headers: Vec<String>,
 ) -> Result<bool, String> {
     let handle = state.get(id)?;
-    let Some(path) = super::result_files::destination(&app)? else {
+    let Some(path) = super::result_files::destination(&app).await? else {
         return Ok(false);
     };
     tokio::task::spawn_blocking(move || {

@@ -1,11 +1,11 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Connection } from "../connections/types";
 import { isTextTableName, opensAsTable } from "../fileNames";
 import { sparkQuery } from "../views/spark/query";
 import PreviewTable, { type PreviewResult } from "./PreviewTable";
 import RemoteTextPreview from "./RemoteTextPreview";
 
-const TABLE_PREVIEW_ROWS = 200;
+const ROW_LIMITS = [200, 1000, 5000];
 const STALE_MS = 10_000;
 const KINDS = ["Table", "Text"] as const;
 
@@ -18,16 +18,33 @@ interface Props {
 }
 
 function TablePreview(props: Props) {
+  const [step, setStep] = createSignal(0);
   const preview = sparkQuery<PreviewResult>(
-    props.conn, `${props.service}.preview`, () => ({ ...props.target, limit: TABLE_PREVIEW_ROWS }), STALE_MS);
+    props.conn, `${props.service}.preview`, () => ({ ...props.target, limit: ROW_LIMITS[step()] }), STALE_MS);
+  // The rows stay while a longer preview loads.
+  const shown = createMemo<PreviewResult | null>((previous) => preview.data() ?? previous, null);
+  const rowCount = () => shown()?.rows?.length ?? 0;
+  const loadingMore = () => preview.loading() && shown() !== null;
+  const isPartial = () => rowCount() >= ROW_LIMITS[step()] || loadingMore();
+  const isLastStep = () => step() === ROW_LIMITS.length - 1 && !loadingMore();
   return (
-    <PreviewTable
-      tableKey={`${props.service}-preview:${props.conn().id}`}
-      preview={preview.data()}
-      loading={preview.loading()}
-      error={preview.error()}
-      onRetry={preview.reload}
-    />
+    <>
+      <Show when={isPartial()}>
+        <div class="console-note info">
+          <span>The first {rowCount().toLocaleString()} rows are shown.{isLastStep() ? " Download the file to see all rows." : ""}</span>
+          <Show when={!isLastStep()}>
+            <button disabled={loadingMore()} onClick={() => setStep((s) => s + 1)}>{loadingMore() ? "Loading…" : "Show more"}</button>
+          </Show>
+        </div>
+      </Show>
+      <PreviewTable
+        tableKey={`${props.service}-preview:${props.conn().id}`}
+        preview={shown()}
+        loading={preview.loading() && shown() === null}
+        error={preview.error()}
+        onRetry={preview.reload}
+      />
+    </>
   );
 }
 

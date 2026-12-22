@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HdfsView from "./HdfsView";
@@ -40,4 +40,22 @@ it("shows the switch only for a file that can be text and a table", async () => 
   fireEvent.click(screen.getByText("c.log"));
   await screen.findByText("hello");
   expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
+});
+
+it("tells that a table preview is partial, and reads more rows on request", async () => {
+  const total = 700;
+  const larger = Promise.withResolvers<void>();
+  call.mockImplementation(async (method: string, params: { limit: number }) => {
+    if (method !== "hdfs.preview") return answers[method];
+    if (params.limit > 200) await larger.promise;
+    return { schema: [{ name: "id" }], rows: Array.from({ length: Math.min(total, params.limit) }, (_, i) => [`row-${i}`]) };
+  });
+  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("b.parquet"));
+  await screen.findByText("The first 200 rows are shown.");
+  fireEvent.click(screen.getByText("Show more"));
+  expect(screen.getByText("row-0")).toBeTruthy();
+  larger.resolve();
+  await waitFor(() => expect(screen.queryByText(/rows are shown/)).toBeNull());
+  expect(call.mock.calls.filter(([m]) => m === "hdfs.preview").map(([, p]) => p.limit)).toEqual([200, 1000]);
 });

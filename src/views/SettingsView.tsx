@@ -1,8 +1,8 @@
 import { createMemo, createSignal, For, onMount, type JSX } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { setSetting, setting, state } from "../store";
-import { exportConnections, importConnections } from "../connections/transfer";
-import { reportError, reportInfo, reportSuccess } from "../status";
+import { runExport, runImport } from "../connections/transferActions";
+import { reportError } from "../status";
 import {
   appearance, CODE_FONT_SIZES, CODE_FONTS, isFontInstalled, resetAppearance, THEME_CHOICES, UI_FONTS, UI_SCALES,
 } from "../appearance";
@@ -16,27 +16,6 @@ const TIME_MODES = [
 const SYSTEM_FONT = "";
 const CODE_SAMPLE = `SELECT bucket, count(*) AS n
 FROM nums WHERE id % 7 = 0  -- sample`;
-
-const counted = (n: number) => `${n} connection${n === 1 ? "" : "s"}`;
-
-async function runExport() {
-  try {
-    if (await exportConnections()) reportSuccess(`Exported ${counted(state.connections.length)}`);
-  } catch (e) {
-    reportError(e);
-  }
-}
-
-async function runImport() {
-  try {
-    const added = await importConnections();
-    if (added === null) return;
-    if (added === 0) reportInfo("The file has no new connections.");
-    else reportSuccess(`Imported ${counted(added)}. Enter the passwords in the connection settings.`);
-  } catch (e) {
-    reportError(e);
-  }
-}
 
 interface Choice { value: string; label: string }
 

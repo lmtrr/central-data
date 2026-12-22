@@ -1,3 +1,5 @@
+import { runExport, runImport } from "../connections/transferActions";
+import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import Search from "lucide-solid/icons/search";
 import { activateTab, closeTab, openSettingsTab, openTab, state, toggleSidebar } from "../store";
@@ -53,6 +55,9 @@ function items(mode: "search" | "new"): PaletteItem[] {
   }
   list.push(
     { label: "Add connection", hint: "Command", run: requestAddConnection },
+    { label: "Open file", hint: "Command", run: () => void openLocalFile() },
+    { label: "Import connections", hint: "Command", run: () => void runImport() },
+    { label: "Export connections", hint: "Command", run: () => void runExport() },
     { label: "Toggle sidebar", hint: "Command", run: toggleSidebar },
     {
       label: "Refresh", hint: "Command",

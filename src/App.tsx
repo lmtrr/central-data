@@ -2,7 +2,11 @@ import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show } from "s
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
+import FolderOpen from "lucide-solid/icons/folder-open";
+import Import from "lucide-solid/icons/import";
 import Plus from "lucide-solid/icons/plus";
+import { runImport } from "./connections/transferActions";
+import { openLocalFile } from "./openFile";
 import Search from "lucide-solid/icons/search";
 import Compass from "lucide-solid/icons/compass";
 import NotebookPen from "lucide-solid/icons/notebook-pen";
@@ -383,10 +387,15 @@ export default function App() {
             <Show when={state.tabs.length === 0}>
               <div class="welcome">
                 <div class="welcome-title">Central Data</div>
-                <div class="welcome-hint">Open a connection from the sidebar, or add a new one to look into your Spark and Zeppelin services.</div>
+                <div class="welcome-hint">
+                  Look into Spark, YARN, HDFS, Hive, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
+                </div>
                 <div class="welcome-actions">
                   <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>
-                  <button onClick={() => setPaletteOpen("search")}><Search size={14} /> Search</button>
+                  <button onClick={() => void openLocalFile()}><FolderOpen size={14} /> Open file</button>
+                  <Show when={state.connections.length === 0}>
+                    <button onClick={() => void runImport()}><Import size={14} /> Import connections</button>
+                  </Show>
                 </div>
                 <div class="welcome-keys">
                   <span>Search<span class="kbd">⌘K</span></span>

@@ -1,5 +1,4 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import Plus from "lucide-solid/icons/plus";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -28,6 +27,7 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
+import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
@@ -59,7 +59,6 @@ import { copyText, openContextMenu } from "../contextmenu";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 
-const FILE_EXTENSIONS = ["parquet", "avro", "orc", "csv"];
 const NEW_GROUP_NAME = "New Group";
 const GROUP_KEY_PREFIX = "group:";
 // The keychain accounts of a connection: the HTTP password and the Zeppelin password.
@@ -184,15 +183,6 @@ export default function ToolWindow() {
 
   async function refreshAll() {
     for (const c of state.connections) refreshConnectionStatus(c.id);
-  }
-
-  async function openFile() {
-    const selectedPath = await openFileDialog({
-      filters: [{ name: "Data files", extensions: FILE_EXTENSIONS }],
-    });
-    if (typeof selectedPath !== "string") return;
-    const name = selectedPath.split("/").pop() ?? selectedPath;
-    openTab({ key: `file:${selectedPath}`, kind: "file", title: name, filePath: selectedPath });
   }
 
   async function confirmRemove(conn: Connection) {
@@ -339,7 +329,7 @@ export default function ToolWindow() {
       { label: "Collapse All", icon: ChevronsDownUp, onClick: () => setAllExpanded(false) },
       SEPARATOR,
       { label: "Test All Connections", icon: PlugZap, onClick: () => void refreshAll() },
-      { label: "Open File…", icon: FolderOpen, onClick: () => void openFile() },
+      { label: "Open File…", icon: FolderOpen, onClick: () => void openLocalFile() },
     ];
   }
 
@@ -876,7 +866,7 @@ export default function ToolWindow() {
         <span class="explorer-title">Connections</span>
         <button class="icon-btn" title="Add connection" ref={addBtn} onClick={(e) => openAddMenu(e.clientX - 4, e.clientY + 10)}><Plus /></button>
         <button class="icon-btn" title="New group (⇧⌘N)" onClick={() => newGroup(null)}><FolderPlus /></button>
-        <button class="icon-btn" title="Open file" onClick={() => void openFile()}><FolderOpen /></button>
+        <button class="icon-btn" title="Open file" onClick={() => void openLocalFile()}><FolderOpen /></button>
       </div>
       <div class="explorer-filter">
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />

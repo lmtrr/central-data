@@ -63,7 +63,8 @@ it("keeps the keys away from the shortcuts of the window", () => {
   const shortcut = vi.fn();
   window.addEventListener("keydown", shortcut);
   open();
-  press("w", { metaKey: true });
+  // The result is false when the page takes the event, and then the window stays open.
+  expect(press("w", { metaKey: true })).toBe(false);
   window.removeEventListener("keydown", shortcut);
   expect(shortcut).not.toHaveBeenCalled();
 });

@@ -37,6 +37,8 @@ export default function Modal(props: Props) {
 
   function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
+    // The menu of macOS closes the window when the page does not take this shortcut.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") { e.preventDefault(); return; }
     if (e.isComposing || e.defaultPrevented) return;
     if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
     if (e.key === "Tab") { e.preventDefault(); moveFocus(e.shiftKey ? -1 : 1); return; }

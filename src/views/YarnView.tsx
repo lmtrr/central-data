@@ -3,7 +3,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Clock from "lucide-solid/icons/clock";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ExternalLink from "lucide-solid/icons/external-link";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
 import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
@@ -197,7 +197,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           <span>{autoRefresh() === 0 ? "Auto-refresh: Off" : `Every ${autoRefresh()} s`}</span>
           <ChevronDown size={12} />
         </button>
-        <button class="icon-btn" title="Open in browser" onClick={() => void openUrl(`${(props.conn.url ?? "").replace(/\/+$/, "")}/cluster`)}>
+        <button class="icon-btn" title="Open in browser" onClick={() => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/cluster`)}>
           <ExternalLink />
         </button>
       </>,
@@ -278,7 +278,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                     <Show when={app().trackingUrl}>
                       {(url) => (
                         <span class="detail-actions">
-                          <button onClick={() => void openUrl(url())}><ExternalLink size={13} /> Open tracking URL</button>
+                          <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>
                         </span>
                       )}
                     </Show>

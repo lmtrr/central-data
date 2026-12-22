@@ -28,7 +28,8 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../links";
+import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
 import BrandIcon, { hasBrand } from "./BrandIcon";
 import type { Connection, ConnectionType } from "../connections/types";
@@ -111,8 +112,8 @@ export default function ToolWindow() {
     const r = addBtn?.getBoundingClientRect();
     openAddMenu(r ? r.left : 40, r ? r.bottom + 6 : 40);
   };
-  onMount(() => window.addEventListener("open-connection-menu", openDialog));
-  onCleanup(() => window.removeEventListener("open-connection-menu", openDialog));
+  onMount(() => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
+  onCleanup(() => window.removeEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
 
   const onNotesChanged = (e: Event) => {
     const conn = connectionById((e as CustomEvent<string>).detail);
@@ -372,7 +373,7 @@ export default function ToolWindow() {
     const rootFolder: NoteNode = { name: "", path: "", children: [] };
     return [
       { label: "Open", icon: FolderOpen, accelerator: "CmdOrCtrl+O", onClick: () => openConnection(conn) },
-      { label: "Open in Browser", icon: ExternalLink, disabled: !conn.url, onClick: () => void openUrl(trimmedUrl(conn)) },
+      { label: "Open in Browser", icon: ExternalLink, disabled: !conn.url, onClick: () => void openLink(trimmedUrl(conn)) },
       SEPARATOR,
       { label: "Rename", icon: PencilLine, accelerator: "Enter", onClick: () => setRenaming(conn.id) },
       { label: "Edit Connection…", icon: Pencil, onClick: () => { setDialogIsNew(false); setDialog(conn); } },
@@ -488,7 +489,7 @@ export default function ToolWindow() {
   function appMenuItems(conn: Connection, app: SparkApplication): MenuItem[] {
     return [
       { label: "Open", icon: FolderOpen, onClick: () => { requestAppSelection(conn.id, app.id); openConnection(conn); } },
-      { label: "Open in Spark UI", icon: ExternalLink, onClick: () => void openUrl(sparkUiUrl(conn, app)) },
+      { label: "Open in Spark UI", icon: ExternalLink, onClick: () => void openLink(sparkUiUrl(conn, app)) },
       SEPARATOR,
       { label: "Copy Application ID", icon: Hash, onClick: () => void copyText(app.id) },
       SEPARATOR,
@@ -600,7 +601,7 @@ export default function ToolWindow() {
     }
     return [
       { label: "Open", icon: FolderOpen, onClick: () => openNote(conn, node) },
-      { label: "Open in Browser", icon: ExternalLink, onClick: () => void openUrl(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
+      { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
       SEPARATOR,
       { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, node) },
       { label: "Copy Note Path", icon: CopyIcon, onClick: () => void copyText(`/${node.path}`) },

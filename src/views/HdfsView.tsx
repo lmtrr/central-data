@@ -7,7 +7,7 @@ import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { hdfsBrowserUrl, openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
 import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
 import SplitPane from "../components/SplitPane";
@@ -192,7 +192,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
         <button
           class="icon-btn"
           title="Open in browser"
-          onClick={() => void openUrl(`${(props.conn.url ?? "").replace(/\/+$/, "")}/explorer.html#${path()}`)}
+          onClick={() => void openLink(hdfsBrowserUrl(props.conn.url ?? "", path()))}
         >
           <ExternalLink />
         </button>

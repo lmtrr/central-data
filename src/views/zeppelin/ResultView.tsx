@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import type { SortingState } from "@tanstack/solid-table";
 import { indexedRows, type IndexRequest, type IndexResponse } from "../../zeppelin/resultIndex";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../../links";
 import { state } from "../../store";
 import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
@@ -476,7 +476,7 @@ export default function ResultView(props: Props) {
             <For each={servers()}>{server =>
               <div>{server.name}
                 <For each={historyLinks(server.url!, details())}>{link =>
-                  <button title={link.url} onClick={() => void openUrl(link.url).catch(reportError)}>{link.label}</button>
+                  <button title={link.url} onClick={() => void openLink(link.url)}>{link.label}</button>
                 }</For>
               </div>
             }</For>

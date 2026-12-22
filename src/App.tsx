@@ -11,7 +11,7 @@ import DatabaseWindow from "./components/DatabaseWindow";
 import SettingsIcon from "lucide-solid/icons/settings";
 import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import X from "lucide-solid/icons/x";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "./links";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmDialog } from "./dialogs";
 import { callSidecar } from "./sidecar";
@@ -24,9 +24,10 @@ import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  flushState, loadState, navBack, navForward, openSettingsTab,
+  flushState, loadState, resetUnreadableState, navBack, navForward, openSettingsTab,
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, upsertConnection,
 } from "./store";
+import { requestAddConnection } from "./addConnection";
 import { requestRefresh } from "./refresh";
 import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
@@ -154,7 +155,13 @@ export default function App() {
         closing = false;
       }
     }))());
-    await loadState();
+    if (await loadState() === "invalid" && await confirmDialog({
+      title: "The saved connections and settings are not readable.",
+      message: "They are damaged, or a newer version of the app wrote them. The app can keep a backup and start with new settings. Cancel to change nothing.",
+      confirmLabel: "Start with new settings",
+    })) {
+      await resetUnreadableState().catch(reportError);
+    }
     if (disposed) return;
     callSidecar("system.ping", {})
       .catch((e) => reportError(`Sidecar is not available: ${String(e)}`));
@@ -257,11 +264,6 @@ export default function App() {
     openContextMenu(e, items);
   }
 
-  function addConnection() {
-    if (!state.sidebarVisible) toggleSidebar();
-    setTimeout(() => window.dispatchEvent(new Event("open-connection-menu")), 0);
-  }
-
   function tabMenuItems(tab: OpenTab): MenuItem[] {
     const index = state.tabs.findIndex((t) => t.key === tab.key);
     return [
@@ -346,7 +348,7 @@ export default function App() {
           </Show>
           <div class="rail-spacer" />
           <button class="rail-btn" title="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
-          <button class="rail-btn" title="Help" onClick={() => void openUrl(README_URL)}><CircleHelp /></button>
+          <button class="rail-btn" title="Help" onClick={() => void openLink(README_URL)}><CircleHelp /></button>
         </div>
         <Show when={state.sidebarVisible}>
           <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
@@ -383,7 +385,7 @@ export default function App() {
                 <div class="welcome-title">Central Data</div>
                 <div class="welcome-hint">Open a connection from the sidebar, or add a new one to look into your Spark and Zeppelin services.</div>
                 <div class="welcome-actions">
-                  <button class="primary" onClick={addConnection}><Plus size={14} /> Add connection</button>
+                  <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>
                   <button onClick={() => setPaletteOpen("search")}><Search size={14} /> Search</button>
                 </div>
                 <div class="welcome-keys">

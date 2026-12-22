@@ -17,7 +17,7 @@ import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
 import GripVertical from "lucide-solid/icons/grip-vertical";
 import NotebookNavigator, { registerSymbols, type Mode } from "./NotebookNavigator";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../../links";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { callSidecar } from "../../sidecar";
@@ -1407,7 +1407,7 @@ export default function ZeppelinView(props: Props) {
       ] },
       { label: "Language servers", submenu: intelligence.menu() },
       { label: "", separator: true },
-      { label: "Open in browser", onClick: () => void openUrl(`${(props.conn.url ?? "").replace(/\/+$/, "")}/#/notebook/${props.noteId}`) },
+      { label: "Open in browser", onClick: () => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/#/notebook/${props.noteId}`) },
     ];
   }
 

@@ -3,7 +3,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Clock from "lucide-solid/icons/clock";
 import ExternalLink from "lucide-solid/icons/external-link";
 import ChevronDown from "lucide-solid/icons/chevron-down";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../../links";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import PopupMenu from "../../components/PopupMenu";
@@ -205,7 +205,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
           <span>{autoRefresh() === 0 ? "Auto-refresh: Off" : `Every ${autoRefresh()} s`}</span>
           <ChevronDown size={12} />
         </button>
-        <button class="icon-btn" title="Open in browser" onClick={() => void openUrl(props.conn.url ?? "")}>
+        <button class="icon-btn" title="Open in browser" onClick={() => void openLink(props.conn.url ?? "")}>
           <ExternalLink />
         </button>
       </>,
@@ -318,7 +318,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
             rowMenu={(app) => [
               {
                 label: "Open in Spark UI",
-                onClick: () => void openUrl(sparkUiUrl(props.conn, app)),
+                onClick: () => void openLink(sparkUiUrl(props.conn, app)),
               },
             ]}
           />

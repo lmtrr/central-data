@@ -31,6 +31,7 @@ interface UiState {
 
 const STORE_FILE = "connections.json";
 const STATE_KEY = "state";
+const BACKUP_KEY_PREFIX = "backup:";
 const SCHEMA_VERSION = 1;
 const SAVE_DELAY_MS = 200;
 
@@ -98,15 +99,35 @@ function restoreState(saved: unknown) {
   });
 }
 
-export async function loadState(): Promise<void> {
+export type LoadResult = "loaded" | "failed" | "invalid";
+
+let unreadable: unknown;
+
+export async function loadState(): Promise<LoadResult> {
   canSave = false;
+  unreadable = undefined;
+  let saved: unknown;
   try {
-    const saved = await (await persistentStore()).get(STATE_KEY);
+    saved = await (await persistentStore()).get(STATE_KEY);
     if (saved != null) restoreState(saved);
     canSave = true;
+    return "loaded";
   } catch {
     reportError("Could not read saved connections. Restart the app before making changes. Settings will not be saved.");
+    if (saved == null) return "failed";
+    unreadable = saved;
+    return "invalid";
   }
+}
+
+/** Keeps a copy of the state that restoreState refused, then lets the app save again. */
+export async function resetUnreadableState(): Promise<void> {
+  if (unreadable === undefined) return;
+  const store = await persistentStore();
+  await store.set(`${BACKUP_KEY_PREFIX}${new Date().toISOString()}`, unreadable);
+  await store.save();
+  unreadable = undefined;
+  canSave = true;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;

@@ -4,6 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { languageExtension } from "../editor/languages";
 import { sqlTables } from "../editor/sqlCompletion";
 import { frameColumns, interpreterCompletion, resultColumns, sqlCatalog, tablesMadeIn } from "./completion";
+import { parsedState } from "../test-editor";
 
 it.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("uses %s printSchema output for DataFrame columns", async (language, kind) => {
   const source = frameColumns([{ id: "1", status: "FINISHED", text: `%${kind}\norders.printSchema()`,
@@ -266,7 +267,7 @@ describe("tables made in a note", () => {
     ], "sql");
     const doc = "%sql\nSELECT o.am FROM db.orders AS o";
     const pos = doc.indexOf(" FROM");
-    const state = EditorState.create({ doc, extensions: [await languageExtension("sql"), sqlTables([], catalog.columns)] });
+    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);
     const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
     const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
     const labels = answers.flatMap(answer => answer?.options.map(option => option.label) ?? []);
@@ -278,7 +279,7 @@ describe("tables made in a note", () => {
     const catalog = sqlCatalog([metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble")], "sql");
     const doc = `%sql\nSELECT o.am\n${"-- a note about the column\n".repeat(3000)}FROM db.orders AS o`;
     const pos = doc.indexOf("\n--");
-    const state = EditorState.create({ doc, extensions: [await languageExtension("sql"), sqlTables([], catalog.columns)] });
+    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);
     const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
     const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
     expect(answers.flatMap(answer => answer?.options.map(option => option.label) ?? [])).toContain("amount");
@@ -292,7 +293,7 @@ describe("tables made in a note", () => {
     ]);
     expect([...columns.keys()]).toEqual(["db.sales"]);
     const doc = "%sql\nSELECT db.sales.";
-    const state = EditorState.create({ doc, extensions: [await languageExtension("sql"), sqlTables([], columns)] });
+    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], columns)]);
     const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
     const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, doc.length, true))));
     expect(answers.flatMap(answer => answer?.options.map(option => option.label) ?? [])).toContain("price");

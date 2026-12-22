@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { LSPPlugin } from "@codemirror/lsp-client";
 import { acceptCompletion, CompletionContext, type CompletionSource, currentCompletions, selectedCompletion } from "@codemirror/autocomplete";
-import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { resolveDialog } from "../dialogs";
 import { stopServer } from "../lsp/service";
 import { notebookIntelligence } from "./intelligence";
 import { baseExtensions, languageExtension } from "../editor/kit";
+import { parsedState } from "../test-editor";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
@@ -61,7 +61,7 @@ it("does not suggest a dropped table from an older description", async () => {
     editor: notebookIntelligence("note:local:n", () => note, () => null, vi.fn(), vi.fn()).editor("query"), dispose,
   }));
   try {
-    const state = EditorState.create({ doc, extensions: [await languageExtension("spark.sql"), editor.extensions()] });
+    const state = parsedState(doc, [await languageExtension("spark.sql"), editor.extensions()]);
     const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
     const answers = await Promise.all(sources.map(s => s(new CompletionContext(state, doc.length, false))));
     const labels = answers.flatMap(a => a?.options.map(o => o.label) ?? []);

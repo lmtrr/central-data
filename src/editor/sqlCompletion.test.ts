@@ -1,8 +1,8 @@
 import { CompletionContext, type CompletionSource } from "@codemirror/autocomplete";
-import { EditorState } from "@codemirror/state";
 import { expect, it } from "vitest";
 import { languageExtension } from "./languages";
 import { sqlTables } from "./sqlCompletion";
+import { parsedState } from "../test-editor";
 
 const columns = new Map([
   ["sales", []],
@@ -14,10 +14,7 @@ const relations = ["sales.orders", "sales.customers", "archive.orders"];
 
 async function suggest(sql: string) {
   const pos = sql.indexOf("|");
-  const state = EditorState.create({
-    doc: sql.replace("|", ""),
-    extensions: [await languageExtension("spark.sql"), sqlTables(["daily_view"], columns, [], relations)],
-  });
+  const state = parsedState(sql.replace("|", ""), [await languageExtension("spark.sql"), sqlTables(["daily_view"], columns, [], relations)]);
   const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
   const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, false))));
   return answers.flatMap(answer => answer?.options.filter(o => (o.boost ?? 0) > 0).map(o => ({ ...o, from: answer.from, to: answer.to ?? pos })) ?? []);

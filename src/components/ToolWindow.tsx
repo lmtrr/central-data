@@ -37,7 +37,7 @@ import BrandIcon, { hasBrand } from "./BrandIcon";
 import type { Connection, ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openTab, removeConnection, removeGroup,
+  addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
 } from "../store";
 import {
@@ -48,11 +48,11 @@ import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
 import { connExtras, urlHostPort } from "../connections/params";
-import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, NOTES_STALE_MS, sparkUiUrl } from "../views/spark/query";
+import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
 import { notesTree, type NoteNode } from "../zeppelin/helpers";
+import { noteListQuery, openNote } from "../zeppelin/noteList";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../format";
 import { treeIndent } from "../tree";
-import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import ConnectionDialog from "./ConnectionDialog";
 import StatusIcon from "./StatusIcon";
 import AddConnectionMenu from "./AddConnectionMenu";
@@ -499,19 +499,14 @@ export default function ToolWindow() {
   }
 
   async function refreshNotes(conn: Connection) {
-    await queryClient.invalidateQueries({ queryKey: [conn.id, "zeppelin.notes"] });
+    await queryClient.invalidateQueries({ queryKey: noteListQuery(conn).queryKey });
     await loadNotes(conn);
   }
 
   async function loadNotes(conn: Connection) {
     if (conn.enabled === false) return;
     try {
-      const list = await queryClient.fetchQuery({
-        queryKey: [conn.id, "zeppelin.notes"],
-        queryFn: () => callSidecar<ZeppelinNoteInfo[]>(
-          "zeppelin.notes", { url: conn.url, ...connExtras(conn) }, conn.id),
-        staleTime: NOTES_STALE_MS,
-      });
+      const list = await queryClient.fetchQuery(noteListQuery(conn));
       setNotes((n) => ({ ...n, [conn.id]: notesTree(list) }));
     } catch (e) {
       reportError(e);
@@ -522,18 +517,6 @@ export default function ToolWindow() {
     const next = !expanded()[conn.id];
     setExpandedEntry(conn.id, next);
     if (next && conn.type === "zeppelin" && !notes()[conn.id]) void loadNotes(conn);
-  }
-
-  function openNote(conn: Connection, node: NoteNode) {
-    if (!node.note) return;
-    openTab({
-      key: `note:${conn.id}:${node.note.id}`,
-      kind: "note",
-      title: node.name,
-      connectionType: "zeppelin",
-      connectionId: conn.id,
-      noteId: node.note.id,
-    });
   }
 
   async function newNoteHere(conn: Connection, node: NoteNode) {
@@ -595,7 +578,7 @@ export default function ToolWindow() {
       ];
     }
     return [
-      { label: "Open", icon: FolderOpen, onClick: () => openNote(conn, node) },
+      { label: "Open", icon: FolderOpen, onClick: () => openNote(conn, note) },
       { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
       SEPARATOR,
       { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, node) },
@@ -627,8 +610,8 @@ export default function ToolWindow() {
               draggable={node.note !== undefined}
               onDragStart={(e) => dragNote(e, props.conn, node)}
               style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}
-              onClick={() => (node.note ? openNote(props.conn, node) : toggleNoteDir(props.conn, node))}
-              onDblClick={() => openNote(props.conn, node)}
+              onClick={() => (node.note ? openNote(props.conn, node.note) : toggleNoteDir(props.conn, node))}
+              onDblClick={() => { if (node.note) openNote(props.conn, node.note); }}
               onContextMenu={(e) => openContextMenu(e, noteMenuItems(props.conn, node))}
             >
               <span class="tree-chev">

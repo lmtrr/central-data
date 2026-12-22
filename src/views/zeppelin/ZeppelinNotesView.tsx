@@ -3,13 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { watchIndex } from "../../zeppelin/indexEvents";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
-import { cachedQuery, NOTES_STALE_MS } from "../spark/query";
+import { queryFrom } from "../spark/query";
+import { noteListQuery, openNote } from "../../zeppelin/noteList";
 import DataTable, { type Col } from "../../components/DataTable";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
 import { onRefreshRequest } from "../../refresh";
-import { openTab } from "../../store";
 import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";
 import { reportError } from "../../status";
@@ -108,22 +108,14 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const [inspect, setInspect] = createSignal<ZeppelinNoteInfo>();
   const [filter, setFilter] = createSignal("");
   const [selected, setSelected] = createSignal<string | null>(null);
-  const notes = cachedQuery<ZeppelinNoteInfo[]>(
-    () => [props.conn.id, "zeppelin.notes"],
-    () => callSidecar<ZeppelinNoteInfo[]>(
-      "zeppelin.notes", { url: props.conn.url, ...connExtras(props.conn) }, props.conn.id),
-    NOTES_STALE_MS,
-  );
+  const notes = queryFrom(() => noteListQuery(props.conn));
   onCleanup(onRefreshRequest(props.tabKey, notes.reload));
 
   const rows = createMemo(() =>
     [...(notes.data() ?? [])].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)),
   );
 
-  function open(n: ZeppelinNoteInfo) {
-    openTab({ key: `note:${props.conn.id}:${n.id}`, kind: "note", title: (n.path ?? n.name).split("/").pop() ?? n.name,
-      connectionType: "zeppelin", connectionId: props.conn.id, noteId: n.id });
-  }
+  const open = (note: ZeppelinNoteInfo) => openNote(props.conn, note);
 
   async function create() {
     const answer = await promptDialog({ title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create" });

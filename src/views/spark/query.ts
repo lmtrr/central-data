@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from "solid-js";
-import { createQuery, QueryClient } from "@tanstack/solid-query";
+import { createQuery, QueryClient, type UndefinedInitialDataOptions } from "@tanstack/solid-query";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { appStatus, latestAttempt } from "../../format";
@@ -40,12 +40,16 @@ export function cachedQuery<T>(
   staleTime: number | (() => number) = 10_000,
   enabled: () => boolean = () => true,
 ): Query<T> {
-  const q = createQuery(() => ({
-    queryKey: key() as readonly unknown[],
+  return queryFrom(() => ({
+    queryKey: key(),
     queryFn: fetch,
     staleTime: typeof staleTime === "function" ? staleTime() : staleTime,
     enabled: enabled(),
-  }), () => queryClient);
+  }));
+}
+
+export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> {
+  const q = createQuery(options, () => queryClient);
   return {
     data: () => (q.data ?? null) as T | null,
     loading: () => q.isLoading,

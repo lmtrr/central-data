@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import { pendingAppSelection, setState, state } from "../store";
+import { queryClient } from "../views/spark/query";
+import CommandPalette, { rankItems, setPaletteOpen } from "./CommandPalette";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+
+const zeppelin: Connection = { id: "z", name: "lab", type: "zeppelin", url: "http://z", authType: "none" };
+const spark: Connection = { id: "s", name: "history", type: "spark-history", url: "http://s", authType: "none" };
+const NOTES_KEY = ["z", "zeppelin.notes"];
+
+beforeEach(() => {
+  call.mockReset();
+  setState({ connections: [zeppelin, spark], tabs: [], activeTab: null });
+});
+
+afterEach(() => {
+  setPaletteOpen(false);
+  cleanup();
+  queryClient.clear();
+});
+
+const item = (label: string) => ({ label, hint: "Command" });
+const labels = () => [...document.querySelectorAll(".palette-item span:first-child")].map((e) => e.textContent);
+
+function openPalette() {
+  render(() => <CommandPalette />);
+  setPaletteOpen("search");
+}
+
+function search(text: string) {
+  fireEvent.input(screen.getByRole("textbox"), { target: { value: text } });
+}
+
+it("puts the start of a name before the start of a word, a part of a word and loose letters", () => {
+  const items = ["Show past runs", "Unsparked", "Daily Spark", "Spark prod", "Refresh"].map(item);
+  expect(rankItems(items, "spa").map((i) => i.label)).toEqual(["Spark prod", "Daily Spark", "Unsparked", "Show past runs"]);
+});
+
+it.each(["venue", "finance"])("finds a cached note by '%s' and opens it without a sidecar call", (text) => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/finance/Revenue" }]);
+  openPalette();
+  search(text);
+  expect(screen.getByText("Note · finance · lab")).toBeTruthy();
+  fireEvent.click(screen.getByText("Revenue"));
+  expect(state.tabs).toMatchObject([{ key: "note:z:n1", kind: "note", title: "Revenue", connectionId: "z", noteId: "n1" }]);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("does not show a note in the Zeppelin trash", () => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/~Trash/Revenue" }]);
+  openPalette();
+  search("revenue");
+  expect(labels()).toEqual([]);
+});
+
+it("does not show the notes of a disabled connection", () => {
+  setState("connections", [{ ...zeppelin, enabled: false }]);
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/Revenue" }]);
+  openPalette();
+  search("revenue");
+  expect(labels()).toEqual([]);
+});
+
+it("finds an application one time by its ID and opens its connection with the application selected", () => {
+  const app = { id: "application_1700000000000_0042", name: "Nightly load", attempts: [] };
+  queryClient.setQueryData(["s", "spark.applications", {}], [app]);
+  queryClient.setQueryData(["s", "spark.applications", { limit: 100 }], [app]);
+  openPalette();
+  search(app.id);
+  expect(labels()).toEqual(["Nightly load"]);
+  fireEvent.click(screen.getByText("Nightly load"));
+  expect(state.activeTab).toBe("conn:s");
+  expect(pendingAppSelection("s")).toBe(app.id);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("shows no notes without a query", () => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/Revenue" }]);
+  openPalette();
+  expect(labels()).toContain("lab");
+  expect(labels()).not.toContain("Revenue");
+});
+
+it("shows at most 50 results", () => {
+  queryClient.setQueryData(NOTES_KEY, Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, name: `Report ${i}`, path: `/Report ${i}` })));
+  openPalette();
+  search("report");
+  expect(labels()).toHaveLength(50);
+});

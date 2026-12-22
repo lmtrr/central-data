@@ -2,8 +2,14 @@ import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import Search from "lucide-solid/icons/search";
-import { activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, state, toggleSidebar } from "../store";
-import { CONNECTION_TYPE_LABELS } from "../connections/types";
+import {
+  activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, requestAppSelection, state, toggleSidebar,
+} from "../store";
+import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
+import type { SparkApplication } from "../format";
+import { queryClient } from "../views/spark/query";
+import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
+import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
 import { requestRefresh } from "../refresh";
 
@@ -16,6 +22,8 @@ interface PaletteItem {
 }
 
 const NO_MATCH = Infinity;
+const MAX_RESULTS = 50;
+const ZEPPELIN_TRASH_FOLDER = "~Trash";
 
 /** A lower rank is a better match: the start of the text, the start of a word, a part of a word, then loose letters. */
 function matchRank(text: string, query: string): number {
@@ -37,7 +45,38 @@ export function rankItems<T extends { label: string; hint: string }>(items: T[],
     .map(({ item }) => item);
 }
 
-function items(mode: "search" | "new"): PaletteItem[] {
+function noteItems(conn: Connection): PaletteItem[] {
+  const notes = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey) ?? [];
+  return notes.flatMap((note) => {
+    const folders = (note.path ?? note.name).split("/").filter(Boolean).slice(0, -1);
+    if (folders[0] === ZEPPELIN_TRASH_FOLDER) return [];
+    const hint = ["Note", folders.join("/"), conn.name].filter(Boolean).join(" · ");
+    return [{ label: noteTitle(note), hint, run: () => openNote(conn, note) }];
+  });
+}
+
+function applicationItems(conn: Connection): PaletteItem[] {
+  const lists = queryClient.getQueriesData<SparkApplication[]>({ queryKey: [conn.id, "spark.applications"] });
+  const apps = new Map(lists.flatMap(([, list]) => list ?? []).map((app) => [app.id, app]));
+  return [...apps.values()].map((app) => ({
+    label: app.name,
+    hint: `Spark application · ${app.id} · ${conn.name}`,
+    run: () => {
+      requestAppSelection(conn.id, app.id);
+      openConnectionTab(conn);
+    },
+  }));
+}
+
+/** Reads only the query cache. A request can cause a keychain prompt. */
+function cachedItems(conn: Connection): PaletteItem[] {
+  if (conn.enabled === false) return [];
+  if (conn.type === "zeppelin") return noteItems(conn);
+  if (conn.type === "spark-history") return applicationItems(conn);
+  return [];
+}
+
+function items(mode: "search" | "new", query: string): PaletteItem[] {
   const list: PaletteItem[] = [];
   if (mode === "new") {
     list.push({ label: "Add connection", hint: "Command", run: requestAddConnection });
@@ -67,6 +106,7 @@ function items(mode: "search" | "new"): PaletteItem[] {
     { label: "Reopen closed tab", hint: "Command", run: reopenTab },
     { label: "Settings", hint: "Command", run: openSettingsTab },
   );
+  if (query.trim() !== "") list.push(...state.connections.flatMap(cachedItems));
   return list;
 }
 
@@ -79,7 +119,7 @@ export default function CommandPalette() {
   const filtered = createMemo(() => {
     const mode = paletteOpen();
     if (!mode) return [];
-    return rankItems(items(mode), query());
+    return rankItems(items(mode, query()), query()).slice(0, MAX_RESULTS);
   });
 
   createEffect(() => {
@@ -112,7 +152,7 @@ export default function CommandPalette() {
             <Search size={14} />
             <input
               ref={input}
-              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands"}
+              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); }}
               onKeyDown={onKeyDown}

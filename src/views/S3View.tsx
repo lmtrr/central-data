@@ -17,6 +17,7 @@ import { dragOut } from "../dragout";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { onFolderRequest } from "../store";
 import { reportError, reportSuccess, runTask } from "../status";
 import { queryClient, sparkQuery } from "./spark/query";
 
@@ -138,6 +139,8 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     setSelectedKey(null);
     setFilter("");
   }
+
+  onFolderRequest(conn().id, go);
 
   function submitPath() {
     if (draft() === prefix()) return refresh();

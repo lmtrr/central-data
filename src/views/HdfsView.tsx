@@ -20,6 +20,7 @@ import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { onFolderRequest } from "../store";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient, sparkQuery } from "./spark/query";
@@ -130,6 +131,8 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
     setSelectedPath(null);
     setFilter("");
   }
+
+  onFolderRequest(conn().id, go);
 
   async function download(entry: HdfsEntry) {
     try {

@@ -1,0 +1,26 @@
+import { expect, it } from "vitest";
+import { storagePlaces } from "./location";
+import type { Connection } from "./types";
+
+const conn = (id: string, type: string, extra = {}) => ({ id, type, name: id, ...extra }) as Connection;
+const connections = [
+  conn("cluster-a", "hdfs"), conn("cluster-b", "hdfs"), conn("off", "hdfs", { enabled: false }),
+  conn("lake", "s3", { s3: { bucket: "lake", region: "r" } }), conn("other", "s3", { s3: { bucket: "other", region: "r" } }),
+];
+const places = (location: string | null) => storagePlaces(location, connections).map((p) => [p.conn.id, p.folder]);
+
+it("offers each enabled HDFS cluster for an HDFS location", () => {
+  expect(places("hdfs://prod/warehouse/day=2024-01-01%3A00")).toEqual([
+    ["cluster-a", "/warehouse/day=2024-01-01%3A00"], ["cluster-b", "/warehouse/day=2024-01-01%3A00"],
+  ]);
+});
+
+it("offers only the connection with the bucket of an S3 location", () => {
+  expect(places("s3a://lake/db/orders")).toEqual([["lake", "db/orders/"]]);
+  expect(places("s3://lake")).toEqual([["lake", ""]]);
+});
+
+it("offers nothing for a different storage or no location", () => {
+  expect(places("abfss://data@x.net/orders")).toEqual([]);
+  expect(places(null)).toEqual([]);
+});

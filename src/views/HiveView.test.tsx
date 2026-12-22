@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
+import { setState, state } from "../store";
 import { queryClient } from "./spark/query";
 
 const { call, copy } = vi.hoisted(() => ({ call: vi.fn(), copy: vi.fn(async (_text: string) => {}) }));
@@ -120,6 +121,20 @@ it("shows the View SQL tab only for a view", async () => {
   await click("orders");
   await waitFor(() => expect(screen.queryByText("View SQL")).toBeNull());
   expect(rowOf("day").textContent).toContain("Partition key");
+});
+
+it("opens the location of a table in an HDFS connection", async () => {
+  const cluster = { id: "h", name: "HDFS prod", type: "hdfs", url: "http://nn:9870" } as Connection;
+  setState({ connections: [cluster], tabs: [], activeTab: null });
+  await openTable("orders");
+  await click("Open location");
+  expect(state.activeTab).toBe("conn:h");
+  setState({ connections: [cluster, { ...cluster, id: "h2", name: "HDFS test" }], activeTab: null });
+  await click("Open location");
+  await click("HDFS test");
+  expect(state.activeTab).toBe("conn:h2");
+  setState({ connections: [], tabs: [], activeTab: null });
+  expect(screen.queryByText("Open location")).toBeNull();
 });
 
 it("copies the name, a quoted SELECT statement and the location", async () => {

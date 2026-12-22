@@ -2,7 +2,7 @@ import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import Search from "lucide-solid/icons/search";
-import { activateTab, closeTab, openSettingsTab, openTab, state, toggleSidebar } from "../store";
+import { activateTab, closeTab, openConnectionTab, openSettingsTab, state, toggleSidebar } from "../store";
 import { CONNECTION_TYPE_LABELS } from "../connections/types";
 import { requestAddConnection } from "../addConnection";
 import { requestRefresh } from "../refresh";
@@ -47,7 +47,7 @@ function items(mode: "search" | "new"): PaletteItem[] {
     list.push({
       label: conn.name,
       hint: CONNECTION_TYPE_LABELS[conn.type],
-      run: () => openTab({ key: `conn:${conn.id}`, kind: "connection", title: conn.name, connectionType: conn.type }),
+      run: () => openConnectionTab(conn),
     });
   }
   for (const tab of state.tabs) {

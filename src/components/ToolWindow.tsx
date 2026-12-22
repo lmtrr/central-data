@@ -36,7 +36,7 @@ import BrandIcon, { hasBrand } from "./BrandIcon";
 import type { Connection, ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openTab, removeConnection, removeGroup,
+  addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openTab, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
 } from "../store";
 import {
@@ -179,7 +179,7 @@ export default function ToolWindow() {
 
   function openConnection(conn: Connection) {
     ensureTunnel(conn);
-    openTab({ key: `conn:${conn.id}`, kind: "connection", title: conn.name, connectionType: conn.type });
+    openConnectionTab(conn);
   }
 
   async function refreshAll() {

@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store";
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
 import { reportError } from "./status";
@@ -326,6 +326,27 @@ export function openTab(tab: OpenTab): void {
     setState("tabs", state.tabs.length, tab);
   }
   activateTab(tab.key);
+}
+
+export function openConnectionTab(conn: Connection): void {
+  openTab({ key: `conn:${conn.id}`, kind: "connection", title: conn.name, connectionType: conn.type });
+}
+
+const [pendingFolders, setPendingFolders] = createSignal<Record<string, string | undefined>>({});
+
+export function openFolder(conn: Connection, folder: string): void {
+  setPendingFolders((folders) => ({ ...folders, [conn.id]: folder }));
+  openConnectionTab(conn);
+}
+
+/** Runs in the view of a connection. The view can be open already, or it can open after the request. */
+export function onFolderRequest(connId: string, open: (folder: string) => void): void {
+  createEffect(() => {
+    const folder = pendingFolders()[connId];
+    if (folder === undefined) return;
+    setPendingFolders((folders) => ({ ...folders, [connId]: undefined }));
+    untrack(() => open(folder));
+  });
 }
 
 export function activateTab(key: string): void {

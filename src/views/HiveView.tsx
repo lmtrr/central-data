@@ -1,16 +1,20 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
+import FolderOpen from "lucide-solid/icons/folder-open";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
+import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { storagePlaces, type StoragePlace } from "../connections/location";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { reportError, trackLoading } from "../status";
+import { openFolder, state } from "../store";
 import { invalidateConnection, sparkQuery } from "./spark/query";
 import { LABELS } from "../spark/labels";
 
@@ -217,6 +221,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
               <button disabled={!table().location} onClick={() => copy(table().location ?? "")}>
                 <Copy size={13} /> Copy location
               </button>
+              <OpenLocation location={table().location} />
             </div>
             <Tabs tabs={tabs(table())} active={active(table())} onSelect={setPicked} />
             <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
@@ -231,6 +236,33 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
         )}
       </Show>
     </div>
+  );
+}
+
+function OpenLocation(props: { location: string | null }) {
+  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
+  const places = createMemo(() => storagePlaces(props.location, state.connections));
+  const open = (place: StoragePlace) => openFolder(place.conn, place.folder);
+
+  function select(button: HTMLElement) {
+    if (places().length === 1) return open(places()[0]);
+    const { left, bottom } = button.getBoundingClientRect();
+    setMenuAt({ x: left, y: bottom + 2 });
+  }
+
+  return (
+    <Show when={places().length > 0}>
+      <button onClick={(e) => select(e.currentTarget)}><FolderOpen size={13} /> Open location</button>
+      <Show when={menuAt()}>
+        {(at) => (
+          <PopupMenu
+            x={at().x} y={at().y}
+            onClose={() => setMenuAt(null)}
+            items={places().map((place) => ({ label: place.conn.name, onClick: () => open(place) }))}
+          />
+        )}
+      </Show>
+    </Show>
   );
 }
 

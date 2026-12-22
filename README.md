@@ -20,7 +20,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Attempts** has a link to the logs of each attempt.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
-  It shows the newest 10,000 partitions of a table. Kerberos, TLS and HTTP transport are not supported.
+  It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS or S3 connection.
+  Kerberos, TLS and HTTP transport are not supported.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.

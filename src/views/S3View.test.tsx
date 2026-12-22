@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import BreadcrumbTrail from "../components/BreadcrumbTrail";
-import { setState } from "../store";
+import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import S3View, { normalizePrefix, parentPrefix } from "./S3View";
 
@@ -55,6 +55,15 @@ it("opens a folder above the current one from the header", async () => {
   expect(pathInput().value).toBe("data/2024/");
   fireEvent.click(screen.getByRole("button", { name: "b" }));
   expect(pathInput().value).toBe("");
+});
+
+it("opens a requested folder in a new view and in an open view", async () => {
+  openFolder(conn, "data/");
+  show();
+  await screen.findByText("inner.txt");
+  expect(pathInput().value).toBe("data/");
+  openFolder(conn, "data/2024/");
+  await waitFor(() => expect(pathInput().value).toBe("data/2024/"));
 });
 
 it("opens a folder with a double-click and goes back with Up", async () => {

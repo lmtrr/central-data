@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { activateTab, closeTab, navBack, navForward, openTab, setState, state } from "./store";
+import { activateTab, closeTab, navBack, navForward, openTab, removeConnection, reopenTab, setState, state } from "./store";
 
 beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [] }));
 
@@ -22,4 +22,23 @@ it("skips the replacement tab in forward history after closing a tab", () => {
   expect(state.activeTab).toBe("c");
   navForward();
   expect(state.activeTab).toBe("a");
+});
+
+it("opens the closed tabs again, the last one first, without the tabs of a removed connection", () => {
+  const conn = { id: "c1", name: "lab", type: "zeppelin", authType: "none" } as const;
+  setState("connections", [conn]);
+  openTab({ key: "file:/a.csv", kind: "file", title: "a.csv", filePath: "/a.csv" });
+  openTab({ key: "note:c1:1", kind: "note", title: "Report", connectionId: "c1", noteId: "1" });
+  openTab({ key: "conn:c1", kind: "connection", title: "lab" });
+  closeTab("conn:c1");
+  closeTab("note:c1:1");
+  reopenTab();
+  expect(state.activeTab).toBe("note:c1:1");
+
+  closeTab("file:/a.csv");
+  removeConnection("c1");
+  reopenTab();
+  expect(state.tabs.map((t) => t.key)).toEqual(["file:/a.csv"]);
+  reopenTab();
+  expect(state.tabs.filter((t) => t.key.includes("c1"))).toEqual([]);
 });

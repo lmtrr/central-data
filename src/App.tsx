@@ -28,7 +28,7 @@ import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  flushState, loadState, resetUnreadableState, navBack, navForward, openSettingsTab,
+  flushState, loadState, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, upsertConnection,
 } from "./store";
 import { requestAddConnection } from "./addConnection";
@@ -212,6 +212,7 @@ export default function App() {
     if (key === "0") { e.preventDefault(); stepUiScale(0); return; }
     if (key === "b") { e.preventDefault(); toggleSidebar(); return; }
     if (key === "w") { e.preventDefault(); if (state.activeTab) closeTab(state.activeTab); return; }
+    if (key === "t" && e.shiftKey) { e.preventDefault(); reopenTab(); return; }
     if (key === "r") { e.preventDefault(); if (state.activeTab) requestRefresh(state.activeTab); return; }
     if (e.key === "[") { e.preventDefault(); navBack(); return; }
     if (e.key === "]") { e.preventDefault(); navForward(); return; }
@@ -279,6 +280,7 @@ export default function App() {
         onClick: () => closeTabsToRight(tab.key) },
       { label: "", separator: true },
       { label: "Close All", onClick: closeAllTabs },
+      { label: "Reopen Closed Tab", accelerator: "Shift+CmdOrCtrl+T", onClick: reopenTab },
     ];
   }
 

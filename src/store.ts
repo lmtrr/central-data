@@ -398,9 +398,25 @@ export function showSidebar(mode: SidebarMode): void {
   saveState();
 }
 
+const MAX_CLOSED_TABS = 20;
+let closedTabs: OpenTab[] = [];
+
+const tabConnectionId = (tab: OpenTab): string | undefined =>
+  tab.kind === "connection" ? tab.key.slice("conn:".length) : tab.connectionId;
+
+export function reopenTab(): void {
+  const tab = closedTabs.pop();
+  if (!tab) return;
+  const connId = tabConnectionId(tab);
+  const isGone = connId !== undefined && !connectionById(connId);
+  if (isGone || state.tabs.some((t) => t.key === tab.key)) { reopenTab(); return; }
+  openTab(tab);
+}
+
 export function closeTab(key: string): void {
   const index = state.tabs.findIndex((t) => t.key === key);
   if (index < 0) return;
+  closedTabs = [...closedTabs, { ...state.tabs[index] }].slice(-MAX_CLOSED_TABS);
   setState("tabs", state.tabs.filter((t) => t.key !== key));
   if (state.activeTab === key) {
     const next = state.tabs[Math.min(index, state.tabs.length - 1)];

@@ -31,6 +31,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
 
+Use Shift+Command+T to open the last closed tab again.
+
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.
 Read them before you share them. A message from a library can contain a host name.
 

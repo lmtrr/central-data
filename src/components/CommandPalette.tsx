@@ -2,7 +2,7 @@ import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import Search from "lucide-solid/icons/search";
-import { activateTab, closeTab, openConnectionTab, openSettingsTab, state, toggleSidebar } from "../store";
+import { activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, state, toggleSidebar } from "../store";
 import { CONNECTION_TYPE_LABELS } from "../connections/types";
 import { requestAddConnection } from "../addConnection";
 import { requestRefresh } from "../refresh";
@@ -64,6 +64,7 @@ function items(mode: "search" | "new"): PaletteItem[] {
       run: () => { if (state.activeTab) requestRefresh(state.activeTab); },
     },
     { label: "Close tab", hint: "Command", run: () => { if (state.activeTab) closeTab(state.activeTab); } },
+    { label: "Reopen closed tab", hint: "Command", run: reopenTab },
     { label: "Settings", hint: "Command", run: openSettingsTab },
   );
   return list;

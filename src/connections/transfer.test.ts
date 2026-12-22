@@ -6,7 +6,9 @@ import type { Connection } from "./types";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-const spark: Connection = { id: "a", name: "Prod", type: "spark-history", url: "http://spark:18080", authType: "none", groupId: "g" };
+const spark: Connection = {
+  id: "5b1f0c1e-7a53-4a52-9d55-0c4f6f0a1b11", name: "Prod", type: "spark-history", url: "http://spark:18080", authType: "none", groupId: "g",
+};
 const group = { id: "g", name: "Team" };
 beforeEach(() => { setState({ connections: [], groups: [] }); invoke.mockReset(); });
 
@@ -36,9 +38,16 @@ it("writes no secret to the file", () => {
   expect(serializeConnections({ connections: [leaky], groups: [] })).not.toContain("hidden");
 });
 
+const fileWith = (change: object) => JSON.stringify({
+  format: "central-data-connections", version: 1, groups: [], connections: [{ ...spark, ...change }],
+});
+
 it.each([
   ["text that is not JSON", "{"],
   ["a file of a different app", "{}"],
   ["a later version", JSON.stringify({ format: "central-data-connections", version: 2, connections: [], groups: [] })],
-  ["an unknown connection type", JSON.stringify({ format: "central-data-connections", version: 1, groups: [], connections: [{ ...spark, type: "ftp" }] })],
+  ["an unknown connection type", fileWith({ type: "ftp" })],
+  ["the ID of the password store", fileWith({ id: "secrets" })],
+  ["the ID of a password of a different connection", fileWith({ id: `${spark.id}:zeppelin` })],
+  ["a field of a wrong type", fileWith({ url: { host: "spark" } })],
 ])("refuses %s", (_, text) => expect(() => parseConnections(text)).toThrow());

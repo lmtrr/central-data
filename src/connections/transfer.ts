@@ -8,21 +8,33 @@ const FILE_VERSION = 1;
 const FILE_NAME = "central-data-connections.json";
 
 // Only these fields leave or enter the app. A secret is never one of them.
-const CONNECTION_FIELDS: Record<keyof Connection, true> = {
-  id: true, name: true, type: true, url: true, masterUrl: true, nodeManagerUrl: true, jobHistoryUrl: true,
-  username: true, authType: true, enabled: true, tunnel: true, proxy: true, timeoutSec: true,
-  zeppelinUser: true, zeppelinAnonymous: true, zeppelinVersion: true, zeppelinNotify: true, zeppelinNotifySec: true,
-  hdfsUser: true, dataNodeUrl: true, groupId: true, hive: true, kafka: true, s3: true,
+const FIELD_TYPES: Record<keyof Connection, "string" | "number" | "boolean" | "object"> = {
+  id: "string", name: "string", type: "string", url: "string", masterUrl: "string", nodeManagerUrl: "string",
+  jobHistoryUrl: "string", username: "string", authType: "string", enabled: "boolean", tunnel: "object", proxy: "object",
+  timeoutSec: "number", zeppelinUser: "string", zeppelinAnonymous: "boolean", zeppelinVersion: "string",
+  zeppelinNotify: "boolean", zeppelinNotifySec: "number", hdfsUser: "string", dataNodeUrl: "string", groupId: "string",
+  hive: "object", kafka: "object", s3: "object",
 };
+
+// The keychain account of a password starts with the connection ID.
+// A free ID could give the passwords of the app or of a different connection to the server in the file.
+const APP_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export interface ConnectionFile { connections: Connection[]; groups: ConnectionGroup[] }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const isId = (value: unknown): value is string => typeof value === "string" && APP_ID.test(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
 function knownFields(conn: Record<string, unknown>): Connection {
-  return Object.fromEntries(Object.entries(conn).filter(([key]) => key in CONNECTION_FIELDS)) as unknown as Connection;
+  return Object.fromEntries(Object.entries(conn).filter(([key]) => key in FIELD_TYPES)) as unknown as Connection;
+}
+
+function isConnection(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value) || !isId(value.id) || !isText(value.name) || !isText(value.type)) return false;
+  return value.type in CONNECTION_TYPE_LABELS && Object.entries(FIELD_TYPES).every(([key, type]) =>
+    value[key] === undefined || (type === "object" ? isRecord(value[key]) : typeof value[key] === type));
 }
 
 // A URL such as http://user:password@host has a secret in it.
@@ -60,8 +72,7 @@ export function parseConnections(text: string): ConnectionFile {
   if (!isRecord(file) || file.format !== FILE_FORMAT) throw new Error("The file has no Central Data connections.");
   if (file.version !== FILE_VERSION) throw new Error("A different version of Central Data made this file.");
   const { connections, groups } = file;
-  if (!Array.isArray(connections) || !connections.every((c) =>
-    isRecord(c) && isText(c.id) && isText(c.name) && isText(c.type) && c.type in CONNECTION_TYPE_LABELS)) {
+  if (!Array.isArray(connections) || !connections.every(isConnection)) {
     throw new Error("The file has a connection that is not valid.");
   }
   if (!Array.isArray(groups) || !groups.every((g) => isRecord(g) && isText(g.id) && isText(g.name))) {

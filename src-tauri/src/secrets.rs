@@ -51,6 +51,14 @@ struct Refusal {
     message: String,
 }
 
+// The account name comes from a connection ID. The item with all passwords is not an account.
+fn check_account(account: &str) -> Result<(), String> {
+    if account == VAULT_ACCOUNT {
+        return Err("This connection has an ID that is not valid.".to_string());
+    }
+    Ok(())
+}
+
 type Lookup = Result<Option<String>, String>;
 
 // macOS asks for permission one time for each keychain item. All passwords are in one item,
@@ -90,6 +98,7 @@ impl<S: SecretStore> Vault<S> {
     }
 
     pub fn password(&mut self, account: &str) -> Lookup {
+        check_account(account)?;
         if let Some(known) = self.cached(account) {
             return known;
         }
@@ -119,6 +128,7 @@ impl<S: SecretStore> Vault<S> {
     }
 
     pub fn set(&mut self, account: &str, password: &str) -> Result<(), String> {
+        check_account(account)?;
         let previous = self
             .loaded()?
             .insert(account.to_string(), password.to_string());
@@ -132,6 +142,7 @@ impl<S: SecretStore> Vault<S> {
     }
 
     pub fn delete(&mut self, account: &str) -> Result<(), String> {
+        check_account(account)?;
         let previous = self.loaded()?.remove(account);
         if previous.is_some() {
             if let Err(e) = self.save() {
@@ -277,6 +288,18 @@ mod tests {
             .filter(|account| store.item(account).is_some())
             .collect();
         assert_eq!(read_items, vec![VAULT_ACCOUNT]);
+    }
+
+    #[test]
+    fn no_connection_can_read_or_change_the_item_with_all_passwords() {
+        let all = r#"{"c1":"pw"}"#;
+        let store = FakeStore::with(&[(VAULT_ACCOUNT, all)]);
+        let mut vault = Vault::new(store.clone());
+        assert!(vault.password(VAULT_ACCOUNT).is_err());
+        assert!(vault.copy(VAULT_ACCOUNT, "c2").is_err());
+        assert!(vault.set(VAULT_ACCOUNT, "x").is_err());
+        assert!(vault.delete(VAULT_ACCOUNT).is_err());
+        assert_eq!(store.item(VAULT_ACCOUNT).as_deref(), Some(all));
     }
 
     #[test]

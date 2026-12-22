@@ -274,6 +274,16 @@ describe("tables made in a note", () => {
     expect(labels).not.toContain("extra");
   });
 
+  it("completes an alias when a long text is between the cursor and FROM", async () => {
+    const catalog = sqlCatalog([metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble")], "sql");
+    const doc = `%sql\nSELECT o.am\n${"-- a note about the column\n".repeat(3000)}FROM db.orders AS o`;
+    const pos = doc.indexOf("\n--");
+    const state = EditorState.create({ doc, extensions: [await languageExtension("sql"), sqlTables([], catalog.columns)] });
+    const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
+    const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
+    expect(answers.flatMap(answer => answer?.options.map(option => option.label) ?? [])).toContain("amount");
+  });
+
   it("offers the columns from a full table result under a qualified SQL name", async () => {
     const result = { status: "FINISHED", results: { msg: [{ type: "TABLE", data: "id\tprice\n1\t20" }] } };
     const columns = resultColumns([

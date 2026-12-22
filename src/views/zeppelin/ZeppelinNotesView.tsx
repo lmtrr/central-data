@@ -81,8 +81,7 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
   }
   return <section class="note-nav">
     <div class="note-nav-controls">
-      <button disabled={!props.notes.length || running()} onClick={() => void scan()}>Index {props.notes.length} notes</button>
-      <span>Reads each note. Names stay in this tab.</span>
+      <button disabled={!props.notes.length || running()} title="Reads each note to find declarations. The names stay in this tab." onClick={() => void scan()}>Index {props.notes.length} notes</button>
       <Show when={!running() && unavailable().length}>
         <button onClick={() => void scan(true)}>Retry unavailable notes</button>
       </Show>
@@ -119,9 +118,6 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   }
   return (
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
-      <div class="toolbar">
-        <span class="muted">Notes on {props.conn.name}</span>
-      </div>
       <Show when={props.conn} keyed>{conn =>
         <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => invoke<string[]>("notebook_sources",
           { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />

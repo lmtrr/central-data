@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import PanelHeader from "../../components/PanelHeader";
 import { formatDuration } from "../../format";
 import type { RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
@@ -87,23 +88,23 @@ export default function RunHistory(props: {
   });
   return (
     <section class="note-nav" aria-label="Run history">
+      <PanelHeader title="Run history" close={props.close}>
+        <div class="segmented"><For each={["Recent", "Slowest", "Errors", "Stopped", "Timeline", "By cell", "Above median"]}>{m =>
+          <button classList={{ active: mode() === m }} onClick={() => setMode(m)}>{m}</button>
+        }</For></div>
+      </PanelHeader>
       <div class="note-nav-controls">
-        <strong>Run history</strong>
+        <input class="result-page" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"
+          value={cell()} onInput={e => setCell(e.currentTarget.value)} />
         <Show when={props.toggle}>
           <label title="Save up to 100 cell IDs, times and statuses. Uncheck to remove the local copy.">
             <input type="checkbox" checked={props.keep} onChange={e => props.toggle?.(e.currentTarget.checked)} />Keep run times on this device
           </label>
         </Show>
-        <input class="result-page" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"
-          value={cell()} onInput={e => setCell(e.currentTarget.value)} />
-        <div class="segmented"><For each={["Recent", "Slowest", "Errors", "Stopped", "Timeline", "By cell", "Above median"]}>{m =>
-          <button classList={{ active: mode() === m }} onClick={() => setMode(m)}>{m}</button>
-        }</For></div>
-        <span>{rows().length} runs | {mode() === "Timeline" ? "Overlaps count other visible runs" :
+        <span class="panel-note">{rows().length} runs | {mode() === "Timeline" ? "Overlaps count other visible runs" :
           mode() === "By cell" ? "Times for successful runs only" :
           mode() === "Above median" ? `Successes above the median of at least ${MIN_PRIOR_SUCCESSES} prior successes in this cell. Code can change.` :
           "Change from previous success in this cell"}</span>
-        <button onClick={props.close}>Close</button>
       </div>
       <div class="note-hits">
         <Show when={chart()}>{data => <>

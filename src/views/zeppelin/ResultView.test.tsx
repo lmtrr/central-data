@@ -346,3 +346,59 @@ it("copies filtered pages in multi-column order without merging duplicate header
   expect(result.rows).toHaveLength(102);
   expect(result.rows.slice(0, 2)).toEqual([["group a", "a"], ["group a", "b"]]);
 });
+
+it("uses the theme colors for terminal output", () => {
+  const { getByText } = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: "\x1b[31mred\x1b[0m" }] }} noteKey="n" paragraphId="p" />);
+  expect(getByText("red").style.color).toBe("rgb(248, 81, 73)");
+});
+
+it("does not carry an open color into the next output", () => {
+  const { container } = render(() => <ResultView results={{ msg: [
+    { type: "TEXT", data: "\x1b[31mopen" }, { type: "TEXT", data: "plain" },
+  ] }} noteKey="n" paragraphId="p" />);
+  const [first, second] = container.querySelectorAll("pre");
+  expect(first.querySelector("span")).toBeTruthy();
+  expect(second.innerHTML).toBe("plain");
+});
+
+it("fits an HTML output that is shorter than the default frame", () => {
+  const { container } = render(() => <ResultView results={{ msg: [{ type: "HTML", data: "<p>one line</p>" }] }} noteKey="n" paragraphId="p" />);
+  const frame = container.querySelector("iframe")!;
+  Object.defineProperty(frame.contentDocument!.documentElement, "scrollHeight", { value: 150 });
+  Object.defineProperty(frame.contentDocument!.body, "scrollHeight", { value: 40 });
+  fireEvent.load(frame);
+  expect(frame.style.height).toBe("40px");
+});
+
+it("keeps the paging controls outside the scrolling rows", () => {
+  const { container } = mount("id\n1");
+  expect(container.querySelector(".result-paging")).toBeTruthy();
+  expect(container.querySelector(".table-wrap .result-paging")).toBeNull();
+});
+
+it("extends body rows below the column chooser", () => {
+  const { container } = mount("id\tname\n1\tone");
+  const cells = container.querySelectorAll<HTMLTableCellElement>("tbody td");
+  expect([...cells].map(cell => cell.colSpan)).toEqual([1, 2]);
+});
+
+it("stops fitting an HTML output that grows with its frame", () => {
+  let resize!: (entries: { contentRect: { width: number } }[]) => void;
+  let observing = false;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: typeof resize) { resize = callback; }
+    observe() { observing = true; }
+    disconnect() { observing = false; }
+  });
+  try {
+    const { container } = render(() => <ResultView results={{ msg: [
+      { type: "HTML", data: '<div style="height:100vh;padding:16px">output</div>' },
+    ] }} noteKey="n" paragraphId="p" />);
+    const frame = container.querySelector("iframe")!;
+    const body = { get scrollHeight() { return (parseInt(frame.style.height) || 150) + 32; } };
+    Object.defineProperty(frame, "contentDocument", { value: { body } });
+    fireEvent.load(frame);
+    for (let i = 0; i < 5 && observing; i++) resize([{ contentRect: { width: 400 } }]);
+    expect(frame.style.height).toBe("182px");
+  } finally { vi.unstubAllGlobals(); }
+});

@@ -139,7 +139,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
         <button disabled={busy() || !table().pages} onClick={() => void exportCsv(table())}
           title="Export all pages with the applied filter and sort order">Export CSV</button>
       </>}</Show>
-      <button onClick={() => { dispose(); props.close(); }}>Close tables</button>
+      <button class="panel-close" onClick={() => { dispose(); props.close(); }}>Close tables</button>
     </div>
     <Show when={current()}>{table => <form class="note-nav-controls" onSubmit={e => {
       e.preventDefault();

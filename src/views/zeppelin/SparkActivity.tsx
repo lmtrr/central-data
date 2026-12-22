@@ -4,6 +4,7 @@ import { formatBytes, formatDuration, type SparkApplication } from "../../format
 import type { ExecutorSummary, JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
+import PanelHeader from "../../components/PanelHeader";
 import StageAnalysis from "./StageAnalysis";
 
 interface Notebook {
@@ -125,9 +126,9 @@ export default function SparkActivity(props: Notebook & { active: boolean; close
   const [id, setId] = createSignal("");
   const selected = createMemo(() => servers().find(c => c.id === id()));
   return (
-    <section class="note-nav note-nav-controls spark-activity" aria-label="Spark activity">
-      <strong>Spark activity</strong>
-      <button onClick={props.close}>Close</button>
+    <section class="note-nav spark-activity" aria-label="Spark activity">
+      <PanelHeader title="Spark activity" close={props.close} />
+      <div class="note-nav-controls">
       <Show when={servers().length} fallback={<span>Add a Spark History connection to monitor applications.</span>}>
         <select aria-label="Spark History server" value={id()} onChange={e => setId(e.currentTarget.value)}>
           <option value="">Choose a server</option>
@@ -137,6 +138,7 @@ export default function SparkActivity(props: Notebook & { active: boolean; close
           <Applications server={server} active={props.active} notebook={props} />
         }</Show>
       </Show>
+      </div>
     </section>
   );
 }

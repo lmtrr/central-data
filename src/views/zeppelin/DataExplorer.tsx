@@ -8,6 +8,7 @@ import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
+import PanelHeader from "../../components/PanelHeader";
 
 interface Props {
   note: ZeppelinNote;
@@ -248,16 +249,14 @@ export default function DataExplorer(props: Props) {
   }
   return (
     <section class="note-nav data-explorer" aria-label="Data explorer">
-      <div class="note-nav-controls">
-        <strong>Data explorer</strong>
+      <PanelHeader title="Data explorer" close={props.close}>
         <div class="segmented">
           <For each={props.workspace ? ["Catalog", "Workspace", "Compare", "Queries", "Plans", "DataFrame"] : ["Catalog", "DataFrame"]}>{name =>
             <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
           }</For>
         </div>
-        <span>Queries add and run a new Spark cell.</span>
-        <button onClick={props.close}>Close</button>
-      </div>
+        <span class="panel-note">Queries add and run a new Spark cell.</span>
+      </PanelHeader>
       <Show when={tab() === "Compare" && props.workspace}>{workspace => <Compare workspace={workspace()} />}</Show>
       <Show when={tab() === "Queries" && props.workspace}>{workspace => <Queries workspace={workspace()} />}</Show>
       <Show when={tab() === "Plans" && props.workspace}>{workspace => <Plans workspace={workspace()} note={props.note} />}</Show>

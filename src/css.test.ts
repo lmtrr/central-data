@@ -194,3 +194,10 @@ describe("spacing scale", () => {
     expect(offenders, offenders.join("\n")).toEqual([]);
   });
 });
+
+describe("notebook panels", () => {
+  it("lets only text fields grow, so a checkbox keeps its size", () => {
+    expect(css).not.toMatch(/\.note-nav-controls input\s*\{/);
+    expect(css).toMatch(/\.note-nav-controls input:not\(\[type="checkbox"\]\)\s*\{[^}]*flex:\s*1/);
+  });
+});

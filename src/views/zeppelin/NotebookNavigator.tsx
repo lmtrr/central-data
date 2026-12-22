@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
+import PanelHeader from "../../components/PanelHeader";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
 
 const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] as const;
@@ -149,13 +150,16 @@ export default function NotebookNavigator(props: Props) {
       setSelected((selected() + (e.key === "ArrowDown" ? 1 : -1) + count) % count);
       e.currentTarget.querySelector(".note-hit.active")?.scrollIntoView?.({ block: "nearest" });
     }}>
-      <div class="note-nav-controls">
+      <PanelHeader close={props.close}>
         <div class="segmented"><For each={modes}>{m =>
           <button classList={{ active: mode() === m }} onClick={() => {
             if (m !== "Symbols" && m !== "Open notes" && m !== "Usages") setQuery("");
             setMode(m); setSelected(0); input.focus();
           }}>{m}</button>
         }</For></div>
+        <span class="panel-note">{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+` : hits().length} results</span>
+      </PanelHeader>
+      <div class="note-nav-controls">
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
           value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
         <Show when={mode() === "Usages"}>
@@ -175,8 +179,6 @@ export default function NotebookNavigator(props: Props) {
           <input aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
         </Show>
-        <span>{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+` : hits().length} results</span>
-        <button onClick={props.close}>Close</button>
       </div>
       <div class="note-hits"><For each={visible()}>{hit =>
         <button class="note-hit" classList={{ active: hit === active() }} onClick={() => visit(hit)}>

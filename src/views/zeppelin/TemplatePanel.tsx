@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
+import PanelHeader from "../../components/PanelHeader";
 import { customTemplates, reserved, saveTemplates, type CustomTemplate } from "../../editor/templates";
 
 const empty = { language: "spark.sql", label: "", code: "" };
@@ -19,8 +20,8 @@ export default function TemplatePanel(props: { close: () => void }) {
     select();
   }
   return <section class="note-nav template-panel" aria-label="Cell templates" onKeyDown={e => e.stopPropagation()}>
+    <PanelHeader title="Cell templates" close={props.close} />
     <div class="note-nav-controls">
-      <strong>Cell templates</strong>
       <select aria-label="Saved templates" value={current() ? customTemplates().indexOf(current()!) : -1}
         onChange={e => select(customTemplates()[Number(e.currentTarget.value)])}>
         <option value="-1">New template</option>
@@ -32,7 +33,6 @@ export default function TemplatePanel(props: { close: () => void }) {
       <input aria-label="Shortcut" placeholder="zexample" value={draft().label} onInput={e => setDraft({ ...draft(), label: e.currentTarget.value })} />
       <button disabled={!/^z[a-z]+$/.test(draft().label) || !draft().code.trim() || duplicate()} onClick={() => save()}>Save template</button>
       <Show when={current()}><button onClick={() => save(true)}>Delete template</button></Show>
-      <button onClick={props.close}>Close</button>
     </div>
     <textarea aria-label="Template code" rows={4} spellcheck={false} value={draft().code}
       onInput={e => setDraft({ ...draft(), code: e.currentTarget.value })} />

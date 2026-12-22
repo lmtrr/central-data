@@ -36,11 +36,14 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
+type AnsiColor = { rgb: [number, number, number]; class_name: string };
+
+// A converter keeps an open color and a partial escape, so each conversion needs its own.
 function ansiFor(theme: ThemeName): AnsiUp {
   const converter = new AnsiUp();
   const themed = converter as unknown as {
-    ansi_colors: { rgb: [number, number, number]; class_name: string }[][];
-    setup_palettes(): void;
+    ansi_colors: AnsiColor[][];
+    palette_256: AnsiColor[];
   };
   themed.ansi_colors = ANSI_THEMES[theme].map((row, i) =>
     row.map((hex, j) => ({
@@ -48,11 +51,11 @@ function ansiFor(theme: ThemeName): AnsiUp {
       class_name: `ansi-${i === 0 ? ANSI_NAMES[j] : `bright-${ANSI_NAMES[j]}`}`,
     })),
   );
-  themed.setup_palettes();
+  const named = themed.ansi_colors.flat();
+  themed.palette_256.splice(0, named.length, ...named);
   return converter;
 }
 
-const ANSI: Record<ThemeName, AnsiUp> = { dark: ansiFor("dark"), light: ansiFor("light") };
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const CHART_MODES = ["Table", "Bar", "Line", "Pie"] as const;
 
@@ -406,12 +409,38 @@ function TextOutput(props: { data: string }) {
     return text.slice(0, end);
   });
   return <>
-    <pre class="result-text" innerHTML={ANSI[themeName()].ansi_to_html(visible())} />
+    <pre class="result-text" innerHTML={ansiFor(themeName()).ansi_to_html(visible())} />
     <Show when={props.data.length > limit()}>
       <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
       <button onClick={() => setLimit(props.data.length)}>Show all output</button>
     </Show>
   </>;
+}
+
+function HtmlFrame(props: { doc: string }) {
+  let observer: ResizeObserver | undefined;
+  onCleanup(() => observer?.disconnect());
+
+  function fitFrame(frame: HTMLIFrameElement) {
+    observer?.disconnect();
+    const body = frame.contentDocument?.body;
+    if (!body) return;
+    const fit = () => {
+      const height = body.scrollHeight;
+      frame.style.height = `${height}px`;
+      // Content with viewport units grows with the frame, so a fit never ends. Let the frame scroll instead.
+      return body.scrollHeight <= height;
+    };
+    if (!fit() || typeof ResizeObserver === "undefined") return;
+    // The body has no width while its tab is hidden. Keep the last height then.
+    observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width && !fit()) observer?.disconnect();
+    });
+    observer.observe(body);
+  }
+
+  return <iframe class="result-html" sandbox="allow-same-origin" srcdoc={props.doc}
+    onLoad={(e) => fitFrame(e.currentTarget)} />;
 }
 
 export default function ResultView(props: Props) {
@@ -426,17 +455,12 @@ export default function ResultView(props: Props) {
     const scheme = themeName();
     return `<!doctype html><html><head><style>
       :root{color-scheme:${scheme}}
-      body{margin:0;padding:8px 0;background:${token("--content")};color:${token("--text")};font:13px ${token("--ui-font")}}
+      body{margin:0;padding:0;background:${token("--content")};color:${token("--text")};font:13px ${token("--ui-font")}}
       body>:first-child,body>:first-child>:first-child{margin-top:0}
+      body>:last-child,body>:last-child>:last-child{margin-bottom:0}
       a{color:${token("--accent")}}
       code,pre{font:${token("--code-size")} ${token("--mono")};color:${token("--text")}}
       </style></head><body>${data}</body></html>`;
-  }
-
-  function fitFrame(frame: HTMLIFrameElement) {
-    if (frame.contentDocument) {
-      frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`;
-    }
   }
 
   return (
@@ -469,12 +493,7 @@ export default function ResultView(props: Props) {
               <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i()}`} />
             </Show>
             <Show when={msg.type === "HTML"}>
-              <iframe
-                class="result-html"
-                sandbox="allow-same-origin"
-                srcdoc={htmlDoc(msg.data ?? "")}
-                onLoad={(e) => fitFrame(e.currentTarget)}
-              />
+              <HtmlFrame doc={htmlDoc(msg.data ?? "")} />
             </Show>
             <Show when={msg.type === "IMG"}>
               <img class="result-img" src={`data:image/png;base64,${msg.data ?? ""}`} alt="" />

@@ -47,6 +47,7 @@ import { activateTab, setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
+const DIRECTIVE_LINE = /^%[\w.]+(?:\(.*\))?$/;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
@@ -482,9 +483,10 @@ export default function ZeppelinView(props: Props) {
   const selectedIndex = createMemo(() => ids().indexOf(selected() ?? ""));
   const loaded = createMemo(() => !!note());
   const [draftRevision, refreshDrafts] = createSignal(0);
+  const [deleting, setDeleting] = createSignal<ReadonlySet<string>>(new Set());
   const missingDrafts = createMemo(() => {
     draftRevision();
-    return loaded() ? drafts.missing(ids()) : [];
+    return loaded() ? drafts.missing(ids()).filter(draft => !deleting().has(draft.id)) : [];
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
@@ -506,7 +508,7 @@ export default function ZeppelinView(props: Props) {
     if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((x) => x.id !== pid) });
     if (!removed404.has(pid)) {
       removed404.add(pid);
-      reportInfo("Paragraph was removed on the server");
+      if (!deleting().has(pid)) reportInfo("Paragraph was removed on the server");
     }
     void resyncNote();
   }
@@ -722,8 +724,11 @@ export default function ZeppelinView(props: Props) {
     const el = blockEls.get(pid);
     const scroller = scrollEl;
     if (!el || !scroller) return;
-    const top = el.offsetTop - scroller.clientHeight / 3;
-    scroller.scrollTop = Math.max(0, top);
+    const top = el.offsetTop - scroller.scrollTop;
+    const view = scroller.clientHeight;
+    const visible = top >= 0 && (el.offsetHeight > view ? top < view / 2 : top + el.offsetHeight <= view);
+    if (visible) return;
+    scroller.scrollTop = Math.max(0, el.offsetTop - view / 3);
   }
 
   function selectParagraph(pid: string) {
@@ -788,10 +793,19 @@ export default function ZeppelinView(props: Props) {
       <>
         <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
         <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
+        <span class="header-sep" />
         <button class="icon-btn" title="Previous code location" disabled={!back().length} onClick={() => travel(true)}><ArrowLeft /></button>
         <button class="icon-btn" title="Next code location" disabled={!forward().length} onClick={() => travel(false)}><ArrowRight /></button>
         <button class="icon-btn" title="Find in notebook" onClick={() => { setSymbol(""); setNavigator(navigator() ? undefined : "Find"); }}><Search /></button>
+        <span class="header-sep" />
+        <button
+          class={`icon-btn ${wrap() ? "active" : ""}`}
+          title="Soft wrap"
+          onClick={() => { const v = !wrap(); setWrap(v); setSetting("zeppelin.wrap", v); }}
+        ><WrapText /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
+        <button class="icon-btn" title="Dependencies and Interpreter Settings"
+          onClick={() => setSettingsOpen(true)}><SettingsIcon /></button>
         <button
           class="icon-btn"
           title="More"
@@ -800,13 +814,6 @@ export default function ZeppelinView(props: Props) {
             setMoreAt({ x: r.left, y: r.bottom + 2 });
           }}
         ><Ellipsis /></button>
-        <button class="icon-btn" title="Dependencies and Interpreter Settings"
-          onClick={() => setSettingsOpen(true)}><SettingsIcon /></button>
-        <button
-          class={`icon-btn ${wrap() ? "active" : ""}`}
-          title="Soft wrap"
-          onClick={() => { const v = !wrap(); setWrap(v); setSetting("zeppelin.wrap", v); }}
-        ><WrapText /></button>
       </>
     ));
     registerBreadcrumb(props.tabKey, pathParts());
@@ -837,9 +844,13 @@ export default function ZeppelinView(props: Props) {
     } catch { /* notifications unavailable */ }
   }
 
-  function paragraphTitle(p: ZeppelinParagraph): string {
-    return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.trim().slice(0, 60) || "paragraph";
+  function preview(p: ZeppelinParagraph): string {
+    const lines = (p.text ?? "").split("\n").map(line => line.trim()).filter(Boolean);
+    const code = lines.find(line => !DIRECTIVE_LINE.test(line)) ?? lines[0] ?? "";
+    return p.title || code.slice(0, 60);
   }
+
+  const paragraphTitle = (p: ZeppelinParagraph) => preview(p) || "paragraph";
 
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
@@ -1187,7 +1198,8 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function runAll() {
-    if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return;
+    if (submittingAll) return;
+    if (batch() || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
     submittingAll = true;
     try {
       const beforeStop = stopRevision;
@@ -1195,7 +1207,11 @@ export default function ZeppelinView(props: Props) {
         id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", disabled: p.config?.enabled === false,
       }));
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
-      if (disposed || beforeStop !== stopRevision || running() || !saved.every(Boolean) || dirtyIds().size) return;
+      if (disposed || beforeStop !== stopRevision) return;
+      if (running()) return reportInfo("Wait for the current run to finish.");
+      if (!saved.every(Boolean) || dirtyIds().size) {
+        return reportInfo("Run all did not start. Save or resolve the edited cells first.");
+      }
       const current = paragraphs();
       if (current.length !== plan.length || plan.some(({ id, text, disabled }, i) =>
         current[i].id !== id || (current[i].text ?? "") !== text || (handles.get(id)?.text() ?? text) !== text ||
@@ -1227,40 +1243,70 @@ export default function ZeppelinView(props: Props) {
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     return [
-      { label: "Duplicate cell", onClick: () => void insertCells([copyCell(p)], ids().indexOf(p.id) + 1) },
-      { label: "Split at cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
-        onClick: () => void splitCell(p.id) },
-      { label: `Paste below (${copies().length})`, disabled: !copies().length,
-        onClick: () => void insertCells(copies(), ids().indexOf(p.id) + 1) },
       { label: "Run above", onClick: () => void runCells(paragraphs().slice(0, ids().indexOf(p.id))) },
       { label: "Run through this cell", onClick: () => {
         const end = ids().indexOf(p.id);
         if (end >= 0) void runCells(paragraphs().slice(0, end + 1));
       } },
       { label: "Run below", onClick: () => void runCells(paragraphs().slice(ids().indexOf(p.id) + 1)) },
-      { label: "Local history", onClick: () => setHistoryCell(p.id) },
+      { label: "", separator: true },
+      { label: "Duplicate cell", onClick: () => void insertCells([copyCell(p)], ids().indexOf(p.id) + 1) },
+      { label: "Split at cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
+        onClick: () => void splitCell(p.id) },
+      { label: `Paste below (${copies().length})`, disabled: !copies().length,
+        onClick: () => void insertCells(copies(), ids().indexOf(p.id) + 1) },
       { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move down", onClick: () => void moveParagraph(p.id, 1) },
+      { label: "", separator: true },
       { label: hidden()[p.id]?.code ? "Show code" : "Hide code",
         onClick: () => toggleHiddenOne(p.id, "code") },
       { label: hidden()[p.id]?.result ? "Show result" : "Hide result",
         onClick: () => toggleHiddenOne(p.id, "result") },
+      { label: "Local history", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
-      { label: "Delete", onClick: () => void deleteParagraph(p.id) },
+      { label: "Delete", danger: true, onClick: () => void deleteParagraph(p.id) },
     ];
   }
 
+  function markDeleting(pid: string, pending: boolean) {
+    const next = new Set(deleting());
+    if (pending) next.add(pid);
+    else next.delete(pid);
+    setDeleting(next);
+  }
+
   async function deleteParagraph(pid: string) {
+    if (deleting().has(pid)) return;
     const confirmed = await confirmDialog({ title: "Delete this paragraph?", confirmLabel: "Delete", danger: true });
-    if (!confirmed) return;
-    const n = note();
-    if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((p) => p.id !== pid) });
+    if (!confirmed || disposed || deleting().has(pid) || !byId().has(pid)) return;
+    // The live event can remove the cell before the response, so keep the order from before.
+    const order = ids();
+    markDeleting(pid, true);
     try {
       await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: pid });
+      forgetDeleted(pid, order);
     } catch (e) {
       reportError(e);
+    } finally {
+      markDeleting(pid, false);
+      if (!disposed) load();
     }
-    void load();
+  }
+
+  function forgetDeleted(pid: string, order: string[]) {
+    removed404.add(pid);
+    clearTimeout(titleTimers.get(pid));
+    titleTimers.delete(pid);
+    const n = note();
+    if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((p) => p.id !== pid) });
+    if (selected() === pid) {
+      const index = order.indexOf(pid);
+      const neighbors = [...order.slice(index + 1), ...order.slice(0, index).reverse()];
+      setSelected(neighbors.find(id => byId().has(id)) ?? null);
+    }
+    // Removing the cell closes its editor, which can write the draft again. Discard it last.
+    drafts.discard(pid);
+    refreshDrafts(count => count + 1);
   }
 
   async function stopAll() {
@@ -1287,10 +1333,14 @@ export default function ZeppelinView(props: Props) {
     const allResult = paragraphs().every((p) => hidden()[p.id]?.result);
     const allCollapsed = paragraphs().every((p) => isCollapsed(p.config ?? undefined));
     return [
+      { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
+      { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
+      { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
+      { label: "", separator: true },
       { label: allCode ? "Show all code" : "Hide all code", onClick: () => toggleAllHidden("code", !allCode) },
       { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
       { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
-      { label: "Language servers", submenu: intelligence.menu() },
+      { label: "", separator: true },
       { label: "Cell templates", checked: templates(), onClick: () => setTemplates(!templates()) },
       { label: "Copied text", disabled: !clips().length, submenu: [
         ...clips().map(text => ({
@@ -1299,9 +1349,8 @@ export default function ZeppelinView(props: Props) {
         })),
         { label: "Clear copied text", onClick: () => setClips([]) },
       ] },
-      { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
-      { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
-      { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
+      { label: "Language servers", submenu: intelligence.menu() },
+      { label: "", separator: true },
       { label: "Open in browser", onClick: () => void openUrl(`${props.conn.url}/#/notebook/${props.noteId}`) },
     ];
   }
@@ -1355,13 +1404,15 @@ export default function ZeppelinView(props: Props) {
       setNavigator(e.code === "KeyO" ? "Symbols" : "Find");
       return;
     }
-    const pid = selected();
     const target = e.target as HTMLElement;
-    const onBlock = target.classList.contains("pblock");
+    if (target.closest(".note-nav")) return;
+    const pid = selected();
+    const onCollapsed = target.classList.contains("pcollapsed-row");
+    const onBlock = onCollapsed || target.classList.contains("pblock");
     const inEditor = target.closest(".cm-editor") !== null;
     const arrow = e.key === "ArrowUp" || e.key === "ArrowDown";
     const delta = e.key === "ArrowDown" ? 1 : -1;
-    if (e.key === "Enter" && e.shiftKey) {
+    if (e.key === "Enter" && (e.shiftKey || (onBlock && (e.metaKey || e.ctrlKey)))) {
       e.preventDefault();
       if (pid) void runParagraph(pid);
       return;
@@ -1395,7 +1446,10 @@ export default function ZeppelinView(props: Props) {
     }
     if (e.key === "Enter" && pid) {
       e.preventDefault();
-      void handles.get(pid)?.focus("end");
+      if (!onCollapsed) return void handles.get(pid)?.focus("end");
+      const cell = byId().get(pid);
+      if (cell) void setCollapsed(cell, false);
+      focusBlock(pid);
     }
   }
 
@@ -1407,12 +1461,17 @@ export default function ZeppelinView(props: Props) {
     return "ready";
   }
 
+  // Polling reports the end of a run before the app reads its output and finish time.
+  function awaitsOutput(p: ZeppelinParagraph): boolean {
+    return isExecuting(p.status) || (!p.results && !p.dateFinished);
+  }
+
   function footerText(p: ZeppelinParagraph): string {
-    const ms = parseZeppelinDate(p.dateUpdated);
-    const when = ms ? formatTime(ms) : "";
+    if (p.status === "PENDING") return "Waiting to run";
+    if (p.status === "RUNNING") return "Running";
+    const updated = parseZeppelinDate(p.dateUpdated);
     const elapsed = executionTime(p);
-    const updated = p.user || when ? `Last updated by ${p.user ?? "unknown"}${when ? ` at ${when}` : ""}` : "";
-    return [updated, elapsed == null ? "" : `Execution: ${formatDuration(elapsed)}`].filter(Boolean).join(" · ");
+    return [elapsed == null ? "" : formatDuration(elapsed), p.user, updated ? formatTime(updated) : ""].filter(Boolean).join(" · ");
   }
 
   function rulerMarks() {
@@ -1575,6 +1634,7 @@ export default function ZeppelinView(props: Props) {
                     }} />
                   }>{_visible => {
                   const editor = intelligence.editor(pid);
+                  let resultHeight = 0;
                   const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last!, byId().get(pid)!);
                   return (
                   <>
@@ -1596,7 +1656,10 @@ export default function ZeppelinView(props: Props) {
                     <Show
                       when={!isCollapsed(p().config ?? undefined)}
                       fallback={
-                        <div class="pcollapsed-row">
+                        <div class={`pcollapsed-row ${selected() === p().id ? "selected" : ""}`} tabindex="-1" ref={el => {
+                          blockEls.set(pid, el);
+                          onCleanup(() => blockEls.delete(pid));
+                        }}>
                           <div class="gcell">
                             <button
                               class="pg-chevron"
@@ -1607,7 +1670,7 @@ export default function ZeppelinView(props: Props) {
                           <div
                             class="pg-collapsed"
                             onClick={() => { setSelected(p().id); void setCollapsed(p(), false); }}
-                          >Collapsed paragraph {i() + 1}</div>
+                          >Collapsed paragraph {i() + 1} <span class="pg-preview">{preview(p())}</span></div>
                         </div>
                       }
                     >
@@ -1660,7 +1723,7 @@ export default function ZeppelinView(props: Props) {
                               onBlur={() => void flushTitle(pid)}
                               onClick={(e) => e.stopPropagation()}
                             />
-                            <div class="para-head-row">
+                            <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>
                               <span class="cell-grip" title="Drag to move cell" draggable={true}
                                 onDragStart={e => {
                                   dragged = pid;
@@ -1728,12 +1791,22 @@ export default function ZeppelinView(props: Props) {
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
-                              <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0}>
-                                <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
-                                  source={p().text ?? ""} select={async (from, to, source) => {
-                                    reveal(pid);
-                                    if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");
-                                  }} />
+                              <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0} fallback={
+                                <Show when={!hidden()[p().id]?.result && awaitsOutput(p()) && resultHeight}>
+                                  <div class="result-pending" style={{ "min-height": `${resultHeight}px` }}
+                                    ref={() => onCleanup(() => { resultHeight = 0; })} />
+                                </Show>
+                              }>
+                                {/* The cleanup runs before the old output leaves the page, so its height is still correct. */}
+                                <div ref={el => onCleanup(() => {
+                                  resultHeight = untrack(() => isExecuting(p().status)) ? el.offsetHeight : 0;
+                                })}>
+                                  <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
+                                    source={p().text ?? ""} select={async (from, to, source) => {
+                                      reveal(pid);
+                                      if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");
+                                    }} />
+                                </div>
                               </Show>
                             </div>
                           </div>

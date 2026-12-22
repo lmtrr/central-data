@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { headerActions } from "../../breadcrumb";
 import { dialogRequest, resolveDialog } from "../../dialogs";
+import { messages } from "../../status";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
@@ -883,4 +884,125 @@ it("runs a READY cell only once while its save is pending", async () => {
   save.resolve();
   await waitFor(() => expect(run).toHaveBeenCalledOnce());
   expect(button.getAttribute("title")).toBe("Cancel");
+});
+
+it("does not run a cell when Shift+Enter is typed in a panel field", async () => {
+  setState({ activeTab: "test:n" });
+  const { runs, findByLabelText, getByText } = await queueNote();
+  const { getByTitle } = render(() => <>{headerActions()}</>);
+  fireEvent.click(getByTitle("More"));
+  fireEvent.click(getByText("Run history"));
+  fireEvent.keyDown(await findByLabelText("Filter by cell number"), { key: "Enter", shiftKey: true });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(runs).toEqual([]);
+});
+
+it("runs the selected block with Command+Enter", async () => {
+  const { runs, container } = await queueNote();
+  fireEvent.keyDown(container.querySelector(".pblock.selected")!, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(runs).toEqual(["a"]));
+});
+
+it("selects the next cell after a delete", async () => {
+  const { container, getByText } = await queueNote();
+  fireEvent.click(container.querySelectorAll(".para-menu-btn")[0]);
+  fireEvent.click(getByText("Delete"));
+  api.mockImplementation(async method => method === "zeppelin.note.get"
+    ? { id: "n", name: "Test", paragraphs: ["b", "c", "d"].map(id => ({ id, text: id })) } : null);
+  resolveDialog(true);
+  await waitFor(() => expect(container.querySelectorAll(".pblock")).toHaveLength(3));
+  expect(container.querySelectorAll(".pblock")[0].classList.contains("selected")).toBe(true);
+});
+
+it.each([true, false])("discards the draft of a deleted cell only after the server confirms (success: %s)", async success => {
+  const { editor, container, getByText, queryByText } = await draftNote();
+  const drafts = () => Object.keys(localStorage).filter(key => key.startsWith("zeppelin.draft:"));
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.delete") { if (!success) throw new Error("delete refused"); return null; }
+    if (method === "zeppelin.paragraph.update") throw new Error("offline");
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: success ? [] : [{ id: "a", text: "original" }] };
+    return null;
+  });
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  await waitFor(() => expect(drafts()).toHaveLength(1));
+  fireEvent.click(container.querySelector(".para-menu-btn")!);
+  fireEvent.click(getByText("Delete"));
+  resolveDialog(true);
+  if (success) {
+    await waitFor(() => expect(drafts()).toEqual([]));
+    expect(queryByText(/Cell no longer in this note/)).toBeNull();
+  } else {
+    await waitFor(() => expect(messages().some(m => m.text.includes("delete refused"))).toBe(true));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(container.querySelector(".cm-content")?.textContent).toContain("new original");
+    expect(drafts()).toHaveLength(1);
+  }
+});
+
+it("scrolls only when the selected cell is outside the view", async () => {
+  const { container } = await queueNote();
+  const scroller = container.querySelector<HTMLElement>(".pg-scroll")!;
+  Object.defineProperty(scroller, "clientHeight", { value: 600 });
+  const blocks = container.querySelectorAll<HTMLElement>(".pblock");
+  blocks.forEach((block, i) => {
+    Object.defineProperty(block, "offsetTop", { value: i * 250 });
+    Object.defineProperty(block, "offsetHeight", { value: 200 });
+  });
+  blocks[0].focus();
+  fireEvent.keyDown(blocks[0], { key: "ArrowDown" });
+  expect(scroller.scrollTop).toBe(0);
+  fireEvent.keyDown(blocks[1], { key: "ArrowDown" });
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+});
+
+it("reports why Run all did not start", async () => {
+  setState({ activeTab: "test:n" });
+  const { editor } = await draftNote();
+  const { getByTitle } = render(() => <>{headerActions()}</>);
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.update") throw new Error("offline");
+    return null;
+  });
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.click(getByTitle("Run all"));
+  await waitFor(() => expect(messages().some(m => m.text.includes("Run all did not start"))).toBe(true));
+});
+
+it("shows the title or the first code line of a collapsed cell", async () => {
+  const config = { editorHide: true, tableHide: true };
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs: [
+    { id: "a", title: "Load orders", text: "%spark\nval a = 1", config }, { id: "b", text: "%pyspark\ndf.show()", config },
+  ] } : null);
+  const { container } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await waitFor(() => expect(container.querySelectorAll(".pg-collapsed")).toHaveLength(2));
+  const rows = [...container.querySelectorAll(".pg-collapsed")].map(row => row.textContent);
+  expect(rows[0]).toContain("Load orders");
+  expect(rows[1]).toContain("df.show()");
+});
+
+it("reserves the output height until the output of the finished run arrives", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+  try {
+    const cell = { id: "a", text: "a" };
+    const output = { results: { msg: [{ type: "TEXT", data: "old output" }] } };
+    api.mockImplementation(async method => {
+      if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ ...cell, ...output, status: "FINISHED" }] };
+      if (method === "zeppelin.live.open") return { sessionId: "height" };
+      return null;
+    });
+    const { container, findByText } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+    await findByText("old output");
+    await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.live.open")).toBe(true));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const send = (change: object) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+      sessionId: "height", op: "PARAGRAPH", data: { paragraph: { ...cell, ...change } },
+    } });
+    const reserved = () => container.querySelector<HTMLElement>(".result-pending")?.style.minHeight;
+    send({ status: "RUNNING", results: null });
+    expect(reserved()).toBe("200px");
+    send({ status: "FINISHED", results: null });
+    expect(reserved()).toBe("200px");
+    send({ status: "FINISHED", results: null, dateFinished: "Dec 3, 2026, 2:32:24 PM" });
+    expect(reserved()).toBeUndefined();
+  } finally { height.mockRestore(); }
 });

@@ -78,7 +78,7 @@ function cellText(kind: CellKind, raw: unknown): string {
   }
 }
 
-function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean }) {
+function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean; span?: number }) {
   const raw = () => props.col.accessor(props.row);
   const kind = () => props.col.kind ?? "text";
   const title = () => {
@@ -87,7 +87,7 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean 
     return typeof v === "object" ? JSON.stringify(v) : String(v);
   };
   return (
-    <td class={kind() === "number" ? "num" : ""} title={title()}
+    <td class={kind() === "number" ? "num" : ""} title={title()} colSpan={props.span}
       classList={{ frozen: props.offset !== undefined, marked: props.marked }} style={{ left: props.offset }}>
       {renderCell(kind(), raw(), props)}
     </td>
@@ -369,7 +369,123 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   }
 
   return (
-    <div class="table-wrap" ref={wrap}>
+    <>
+      <div class="table-wrap" ref={wrap}>
+        <Show when={props.error}>
+          <div class="error-banner">
+            <span class="msg">{props.error}</span>
+            <Show when={props.onRetry}><button onClick={() => props.onRetry?.()}>Retry</button></Show>
+          </div>
+        </Show>
+        <table
+          class="data"
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onMouseDown={e => {
+            if (!props.selectionSummary || e.button !== 0 || !(e.target as HTMLElement).closest("td")) return;
+            e.preventDefault();
+            e.currentTarget.focus({ preventScroll: true });
+            selectCell(e, e.shiftKey);
+          }}
+          onMouseOver={e => {
+            if (props.selectionSummary && range() && e.buttons === 1 && document.activeElement === e.currentTarget) selectCell(e, true);
+          }}
+          style={{
+            "min-width": `${tableMinWidth(
+              props.columns.filter((c) => visibility()[c.id] !== false),
+              props.hideChooser ? 0 : 28,
+            )}px`,
+          }}
+        >
+          <thead>
+            <For each={table.getHeaderGroups()}>
+              {(hg) => (
+                <tr>
+                  <For each={hg.headers}>
+                    {(header, headerIndex) => {
+                      const col = () => props.columns.find((c) => c.id === header.column.id);
+                      const isLast = () => headerIndex() === hg.headers.length - 1;
+                      return (
+                        <th
+                          class={col()?.kind === "number" ? "num" : ""}
+                          classList={{ frozen: offsets().has(header.column.id) }}
+                          style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}
+                          title={props.onExport ? "Shift-click to add a sort" : undefined}
+                          onClick={header.column.getToggleSortingHandler()}
+                        >
+                          {header.column.columnDef.header as string}
+                          <Show when={header.column.getIsSorted()}>
+                            <span class="sort">{header.column.getIsSorted() === "asc" ? "↑" : "↓"}
+                              {table.getState().sorting.length > 1 && header.column.getSortIndex() + 1}</span>
+                          </Show>
+                          <span
+                            class="col-resize"
+                            onMouseDown={(e) => { e.stopPropagation(); header.getResizeHandler()(e); }}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </th>
+                      );
+                    }}
+                  </For>
+                  <Show when={!props.hideChooser}>
+                    <th class="th-chooser">
+                      <button class="icon-btn" title="Columns" onClick={() => setShowChooser(!showChooser())}>
+                        <ChevronDown />
+                      </button>
+                      <Show when={showChooser()}>
+                        <div class="popup chooser-popup">
+                          <For each={table.getAllLeafColumns()}>
+                            {(column) => (
+                              <div class="item" onClick={() => column.toggleVisibility()}>
+                                <input type="checkbox" checked={column.getIsVisible()} readOnly />
+                                {String(column.columnDef.header)}
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </th>
+                  </Show>
+                </tr>
+              )}
+            </For>
+          </thead>
+          <tbody>
+            <For each={displayed()}>
+              {(row, rowIndex) => (
+                <tr
+                  data-row={row.id}
+                  class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
+                  onClick={() => props.onSelect?.(row.original)}
+                  onContextMenu={(e) => rowContextMenu(e, row.original)}
+                  draggable={props.onRowDragStart !== undefined}
+                  onDragStart={(e) => props.onRowDragStart?.(row.original, e)}
+                >
+                  <For each={row.getVisibleCells()}>
+                    {(cell, columnIndex) => {
+                      const col = () => props.columns.find((c) => c.id === cell.column.id)!;
+                      return <Cell col={col()} row={row.original} offset={offsets().get(cell.column.id)}
+                        marked={!!props.selectionSummary && marked(rowIndex(), columnIndex())}
+                        span={!props.hideChooser && columnIndex() === visibleCols().length - 1 ? 2 : undefined} />;
+                    }}
+                  </For>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+        <Show when={range()}>
+          <div class="range-status">
+            <span>{props.selectionSummary?.(cells())}</span>
+            <button onClick={copyRange}>Copy selection</button>
+            {props.selectionActions?.(selectedColumns().map(c => c.header), cells())}
+            <button onClick={() => setRange(undefined)}>Clear selection</button>
+          </div>
+        </Show>
+        <Show when={!props.loading && flatRows().length === 0 && !props.error}>
+          <div class="empty-state">{props.emptyText ?? "No data"}</div>
+        </Show>
+      </div>
       <Show when={props.pageSize}>
         <div class="result-paging">
           <span>{props.loading ? "Preparing rows..." : `${ordered().length} rows`}</span>
@@ -393,7 +509,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                   <option value={index() + 1} disabled={index() >= limit()}>Through {col.header}</option>
                 }</For>
               </select>
-              <span>Shift-click to add a sort</span>
             </Show>
             <Show when={props.onCopyJson}>
               <button disabled={!flatRows().length || !visibleCols().length}
@@ -404,118 +519,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           </Show>
         </div>
       </Show>
-      <Show when={props.error}>
-        <div class="error-banner">
-          <span class="msg">{props.error}</span>
-          <Show when={props.onRetry}><button onClick={() => props.onRetry?.()}>Retry</button></Show>
-        </div>
-      </Show>
-      <table
-        class="data"
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onMouseDown={e => {
-          if (!props.selectionSummary || e.button !== 0 || !(e.target as HTMLElement).closest("td")) return;
-          e.preventDefault();
-          e.currentTarget.focus({ preventScroll: true });
-          selectCell(e, e.shiftKey);
-        }}
-        onMouseOver={e => {
-          if (props.selectionSummary && range() && e.buttons === 1 && document.activeElement === e.currentTarget) selectCell(e, true);
-        }}
-        style={{
-          "min-width": `${tableMinWidth(
-            props.columns.filter((c) => visibility()[c.id] !== false),
-            props.hideChooser ? 0 : 28,
-          )}px`,
-        }}
-      >
-        <thead>
-          <For each={table.getHeaderGroups()}>
-            {(hg) => (
-              <tr>
-                <For each={hg.headers}>
-                  {(header, headerIndex) => {
-                    const col = () => props.columns.find((c) => c.id === header.column.id);
-                    const isLast = () => headerIndex() === hg.headers.length - 1;
-                    return (
-                      <th
-                        class={col()?.kind === "number" ? "num" : ""}
-                        classList={{ frozen: offsets().has(header.column.id) }}
-                        style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}
-                        onClick={header.column.getToggleSortingHandler()}
-                      >
-                        {header.column.columnDef.header as string}
-                        <Show when={header.column.getIsSorted()}>
-                          <span class="sort">{header.column.getIsSorted() === "asc" ? "↑" : "↓"}
-                            {table.getState().sorting.length > 1 && header.column.getSortIndex() + 1}</span>
-                        </Show>
-                        <span
-                          class="col-resize"
-                          onMouseDown={(e) => { e.stopPropagation(); header.getResizeHandler()(e); }}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </th>
-                    );
-                  }}
-                </For>
-                <Show when={!props.hideChooser}>
-                  <th class="th-chooser">
-                    <button class="icon-btn" title="Columns" onClick={() => setShowChooser(!showChooser())}>
-                      <ChevronDown />
-                    </button>
-                    <Show when={showChooser()}>
-                      <div class="popup chooser-popup">
-                        <For each={table.getAllLeafColumns()}>
-                          {(column) => (
-                            <div class="item" onClick={() => column.toggleVisibility()}>
-                              <input type="checkbox" checked={column.getIsVisible()} readOnly />
-                              {String(column.columnDef.header)}
-                            </div>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </th>
-                </Show>
-              </tr>
-            )}
-          </For>
-        </thead>
-        <tbody>
-          <For each={displayed()}>
-            {(row, rowIndex) => (
-              <tr
-                data-row={row.id}
-                class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
-                onClick={() => props.onSelect?.(row.original)}
-                onContextMenu={(e) => rowContextMenu(e, row.original)}
-                draggable={props.onRowDragStart !== undefined}
-                onDragStart={(e) => props.onRowDragStart?.(row.original, e)}
-              >
-                <For each={row.getVisibleCells()}>
-                  {(cell, columnIndex) => {
-                    const col = () => props.columns.find((c) => c.id === cell.column.id)!;
-                    return <Cell col={col()} row={row.original} offset={offsets().get(cell.column.id)}
-                      marked={!!props.selectionSummary && marked(rowIndex(), columnIndex())} />;
-                  }}
-                </For>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
-      <Show when={range()}>
-        <div class="range-status">
-          <span>{props.selectionSummary?.(cells())}</span>
-          <button onClick={copyRange}>Copy selection</button>
-          {props.selectionActions?.(selectedColumns().map(c => c.header), cells())}
-          <button onClick={() => setRange(undefined)}>Clear selection</button>
-        </div>
-      </Show>
-      <Show when={!props.loading && flatRows().length === 0 && !props.error}>
-        <div class="empty-state">{props.emptyText ?? "No data"}</div>
-      </Show>
-    </div>
+    </>
   );
 }

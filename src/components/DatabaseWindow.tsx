@@ -5,10 +5,11 @@ import { shareSnapshot, snapshots } from "../zeppelin/workspace";
 export default function DatabaseWindow() {
   const [filter, setFilter] = createSignal("");
   const connections = createMemo(() => state.connections.filter(c => c.type === "zeppelin" && c.enabled !== false));
-  return <section class="database-window workspace-tree" aria-label="Databases">
-    <strong>Databases</strong>
-    <input type="search" placeholder="Find tables or columns" aria-label="Find saved schemas"
-      onInput={e => setFilter(e.currentTarget.value.trim().toLowerCase())} />
+  return <section class="database-window" aria-label="Databases">
+    <div class="explorer-header"><span class="explorer-title">Databases</span></div>
+    <div class="explorer-filter"><input type="search" placeholder="Find tables or columns" aria-label="Find saved schemas"
+      onInput={e => setFilter(e.currentTarget.value.trim().toLowerCase())} /></div>
+    <div class="workspace-tree">
     <p>Share a snapshot to use it in Spark SQL cells on this connection. Saving it again stops sharing.</p>
     <For each={connections()} fallback="No enabled Zeppelin connections.">{connection => {
       const saved = createMemo(() => snapshots(connection.id));
@@ -34,5 +35,6 @@ export default function DatabaseWindow() {
         }</For>
       </details>;
     }}</For>
+    </div>
   </section>;
 }

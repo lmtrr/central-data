@@ -32,6 +32,15 @@ describe("appendChunk", () => {
     const next = appendChunk(base, { start: 10, end: 13, total: 300, text: "old" });
     expect(next).toEqual({ start: 10, end: 13, text: "old" });
   });
+  it("removes the oldest complete lines when a followed log becomes too long", () => {
+    const line = "é".repeat(99) + "\n";
+    const text = line.repeat(20_000);
+    const bytes = 199 * 20_000;
+    const next = appendChunk({ start: 0, end: bytes, text }, { start: bytes, end: bytes + 4, total: bytes + 4, text: "new\n" });
+    expect(next.text).toBe(line.repeat(19_999) + "new\n");
+    expect(next).toMatchObject({ start: 199, end: bytes + 4 });
+  });
+
   it("seeds an empty state", () => {
     const next = appendChunk({ start: 0, end: 0, text: "" }, { start: 50, end: 60, total: 60, text: "x" });
     expect(next).toEqual({ start: 50, end: 60, text: "x" });

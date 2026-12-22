@@ -6,7 +6,7 @@ import { copyText } from "../contextmenu";
 import Info from "lucide-solid/icons/info";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
-import { reportSuccess, trackLoading } from "../status";
+import { reportError, reportSuccess, trackLoading } from "../status";
 
 const DEFAULT_BYTE_LENGTH = 65536;
 const FOLLOW_INTERVAL_MS = 2000;
@@ -46,8 +46,11 @@ export default function LogViewer(props: Props) {
     try {
       const chunk = await props.read({ byteLength, ...(offset !== undefined ? { offset } : {}) });
       if (requested !== props.target()) return;
+      const heightBefore = scroller?.scrollHeight ?? 0;
+      const earlier = chunk.start < log().start;
       setLog((s) => appendChunk(s, chunk));
-      if (stickToBottom) requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scroller.scrollHeight; });
+      if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
+      else if (stickToBottom) requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scroller.scrollHeight; });
     } catch (e) {
       if (requested !== props.target()) return;
       const msg = String(e);
@@ -92,6 +95,9 @@ export default function LogViewer(props: Props) {
     return lines().flatMap((l, i) => (l.toLowerCase().includes(q) ? [i] : []));
   });
 
+  const matchSet = createMemo(() => new Set(matches()));
+  const currentMatch = () => matches()[matchIndex()];
+
   function jump(delta: number) {
     const list = matches();
     if (list.length === 0) return;
@@ -104,7 +110,7 @@ export default function LogViewer(props: Props) {
   }
 
   function copyAll() {
-    void copyText(log().text).then(() => reportSuccess("Log copied"));
+    void copyText(log().text).then(() => reportSuccess("Log copied")).catch(reportError);
   }
 
   createEffect(on(props.target, (current) => {
@@ -121,7 +127,12 @@ export default function LogViewer(props: Props) {
         {props.controls}
         <button class={follow() ? "active-toggle" : ""} onClick={() => setFollowing(!follow())}>Follow</button>
         <button onClick={loadEarlier} disabled={log().start <= 0 || loading()}>Load earlier</button>
-        <input placeholder="Search" value={search()} onInput={(e) => { setSearch(e.currentTarget.value); setMatchIndex(0); }} />
+        <input
+          placeholder="Search"
+          value={search()}
+          onInput={(e) => { setSearch(e.currentTarget.value); setMatchIndex(0); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) jump(e.shiftKey ? -1 : 1); }}
+        />
         <Show when={matches().length > 0}>
           <span class="muted">{matchIndex() + 1}/{matches().length}</span>
           <button class="icon-btn" title="Previous" onClick={() => jump(-1)}><ArrowUp /></button>
@@ -146,7 +157,7 @@ export default function LogViewer(props: Props) {
             {(line, i) => (
               <div
                 data-line={i()}
-                class={`log-line ${lineLevel(line)} ${matches().includes(i()) ? "match" : ""} ${i() === matches()[matchIndex()] ? "current-match" : ""}`}
+                class={`log-line ${lineLevel(line)} ${matchSet().has(i()) ? "match" : ""} ${i() === currentMatch() ? "current-match" : ""}`}
               >
                 {line === "" ? " " : line}
               </div>

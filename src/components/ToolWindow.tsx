@@ -184,9 +184,7 @@ export default function ToolWindow() {
     openConnectionTab(conn);
   }
 
-  async function refreshAll() {
-    for (const c of state.connections) refreshConnectionStatus(c.id);
-  }
+  const testAll = () => state.connections.forEach((c) => refreshConnectionStatus(c.id));
 
   async function confirmRemove(conn: Connection) {
     const confirmed = await confirmDialog({
@@ -220,6 +218,7 @@ export default function ToolWindow() {
   function setEnabled(conn: Connection, enabled: boolean) {
     if (!enabled) closeTunnelFor(conn.id);
     upsertConnection({ ...conn, enabled });
+    if (enabled && conn.type === "zeppelin") void loadNotes({ ...conn, enabled });
   }
 
   const containerOfConn = (conn: Connection) => containerOf(conn, state.groups);
@@ -333,7 +332,7 @@ export default function ToolWindow() {
       { label: "Expand All", icon: ChevronsUpDown, onClick: () => setAllExpanded(true) },
       { label: "Collapse All", icon: ChevronsDownUp, onClick: () => setAllExpanded(false) },
       SEPARATOR,
-      { label: "Test All Connections", icon: PlugZap, onClick: () => void refreshAll() },
+      { label: "Test All Connections", icon: PlugZap, onClick: testAll },
       { label: "Open File…", icon: FolderOpen, onClick: () => void openLocalFile() },
     ];
   }
@@ -496,6 +495,7 @@ export default function ToolWindow() {
 
   function closeTunnelFor(id: string) {
     void invoke("tunnel_close", { connectionId: id }).catch(() => {});
+    setTunnelInfo((t) => { const n = { ...t }; delete n[id]; return n; });
   }
 
   async function refreshNotes(conn: Connection) {
@@ -736,7 +736,7 @@ export default function ToolWindow() {
   };
   const groupIsShown = (groupId: string) => filter() === "" || connectionsIn(groupId).some(matches);
 
-  const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin");
+  const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin" && c.enabled !== false);
 
   onMount(() => {
     for (const c of zeppelinConns()) void loadNotes(c);
@@ -838,7 +838,7 @@ export default function ToolWindow() {
           {(conn) => (
             <>
               <ConnRow conn={conn} depth={props.depth} />
-              <Show when={expanded()[conn.id]}>
+              <Show when={conn.enabled !== false && expanded()[conn.id]}>
                 <ConnChildren conn={conn} depth={props.depth + 1} />
               </Show>
             </>
@@ -918,11 +918,10 @@ export default function ToolWindow() {
           isNew={dialogIsNew()}
           onClose={() => setDialog("closed")}
           onSaved={(conn) => {
-            void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
-            setTunnelInfo((t) => { const n = { ...t }; delete n[conn.id]; return n; });
+            closeTunnelFor(conn.id);
             void queryClient.resetQueries({ queryKey: [conn.id] });
             if (conn.type === "zeppelin") void loadNotes(conn);
-            void refreshAll();
+            refreshConnectionStatus(conn.id);
           }}
         />
       </Show>

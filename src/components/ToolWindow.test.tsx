@@ -204,3 +204,26 @@ it("accepts dropped files on the connections that can store them", async () => {
   expect(dropTargetOf(await row("store"))).toEqual({ kind: "s3", connId: "store", path: "" });
   expect(dropTargetOf(await row("queue"))).toBeNull();
 });
+
+it("tests only the connection that the user saved", async () => {
+  call.mockImplementation(async (method: string) => (method === "zeppelin.notes" ? [] : { version: "0.12.0" }));
+  setState("connections", [zeppelin("lab"), zeppelin("prod")]);
+  render(() => <ToolWindow />);
+  await choose("lab", "Edit Connection…");
+  fireEvent.click(dialogButton("OK"));
+  const tested = () => call.mock.calls.filter(([m]) => m !== "zeppelin.notes").map(([, , id]) => id);
+  await waitFor(() => expect(tested()).toContain("lab"));
+  expect(tested()).not.toContain("prod");
+});
+
+it("asks a server for the content of the tree only when its connection is enabled", async () => {
+  call.mockImplementation(async (method: string) => (method === "zeppelin.notes" ? [{ id: "1", path: "/first" }] : []));
+  const spark = { ...zeppelin("history"), type: "spark-history" } as Connection;
+  setState("connections", [{ ...spark, enabled: false }, { ...zeppelin("lab"), enabled: false }]);
+  setSetting("treeExpanded", { history: true, lab: true });
+  render(() => <ToolWindow />);
+  await row("history");
+  expect(call).not.toHaveBeenCalled();
+  await choose("lab", "Enable Connection");
+  await row("first");
+});

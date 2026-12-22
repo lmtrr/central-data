@@ -259,7 +259,8 @@ class YarnApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val baseUrl = params.requireText("baseUrl")
         val states = params?.get("states")?.takeIf { it.isTextual }?.asText()?.takeIf { YARN_STATES.matches(it) }
-        val query = if (states == null) "" else "?states=$states"
+        // The app does not show the resource requests. On a busy cluster they are most of the answer.
+        val query = "?deSelects=resourceRequests" + states?.let { "&states=$it" }.orEmpty()
         val body = get(baseUrl, "/ws/v1/cluster/apps$query", basicCredentials(params), params)
         val apps = body.get("apps")
         if (apps == null || apps.isNull) return mapper.createArrayNode()

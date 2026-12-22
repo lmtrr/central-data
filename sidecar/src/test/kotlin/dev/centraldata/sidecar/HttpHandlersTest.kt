@@ -20,9 +20,12 @@ class HttpHandlersTest {
         server?.stop(0)
     }
 
+    @Volatile private var lastQuery: String? = null
+
     private fun stub(path: String, body: String, expectedAuth: String? = null): String {
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         s.createContext(path) { exchange ->
+            lastQuery = exchange.requestURI.query
             val authorized = expectedAuth == null ||
                 exchange.requestHeaders.getFirst("Authorization") == expectedAuth
             val bytes = if (authorized) body.toByteArray() else ByteArray(0)
@@ -92,6 +95,15 @@ class HttpHandlersTest {
         val response = call("spark.applications",
             mapOf("baseUrl" to "http://127.0.0.1:1", "username" to "admin"))
         assertEquals(-32602, response.get("error").get("code").asInt())
+    }
+
+    @Test
+    fun `yarn applications leaves out the resource requests, which are large on a busy cluster`() {
+        val base = stub("/ws/v1/cluster/apps", """{"apps":null}""")
+        call("yarn.applications", base)
+        assertEquals("deSelects=resourceRequests", lastQuery)
+        call("yarn.applications", mapOf("baseUrl" to base, "states" to "RUNNING"))
+        assertEquals("deSelects=resourceRequests&states=RUNNING", lastQuery)
     }
 
     @Test

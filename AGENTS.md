@@ -1,9 +1,10 @@
 # Commands
 
-The JDK is at `/opt/homebrew/opt/openjdk@21`. Export it before JVM work.
+JVM work needs JDK 21. Export its location first.
 
 ```sh
-export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # a JDK that macOS knows
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21      # or the Homebrew JDK
 ```
 
 ## Sidecar
@@ -30,6 +31,7 @@ printf '{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}\n' \
 ## Rust shell
 
 ```sh
+npm run sidecar:dist   # one time on a new clone. The build stops when sidecar/build/dist is missing
 cd src-tauri
 cargo test
 cargo clippy -- -D warnings
@@ -86,6 +88,8 @@ For a smoke test, define `df` in one cell and request completion on `df.sel` in 
 
 - The sidecar writes only JSON-RPC responses and notifications to stdout.
 - All logs go to stderr.
+- `src-tauri/tauri.conf.json` has a Content Security Policy. Check a release build after you add a library that loads scripts, workers or WebAssembly.
+- CI (`.github/workflows/ci.yml`) runs the frontend, sidecar and shell checks on each push to `main`.
 - Do not add methods to the UI without a sidecar handler.
 - Copied upstream files keep their package names.
 - Each modified upstream file has a "Modified by Central Data contributors" line.

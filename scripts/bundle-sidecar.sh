@@ -15,6 +15,9 @@ if [ -z "${JAVA_HOME:-}" ]; then
     fi
   done
 fi
+if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
+  JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
+fi
 if [ -z "${JAVA_HOME:-}" ]; then
   echo "JAVA_HOME is not set and no JDK 21 was found" >&2
   exit 1

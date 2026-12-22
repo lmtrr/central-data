@@ -311,7 +311,7 @@ Useful commands.
 
 ```sh
 npm install
-export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # or /opt/homebrew/opt/openjdk@21
 npm run sidecar:build      # build the sidecar fat jar
 npm run tauri dev          # run the app in dev mode
 npm run tauri build        # build the .app bundle

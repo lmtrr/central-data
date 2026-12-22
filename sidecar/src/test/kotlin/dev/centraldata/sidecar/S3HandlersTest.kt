@@ -37,6 +37,7 @@ class S3HandlersTest {
         System.clearProperty("aws.accessKeyId")
         System.clearProperty("aws.secretAccessKey")
         System.clearProperty("aws.sharedCredentialsFile")
+        System.clearProperty("aws.endpointUrlS3")
     }
 
     private fun serve(answer: (HttpExchange) -> Unit) {
@@ -336,6 +337,40 @@ class S3HandlersTest {
         val completed = Regex("<ETag>(.*?)</ETag><PartNumber>(.*?)</PartNumber>|<PartNumber>(.*?)</PartNumber><ETag>(.*?)</ETag>")
             .findAll(complete.body).map { match -> match.groupValues.drop(1).filter { it.isNotEmpty() }.toSet() }.toList()
         assertEquals(listOf(1, 2, 3).map { setOf("etag-$it", "$it") }, completed)
+    }
+
+    @Test
+    fun `an object that appears during a large upload stays`() {
+        useSmallParts()
+        serve {
+            when {
+                it.requestMethod == "HEAD" -> it.reply(if (requests.size == 1) 404 else 200, "")
+                it.requestURI.query == "uploads" -> it.startMultipart()
+                else -> it.reply(200, "")
+            }
+        }
+        assertEquals("a.csv already exists.", failure("s3.upload", "key" to "a.csv", "source" to source("01234")))
+        assertEquals("DELETE uploadId=up-1", operations().last())
+        assertFalse("POST uploadId=up-1" in operations())
+    }
+
+    @Test
+    fun `AWS itself refuses to replace an object that appears after the check`() {
+        serve {
+            val refused = it.requestHeaders.getFirst("If-None-Match") == "*"
+            when {
+                it.requestMethod == "HEAD" -> it.reply(404, "")
+                it.requestURI.query == "uploads" -> it.startMultipart()
+                refused -> it.reply(412, error("PreconditionFailed", "The condition did not hold."))
+                else -> it.reply(200, "")
+            }
+        }
+        System.setProperty("aws.endpointUrlS3", "http://127.0.0.1:${server!!.address.port}")
+        useSmallParts()
+        for (content in listOf("0123", "01234")) {
+            assertEquals("a.csv already exists.",
+                failure("s3.upload", "endpoint" to "", "key" to "a.csv", "source" to source(content)))
+        }
     }
 
     @Test

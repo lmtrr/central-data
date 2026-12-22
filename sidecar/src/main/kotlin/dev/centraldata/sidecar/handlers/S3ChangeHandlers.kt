@@ -33,7 +33,10 @@ abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     }
 }
 
-private class ObjectTarget(val bucket: String, val key: String)
+private class ObjectTarget(val bucket: String, val key: String, val overwrite: Boolean, conditional: Boolean) {
+    /** The server itself refuses an object that exists. */
+    val ifNoneMatch: String? = if (conditional && !overwrite) "*" else null
+}
 
 class S3UploadHandler(
     mapper: ObjectMapper,
@@ -42,20 +45,27 @@ class S3UploadHandler(
 ) : S3ChangeHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val target = ObjectTarget(params.requireText("bucket"), objectKey(params))
-        val source = uploadSource(params)
         val overwrite = params.get("overwrite")?.asBoolean() == true
+        // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
+        val conditional = optionalText(params, "endpoint") == null
+        val target = ObjectTarget(params.requireText("bucket"), objectKey(params), overwrite, conditional)
+        val source = uploadSource(params)
         val size = Files.size(source)
         withS3(params, limit = null) { s3 ->
             if (!overwrite) refuseExisting(s3, target.bucket, target.key)
-            if (size > multipartThreshold) uploadInParts(s3, target, source, size) else uploadAtOnce(s3, target, source)
+            try {
+                if (size > multipartThreshold) uploadInParts(s3, target, source, size) else uploadAtOnce(s3, target, source)
+            } catch (e: AwsServiceException) {
+                if (target.ifNoneMatch == null || e.statusCode() !in CONDITION_FAILURES) throw e
+                throw RuntimeException("${target.key} already exists.", e)
+            }
         }
         return mapper.createObjectNode().put("bytes", size)
     }
 
     private fun uploadAtOnce(s3: S3Client, target: ObjectTarget, source: Path) {
         val body = RequestBody.fromFile(source)
-        s3.putObject({ it.bucket(target.bucket).key(target.key).contentType(body.contentType()) }, body)
+        s3.putObject({ it.bucket(target.bucket).key(target.key).ifNoneMatch(target.ifNoneMatch).contentType(body.contentType()) }, body)
     }
 
     private fun uploadInParts(s3: S3Client, target: ObjectTarget, source: Path, size: Long) {
@@ -65,8 +75,11 @@ class S3UploadHandler(
         }.uploadId()
         try {
             val parts = sendParts(s3, target, uploadId, source, size)
+            // The parts of a large file can take hours, and a different program can make the object in that time.
+            if (!target.overwrite) refuseExisting(s3, target.bucket, target.key)
             s3.completeMultipartUpload { request ->
-                request.bucket(target.bucket).key(target.key).uploadId(uploadId).multipartUpload { it.parts(parts) }
+                request.bucket(target.bucket).key(target.key).uploadId(uploadId).ifNoneMatch(target.ifNoneMatch)
+                    .multipartUpload { it.parts(parts) }
             }
         } catch (e: Throwable) {
             abort(s3, target, uploadId, e)
@@ -102,6 +115,7 @@ class S3UploadHandler(
         const val MULTIPART_THRESHOLD = 64L * HdfsPreviewHandler.BYTES_PER_MB
         const val MIN_PART_BYTES = 16L * HdfsPreviewHandler.BYTES_PER_MB
         const val MAX_PARTS = 10_000L
+        private val CONDITION_FAILURES = setOf(HttpURLConnection.HTTP_PRECON_FAILED, HttpURLConnection.HTTP_CONFLICT)
         private const val PART_CONTENT_TYPE = "application/octet-stream"
     }
 }

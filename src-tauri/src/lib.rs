@@ -2,6 +2,7 @@
 mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
+mod logs;
 mod lsp;
 mod result_files;
 mod result_pages;
@@ -292,6 +293,14 @@ fn validate_save_reply(result: &Value) -> Result<(), String> {
     }
 }
 
+// The message of a sidecar error can contain a URL, a path or a query. The log gets only its code.
+fn loggable_error(error: &str) -> &str {
+    match error.split_once(':') {
+        Some((code, _)) if code.parse::<i64>().is_ok() => code,
+        _ => error,
+    }
+}
+
 async fn call_sidecar(
     state: &SidecarState,
     method: &str,
@@ -318,7 +327,7 @@ async fn call_sidecar(
     let r = state.client().await?.call(method, params).await;
     match &r {
         Ok(_) => log::debug!("[sidecar_call] {method} -> ok"),
-        Err(e) => log::warn!("[sidecar_call] {method} -> err: {e}"),
+        Err(e) => log::warn!("[sidecar_call] {method} -> err: {}", loggable_error(e)),
     }
     r
 }
@@ -568,7 +577,6 @@ fn drag_file_promise(
 }
 
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
     tauri::Builder::default()
@@ -580,6 +588,7 @@ pub fn run() {
         // Keeps the size and the position of the window between starts.
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
+            logs::start(app.handle());
             let resources_dir = app.path().resource_dir().ok();
             app.manage(lsp::LspState::default());
             app.manage(result_files::Exports::default());
@@ -618,6 +627,7 @@ pub fn run() {
             tunnel_info,
             ssh_hosts,
             drag_file_promise,
+            logs::reveal_logs,
             lsp::lsp_status,
             lsp::lsp_install,
             lsp::lsp_start,
@@ -863,6 +873,12 @@ mod tests {
             add(json!({"username": "u", "zeppelinUser": "z"})).await,
             Ok(json!({"username": "u", "zeppelinUser": "z", "password": "http", "zeppelinPassword": "zp"}))
         );
+    }
+
+    #[test]
+    fn the_log_gets_the_code_of_a_sidecar_error_without_its_message() {
+        assert_eq!(loggable_error("-32000: HTTP 401 from http://host/?user=me"), "-32000");
+        assert_eq!(loggable_error("sidecar process exited"), "sidecar process exited");
     }
 
     #[test]

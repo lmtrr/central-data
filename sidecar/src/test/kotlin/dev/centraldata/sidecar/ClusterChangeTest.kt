@@ -60,6 +60,16 @@ class ClusterChangeTest {
     }
 
     @Test
+    fun `a permission must be octal, and the answer of WebHDFS has no body`() {
+        answer = { 200 to "" }
+        assertNull(call("hdfs.setPermission", "path" to "/data/a", "permission" to "1755").get("error"))
+        for (permission in listOf("888", "75", "755&op=DELETE")) {
+            assertEquals("Invalid permission: $permission", error(call("hdfs.setPermission", "path" to "/data/a", "permission" to permission)))
+        }
+        assertEquals(listOf("PUT /webhdfs/v1/data/a?op=SETPERMISSION&permission=1755"), requests)
+    }
+
+    @Test
     fun `a change that the NameNode refuses is an error`() {
         answer = { 200 to """{"boolean":false}""" }
         assertEquals("HDFS did not delete the item.", error(call("hdfs.delete", "path" to "/data/x")))

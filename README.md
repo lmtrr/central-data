@@ -15,7 +15,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.
 
-- **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename** and **Delete** change the cluster.
+- **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
   HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
@@ -35,8 +35,9 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
-- **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+- **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
+  **Rename** works for one object of up to 5 GB. S3 copies the object, and then the app deletes the old one. The copy gets the default access list (ACL).
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
@@ -360,7 +361,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
-| `hdfs.mkdir`, `hdfs.rename`, `hdfs.delete` | Change HDFS files and folders |
+| `hdfs.mkdir`, `hdfs.rename`, `hdfs.setPermission`, `hdfs.delete` | Change HDFS files and folders |
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
@@ -370,7 +371,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
-| `s3.upload`, `s3.mkdir`, `s3.delete`, `s3.deleteFolder` | Upload S3 objects, create folders, and delete objects and folders |
+| `s3.upload`, `s3.mkdir`, `s3.rename`, `s3.delete`, `s3.deleteFolder` | Upload and rename S3 objects, create folders, and delete objects and folders |
 | `s3.link` | Sign a link that reads one S3 object for one hour |
 | `cloud.*` | Reserved. Returns not implemented |
 

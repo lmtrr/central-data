@@ -64,6 +64,17 @@ it("creates an HDFS folder in the open folder and refuses a path as its name", a
   await waitFor(() => expect(calls("hdfs.mkdir")).toEqual([expect.objectContaining({ path: "/new" })]));
 });
 
+it("changes the permission of an HDFS item and refuses a value that is not octal", async () => {
+  openHdfs({ ...folder, permission: "755" });
+  for (const permission of ["rwx", "755", "750"]) {
+    fireEvent.contextMenu(await screen.findByText("old", { selector: "td" }));
+    fireEvent.click(await screen.findByText("Change Permission…"));
+    fireEvent.input(await screen.findByPlaceholderText("Permission"), { target: { value: permission } });
+    fireEvent.click(screen.getByText("Change"));
+  }
+  await waitFor(() => expect(calls("hdfs.setPermission")).toEqual([expect.objectContaining({ path: "/old", permission: "750" })]));
+});
+
 it("reads the next part of an HDFS text file on request", async () => {
   openHdfs({ pathSuffix: "a.log", path: "/a.log", type: "FILE", length: 8 });
   fireEvent.click(await screen.findByText("a.log"));

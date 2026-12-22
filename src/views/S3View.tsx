@@ -63,6 +63,8 @@ export function parentPrefix(prefix: string): string {
   return prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
 }
 
+const INVALID_NAME = 'A name cannot be empty, "." or "..", and cannot contain /';
+
 function isValidName(name: string): boolean {
   return name !== "" && name !== "." && name !== ".." && !name.includes("/");
 }
@@ -161,11 +163,25 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     void queryClient.invalidateQueries({ queryKey: [conn().id, "s3.list"] });
   }
 
+  async function rename(entry: S3Entry) {
+    const name = (await promptDialog({
+      title: `Rename "${entry.name}"`,
+      message: "S3 copies the object to the new name, and then the app deletes the old object.",
+      confirmLabel: "Rename",
+      initialValue: entry.name,
+      placeholder: "Name",
+    }))?.trim();
+    if (name === undefined || name === entry.name) return;
+    if (!isValidName(name)) { reportError(INVALID_NAME); return; }
+    await change("s3.rename", { key: entry.key, destination: `${parentPrefix(entry.key)}${name}` },
+      `Renaming "${entry.name}"…`, () => `Renamed "${entry.name}" to "${name}"`);
+  }
+
   async function createFolder() {
     const parent = prefix();
     const name = (await promptDialog({ title: `New folder in ${s3Uri(parent)}`, confirmLabel: "Create", placeholder: "Name" }))?.trim();
     if (name === undefined) return;
-    if (!isValidName(name)) { reportError('A name cannot be empty, "." or "..", and cannot contain /'); return; }
+    if (!isValidName(name)) { reportError(INVALID_NAME); return; }
     await change("s3.mkdir", { key: `${parent}${name}/` }, `Creating "${name}"…`, () => `Created "${name}"`);
   }
 
@@ -268,6 +284,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
                 { label: "Copy Key", onClick: () => copy(e.key) },
                 ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),
                 { label: "", separator: true },
+                ...(e.folder ? [] : [{ label: "Rename…", onClick: () => void rename(e) }]),
                 { label: "Delete…", onClick: () => void remove(e) },
               ]}
             />

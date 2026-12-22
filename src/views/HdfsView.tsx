@@ -56,6 +56,8 @@ export function parentPath(path: string): string {
 
 const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
 
+const OCTAL_PERMISSION = /^[01]?[0-7]{3}$/;
+
 function isValidName(name: string): boolean {
   return name !== "" && name !== "." && name !== ".." && !/[/:]/.test(name);
 }
@@ -161,6 +163,21 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
     await change("hdfs.rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
   }
 
+  async function changePermission(entry: HdfsEntry) {
+    const answer = await promptDialog({
+      title: `Change the permission of "${entry.pathSuffix}"`,
+      message: `Enter an octal number, for example 644 or 755.${isFolder(entry) ? " The content of the folder does not change." : ""}`,
+      confirmLabel: "Change",
+      initialValue: entry.permission,
+      placeholder: "Permission",
+    });
+    const permission = answer?.trim();
+    if (permission === undefined || permission === entry.permission) return;
+    if (!OCTAL_PERMISSION.test(permission)) { reportError("A permission has three octal digits, for example 644. A fourth digit in front can be 0 or 1."); return; }
+    await change("hdfs.setPermission", { path: entry.path, permission },
+      `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
+  }
+
   async function remove(entry: HdfsEntry) {
     const confirmed = await confirmDialog({
       title: `Delete "${entry.pathSuffix}"?`,
@@ -247,6 +264,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
                 { label: "Copy Path", onClick: () => void copyText(e.path) },
                 { label: "", separator: true },
                 { label: "Rename…", onClick: () => void rename(e) },
+                { label: "Change Permission…", onClick: () => void changePermission(e) },
                 { label: "Delete…", onClick: () => void remove(e) },
               ]}
             />

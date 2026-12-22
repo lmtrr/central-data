@@ -553,4 +553,53 @@ class S3HandlersTest {
         assertEquals("The delete stopped after 2 objects. data/c: AccessDenied: Locked.",
             failure("s3.deleteFolder", "prefix" to "data/"))
     }
+
+    private fun serveRename(copyStatus: Int = 200, deleteStatus: Int = 204, copyHeaders: MutableMap<String, String?> = mutableMapOf()) = serve {
+        val isSource = it.requestURI.path.endsWith("/old é.csv")
+        when (it.requestMethod) {
+            "HEAD" -> {
+                it.responseHeaders.add("ETag", "\"tag\"")
+                it.responseHeaders.add("x-amz-storage-class", "STANDARD_IA")
+                it.reply(if (isSource) 200 else 404, "")
+            }
+            "PUT" -> {
+                for (name in listOf("source", "source-if-match")) copyHeaders[name] = it.requestHeaders.getFirst("x-amz-copy-$name")
+                copyHeaders["class"] = it.requestHeaders.getFirst("x-amz-storage-class")
+                it.reply(copyStatus, if (copyStatus == 200) "<CopyObjectResult/>" else error("AccessDenied", "No copy."))
+            }
+            else -> it.reply(deleteStatus, if (deleteStatus == 204) "" else error("AccessDenied", "Locked."))
+        }
+    }
+
+    private val rename = arrayOf<Pair<String, Any>>("key" to "data/old é.csv", "destination" to "data/new.csv")
+
+    @Test
+    fun `a rename copies the object with its storage class and then deletes the old one`() {
+        val headers = mutableMapOf<String, String?>()
+        serveRename(copyHeaders = headers)
+        result("s3.rename", *rename)
+        assertEquals(listOf("HEAD new.csv", "HEAD old é.csv", "PUT new.csv", "DELETE old é.csv"),
+            requests.map { "${it.method} ${it.path.substringAfterLast('/')}" })
+        assertEquals(mapOf("source" to "my-bucket/data/old%20%C3%A9.csv", "source-if-match" to "\"tag\"", "class" to "STANDARD_IA"), headers)
+    }
+
+    @Test
+    fun `a rename keeps the old object when the copy fails`() {
+        serveRename(copyStatus = 403)
+        assertEquals("AccessDenied: No copy.", failure("s3.rename", *rename))
+        assertTrue(requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `a rename tells that the old object stays when its delete fails`() {
+        serveRename(deleteStatus = 403)
+        assertEquals("The copy data/new.csv is complete, but the old object data/old é.csv stays. Locked.", failure("s3.rename", *rename))
+    }
+
+    @Test
+    fun `a rename does not replace an existing object`() {
+        serve { it.reply(200, "") }
+        assertEquals("data/new.csv already exists.", failure("s3.rename", *rename))
+        assertEquals(listOf("HEAD"), operations())
+    }
 }

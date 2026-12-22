@@ -28,6 +28,7 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register("s3.link", S3LinkHandler(mapper))
     dispatcher.register("s3.upload", S3UploadHandler(mapper))
     dispatcher.register("s3.mkdir", S3MkdirHandler(mapper))
+    dispatcher.register("s3.rename", S3RenameHandler(mapper))
     dispatcher.register("s3.delete", S3DeleteHandler(mapper))
     dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper))
 }

@@ -82,9 +82,13 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         }
     }
 
+    protected fun refuseRoot(params: JsonNode) {
+        if (fsPath(params).trimEnd('/').isEmpty()) throw InvalidParamsException("The root folder cannot be changed")
+    }
+
     // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
     protected fun change(params: JsonNode, op: String, method: String, extra: String, refused: String): JsonNode {
-        if (fsPath(params).trimEnd('/').isEmpty()) throw InvalidParamsException("The root folder cannot be changed")
+        refuseRoot(params)
         if (json(params, opUrl(params, op, extra), method).get("boolean")?.asBoolean() != true) throw RuntimeException(refused)
         return mapper.createObjectNode()
     }
@@ -222,6 +226,21 @@ class HdfsDeleteHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         requireNotNull(params) { "params are required" }
         val recursive = params.get("recursive")?.asBoolean() == true
         return change(params, "DELETE", "DELETE", "&recursive=$recursive", "HDFS did not delete the item.")
+    }
+}
+
+private val OCTAL_PERMISSION = Regex("[01]?[0-7]{3}")
+
+class HdfsSetPermissionHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        refuseRoot(params)
+        val permission = params.requireText("permission")
+        if (!OCTAL_PERMISSION.matches(permission)) throw InvalidParamsException("Invalid permission: $permission")
+        // WebHDFS gives an answer without a body here.
+        val response = bytes(params, opUrl(params, "SETPERMISSION", "&permission=$permission"), "PUT")
+        if (response.statusCode() !in 200..299) throw failure(response)
+        return mapper.createObjectNode()
     }
 }
 

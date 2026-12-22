@@ -324,3 +324,19 @@ it("deletes a folder only after a confirmation and shows the number of objects",
   await waitFor(() => expect(callsOf("s3.deleteFolder")).toEqual([expect.objectContaining({ prefix: "data/" })]));
   await waitFor(() => expect(messages().map((m) => m.text)).toContain('Deleted "data" (3 objects)'));
 });
+
+it("renames an object in its folder and has no rename for a folder", async () => {
+  answers["s3.rename"] = () => ({});
+  showWithMenus();
+  fireEvent.contextMenu(await screen.findByText("data"));
+  await screen.findByText("Delete…");
+  expect(screen.queryByText("Rename…")).toBeNull();
+  fireEvent.dblClick(screen.getByText("data", { selector: "td" }));
+  for (const name of ["a/b", "outer.txt"]) {
+    fireEvent.contextMenu(await screen.findByText("inner.txt", { selector: "td" }));
+    fireEvent.click(await screen.findByText("Rename…"));
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
+  }
+  await waitFor(() => expect(callsOf("s3.rename")).toEqual([expect.objectContaining({ key: "data/inner.txt", destination: "data/outer.txt" })]));
+});

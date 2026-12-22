@@ -153,6 +153,44 @@ class S3MkdirHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     }
 }
 
+/** S3 has no rename. The server copies the object, and then the app deletes the old one. */
+class S3RenameHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val bucket = params.requireText("bucket")
+        val key = objectKey(params)
+        val destination = params.requireText("destination")
+        if (destination.isEmpty() || destination == key) throw InvalidParamsException("destination must be a new key")
+        // The server can need a long time to copy a large object.
+        withS3(params, limit = null) { s3 ->
+            refuseExisting(s3, bucket, destination)
+            copy(s3, bucket, key, destination)
+            try {
+                s3.deleteObject { it.bucket(bucket).key(key) }
+            } catch (e: AwsServiceException) {
+                throw RuntimeException("The copy $destination is complete, but the old object $key stays. ${e.awsErrorDetails()?.errorMessage() ?: e.message}", e)
+            }
+        }
+        return mapper.createObjectNode()
+    }
+
+    private fun copy(s3: S3Client, bucket: String, key: String, destination: String) {
+        val source = s3.headObject { it.bucket(bucket).key(key) }
+        if ((source.contentLength() ?: 0L) > MAX_COPY_BYTES) throw RuntimeException("S3 cannot rename an object that is larger than 5 GB.")
+        s3.copyObject {
+            it.sourceBucket(bucket).sourceKey(key).destinationBucket(bucket).destinationKey(destination)
+                .copySourceIfMatch(source.eTag())
+                // S3 does not copy these two settings from the old object.
+                .storageClass(source.storageClassAsString())
+                .serverSideEncryption(source.serverSideEncryptionAsString()).ssekmsKeyId(source.ssekmsKeyId())
+        }
+    }
+
+    companion object {
+        const val MAX_COPY_BYTES = 5L * 1024L * HdfsPreviewHandler.BYTES_PER_MB
+    }
+}
+
 class S3DeleteHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }

@@ -349,6 +349,19 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `a slow registry stops the read at the time limit and keeps the messages`() {
+        val decoder = MessageDecoder(mapper) {
+            Thread.sleep(100)
+            mapper.valueToTree(mapOf("schema" to "{}", "schemaType" to "JSON"))
+        }
+        val records = (0L..9L).map { record(0, it, byteArrayOf(0, 0, 0, 0, it.toByte(), 49)) }
+        val page = readMessages(consumer(mapOf(0 to 10L), records), request("from" to "earliest"), Duration.ofSeconds(1), decoder,
+            timeLimit = Duration.ofMillis(150))
+        assertFalse(page.complete)
+        assertTrue(page.messages.size in 1..3, page.messages.size.toString())
+    }
+
+    @Test
     fun `a tombstone has a null value and no binary mark`() {
         val message = kafkaMessage(record(0, 0, null, key = "k".toByteArray()))
         assertNull(message.value)

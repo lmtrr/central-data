@@ -557,6 +557,8 @@ private class RangeReader(
             val left = Duration.ofNanos(deadline - System.nanoTime())
             if (left.isNegative || left.isZero) return false
             for (record in consumer.poll(minOf(left, POLL_TIME))) {
+                // The schema of a record can need a slow request to the registry.
+                if (System.nanoTime() > deadline) return false
                 val key = TopicPartition(record.topic(), record.partition())
                 val inRange = pending[key]?.contains(record.offset()) == true
                 if (inRange && !(stopWhenFull && collector.isFull(key))) collector.add(record)

@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 
 private const val MAGIC_BYTE: Byte = 0
 private const val HEADER_BYTES = 1 + Int.SIZE_BYTES
+private const val MAX_ITEMS = 1_000_000L
 private const val AVRO = "AVRO"
 private const val JSON = "JSON"
 private const val PROTOBUF = "PROTOBUF"
@@ -141,7 +142,7 @@ private fun avroDecoder(body: ByteArray) = DecoderFactory.get().binaryDecoder(bo
  * A read of other data can ask for a very large array, and an OutOfMemoryError stops the sidecar.
  * This check finds such data and allocates nothing. The skip of the Avro library does not look into a block with a size.
  */
-private class AvroCheck(private val body: ByteArray) {
+private class AvroCheck(body: ByteArray) {
     private val decoder = avroDecoder(body)
     private var items = 0L
 
@@ -166,11 +167,10 @@ private class AvroCheck(private val body: ByteArray) {
         }
     }
 
-    // Each item has at least one byte in real data, so there cannot be more items than bytes.
     private fun skipBlocks(first: Long, next: () -> Long, skipItem: () -> Unit) {
         var count = first
         while (count != 0L) {
-            require(count in 1..body.size - items) { "The number of items is not possible" }
+            require(count in 1..MAX_ITEMS - items) { "The message has too many items" }
             items += count
             repeat(count.toInt()) { skipItem() }
             count = next()

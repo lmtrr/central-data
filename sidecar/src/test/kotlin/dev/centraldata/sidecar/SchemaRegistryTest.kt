@@ -131,6 +131,8 @@ class SchemaRegistryTest {
         assertEquals("""["a"]""", decoder.decode(framed(2, longs(-1, 2) + byteArrayOf(2, 97, 0)))?.text)
         val hugeCount = framed(1, longs(-50_000_000, 0, 0))
         val hugeLength = framed(2, longs(-1, 4, 50_000_000, 0))
+        // A null item has no bytes, so the array can have more items than bytes.
+        assertEquals("[null,null,null]", decoder.decode(framed(1, longs(3, 0)))?.text)
         for (message in listOf(hugeCount, hugeLength)) {
             decoder.decode(message)
             val before = allocatedBytes()

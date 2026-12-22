@@ -74,9 +74,11 @@ data class HiveTableInfo(
     val inputFormat: String?,
     val outputFormat: String?,
     val serde: String?,
+    val serdeParameters: List<HiveParameter>,
     val columns: List<HiveColumn>,
     val partitionKeys: List<HiveColumn>,
     val bucketColumns: List<String>,
+    val bucketCount: Int?,
     val sortColumns: List<String>,
     val parameters: List<HiveParameter>,
     val viewText: String?
@@ -279,14 +281,19 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         inputFormat = storage?.inputFormat,
         outputFormat = storage?.outputFormat,
         serde = storage?.serdeInfo?.serializationLib,
+        serdeParameters = sortedParameters(storage?.serdeInfo?.parameters),
         columns = columns,
         partitionKeys = partitionKeys,
         bucketColumns = storage?.bucketCols.orEmpty(),
+        bucketCount = storage?.numBuckets?.takeIf { it > 0 },
         sortColumns = storage?.sortCols.orEmpty().map { "${it.col} ${if (it.order == ASCENDING) "ASC" else "DESC"}" },
-        parameters = parameters.toSortedMap().map { (name, value) -> HiveParameter(name, value) },
+        parameters = sortedParameters(parameters),
         viewText = table.viewOriginalText?.ifBlank { null } ?: table.viewExpandedText?.ifBlank { null }
     )
 }
+
+private fun sortedParameters(parameters: Map<String, String?>?): List<HiveParameter> =
+    parameters.orEmpty().toSortedMap().map { (name, value) -> HiveParameter(name, value) }
 
 private val PROVIDER_FORMATS = mapOf(
     "parquet" to "Parquet", "orc" to "ORC", "avro" to "Avro", "csv" to "CSV", "json" to "JSON", "text" to "Text",

@@ -129,13 +129,15 @@ class HiveHandlersTest {
             sd.location = "hdfs://nn/sales/orders"
             sd.outputFormat = "parquet-output"
             sd.bucketCols = listOf("id")
+            sd.numBuckets = 8
+            sd.serdeInfo.parameters = mapOf("serialization.format" to "1")
             sd.sortCols = listOf(Order("id", 1), Order("day", 0))
         }
         val expected = """{"name":"orders","database":"sales","type":"MANAGED_TABLE","owner":"ann","createdAt":1700000000000,
             "location":"hdfs://nn/sales/orders","format":"Parquet",
             "inputFormat":"org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat","outputFormat":"parquet-output",
             "serde":"parquet-serde","columns":[{"name":"id","type":"bigint","comment":"key"}],
-            "partitionKeys":[{"name":"day","type":"date","comment":null}],"bucketColumns":["id"],
+            "partitionKeys":[{"name":"day","type":"date","comment":null}],"bucketColumns":["id"],"bucketCount":8,"serdeParameters":[{"name":"serialization.format","value":"1"}],
             "sortColumns":["id ASC","day DESC"],"parameters":[{"name":"a","value":"1"},{"name":"b","value":"2"}],"viewText":null}"""
         val actual = result("hive.table", metastoreWith(orders), "database" to "sales", "table" to "orders")
         assertEquals(mapper.readTree(expected), actual)

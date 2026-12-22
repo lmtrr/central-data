@@ -17,25 +17,13 @@ import { reportError, trackLoading } from "../status";
 import { openFolder, state } from "../store";
 import { invalidateConnection, sparkQuery } from "./spark/query";
 import { LABELS } from "../spark/labels";
+import { createTable, ddlGap, type DdlTable, quoted } from "./tableDdl";
 
 interface HiveColumn { name: string; type: string | null; comment: string | null }
 
-interface HiveTable {
-  name: string;
-  database: string;
-  type: string | null;
+interface HiveTable extends DdlTable {
   owner: string | null;
   createdAt: number | null;
-  location: string | null;
-  format: string | null;
-  inputFormat: string | null;
-  outputFormat: string | null;
-  serde: string | null;
-  columns: HiveColumn[];
-  partitionKeys: HiveColumn[];
-  bucketColumns: string[];
-  sortColumns: string[];
-  parameters: { name: string; value: string | null }[];
   viewText: string | null;
 }
 
@@ -43,7 +31,7 @@ interface HivePartitions { names: string[]; total: number }
 
 interface Named { name: string }
 type ColumnRow = HiveColumn & { position: number; partitionKey: boolean };
-type DetailTab = "Columns" | "Partitions" | "Properties" | "View SQL";
+type DetailTab = "Columns" | "Partitions" | "Properties" | "DDL" | "View SQL";
 
 const PARTITION_LIMIT = 10_000;
 const SAMPLE_ROWS = 100;
@@ -70,7 +58,6 @@ const COLUMN_COLUMNS: Col<ColumnRow>[] = [
 const method = (conn: () => Connection, name: string) => `${conn().type}.${name}`;
 const toRow = (name: string): Named => ({ name });
 const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
-const quoted = (identifier: string) => `\`${identifier.replaceAll("`", "``")}\``;
 const sampleQuery = (table: HiveTable) =>
   `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)} LIMIT ${SAMPLE_ROWS}`;
 const copy = (text: string) => void copyText(text).catch(reportError);
@@ -201,7 +188,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
   trackLoading(info.loading);
   const tabs = (table: HiveTable): DetailTab[] => isView(table)
     ? ["Columns", "Partitions", "Properties", "View SQL"]
-    : ["Columns", "Partitions", "Properties"];
+    : ["Columns", "Partitions", "Properties", "DDL"];
   const active = (table: HiveTable) => (tabs(table).includes(picked()) ? picked() : "Columns");
   return (
     <div class="pane">
@@ -227,6 +214,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
             <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
             <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} /></Show>
             <Show when={active(table()) === "Properties"}><PropertiesTab table={table()} /></Show>
+            <Show when={active(table()) === "DDL"}><DdlTab table={table()} /></Show>
             <Show when={active(table()) === "View SQL"}>
               <div class="console-text nowrap">
                 <pre class="hdfs-text">{table().viewText ?? "The catalog has no SQL for this view."}</pre>
@@ -314,6 +302,18 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         filter={filter()}
         hideChooser
       />
+    </Show>
+  );
+}
+
+function DdlTab(props: { table: HiveTable }) {
+  const statement = createMemo(() => createTable(props.table));
+  return (
+    <Show when={!ddlGap(props.table)} fallback={<div class="nothing">{ddlGap(props.table)}</div>}>
+      <div class="toolbar">
+        <button onClick={() => copy(statement())}><Copy size={13} /> Copy DDL</button>
+      </div>
+      <div class="console-text nowrap"><pre class="hdfs-text">{statement()}</pre></div>
     </Show>
   );
 }

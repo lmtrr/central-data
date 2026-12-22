@@ -1,0 +1,62 @@
+import { expect, it } from "vitest";
+import { createTable, ddlGap, type DdlTable } from "./tableDdl";
+
+const table: DdlTable = {
+  name: "orders", database: "sales", type: "EXTERNAL_TABLE", location: "hdfs://nn/sales/orders", format: "Text",
+  inputFormat: "in.Text", outputFormat: "out.Text", serde: "lazy.SerDe",
+  serdeParameters: [{ name: "field.delim", value: "\u0001" }],
+  columns: [{ name: "id", type: "bigint", comment: "the 'key'" }, { name: "odd`name", type: "string", comment: null }],
+  partitionKeys: [{ name: "day", type: "date", comment: null }],
+  bucketColumns: ["id"], bucketCount: 8, sortColumns: ["id ASC"],
+  parameters: [{ name: "comment", value: "All\norders" }, { name: "numFiles", value: "7" }, { name: "team", value: "data" }],
+};
+
+it("writes a Hive table with its partitions, buckets, storage and properties", () => {
+  expect(createTable(table)).toBe(`CREATE EXTERNAL TABLE \`sales\`.\`orders\` (
+  \`id\` bigint COMMENT 'the \\'key\\'',
+  \`odd\`\`name\` string
+)
+COMMENT 'All\\norders'
+PARTITIONED BY (
+  \`day\` date
+)
+CLUSTERED BY (\`id\`) SORTED BY (\`id\` ASC) INTO 8 BUCKETS
+ROW FORMAT SERDE 'lazy.SerDe'
+WITH SERDEPROPERTIES (
+  'field.delim' = '\\u0001'
+)
+STORED AS INPUTFORMAT 'in.Text'
+OUTPUTFORMAT 'out.Text'
+LOCATION 'hdfs://nn/sales/orders'
+TBLPROPERTIES (
+  'team' = 'data'
+);`);
+});
+
+it("writes a Spark table with its provider and options, and no location for a managed table", () => {
+  const spark = {
+    ...table, type: "MANAGED_TABLE", bucketColumns: [], bucketCount: null, sortColumns: [],
+    serdeParameters: [{ name: "path", value: "/x" }, { name: "header", value: "true" }],
+    parameters: [{ name: "spark.sql.sources.provider", value: "csv" }, { name: "spark.sql.create.version", value: "3.5" }],
+  };
+  expect(createTable(spark)).toBe(`CREATE TABLE \`sales\`.\`orders\` (
+  \`id\` bigint COMMENT 'the \\'key\\'',
+  \`odd\`\`name\` string,
+  \`day\` date
+)
+USING csv
+OPTIONS (
+  'header' = 'true'
+)
+PARTITIONED BY (\`day\`);`);
+});
+
+it.each([
+  ["a format with its own metadata", { ...table, format: "Iceberg" }, /Iceberg/],
+  ["a storage handler", { ...table, parameters: [{ name: "storage_handler", value: "x" }] }, /SHOW CREATE TABLE/],
+  ["Spark buckets", { ...table, parameters: [{ name: "spark.sql.sources.schema.numBuckets", value: "4" }] }, /SHOW CREATE TABLE/],
+])("does not write an incomplete statement for %s", (_case, incomplete, reason) => {
+  expect(ddlGap(incomplete)).toMatch(reason);
+});
+
+it("has no gap for a normal table", () => expect(ddlGap(table)).toBeNull());

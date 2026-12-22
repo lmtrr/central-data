@@ -20,7 +20,7 @@ const orders = {
   location: "hdfs://nn/sales/orders", format: "Parquet", inputFormat: "in", outputFormat: "out", serde: "serde",
   columns: [{ name: "id", type: "bigint", comment: "order key" }],
   partitionKeys: [{ name: "day", type: "date", comment: null }],
-  bucketColumns: [], sortColumns: [], parameters: [{ name: "numFiles", value: "7" }], viewText: null,
+  bucketColumns: [], bucketCount: null, sortColumns: [], serdeParameters: [], parameters: [{ name: "numFiles", value: "7" }], viewText: null,
 };
 const odd = { ...orders, name: "odd`name", location: null, partitionKeys: [] };
 const recent = { ...orders, name: "recent", type: "VIRTUAL_VIEW", partitionKeys: [], viewText: "SELECT id FROM orders" };
@@ -151,6 +151,14 @@ it("copies the name, a quoted SELECT statement and the location", async () => {
     "hdfs://nn/sales/orders",
     "SELECT * FROM `sales`.`odd``name` LIMIT 100",
   ]);
+});
+
+it("shows and copies the CREATE TABLE statement of a table", async () => {
+  await openTable("orders");
+  await click("DDL");
+  await click("Copy DDL");
+  expect(copy.mock.lastCall![0]).toContain("CREATE TABLE `sales`.`orders` (");
+  expect(document.querySelector(".hdfs-text")!.textContent).toBe(copy.mock.lastCall![0]);
 });
 
 it("clears the selected table when the user changes the database", async () => {

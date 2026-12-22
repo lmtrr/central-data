@@ -96,6 +96,7 @@ private fun asHiveStorage(storage: StorageDescriptor) = HiveStorage().apply {
     outputFormat = storage.outputFormat()
     serdeInfo = storage.serdeInfo()?.let { SerDeInfo(it.name(), it.serializationLibrary(), it.parameters()) }
     bucketCols = storage.bucketColumns()
+    numBuckets = storage.numberOfBuckets() ?: 0
     sortCols = storage.sortColumns().map { Order(it.column(), it.sortOrder()) }
 }
 

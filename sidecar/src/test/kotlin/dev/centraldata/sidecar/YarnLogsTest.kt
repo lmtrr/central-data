@@ -82,11 +82,23 @@ class YarnLogsTest {
     }
 
     @Test
+    fun `a log that moves to the JobHistory server during the read is still found`() {
+        val body = "LogType:stderr\nLogLength:3\nLogContents:\nend\nEnd of LogType:stderr\n"
+        val history = server("history", mapOf("/ws/v1/history/containerlogs/$CONTAINER/stderr?size=-5" to body))
+        val params = arrayOf<Pair<String, Any>>("nodeUrl" to server("node", emptyMap()), "source" to "NODE", "file" to "stderr", "byteLength" to 5)
+        assertEquals("end", call("yarn.log", *params, "historyUrl" to history).get("result").get("text").asText())
+        assertTrue("Unknown container" in call("yarn.log", *params).get("error").get("message").asText())
+    }
+
+    @Test
     fun `the containers that run now belong to one attempt`() {
         val path = "/ws/v1/cluster/apps/application_1_0002/appattempts/appattempt_1_0002_000001/containers"
-        val base = server("rm", mapOf(path to """{"container":[{"containerId":"c","nodeId":"n:1","logUrl":"//n:8042/x","startedTime":"5"}]}"""))
-        assertEquals("""[{"id":"c","nodeId":"n:1","logUrl":"//n:8042/x","startedTime":5}]""",
-            call("yarn.containers", "baseUrl" to base, "attemptId" to "appattempt_1_0002_000001").get("result").toString())
+        val list = """{"container":[{"containerId":"c","nodeId":"n:1","logUrl":"//n:8042/x","startedTime":"5"}]}"""
+        // Hadoop 3.4.1 sends the list without the object that its documentation shows.
+        val base = listOf(list, """{"containers":$list}""").map { server("rm", mapOf(path to it)) }.onEach { base ->
+            assertEquals("""[{"id":"c","nodeId":"n:1","logUrl":"//n:8042/x","startedTime":5}]""",
+                call("yarn.containers", "baseUrl" to base, "attemptId" to "appattempt_1_0002_000001").get("result").toString())
+        }.last()
         assertEquals(-32602, call("yarn.containers", "baseUrl" to base, "attemptId" to "../x").get("error").get("code").asInt())
     }
 }

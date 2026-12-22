@@ -43,7 +43,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         val appId = "application_" + attemptId.removePrefix("appattempt_").substringBeforeLast('_')
         val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/apps/$appId/appattempts/$attemptId/containers",
             basicCredentials(params), params)
-        return body.path("container").map {
+        return (body.get("containers") ?: body).path("container").map {
             YarnContainer(it.path("containerId").asText(), it.path("nodeId").textValue(), it.path("logUrl").textValue(),
                 it.path("startedTime").asLong())
         }
@@ -71,7 +71,13 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         val file = URLEncoder.encode(params.requireText("file"), Charsets.UTF_8).replace("+", "%20")
         val path = "/containerlogs/${containerId(params)}/$file"
         return readYarnLog(params?.get("byteLength")?.asLong() ?: DEFAULT_LOG_BYTES, params?.get("offset")?.asLong()) { size ->
-            fetch(params, source, "$path?size=-$size")
+            try {
+                fetch(params, source, "$path?size=-$size")
+            } catch (e: Exception) {
+                // YARN can move the log to the JobHistory server while the user follows it.
+                if (source == LogSource.HISTORY || params.optionalText(LogSource.HISTORY.urlParam) == null) throw e
+                fetch(params, LogSource.HISTORY, "$path?size=-$size")
+            }
         }
     }
 

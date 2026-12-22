@@ -13,7 +13,7 @@ export async function usageFilter(kind: string) {
     accepts(cell: ZeppelinParagraph, text: string, fallback: string | null | undefined, pos: number) {
       const directive = parseInterpreter(text);
       if (languageFor(directive ?? fallback) !== kind) return false;
-      const prefix = directive ? /^\s*%[\w.]+(?:\([^\n]*?\))?[ \t]*/.exec(text)?.[0].length ?? 0 : 0;
+      const prefix = directive ? /^\s*%[\w.-]+(?:\([^\n]*?\))?[ \t]*/.exec(text)?.[0].length ?? 0 : 0;
       if (pos < prefix) return false;
       let entry = cache.get(cell);
       if (entry?.text !== text) {

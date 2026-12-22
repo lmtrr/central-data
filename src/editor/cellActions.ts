@@ -28,7 +28,7 @@ function scalaImport(name: string) {
 }
 
 function importStart(text: string, scala: boolean) {
-  let offset = /^\s*%[\w.]+(?:\([^\n]*\))?[ \t]*\n/.exec(text)?.[0].length ?? 0;
+  let offset = /^\s*%[\w.-]+(?:\([^\n]*\))?[ \t]*\n/.exec(text)?.[0].length ?? 0;
   if (parseInterpreter(text) && !offset) return;
   for (const line of text.slice(offset).split("\n")) {
     const value = line.trim();
@@ -98,7 +98,7 @@ export function importSparkSymbol(view: EditorView, scala = false, all = false) 
 export async function formatSparkSql(view: EditorView) {
   const doc = view.state.doc;
   const text = doc.toString();
-  const directive = /^\s*%[\w.]+(?:\([^\n]*?\))?[ \t]*(?:\n|$)/.exec(text)?.[0] ?? "";
+  const directive = /^\s*%[\w.-]+(?:\([^\n]*?\))?[ \t]*(?:\n|$)/.exec(text)?.[0] ?? "";
   if (parseInterpreter(text) && !directive) return reportInfo("Put the interpreter directive on its own line first.");
   const sql = text.slice(directive.length);
   if (!sql.trim()) return;

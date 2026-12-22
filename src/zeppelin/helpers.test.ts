@@ -5,6 +5,12 @@ import type { ZeppelinNoteInfo } from "./types";
 const n = (id: string, path: string): ZeppelinNoteInfo => ({ id, name: path, path });
 
 describe("notesTree", () => {
+  it.each([["/a/b", "/a"], ["/a", "/a/b"]])("shows a note and a folder with the same name: %s, %s", (first, second) => {
+    const tree = notesTree([n(first, first), n(second, second)]);
+    expect(tree.map((t) => [t.name, t.note?.id, t.children.map((c) => c.note?.id)]))
+      .toEqual([["a", undefined, ["/a/b"]], ["a", "/a", []]]);
+  });
+
   it("builds a folder tree sorted folders-first", () => {
     const tree = notesTree([n("1", "/b/note"), n("2", "/a/deep/x"), n("3", "/a/y"), n("4", "top")]);
     expect(tree.map((t) => t.name)).toEqual(["a", "b", "top"]);
@@ -156,7 +162,35 @@ describe("parseZeppelinDate", () => {
   });
 });
 
+it("reads an interpreter name with a hyphen", () => {
+  expect(parseInterpreter("%spark-prod.pyspark\nx")).toBe("spark-prod.pyspark");
+  expect(["%spark-prod", "%spark-prod.pyspark"].map((text) => languageFor(parseInterpreter(text)))).toEqual(["scala", "python"]);
+});
+
 describe("joinParagraphText", () => {
+  it("keeps one directive when both cells use the same interpreter", () => {
+    expect(joinParagraphText("%spark\nval a = 1", "%spark\nval b = 2")).toBe("%spark\nval a = 1\nval b = 2");
+    expect(joinParagraphText("%sh ls", " %SH pwd")).toBe("%sh ls\npwd");
+    expect(joinParagraphText("val a = 1", "%spark\nval b = 2", "spark")).toBe("val a = 1\nval b = 2");
+  });
+
+  it("compares the full interpreter name when it has a hyphen", () => {
+    expect(joinParagraphText("%spark-prod\nval a = 1", "%spark-prod\nval b = 2")).toBe("%spark-prod\nval a = 1\nval b = 2");
+    expect(joinParagraphText("%jdbc-pg\nselect 1", "%jdbc-mysql\nselect 2")).toBeNull();
+  });
+
+  it("joins an empty cell with a cell of another interpreter", () => {
+    expect(joinParagraphText("%md\n# title", "", "spark")).toBe("%md\n# title");
+    expect(joinParagraphText(" \n", "%md\n# title", "spark")).toBe("%md\n# title");
+  });
+
+  it("refuses cells that use different interpreters or interpreter options", () => {
+    expect(joinParagraphText("%spark\na", "%md\nb")).toBeNull();
+    expect(joinParagraphText("%spark(pool=x)\na", "%spark\nb")).toBeNull();
+    expect(joinParagraphText("%md\na", "b", "spark")).toBeNull();
+    expect(joinParagraphText("a", "%md\nb")).toBeNull();
+  });
+
   it("joins with a single newline", () => {
     expect(joinParagraphText("a\n\n", "\nb")).toBe("a\nb");
     expect(joinParagraphText("a", "b")).toBe("a\nb");

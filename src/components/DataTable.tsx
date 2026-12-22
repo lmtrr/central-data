@@ -10,6 +10,7 @@ import {
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { formatBytes, formatDuration, formatTime, statusLabel } from "../format";
 import StatusIcon from "./StatusIcon";
+import { compareSortKeys, sortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
@@ -17,7 +18,6 @@ import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
 
 const SCROLL_SPACE = 160;
-const resultOrder = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -169,13 +169,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       const col = props.columns.find(c => c.id === sort.id);
       return col ? [{ get: col.accessor, direction: sort.desc ? -1 : 1 }] : [];
     });
-    return [...rows].sort((a, b) => {
-      for (const { get, direction } of keys) {
-        const compared = resultOrder.compare(String(get(a) ?? ""), String(get(b) ?? ""));
+    const keyed = rows.map(row => ({ row, values: keys.map(({ get }) => sortKey(String(get(row) ?? ""))) }));
+    keyed.sort((a, b) => {
+      for (const [i, { direction }] of keys.entries()) {
+        const compared = compareSortKeys(a.values[i], b.values[i]);
         if (compared) return compared * direction;
       }
       return 0;
     });
+    return keyed.map(({ row }) => row);
   });
   const windowRows = createMemo(() => {
     const size = props.pageSize;

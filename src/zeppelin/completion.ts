@@ -229,7 +229,7 @@ export function frameColumns(cells: ZeppelinParagraph[], language: Language): Co
   for (const cell of cells) {
     const kind = parseInterpreter(cell.text);
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
-    const code = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+    const code = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
     const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
     if (assignment) {
       const [, target, expression] = assignment;
@@ -313,7 +313,7 @@ export function tablesMadeIn(texts: string[]): string[] {
 }
 
 // A projection or a join can give a column a different name or a different source.
-const SINGLE_TABLE = /^\s*(?:%[\w.]+\s+)?select\s+\*\s+from\s+`?([\w.]+)`?(?:\s+limit\s+\d+)?\s*;?\s*$/i;
+const SINGLE_TABLE = /^\s*(?:%[\w.-]+\s+)?select\s+\*\s+from\s+`?([\w.]+)`?(?:\s+limit\s+\d+)?\s*;?\s*$/i;
 
 export function resultColumns(paragraphs: ZeppelinParagraph[]): Map<string, string[]> {
   const columns = new Map<string, string[]>();
@@ -340,7 +340,7 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], defaultInterpreter?:
   const relations = new Set(columns.keys());
   const functions = new Set<string>();
   for (const p of sql) {
-    const query = (p.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/;$/, "").trimEnd()
+    const query = (p.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/;$/, "").trimEnd()
       .replace(/`([\w$]+)`/g, "$1");
     const show = SHOW.exec(query);
     const describe = DESCRIBE.exec(query);

@@ -44,7 +44,7 @@ async function request(view: EditorView, format: boolean) {
     return reportInfo(format ? "This server cannot format cell ranges." : "This server does not offer inline hints.");
   }
   const doc = view.state.doc;
-  const prefix = /^\s*%[\w.]+(?:\([^\n]*\))?[ \t]*\n/.exec(doc.toString())?.[0] ?? "";
+  const prefix = /^\s*%[\w.-]+(?:\([^\n]*\))?[ \t]*\n/.exec(doc.toString())?.[0] ?? "";
   if (format && !prefix && doc.toString().trimStart().startsWith("%")) return reportInfo("Put the directive on its own line first.");
   const params = {
     textDocument: { uri },

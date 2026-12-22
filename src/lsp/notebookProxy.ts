@@ -52,7 +52,7 @@ interface CellAddress {
 
 type Json = Record<string, any>;
 
-const DIRECTIVE = /^\s*%[\w.]+(\([^)]*\))?[ \t]*/;
+const DIRECTIVE = /^\s*%[\w.-]+(\([^)]*\))?[ \t]*/;
 const FULL_SYNC = 1;
 const INCREMENTAL_SYNC = 2;
 const DROPPED = Symbol("dropped");

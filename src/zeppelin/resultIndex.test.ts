@@ -49,3 +49,10 @@ it("preserves empty values and does not match across columns", () => {
   expect(indexedRows(data, indexResult(data, request)).slice(2, 3)).toEqual([["B", ""]]);
   expect(indexResult(data, { ...request, query: "A\t10" })).toHaveLength(0);
 });
+
+it("sorts decimal, negative and exponent values by their number", () => {
+  const values = ["1.5", "", "text", "-1", "1e3", "1.25", "-10", "2", "9007199254740993", "9007199254740992"];
+  const text = `n\n${values.join("\n")}`;
+  const rows = indexedRows(text, indexResult(text, { ...request, sorting: [{ id: "c0", desc: false }] })).slice();
+  expect(rows.map(row => row[0])).toEqual(["", "-10", "-1", "1.25", "1.5", "2", "1e3", "9007199254740992", "9007199254740993", "text"]);
+});

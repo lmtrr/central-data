@@ -1,7 +1,7 @@
 import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
-const DIRECTIVE = /^\s*%[\w.]+(\([^)]*\))?/;
+const DIRECTIVE = /^\s*%[\w.-]+(\([^)]*\))?/;
 const mark = Decoration.mark({ class: "cm-directive" });
 
 function directiveRange(state: EditorState): DecorationSet {

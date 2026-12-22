@@ -84,7 +84,7 @@ function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
         (parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
-    const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
+    const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
     const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
     const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
     if (!show && !describe) continue;

@@ -1,8 +1,8 @@
 import type { SortingState } from "@tanstack/solid-table";
+import { compareSortKeys, sortKey, type SortKey } from "../sortOrder";
 
 export type IndexRequest = { revision: number; data?: string; query: string; column: number; sorting: SortingState };
 export type IndexResponse = { revision: number; offsets: Uint32Array };
-const order = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
 function filterSorted(data: string, sorted: Uint32Array, needle: string, column: number) {
   if (needle.includes("\t")) return new Uint32Array();
@@ -57,7 +57,7 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
     return index;
   }
   const offsets: number[] = [];
-  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as string[] }));
+  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as SortKey[] }));
   while (start < data.length) {
     const newline = data.indexOf("\n", start);
     const end = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");
@@ -68,10 +68,10 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
       if (keys.length) {
         if (!cells && keys.length === 1 && keys[0].column === 0) {
           const tab = line.indexOf("\t");
-          keys[0].values.push(tab < 0 ? line : line.slice(0, tab));
+          keys[0].values.push(sortKey(tab < 0 ? line : line.slice(0, tab)));
         } else {
           const fields = cells ?? line.split("\t");
-          for (const key of keys) key.values.push(fields[key.column] ?? "");
+          for (const key of keys) key.values.push(sortKey(fields[key.column] ?? ""));
         }
       }
     }
@@ -82,7 +82,7 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
   const indices = keys[0].values.map((_, i) => i);
   indices.sort((a, b) => {
     for (const key of keys) {
-      const diff = order.compare(key.values[a], key.values[b]);
+      const diff = compareSortKeys(key.values[a], key.values[b]);
       if (diff) return diff * key.direction;
     }
     return 0;

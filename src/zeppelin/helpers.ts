@@ -13,8 +13,10 @@ export function notesTree(notes: ZeppelinNoteInfo[]): NoteNode[] {
   for (const note of notes) {
     const path = (note.path ?? note.name).replace(/^\/+|\/+$/g, "");
     if (path === "") continue;
+    const folders = path.split("/");
+    const name = folders.pop()!;
     let node = root;
-    for (const part of path.split("/")) {
+    for (const part of folders) {
       let child = node.children.find((c) => c.name === part && !c.note);
       if (!child) {
         child = { name: part, path: node.path ? `${node.path}/${part}` : part, children: [] };
@@ -22,7 +24,7 @@ export function notesTree(notes: ZeppelinNoteInfo[]): NoteNode[] {
       }
       node = child;
     }
-    node.note = note;
+    node.children.push({ name, path, note, children: [] });
   }
   const sort = (list: NoteNode[]) => {
     list.sort((a, b) => Number(Boolean(a.note)) - Number(Boolean(b.note)) || a.name.localeCompare(b.name));
@@ -34,7 +36,7 @@ export function notesTree(notes: ZeppelinNoteInfo[]): NoteNode[] {
 
 export function parseInterpreter(text: string | null | undefined): string | null {
   const first = (text ?? "").trimStart().split("\n", 1)[0].trim();
-  const match = /^%([\w.]+)/.exec(first);
+  const match = /^%([\w.-]+)/.exec(first);
   return match ? match[1].toLowerCase() : null;
 }
 
@@ -80,7 +82,8 @@ const LANGUAGE_BY_INTERPRETER: Record<string, string> = {
 export function languageFor(interpreter: string | null | undefined): string {
   const name = (interpreter ?? "").toLowerCase();
   const shortName = name.slice(name.lastIndexOf(".") + 1);
-  return LANGUAGE_BY_INTERPRETER[name] ?? LANGUAGE_BY_INTERPRETER[shortName] ?? "plain";
+  const baseName = shortName.split("-")[0];
+  return LANGUAGE_BY_INTERPRETER[name] ?? LANGUAGE_BY_INTERPRETER[shortName] ?? LANGUAGE_BY_INTERPRETER[baseName] ?? "plain";
 }
 
 const ZEP_MONTHS: Record<string, number> = {
@@ -100,14 +103,28 @@ export function parseZeppelinDate(value: string | null | undefined): number | nu
   return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
 
-export function joinParagraphText(a: string, b: string): string {
-  return `${a.replace(/\n+$/, "")}\n${b.replace(/^\n+/, "")}`;
+// The groups are the interpreter, the options, and the end of the line if no code follows.
+// A quoted option value can contain a parenthesis.
+const DIRECTIVE = /^\s*%([\w.-]+)(\((?:"(?:\\.|[^"\\\n])*"|[^")\n])*\))?[ \t]*(\n|$)?/;
+
+/** Returns null if the two paragraphs use different interpreters or interpreter options. */
+export function joinParagraphText(a: string, b: string, defaultInterpreter?: string | null): string | null {
+  if (!b.trim()) return a.trimEnd();
+  if (!a.trim()) return b.trimStart();
+  const interpreter = (directive: RegExpExecArray | null) =>
+    directive ? directive[1].toLowerCase() + (directive[2] ?? "") : defaultInterpreter?.toLowerCase();
+  const second = DIRECTIVE.exec(b);
+  const comparable = second || defaultInterpreter;
+  if (comparable && interpreter(DIRECTIVE.exec(a)) !== interpreter(second)) return null;
+  const code = b.slice(second?.[0].length ?? 0);
+  return `${a.replace(/\n+$/, "")}\n${code.replace(/^\n+/, "")}`;
 }
 
 export function splitParagraph(text: string, cursor: number) {
   const first = text.slice(0, cursor);
   const rest = text.slice(cursor);
-  const directive = /^\s*%[\w.]+(?:\([^\n]*?\))?[ \t]*(?:\n|$)/.exec(text)?.[0] ?? "";
+  const match = DIRECTIVE.exec(text);
+  const directive = match?.[3] === undefined ? "" : match[0];
   if (parseInterpreter(text) && !directive) return null;
   if (!first.slice(directive.length).trim() || !rest.trim()) return null;
   return {

@@ -61,7 +61,7 @@ function Plans(props: { workspace: SparkWorkspace; note: ZeppelinNote }) {
     const positions = new Map(props.note.paragraphs.map((cell, i) => [cell.id, i + 1]));
     for (const cell of props.workspace.verified()) {
       if (cell.results?.code === "ERROR" || (parseInterpreter(cell.text) ?? props.note.defaultInterpreterGroup) !== "spark.sql") continue;
-      const sql = (cell.text ?? "").replace(/^\s*%[\w.]+\s+/, "").trim();
+      const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
       if (!/^explain\s+formatted\s+/i.test(sql)) continue;
       const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
       if (!data) continue;

@@ -47,7 +47,7 @@ export function cellTemplates(interpreter: () => string | null) {
     const word = context.matchBefore(/z[a-z]*$/);
     if (!word || line.to !== pos) return null;
     const prefix = state.sliceDoc(line.from, word.from);
-    if (prefix.trim() && !(line.number === 1 && /^\s*%[\w.]+(?:\([^)]*\))?\s+$/.test(prefix))) return null;
+    if (prefix.trim() && !(line.number === 1 && /^\s*%[\w.-]+(?:\([^)]*\))?\s+$/.test(prefix))) return null;
     let node = syntaxTree(state).resolveInner(pos, -1);
     for (;;) {
       if (/comment|string/i.test(node.name)) return null;

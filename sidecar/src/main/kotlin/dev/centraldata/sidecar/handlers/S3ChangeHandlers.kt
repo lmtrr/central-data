@@ -205,9 +205,7 @@ class S3DeleteFolderHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
-        val prefix = params.requireText("prefix")
-        // An empty prefix selects the full bucket, and "data" also selects "database/".
-        if (!prefix.endsWith(DELIMITER)) throw InvalidParamsException("prefix must not be empty and must end with $DELIMITER")
+        val prefix = folderPrefix(params)
         // The SDK applies the limit to each request, not to the full operation.
         val deleted = withS3(params, metadataLimit(params)) { deleteAll(it, bucket, prefix) }
         return mapper.createObjectNode().put("deleted", deleted)

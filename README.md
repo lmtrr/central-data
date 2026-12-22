@@ -38,6 +38,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
   **Rename** works for one object of up to 5 GB. S3 copies the object, and then the app deletes the old one. The copy gets the default access list (ACL).
+  Select a folder and click **Calculate Size** to see the number of its objects, their total size and the time of the last change.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
@@ -371,6 +372,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
+| `s3.folderSize` | Count the objects of an S3 folder and add up their sizes, with up to 20 list requests in one call |
 | `s3.upload`, `s3.mkdir`, `s3.rename`, `s3.delete`, `s3.deleteFolder` | Upload and rename S3 objects, create folders, and delete objects and folders |
 | `s3.link` | Sign a link that reads one S3 object for one hour |
 | `cloud.*` | Reserved. Returns not implemented |

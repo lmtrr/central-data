@@ -8,6 +8,7 @@ import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { dropTargetOf } from "../dragdrop";
+import { formatTime } from "../format";
 import { messages } from "../status";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
@@ -339,4 +340,88 @@ it("renames an object in its folder and has no rename for a folder", async () =>
     fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
   }
   await waitFor(() => expect(callsOf("s3.rename")).toEqual([expect.objectContaining({ key: "data/inner.txt", destination: "data/outer.txt" })]));
+});
+
+const sizePart = (objects: number, bytes: number, lastModified: string | null, nextToken: string | null = null) =>
+  ({ objects, bytes, lastModified, nextToken });
+const sizeRow = (label: string) => screen.getByText(label, { selector: "td.k" }).nextElementSibling?.textContent;
+const sizeTokens = () => callsOf("s3.folderSize").map((p) => p.continuationToken);
+
+/** Lets the test give the answer of each size request. */
+function holdSizeAnswers() {
+  const waiting: ((part: unknown) => void)[] = [];
+  answers["s3.folderSize"] = () => new Promise((resolve) => { waiting.push(resolve); });
+  return waiting;
+}
+
+async function calculateSize(name: string) {
+  fireEvent.click(await screen.findByText(name));
+  fireEvent.click(await screen.findByText("Calculate Size"));
+}
+
+it("calculates the size of a folder only on request and adds up all parts", async () => {
+  const waiting = holdSizeAnswers();
+  show();
+  fireEvent.click(await screen.findByText("data"));
+  await screen.findByText(/S3 can charge for list requests/);
+  expect(callsOf("s3.folderSize")).toEqual([]);
+  fireEvent.click(screen.getByText("Calculate Size"));
+  waiting[0](sizePart(2, 1024, "2024-01-02T00:00:00.500Z", "t1"));
+  await waitFor(() => expect(sizeRow("Objects")).toBe("2"));
+  expect(screen.getByText(/values so far/)).toBeTruthy();
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  waiting[1](sizePart(1, 512, "2024-01-02T00:00:00Z"));
+  await waitFor(() => expect(screen.queryByText(/values so far/)).toBeNull());
+  expect(["Objects", "Size", "Last modified"].map(sizeRow)).toEqual(["3", "1.5 KiB", formatTime("2024-01-02T00:00:00.500Z")]);
+  expect(callsOf("s3.folderSize")[0]).toMatchObject({ bucket: "b", username: "AKID", prefix: "data/" });
+  expect(sizeTokens()).toEqual([undefined, "t1"]);
+});
+
+it("keeps the partial size of a folder after Stop and ignores the late answer", async () => {
+  const waiting = holdSizeAnswers();
+  show();
+  await calculateSize("data");
+  waiting[0](sizePart(2, 1024, null, "t1"));
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  fireEvent.click(screen.getByText("Stop"));
+  waiting[1](sizePart(5, 5, null, "t2"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(screen.getByText(/These values are partial/)).toBeTruthy();
+  expect(sizeRow("Objects")).toBe("2");
+  expect(sizeTokens()).toEqual([undefined, "t1"]);
+});
+
+it("continues the size of a folder at the last token after an error", async () => {
+  let failed = false;
+  answers["s3.folderSize"] = ({ continuationToken }) => {
+    if (!continuationToken) return sizePart(2, 1024, null, "t1");
+    if (failed) return sizePart(1, 1024, null);
+    failed = true;
+    throw new Error("SlowDown");
+  };
+  show();
+  await calculateSize("data");
+  const message = await screen.findByText(/SlowDown/);
+  expect(message.closest(".error-banner")).toBeTruthy();
+  expect(screen.getByText(/These values are partial/)).toBeTruthy();
+  expect(sizeRow("Objects")).toBe("2");
+  fireEvent.click(screen.getByText("Continue"));
+  await waitFor(() => expect(sizeRow("Objects")).toBe("3"));
+  expect(screen.queryByText(/SlowDown/)).toBeNull();
+  expect(sizeTokens()).toEqual([undefined, "t1", "t1"]);
+});
+
+it("stops the size calculation when the selection changes or the view closes", async () => {
+  const waiting = holdSizeAnswers();
+  answers["s3.list"] = () => page([folder("data/"), folder("logs/")], []);
+  const { unmount } = show();
+  await calculateSize("data");
+  await calculateSize("logs");
+  waiting[0](sizePart(9, 9, null, "t1"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(sizeRow("Objects")).toBe("0");
+  unmount();
+  waiting[1](sizePart(9, 9, null, "t1"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(callsOf("s3.folderSize").map((p) => p.prefix)).toEqual(["data/", "logs/"]);
 });

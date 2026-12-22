@@ -23,6 +23,7 @@ import { onFolderRequest } from "../store";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient } from "./spark/query";
+import S3FolderSize from "./S3FolderSize";
 
 const ROOT = "";
 const STALE_MS = 10_000;
@@ -310,7 +311,9 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
                         </Show>
                       </span>
                     </div>
-                    <Show when={!entry().folder}><ObjectPreview conn={conn} entry={entry()} /></Show>
+                    <Show when={!entry().folder} fallback={<S3FolderSize conn={conn} prefix={entry().key} />}>
+                      <ObjectPreview conn={conn} entry={entry()} />
+                    </Show>
                   </div>
                 )}
               </Show>

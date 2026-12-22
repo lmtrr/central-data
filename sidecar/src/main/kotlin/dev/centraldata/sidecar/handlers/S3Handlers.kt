@@ -22,6 +22,7 @@ internal const val DELIMITER = "/"
 
 internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register("s3.list", S3ListHandler(mapper))
+    dispatcher.register("s3.folderSize", S3FolderSizeHandler(mapper))
     dispatcher.register("s3.read", S3ReadHandler(mapper))
     dispatcher.register("s3.preview", S3PreviewHandler(mapper))
     dispatcher.register("s3.download", S3DownloadHandler(mapper))
@@ -49,6 +50,13 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
 
     // A private server often has no DNS name for each bucket, so the path is the default place for the bucket name.
     protected fun pathStyle(params: JsonNode): Boolean = params.get("bucketInHost")?.asBoolean() != true
+
+    protected fun folderPrefix(params: JsonNode): String {
+        val prefix = params.requireText("prefix")
+        // An empty prefix selects the full bucket, and "data" also selects "database/".
+        if (!prefix.endsWith(DELIMITER)) throw InvalidParamsException("prefix must not be empty and must end with $DELIMITER")
+        return prefix
+    }
 
     protected fun download(params: JsonNode, key: String, dest: Path, limit: Duration?): Long {
         // Keep the old file until S3 has sent the complete object.
@@ -101,6 +109,30 @@ class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
 
     companion object {
         const val MAX_KEYS = 1000
+    }
+}
+
+data class S3FolderSize(val objects: Int, val bytes: Long, val lastModified: String?, val nextToken: String?)
+
+/** Adds up the objects of a limited number of pages. The caller continues with the token and adds the parts. */
+class S3FolderSizeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val bucket = params.requireText("bucket")
+        val prefix = folderPrefix(params)
+        val pages = withS3(params, metadataLimit(params)) { s3 ->
+            s3.listObjectsV2Paginator {
+                it.bucket(bucket).prefix(prefix).maxKeys(S3ListHandler.MAX_KEYS)
+                    .continuationToken(optionalText(params, "continuationToken"))
+            }.take(PAGES_PER_CALL)
+        }
+        val objects = pages.flatMap { it.contents() }.filter { it.key() != prefix }
+        return mapper.valueToTree(S3FolderSize(objects.size, objects.sumOf { it.size() ?: 0L },
+            objects.mapNotNull { it.lastModified() }.maxOrNull()?.toString(), pages.last().nextContinuationToken()))
+    }
+
+    companion object {
+        const val PAGES_PER_CALL = 20
     }
 }
 

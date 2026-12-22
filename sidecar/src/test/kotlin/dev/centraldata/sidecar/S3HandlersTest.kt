@@ -138,6 +138,45 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `a folder size adds up the objects of all levels and pages without the folder marker`() {
+        fun content(key: String, day: Int, size: Int) =
+            "<Contents><Key>$key</Key><LastModified>2024-01-0${day}T00:00:00.000Z</LastModified><Size>$size</Size></Contents>"
+        serve {
+            val second = it.requestURI.query.contains("continuation-token=page-2")
+            it.reply(200, listing(if (second) "<IsTruncated>false</IsTruncated>" + content("data/x/c", 2, 4)
+                else "<IsTruncated>true</IsTruncated><NextContinuationToken>page-2</NextContinuationToken>" +
+                    content("data/", 9, 0) + content("data/a", 1, 1) + content("data/b", 3, 2)))
+        }
+        assertEquals(mapper.readTree("""{"objects":3,"bytes":7,"lastModified":"2024-01-03T00:00:00Z","nextToken":null}"""),
+            result("s3.folderSize", "prefix" to "data/"))
+        val lists = requests.map { it.query.split("&") }
+        assertTrue(lists.all { query -> "prefix=data/" in query && query.none { it.startsWith("delimiter") } }, lists.toString())
+    }
+
+    @Test
+    fun `a folder size of an empty folder has no time`() {
+        serve { it.reply(200, listing("<IsTruncated>false</IsTruncated>")) }
+        assertEquals(mapper.readTree("""{"objects":0,"bytes":0,"lastModified":null,"nextToken":null}"""),
+            result("s3.folderSize", "prefix" to "data/"))
+    }
+
+    @Test
+    fun `a folder size stops after 20 pages and continues from its token`() {
+        serve {
+            val page = Regex("continuation-token=(\\d+)").find(it.requestURI.query)?.groupValues?.get(1)?.toInt() ?: 1
+            val next = if (page < 21) "<IsTruncated>true</IsTruncated><NextContinuationToken>${page + 1}</NextContinuationToken>"
+                else "<IsTruncated>false</IsTruncated>"
+            it.reply(200, listing("$next<Contents><Key>data/$page</Key><Size>1</Size></Contents>"))
+        }
+        val first = result("s3.folderSize", "prefix" to "data/")
+        assertEquals(listOf("20", "21"), listOf(first["objects"].asText(), first["nextToken"].asText()))
+        assertEquals(20, requests.size)
+        val last = result("s3.folderSize", "prefix" to "data/", "continuationToken" to "21")
+        assertEquals(1, last["objects"].asInt())
+        assertTrue(last["nextToken"].isNull)
+    }
+
+    @Test
     fun `the keys of the connection sign the request, and no key means the default AWS chain`() {
         serve { it.reply(200, listing("<IsTruncated>false</IsTruncated>")) }
         System.setProperty("aws.accessKeyId", "AKIDCHAIN")
@@ -537,10 +576,12 @@ class S3HandlersTest {
     }
 
     @Test
-    fun `a folder delete refuses a prefix that is empty or has no slash`() {
+    fun `a folder delete and a folder size refuse a prefix that is empty or has no slash`() {
         serve { it.reply(200, "") }
-        for (prefix in listOf("", "data")) {
-            assertEquals(RpcErrorCodes.INVALID_PARAMS, call("s3.deleteFolder", "prefix" to prefix)["error"]["code"].asInt())
+        for (method in listOf("s3.deleteFolder", "s3.folderSize")) {
+            for (prefix in listOf("", "data")) {
+                assertEquals(RpcErrorCodes.INVALID_PARAMS, call(method, "prefix" to prefix)["error"]["code"].asInt())
+            }
         }
         assertTrue(requests.isEmpty())
     }

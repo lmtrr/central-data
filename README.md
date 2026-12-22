@@ -197,6 +197,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
 
 The app uses a WebSocket for output and progress. It polls the REST API if the connection fails
 or if the server does not send the requested note within 15 seconds.
+Zeppelin 0.12 accepts a WebSocket only from `localhost`, from its own host name and from the addresses in
+`zeppelin.server.allowed.origins`. The app shows a message when the server refuses its address.
 
 The app stores unsaved code, titles and their original copies in local WebView storage without app encryption.
 Before writing a changed paragraph, the sidecar reads the current title and code from Zeppelin.
@@ -314,7 +316,17 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `file.preview` | Preview parquet, avro, orc, or csv files |
-| `spark.applications` | List applications from a Spark History Server |
+| `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |
+| `spark.jobs`, `spark.stages`, `spark.executors`, `spark.storage`, `spark.environment` | Read the parts of a Spark application |
+| `spark.stage.summary`, `spark.stage.tasks` | Distribution of the task times, and the failed or slowest tasks |
+| `spark.sql`, `spark.sql.execution` | List SQL queries, and read the plan and metrics of one query |
+| `spark.dag.job`, `spark.dag.stage` | Read the graph of a job or stage |
+| `spark.logs` | Read driver and executor logs |
+| `zeppelin.version`, `zeppelin.notes` | Server version and the list of notes |
+| `zeppelin.note.*` | Read, create, rename, delete, import, export, clear, run and stop a note |
+| `zeppelin.paragraph.*` | Read, add, change, move, delete, run and cancel a cell |
+| `zeppelin.interpreters`, `zeppelin.interpreter.*` | Read, change and restart interpreter settings |
+| `zeppelin.repository.*` | List, add and delete interpreter repositories |
 | `yarn.applications` | List applications from a YARN ResourceManager |
 | `yarn.application.attempts` | List the attempts of a YARN application and their log links |
 | `yarn.application.kill` | Stop a YARN application |

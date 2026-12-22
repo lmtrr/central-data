@@ -31,6 +31,10 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       );
       return { text: `Connected. Hadoop YARN ${v.resourceManagerVersion ?? ""}`.trim(), version: v.resourceManagerVersion };
     }
+    case "flink": {
+      const v = await callSidecar<{ version: string | null }>("flink.overview", { baseUrl: conn.url, ...extras }, conn.id);
+      return { text: `Connected. Flink ${v.version ?? ""}`.trim(), version: v.version ?? undefined };
+    }
     case "hdfs": {
       await callSidecar("hdfs.status", { baseUrl: conn.url, path: "/", ...extras }, conn.id);
       return { text: "Connected. The root folder is readable." };

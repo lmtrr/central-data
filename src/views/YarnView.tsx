@@ -1,26 +1,18 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
-import Clock from "lucide-solid/icons/clock";
-import ChevronDown from "lucide-solid/icons/chevron-down";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
-import PopupMenu from "../components/PopupMenu";
+import { useMonitorActions } from "../components/MonitorActions";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
 import { formatBytes, formatDuration, formatTime } from "../format";
-import { onRefreshRequest } from "../refresh";
 import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import {
-  APPS_STALE_MS, AUTO_REFRESH_CHOICES, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds,
-  sparkQuery, startAutoRefresh,
-} from "./spark/query";
+import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
@@ -210,8 +202,6 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
-  const [autoRefresh, setAutoRefresh] = createSignal(autoRefreshSeconds(conn().id));
-  const [menuPos, setMenuPos] = createSignal<{ x: number; y: number } | null>(null);
 
   const apps = sparkQuery<YarnApp[]>(conn, "yarn.applications", () => ({}), APPS_STALE_MS);
   const metrics = sparkQuery<YarnMetrics>(conn, "yarn.metrics", () => ({}), APPS_STALE_MS);
@@ -255,32 +245,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
     refresh();
   }
 
-  startAutoRefresh(autoRefresh, refresh);
-  onCleanup(onRefreshRequest(props.tabKey, refresh));
-
-  createEffect(() => {
-    registerHeaderActions(props.tabKey,
-      <>
-        <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>
-        <button
-          class="icon-btn labeled"
-          title="Auto-refresh"
-          onClick={(e) => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setMenuPos({ x: r.left, y: r.bottom + 2 });
-          }}
-        >
-          <Clock size={14} />
-          <span>{autoRefresh() === 0 ? "Auto-refresh: Off" : `Every ${autoRefresh()} s`}</span>
-          <ChevronDown size={12} />
-        </button>
-        <button class="icon-btn" title="Open in browser" onClick={() => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/cluster`)}>
-          <ExternalLink />
-        </button>
-      </>,
-    );
-  });
-  onCleanup(() => unregisterHeaderChrome(props.tabKey));
+  useMonitorActions(props.tabKey, () => conn().id, () => `${(conn().url ?? "").replace(/\/+$/, "")}/cluster`);
 
   return (
     <div class="editor">
@@ -301,19 +266,6 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           {(list) => <span class="subtab-count">{list().length}</span>}
         </Show>
       )} />
-      <Show when={menuPos()}>
-        {(p) => (
-          <PopupMenu
-            x={p().x} y={p().y}
-            onClose={() => setMenuPos(null)}
-            items={AUTO_REFRESH_CHOICES.map((c) => ({
-              label: c.label,
-              checked: autoRefresh() === c.seconds,
-              onClick: () => { setAutoRefresh(c.seconds); setAutoRefreshSeconds(conn().id, c.seconds); },
-            }))}
-          />
-        )}
-      </Show>
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
           <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />

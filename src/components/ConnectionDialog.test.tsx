@@ -103,6 +103,20 @@ it("requires the endpoint of an S3 provider and keeps the provider", async () =>
   });
 });
 
+it("asks for the bucket in the host name only for a provider that needs it", async () => {
+  const listed = () => invoke.mock.calls.filter(([command]) => command === "sidecar_call").at(-1)![1].params;
+  const s3 = { region: "r", bucket: "b", endpoint: "https://server" };
+  open({ s3: { ...s3, provider: "oss" } });
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("Connected.");
+  expect(listed().bucketInHost).toBe(true);
+  cleanup();
+  open({ s3: { ...s3, provider: "minio" } });
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("Connected.");
+  expect(listed().bucketInHost).toBeUndefined();
+});
+
 it("saves an AWS Glue connection with its region and profile", async () => {
   const onSaved = open({ type: "glue" });
   fireEvent.click(screen.getByText("OK"));

@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, HDFS, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
+Add a connection for Spark History, YARN, Flink, HDFS, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -19,6 +19,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   A delete asks for confirmation.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Attempts** has a link to the logs of each attempt.
+- **Flink:** See the jobs with their vertices, exceptions and checkpoints, and the task managers.
+  **Stop job** cancels a job after confirmation, and makes no savepoint.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
   It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS or S3 connection.
   Kerberos, TLS and HTTP transport are not supported.
@@ -27,7 +29,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.
-- **S3:** Browse, preview and download objects. This view is read-only. The menu has presets for Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO and Yandex. Other S3-compatible servers work with their endpoint.
+- **S3:** Browse, preview and download objects. This view is read-only. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+  **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
@@ -336,6 +339,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.applications` | List applications from a YARN ResourceManager |
 | `yarn.application.attempts` | List the attempts of a YARN application and their log links |
 | `yarn.application.kill` | Stop a YARN application |
+| `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |
+| `flink.job.vertices`, `flink.job.exceptions`, `flink.job.checkpoints` | Details of a Flink job |
+| `flink.job.cancel` | Cancel a Flink job without a savepoint |
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
@@ -348,6 +354,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `kafka.messages` | Read messages of a topic without a consumer group |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
+| `s3.link` | Sign a link that reads one S3 object for one hour |
 | `cloud.*` | Reserved. Returns not implemented |
 
 ## Development setup

@@ -1,7 +1,4 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Clock from "lucide-solid/icons/clock";
-import ExternalLink from "lucide-solid/icons/external-link";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { openLink } from "../../links";
 import DataTable, { type Col } from "../../components/DataTable";
@@ -15,10 +12,10 @@ import { liveBounds, presetRange, type DatePreset, type DateRange } from "../../
 import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
-import { APPS_STALE_MS, AUTO_REFRESH_CHOICES, appDetailCached, appParams, autoRefreshSeconds, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, setAutoRefreshSeconds, sparkUiUrl, startAutoRefresh } from "./query";
-import { onRefreshRequest } from "../../refresh";
+import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
-import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
+import { useMonitorActions } from "../../components/MonitorActions";
+import { registerBreadcrumb } from "../../breadcrumb";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
 import type { TabCount } from "./common";
 
@@ -65,12 +62,11 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     presetRange(savedRange(`finished:${conn().id}`).preset, Date.now(),
       savedRange(`finished:${conn().id}`).from, savedRange(`finished:${conn().id}`).to),
   );
-  const [autoRefresh, setAutoRefresh] = createSignal(autoRefreshSeconds(conn().id));
   const [selected, setSelected] = createSignal<SparkApplication | null>(null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Info");
   const [jumpStage, setJumpStage] = createSignal<number | null>(null);
   const [jumpJob, setJumpJob] = createSignal<number | null>(null);
-  const [openMenu, setOpenMenu] = createSignal<"states" | "limit" | "refresh" | null>(null);
+  const [openMenu, setOpenMenu] = createSignal<"states" | "limit" | null>(null);
   const [menuPos, setMenuPos] = createSignal({ x: 0, y: 0 });
   const [counts, setCounts] = createSignal<Record<string, TabCount | undefined>>({});
 
@@ -190,30 +186,12 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     invalidateConnection(conn().id);
   }
 
-  startAutoRefresh(autoRefresh, refresh);
-  const offRefresh = onRefreshRequest(props.tabKey, refresh);
-  onCleanup(offRefresh);
+  useMonitorActions(props.tabKey, () => conn().id, () => conn().url ?? "");
 
   createEffect(() => {
     const app = selected();
     registerBreadcrumb(props.tabKey, app ? [{ label: app.id }] : []);
   });
-  createEffect(() => {
-    registerHeaderActions(props.tabKey,
-      <>
-        <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>
-        <button onClick={menuAt("refresh")} title="Auto-refresh" class="icon-btn labeled">
-          <Clock size={14} />
-          <span>{autoRefresh() === 0 ? "Auto-refresh: Off" : `Every ${autoRefresh()} s`}</span>
-          <ChevronDown size={12} />
-        </button>
-        <button class="icon-btn" title="Open in browser" onClick={() => void openLink(props.conn.url ?? "")}>
-          <ExternalLink />
-        </button>
-      </>,
-    );
-  });
-  onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   function jumpToStage(stageId: number) {
     setDetailTab("Stages");
@@ -238,12 +216,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     setSetting(`limit:${conn().id}`, v);
   }
 
-  function setAutoRefreshValue(v: number) {
-    setAutoRefresh(v);
-    setAutoRefreshSeconds(conn().id, v);
-  }
-
-  function menuAt(key: "states" | "limit" | "refresh") {
+  function menuAt(key: "states" | "limit") {
     return (e: MouseEvent) => {
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
       setMenuPos({ x: rect.left, y: rect.bottom + 2 });
@@ -291,17 +264,6 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
             label: l.label,
             checked: limit() === l.value,
             onClick: () => setLimitValue(l.value),
-          }))}
-        />
-      </Show>
-      <Show when={openMenu() === "refresh"}>
-        <PopupMenu
-          x={menuPos().x} y={menuPos().y}
-          onClose={() => setOpenMenu(null)}
-          items={AUTO_REFRESH_CHOICES.map((c) => ({
-            label: c.label,
-            checked: autoRefresh() === c.seconds,
-            onClick: () => setAutoRefreshValue(c.seconds),
           }))}
         />
       </Show>

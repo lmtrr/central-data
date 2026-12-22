@@ -70,15 +70,22 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "ACTIVE":
       return "success";
     case "FAILED":
+    case "FAILING":
     case "ERROR":
     case "KILLED":
       return "error";
     case "RUNNING":
     case "GET_RESULT":
+    case "IN_PROGRESS":
       return "running";
     case "PENDING":
     case "ACCEPTED":
     case "SUBMITTED":
+    case "CREATED":
+    case "INITIALIZING":
+    case "SCHEDULED":
+    case "DEPLOYING":
+    case "RESTARTING":
     case "SKIPPED":
       return "pending";
     default:

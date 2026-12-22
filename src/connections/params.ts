@@ -1,3 +1,4 @@
+import { s3Provider } from "./s3Providers";
 import type { Connection } from "./types";
 
 export function urlHostPort(url: string): { host: string; port: number } | null {
@@ -26,6 +27,7 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(conn.glue ?? {}),
     ...(conn.kafka ?? {}),
     ...(conn.s3 ?? {}),
+    ...(s3Provider(conn.s3?.provider)?.bucketInHost ? { bucketInHost: true } : {}),
     ...(conn.dataNodeUrl ? { dataNodeUrl: conn.dataNodeUrl } : {}),
   };
 }

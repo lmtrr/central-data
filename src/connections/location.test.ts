@@ -17,6 +17,7 @@ it("offers each enabled HDFS cluster for an HDFS location", () => {
 
 it("offers only the connection with the bucket of an S3 location", () => {
   expect(places("s3a://lake/db/orders")).toEqual([["lake", "db/orders/"]]);
+  expect(places("gs://lake/db")).toEqual([["lake", "db/"]]);
   expect(places("s3://lake")).toEqual([["lake", ""]]);
 });
 

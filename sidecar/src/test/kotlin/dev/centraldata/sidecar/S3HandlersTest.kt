@@ -103,6 +103,12 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `the bucket is a part of the host name when the server needs it`() {
+        val url = result("s3.link", "key" to "a.txt", "endpoint" to "https://oss.example.com", "bucketInHost" to true)
+        assertTrue(url["url"].asText().startsWith("https://my-bucket.oss.example.com/a.txt?"), url.toString())
+    }
+
+    @Test
     fun `a search by the start of a name keeps the full names`() {
         serve { it.reply(200, listing("<Contents><Key>data/a.txt</Key><Size>3</Size></Contents>")) }
         val page = result("s3.list", "prefix" to "data/", "startsWith" to "a.")

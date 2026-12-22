@@ -44,6 +44,7 @@ import type { Connection } from "./connections/types";
 const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
 const ZeppelinNotesView = lazy(() => import("./views/zeppelin/ZeppelinNotesView"));
 const SparkConnectionView = lazy(() => import("./views/spark/SparkConnectionView"));
+const FlinkView = lazy(() => import("./views/FlinkView"));
 const YarnView = lazy(() => import("./views/YarnView"));
 const HdfsView = lazy(() => import("./views/HdfsView"));
 const HiveView = lazy(() => import("./views/HiveView"));
@@ -79,6 +80,7 @@ function EditorPane(props: { tab: OpenTab }) {
             <Show when={c().type === "spark-history"}>
               <SparkConnectionView conn={c()} tabKey={props.tab.key} active={state.activeTab === props.tab.key} />
             </Show>
+            <Show when={c().type === "flink"}><FlinkView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "yarn"}><YarnView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hdfs"}><HdfsView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hive" || c().type === "glue"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>

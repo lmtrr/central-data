@@ -1,7 +1,8 @@
 import type { Connection } from "./types";
 
 const HDFS_SCHEMES = new Set(["hdfs", "viewfs", "webhdfs"]);
-const S3_SCHEMES = new Set(["s3", "s3a", "s3n"]);
+// Hadoop has its own schemes for Google Cloud Storage, Alibaba OSS and Tencent COS.
+const S3_SCHEMES = new Set(["s3", "s3a", "s3n", "gs", "oss", "cosn"]);
 const LOCATION = /^([a-z0-9]+):\/\/([^/]*)(\/.*)?$/i;
 
 export interface StoragePlace { conn: Connection; folder: string }

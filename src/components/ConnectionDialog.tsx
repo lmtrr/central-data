@@ -94,6 +94,7 @@ const URL_PLACEHOLDERS: Partial<Record<Connection["type"], string>> = {
   "spark-history": "http://localhost:18080",
   zeppelin: "http://localhost:8080",
   yarn: "http://localhost:8088",
+  flink: "http://localhost:8081",
   hdfs: "http://localhost:9870",
 };
 
@@ -124,9 +125,9 @@ export default function ConnectionDialog(props: Props) {
   const isSpark = () => type() === "spark-history";
   const isHdfs = () => type() === "hdfs";
   const isAws = () => type() === "s3" || type() === "glue";
-  const isHadoop = () => type() === "yarn" || isHdfs();
+  const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
-  const isHttpService = () => isSpark() || isHadoop();
+  const isHttpService = () => isSpark() || hasTimeout();
   const provider = () => s3Provider(props.conn.s3?.provider);
   const endpointHelp = () => {
     const { endpointExample: example, hint } = provider() ?? {};
@@ -200,7 +201,7 @@ export default function ConnectionDialog(props: Props) {
     const f = form();
     const errs: Record<string, string> = {};
     if (!f.name.trim()) errs.name = "Name is required";
-    if (["spark-history", "zeppelin", "yarn", "hdfs"].includes(type()) && !f.url.trim()) errs.url = "URL is required";
+    if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
@@ -425,7 +426,7 @@ export default function ConnectionDialog(props: Props) {
         <Field label="Name" error={errors().name}>
           <input autofocus value={form().name} onInput={(e) => patch({ name: e.currentTarget.value })} />
         </Field>
-        <Show when={["spark-history", "zeppelin", "yarn", "hdfs"].includes(type())}>
+        <Show when={URL_PLACEHOLDERS[type()] !== undefined}>
           <Field label="URL" error={errors().url}>
             <input
               value={form().url}
@@ -524,7 +525,7 @@ export default function ConnectionDialog(props: Props) {
           <BasicAuthFields />
           <ProxyFields />
         </Show>
-        <Show when={isHadoop()}>
+        <Show when={hasTimeout()}>
           <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
             <Show when={isHdfs()}>

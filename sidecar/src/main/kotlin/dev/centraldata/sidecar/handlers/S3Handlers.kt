@@ -35,9 +35,12 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         withAws(params, "S3", limit) { aws ->
             val builder = S3Client.builder().region(aws.region).credentialsProvider(aws.credentials)
                 .overrideConfiguration { it.apiCallTimeout(limit) }
-            aws.endpoint?.let { builder.endpointOverride(it).forcePathStyle(true) }
+            aws.endpoint?.let { builder.endpointOverride(it).forcePathStyle(pathStyle(params)) }
             builder.build().use(action)
         }
+
+    // A private server often has no DNS name for each bucket, so the path is the default place for the bucket name.
+    protected fun pathStyle(params: JsonNode): Boolean = params.get("bucketInHost")?.asBoolean() != true
 
     protected fun download(params: JsonNode, key: String, dest: Path, limit: Duration?): Long {
         // Keep the old file until S3 has sent the complete object.
@@ -175,7 +178,7 @@ class S3LinkHandler(mapper: ObjectMapper) : S3Handler(mapper) {
             val builder = S3Presigner.builder().region(aws.region).credentialsProvider(aws.credentials)
             aws.endpoint?.let {
                 builder.endpointOverride(it)
-                    .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+                    .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(pathStyle(params)).build())
             }
             builder.build().use { signer -> signer.presignGetObject { it.signatureDuration(LINK_TIME).getObjectRequest(request) }.url() }
         }

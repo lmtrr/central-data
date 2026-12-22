@@ -60,8 +60,8 @@ export function connectionMenu(): ConnectionMenuGroup[] {
     {
       title: "Storages",
       items: [
-        item("cos", "Tencent COS", "cloud"),
-        item("oss", "Alibaba OSS", "alibabacloud"),
+        item("cos", "Tencent COS", "cloud", true),
+        item("oss", "Alibaba OSS", "alibabacloud", true),
         item("s3", "AWS S3", "s3", true),
         item("azure", "Azure", "cloud"),
         item("r2", "Cloudflare R2", "cloudflare", true),
@@ -79,7 +79,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
         item("hive", "Hive Metastore", "apachehive", true),
         item("kafka", "Kafka", "apachekafka", true),
         item("glue", "AWS Glue", "aws-glue", true),
-        item("flink", "Flink", "apacheflink"),
+        item("flink", "Flink", "apacheflink", true),
         item("spark-history", "Spark", "apachespark", true),
       ],
     },

@@ -7,10 +7,19 @@ export interface S3Provider {
   endpoint?: string;
   endpointExample?: string;
   hint: string;
+  /** The server accepts the bucket name only as a part of the host name. */
+  bucketInHost?: boolean;
 }
 
-// The app sends path-style requests. Alibaba OSS and Tencent COS refuse them, so they are not in this list.
 export const S3_PROVIDERS: Record<S3ProviderId, S3Provider> = {
+  cos: {
+    label: "Tencent COS", region: "ap-guangzhou", endpointExample: "https://cos.ap-guangzhou.myqcloud.com",
+    hint: "The address of the region. The bucket name includes the APPID.", bucketInHost: true,
+  },
+  oss: {
+    label: "Alibaba OSS", region: "oss-cn-hangzhou", endpointExample: "https://s3.oss-cn-hangzhou.aliyuncs.com",
+    hint: "The S3-compatible address of the region.", bucketInHost: true,
+  },
   r2: {
     label: "Cloudflare R2", region: "auto", endpointExample: "https://<account ID>.r2.cloudflarestorage.com",
     hint: "The S3 API address with your account ID, without the bucket name.",

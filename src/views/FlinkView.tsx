@@ -1,0 +1,305 @@
+import { createMemo, createSignal, For, Show } from "solid-js";
+import CircleStop from "lucide-solid/icons/circle-stop";
+import ExternalLink from "lucide-solid/icons/external-link";
+import DataTable, { type Col } from "../components/DataTable";
+import { useMonitorActions } from "../components/MonitorActions";
+import SplitPane from "../components/SplitPane";
+import Tabs from "../components/Tabs";
+import { connExtras } from "../connections/params";
+import type { Connection } from "../connections/types";
+import { confirmDialog } from "../dialogs";
+import { formatTime } from "../format";
+import { openLink } from "../links";
+import { callSidecar } from "../sidecar";
+import { reportError, reportSuccess, runTask } from "../status";
+import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
+
+const TABS = ["Jobs", "Task managers"] as const;
+type Tab = (typeof TABS)[number];
+const DETAIL_TABS = ["Vertices", "Exceptions", "Checkpoints"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
+const JOB_STATES = ["All", "Active", "Finished", "Failed"] as const;
+type JobStateFilter = (typeof JOB_STATES)[number];
+const ENDED_STATES = new Set(["FINISHED", "FAILED", "CANCELED"]);
+
+interface FlinkOverview {
+  version: string | null; taskManagers: number; slots: number; freeSlots: number;
+  running: number; finished: number; cancelled: number; failed: number;
+}
+
+interface FlinkJob {
+  id: string; name: string | null; state: string | null; startTime: number | null; endTime: number | null;
+  duration: number | null; runningTasks: number; totalTasks: number;
+}
+
+interface FlinkVertex {
+  id: string; name: string | null; status: string | null; parallelism: number | null; startTime: number | null;
+  duration: number | null; recordsIn: number | null; bytesIn: number | null; recordsOut: number | null; bytesOut: number | null;
+}
+
+interface FlinkException { name: string | null; time: number | null; task: string | null; stackTrace: string | null }
+
+interface FlinkCheckpoint {
+  id: number; status: string | null; kind: string; time: number | null; duration: number | null;
+  stateSize: number | null; path: string | null; failure: string | null;
+}
+
+interface FlinkCheckpoints { enabled: boolean; completed: number; failed: number; history: FlinkCheckpoint[] }
+
+interface FlinkTaskManager {
+  id: string; slots: number | null; freeSlots: number | null; cpuCores: number | null; memory: number | null;
+  managedMemory: number | null; lastHeartbeat: number | null;
+}
+
+const isActive = (job: FlinkJob) => !ENDED_STATES.has(job.state ?? "");
+
+function inState(job: FlinkJob, filter: JobStateFilter): boolean {
+  if (filter === "All") return true;
+  if (filter === "Active") return isActive(job);
+  return job.state === (filter === "Failed" ? "FAILED" : "FINISHED");
+}
+
+const JOB_COLUMNS: Col<FlinkJob>[] = [
+  { id: "name", header: "Name", accessor: (j) => j.name, width: 260 },
+  { id: "state", header: "State", kind: "status", accessor: (j) => j.state, width: 120 },
+  { id: "tasks", header: "Running Tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 140 },
+  { id: "startTime", header: "Start Time", kind: "date", accessor: (j) => j.startTime, width: 170 },
+  { id: "endTime", header: "End Time", kind: "date", accessor: (j) => j.endTime, width: 170 },
+  { id: "duration", header: "Duration", kind: "duration", accessor: (j) => j.duration, width: 100 },
+  { id: "id", header: "ID", accessor: (j) => j.id, width: 260 },
+];
+
+const VERTEX_COLUMNS: Col<FlinkVertex>[] = [
+  { id: "name", header: "Name", accessor: (v) => v.name, width: 280 },
+  { id: "status", header: "Status", kind: "status", accessor: (v) => v.status, width: 120 },
+  { id: "parallelism", header: "Parallelism", kind: "number", accessor: (v) => v.parallelism, width: 100 },
+  { id: "recordsIn", header: "Records Received", kind: "number", accessor: (v) => v.recordsIn, width: 140 },
+  { id: "recordsOut", header: "Records Sent", kind: "number", accessor: (v) => v.recordsOut, width: 120 },
+  { id: "bytesIn", header: "Bytes Received", kind: "bytes", accessor: (v) => v.bytesIn, width: 130 },
+  { id: "bytesOut", header: "Bytes Sent", kind: "bytes", accessor: (v) => v.bytesOut, width: 110 },
+  { id: "startTime", header: "Start Time", kind: "date", accessor: (v) => v.startTime, width: 170 },
+  { id: "duration", header: "Duration", kind: "duration", accessor: (v) => v.duration, width: 100 },
+];
+
+const CHECKPOINT_COLUMNS: Col<FlinkCheckpoint>[] = [
+  { id: "id", header: "ID", kind: "number", accessor: (c) => c.id, width: 70 },
+  { id: "status", header: "Status", kind: "status", accessor: (c) => c.status, width: 120 },
+  { id: "kind", header: "Type", accessor: (c) => c.kind, width: 110 },
+  { id: "time", header: "Trigger Time", kind: "date", accessor: (c) => c.time, width: 170 },
+  { id: "duration", header: "Duration", kind: "duration", accessor: (c) => c.duration, width: 100 },
+  { id: "stateSize", header: "State Size", kind: "bytes", accessor: (c) => c.stateSize, width: 110 },
+  { id: "path", header: "Path", accessor: (c) => c.path, width: 260 },
+  { id: "failure", header: "Failure", accessor: (c) => c.failure, width: 260 },
+];
+
+const TASK_MANAGER_COLUMNS: Col<FlinkTaskManager>[] = [
+  { id: "id", header: "ID", accessor: (t) => t.id, width: 260 },
+  { id: "slots", header: "Slots", kind: "number", accessor: (t) => t.slots, width: 80 },
+  { id: "freeSlots", header: "Free Slots", kind: "number", accessor: (t) => t.freeSlots, width: 100 },
+  { id: "cpuCores", header: "CPU Cores", kind: "number", accessor: (t) => t.cpuCores, width: 100 },
+  { id: "memory", header: "Physical Memory", kind: "bytes", accessor: (t) => t.memory, width: 140 },
+  { id: "managedMemory", header: "Managed Memory", kind: "bytes", accessor: (t) => t.managedMemory, width: 140 },
+  { id: "lastHeartbeat", header: "Last Heartbeat", kind: "date", accessor: (t) => t.lastHeartbeat, width: 170 },
+];
+
+interface JobPaneProps { conn: () => Connection; job: FlinkJob }
+
+function Vertices(props: JobPaneProps) {
+  const vertices = sparkQuery<FlinkVertex[]>(props.conn, "flink.job.vertices", () => ({ jobId: props.job.id }), APPS_STALE_MS);
+  return (
+    <DataTable
+      tableKey={`flink-vertices:${props.conn().id}`}
+      data={vertices.data() ?? []}
+      columns={VERTEX_COLUMNS}
+      rowKey={(v) => v.id}
+      loading={vertices.loading()}
+      error={vertices.error()}
+      onRetry={vertices.reload}
+      emptyText="No vertices"
+    />
+  );
+}
+
+function Exceptions(props: JobPaneProps) {
+  const exceptions = sparkQuery<FlinkException[]>(props.conn, "flink.job.exceptions", () => ({ jobId: props.job.id }), APPS_STALE_MS);
+  return (
+    <>
+      <Show when={exceptions.error()}>
+        <div class="error-banner"><span class="msg">{exceptions.error()}</span><button onClick={exceptions.reload}>Retry</button></div>
+      </Show>
+      <Show when={exceptions.data()}>
+        {(list) => (
+          <Show when={list().length > 0} fallback={<div class="nothing">This job has no exceptions.</div>}>
+            <div class="console-text nowrap">
+              <For each={list()}>
+                {(e) => (
+                  <>
+                    <div class="console-note">{[formatTime(e.time), e.task].filter(Boolean).join(" · ")}</div>
+                    <pre class="hdfs-text">{e.stackTrace ?? e.name}</pre>
+                  </>
+                )}
+              </For>
+            </div>
+          </Show>
+        )}
+      </Show>
+    </>
+  );
+}
+
+function Checkpoints(props: JobPaneProps) {
+  const checkpoints = sparkQuery<FlinkCheckpoints>(props.conn, "flink.job.checkpoints", () => ({ jobId: props.job.id }), APPS_STALE_MS);
+  return (
+    <Show when={checkpoints.data()?.enabled !== false} fallback={<div class="nothing">This job has no checkpoints.</div>}>
+      <Show when={checkpoints.data()}>
+        {(data) => <div class="console-note">{`${data().completed} completed, ${data().failed} failed`}</div>}
+      </Show>
+      <DataTable
+        tableKey={`flink-checkpoints:${props.conn().id}`}
+        data={checkpoints.data()?.history ?? []}
+        columns={CHECKPOINT_COLUMNS}
+        rowKey={(c) => String(c.id)}
+        loading={checkpoints.loading()}
+        error={checkpoints.error()}
+        onRetry={checkpoints.reload}
+        emptyText="No checkpoints yet"
+      />
+    </Show>
+  );
+}
+
+function JobDetail(props: JobPaneProps & { url: string; onStop: () => void }) {
+  const [tab, setTab] = createSignal<DetailTab>("Vertices");
+  return (
+    <div class="pane">
+      <div class="detail-header">
+        <span class="app-name">{props.job.name ?? props.job.id}</span>
+        <span class="app-id">{props.job.id}</span>
+        <span class="detail-actions">
+          <button onClick={() => void openLink(`${props.url}/#/job/${isActive(props.job) ? "running" : "completed"}/${props.job.id}/overview`)}>
+            <ExternalLink size={13} /> Open in Flink
+          </button>
+          <Show when={isActive(props.job)}>
+            <button class="danger" onClick={props.onStop}><CircleStop size={13} /> Stop job</button>
+          </Show>
+        </span>
+      </div>
+      <Tabs tabs={DETAIL_TABS} active={tab()} onSelect={setTab} />
+      <Show when={tab() === "Vertices"}><Vertices conn={props.conn} job={props.job} /></Show>
+      <Show when={tab() === "Exceptions"}><Exceptions conn={props.conn} job={props.job} /></Show>
+      <Show when={tab() === "Checkpoints"}><Checkpoints conn={props.conn} job={props.job} /></Show>
+    </div>
+  );
+}
+
+export default function FlinkView(props: { conn: Connection; tabKey: string }) {
+  const conn = () => props.conn;
+  const url = () => (conn().url ?? "").replace(/\/+$/, "");
+  const [tab, setTab] = createSignal<Tab>("Jobs");
+  const [filter, setFilter] = createSignal("");
+  const [stateFilter, setStateFilter] = createSignal<JobStateFilter>("All");
+  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const overview = sparkQuery<FlinkOverview>(conn, "flink.overview", () => ({}), APPS_STALE_MS);
+  const jobs = sparkQuery<FlinkJob[]>(conn, "flink.jobs", () => ({}), APPS_STALE_MS);
+  const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() === "Task managers");
+  const shownJobs = createMemo(() => (jobs.data() ?? []).filter((job) => inState(job, stateFilter())));
+  const selected = createMemo(() => (jobs.data() ?? []).find((job) => job.id === selectedId()));
+  useMonitorActions(props.tabKey, () => conn().id, url);
+
+  const summary = createMemo<[string, string][]>(() => {
+    const o = overview.data();
+    if (!o) return [];
+    return [
+      ["Running jobs", String(o.running)],
+      ["Finished jobs", String(o.finished)],
+      ["Cancelled jobs", String(o.cancelled)],
+      ["Failed jobs", String(o.failed)],
+      ["Free task slots", `${o.freeSlots} / ${o.slots}`],
+      ["Task managers", String(o.taskManagers)],
+      ["Flink version", o.version ?? "—"],
+    ];
+  });
+
+  async function stopJob(job: FlinkJob) {
+    const name = job.name || job.id;
+    const confirmed = await confirmDialog({
+      title: `Stop "${name}"?`,
+      message: "Flink cancels the job and makes no savepoint. You cannot undo this.",
+      confirmLabel: "Stop job",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Stopping ${name}…`, () => callSidecar(
+        "flink.job.cancel", { baseUrl: conn().url, ...connExtras(conn()), jobId: job.id }, conn().id));
+      reportSuccess(`Flink accepted the request to stop ${name}`);
+    } catch (e) {
+      reportError(e);
+    }
+    invalidateConnection(conn().id);
+  }
+
+  return (
+    <div class="editor">
+      <Show when={overview.error()}>
+        <div class="error-banner"><span class="msg">{overview.error()}</span><button onClick={overview.reload}>Retry</button></div>
+      </Show>
+      <Show when={summary().length > 0}>
+        <div class="summary-strip">
+          <For each={summary()}>
+            {([label, value]) => <div class="metric"><div class="value">{value}</div><div class="label">{label}</div></div>}
+          </For>
+        </div>
+      </Show>
+      <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
+      <Show when={tab() === "Jobs"}>
+        <div class="toolbar">
+          <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <div class="segmented">
+            <For each={JOB_STATES}>
+              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
+            </For>
+          </div>
+        </div>
+        <SplitPane
+          direction="vertical"
+          persistKey={`flink-jobs:${conn().id}`}
+          defaultRatio={0.5}
+          first={
+            <DataTable
+              tableKey={`flink-jobs:${conn().id}`}
+              data={shownJobs()}
+              columns={JOB_COLUMNS}
+              initialSorting={[{ id: "startTime", desc: true }]}
+              rowKey={(job) => job.id}
+              loading={jobs.loading()}
+              error={jobs.error()}
+              onRetry={jobs.reload}
+              emptyText="No jobs"
+              filter={filter()}
+              selectedKey={selectedId()}
+              onSelect={(job) => setSelectedId(job.id)}
+            />
+          }
+          second={
+            <Show when={selected()} fallback={<div class="nothing">Select a job to see its details.</div>}>
+              {(job) => <JobDetail conn={conn} job={job()} url={url()} onStop={() => void stopJob(job())} />}
+            </Show>
+          }
+        />
+      </Show>
+      <Show when={tab() === "Task managers"}>
+        <DataTable
+          tableKey={`flink-taskmanagers:${conn().id}`}
+          data={taskManagers.data() ?? []}
+          columns={TASK_MANAGER_COLUMNS}
+          rowKey={(t) => t.id}
+          loading={taskManagers.loading()}
+          error={taskManagers.error()}
+          onRetry={taskManagers.reload}
+          emptyText="No task managers"
+        />
+      </Show>
+    </div>
+  );
+}

@@ -1,9 +1,9 @@
-export type ConnectionType = "spark-history" | "yarn" | "hdfs" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
+export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
 
 export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
 export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
 
-export type S3ProviderId = "r2" | "spaces" | "gcs" | "linode" | "minio" | "yandex";
+export type S3ProviderId = "cos" | "oss" | "r2" | "spaces" | "gcs" | "linode" | "minio" | "yandex";
 
 export interface AwsSettings { region: string; endpoint?: string; profile?: string }
 
@@ -43,6 +43,7 @@ export interface Connection {
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   "spark-history": "Spark",
   yarn: "Hadoop YARN",
+  flink: "Flink",
   hdfs: "HDFS",
   hive: "Hive Metastore",
   glue: "AWS Glue",

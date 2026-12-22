@@ -1,5 +1,4 @@
 #[cfg(target_os = "macos")]
-#[cfg(target_os = "macos")]
 mod certificates;
 mod connection_files;
 mod device_auth;

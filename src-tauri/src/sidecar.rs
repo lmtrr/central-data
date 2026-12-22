@@ -33,8 +33,8 @@ fn certificates_flag(path: &Path) -> std::ffi::OsString {
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 // The sidecar stops an HDFS upload after 1 hour. This limit is longer, so that its error arrives first.
 const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
-const LONG_METHODS: [&str; 5] =
-    ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.deleteFolder"];
+const LONG_METHODS: [&str; 6] =
+    ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.rename", "s3.deleteFolder"];
 const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
 const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
 
@@ -571,8 +571,10 @@ echo '{"id":1,"result":"pong"}'
     }
 
     #[tokio::test]
-    async fn a_file_transfer_or_folder_delete_can_take_longer_than_other_calls() {
-        for method in ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.deleteFolder"] {
+    async fn a_file_transfer_or_an_s3_change_can_take_longer_than_other_calls() {
+        let methods =
+            ["hdfs.download", "hdfs.upload", "s3.download", "s3.upload", "s3.rename", "s3.deleteFolder"];
+        for method in methods {
             assert_eq!(slow_call(method, json!({})).await, Ok(json!(1)), "{method}");
         }
     }

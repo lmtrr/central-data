@@ -91,16 +91,20 @@ const ZEP_MONTHS: Record<string, number> = {
   jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
 };
 
+// "Dec 23, 2026, 2:03:54 PM" is in a note. "Wed Dec 23 14:03:54 ICT 2026" is in the jobs of a note.
+const NOTE_DATE = /^(?<month>\w+)\s+(?<day>\d{1,2}),\s*(?<year>\d{4}),?\s*(?<hour>\d{1,2}):(?<minute>\d{2}):(?<second>\d{2})\s*(?<half>AM|PM)/i;
+const JOB_DATE = /^\w{3} (?<month>\w{3}) (?<day>\d{1,2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) \S+ (?<year>\d{4})$/;
+
+/** Both formats give the clock of the server. A note has no time zone, so this ignores the zone of a job. */
 export function parseZeppelinDate(value: string | null | undefined): number | null {
-  if (!value) return null;
-  const m = /^(\w+)\s+(\d{1,2}),\s*(\d{4}),?\s*(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)/i.exec(value.trim());
-  if (!m) return null;
-  const month = ZEP_MONTHS[m[1].slice(0, 3).toLowerCase()];
+  const text = value?.trim() ?? "";
+  const parts = (NOTE_DATE.exec(text) ?? JOB_DATE.exec(text))?.groups;
+  if (!parts) return null;
+  const month = ZEP_MONTHS[parts.month.slice(0, 3).toLowerCase()];
   if (month === undefined) return null;
-  let hour = Number(m[4]) % 12;
-  if (m[7].toUpperCase() === "PM") hour += 12;
-  const d = new Date(Number(m[3]), month, Number(m[2]), hour, Number(m[5]), Number(m[6]));
-  return Number.isNaN(d.getTime()) ? null : d.getTime();
+  const half = parts.half?.toUpperCase();
+  const hour = half ? (Number(parts.hour) % 12) + (half === "PM" ? 12 : 0) : Number(parts.hour);
+  return new Date(Number(parts.year), month, Number(parts.day), hour, Number(parts.minute), Number(parts.second)).getTime();
 }
 
 // The groups are the interpreter, the options, and the end of the line if no code follows.

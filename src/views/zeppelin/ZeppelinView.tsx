@@ -1525,9 +1525,9 @@ export default function ZeppelinView(props: Props) {
   function footerText(p: ZeppelinParagraph): string {
     if (p.status === "PENDING") return "Waiting to run";
     if (p.status === "RUNNING") return "Running";
-    const updated = parseZeppelinDate(p.dateUpdated);
     const elapsed = executionTime(p);
-    return [elapsed == null ? "" : formatDuration(elapsed), p.user, updated ? formatTime(updated) : ""].filter(Boolean).join(" · ");
+    const time = parseZeppelinDate(elapsed == null ? p.dateUpdated : p.dateFinished);
+    return [elapsed == null ? "" : formatDuration(elapsed), p.user, time ? formatTime(time) : ""].filter(Boolean).join(" · ");
   }
 
   function rulerMarks() {

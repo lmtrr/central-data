@@ -156,6 +156,12 @@ describe("parseZeppelinDate", () => {
     expect(new Date(parseZeppelinDate("Jan 1, 2026, 12:00:00 AM")!).getHours()).toBe(0);
     expect(new Date(parseZeppelinDate("Jan 1, 2026, 12:00:00 PM")!).getHours()).toBe(12);
   });
+  it("gives the same time for the note format and the job format in each time zone", () => {
+    const note = parseZeppelinDate("Dec 23, 2026, 2:03:54\u202fPM");
+    expect(note).toBe(new Date(2026, 11, 23, 14, 3, 54).getTime());
+    for (const zone of ["ICT", "UTC", "GMT+07:00"]) expect(parseZeppelinDate(`Wed Dec 23 14:03:54 ${zone} 2026`)).toBe(note);
+  });
+
   it("returns null for junk", () => {
     expect(parseZeppelinDate("not a date")).toBeNull();
     expect(parseZeppelinDate(null)).toBeNull();

@@ -17,6 +17,7 @@ import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser"
 import { copyText, openContextMenu } from "../contextmenu";
 import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
+import { exportCsv } from "../csv";
 
 const SCROLL_SPACE = 160;
 // A longer table keeps only the rows near the visible part in the page.
@@ -388,6 +389,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return positions;
   });
 
+  function exportAll(cols: Col<T>[]) {
+    if (props.onExport) return props.onExport(props.pageSize ? ordered() : exportRows(), cols);
+    void exportCsv(exportRows(), cols.map((c) => ({
+      header: c.header,
+      accessor: (row: T) => c.accessor(row) == null ? "" : cellText(c.kind ?? "text", c.accessor(row)),
+    })));
+  }
+
   function rowContextMenu(e: MouseEvent, row: T) {
     props.onSelect?.(row);
     const td = (e.target as HTMLElement).closest("td");
@@ -410,6 +419,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           tsvLine(cols.map((c) => c.header)) + "\n" +
           exportRows().map(tsv).join("\n")),
       },
+      { label: "Export All Rows as CSV…", onClick: () => exportAll(cols) },
     );
     const extra = props.rowMenu?.(row);
     if (extra?.length) items.push({ label: "", separator: true }, ...extra);
@@ -563,7 +573,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 onClick={() => props.onCopyJson?.(exportRows(), visibleCols())}>Copy JSON</button>
             </Show>
             <button disabled={!flatRows().length || !visibleCols().length}
-              onClick={() => props.onExport?.(props.pageSize ? ordered() : exportRows(), visibleCols())}>Export CSV</button>
+              onClick={() => exportAll(visibleCols())}>Export CSV</button>
           </Show>
         </div>
       </Show>

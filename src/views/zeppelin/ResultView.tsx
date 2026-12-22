@@ -8,6 +8,7 @@ import { openLink } from "../../links";
 import { state } from "../../store";
 import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
+import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { parseTsv } from "../../zeppelin/helpers";
@@ -76,7 +77,6 @@ const chartChoices = new Map<string, ChartChoice>();
 const PAGE_SIZE = 100;
 const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
-const EXPORT_BATCH_SIZE = 10000;
 type Row = string[];
 
 function SelectionExport(props: { headers: string[]; rows: Row[] }) {
@@ -130,38 +130,6 @@ async function copyJson(rows: Row[], columns: Col<Row>[]) {
       rows: rows.map(row => columns.map(c => c.accessor(row))),
     }));
     reportSuccess(`Copied ${rows.length} rows as JSON`);
-  } catch (error) { reportError(error); }
-}
-
-async function exportCsv(rows: RowSource<Row>, columns: Col<Row>[], signal: AbortSignal) {
-  try {
-    const { default: papa } = await import("papaparse");
-    if (signal.aborted) return;
-    const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/ };
-    const header = papa.unparse([columns.map(c => c.header)], options);
-    const encode = (i: number) => {
-      const batch = rows.slice(i, i + EXPORT_BATCH_SIZE);
-      return papa.unparse(batch.map(row => columns.map(c => String(c.accessor(row) ?? ""))), options);
-    };
-    if (rows.length <= EXPORT_BATCH_SIZE) {
-      if (!await invoke<boolean>("export_result_csv", { csv: header + "\r\n" + encode(0) })) return;
-    } else {
-      const id = await invoke<number | null>("start_csv");
-      if (id == null) return;
-      try {
-        for (let i = 0; i < rows.length; i += EXPORT_BATCH_SIZE) {
-          if (signal.aborted) break;
-          await invoke("append_csv", { id, csv: (i ? "" : header) + "\r\n" + encode(i) });
-        }
-      } catch (error) {
-        await invoke("finish_csv", { id, commit: false });
-        throw error;
-      }
-      const commit = !signal.aborted;
-      await invoke("finish_csv", { id, commit });
-      if (!commit) return;
-    }
-    reportSuccess(`Exported ${rows.length} rows`);
   } catch (error) { reportError(error); }
 }
 

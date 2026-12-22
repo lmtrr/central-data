@@ -3,9 +3,12 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fallbackMenu } from "../contextmenu";
+import { formatBytes } from "../format";
 import DataTable, { type Col } from "./DataTable";
 
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
+const invoke = vi.hoisted(() => vi.fn(async (_method: string, _args?: unknown) => true));
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<object>(), invoke }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
 interface Row { id: string }
@@ -95,4 +98,18 @@ it("keeps the width of a column for the next time, and a double-click resets it"
 
   show();
   expect(header().style.width).toBe("100px");
+});
+
+it("exports the filtered rows and the visible columns as CSV with the text of the table", async () => {
+  const columns: Col<Row>[] = [
+    { id: "id", header: "ID", accessor: (r) => r.id },
+    { id: "size", header: "Size", accessor: (r) => r.id === "row-1" ? 2048 : null, kind: "bytes" },
+    { id: "hidden", header: "Hidden", accessor: () => "secret", defaultHidden: true },
+  ];
+  render(() => <DataTable tableKey="csv" data={ROWS.slice(0, 13)} columns={columns} rowKey={(r) => r.id} filter="row-1" />);
+  fireEvent.contextMenu(document.querySelector("tr[data-row]")!);
+  fallbackMenu()!.items.find((item) => item.label === "Export All Rows as CSV…")!.onClick!();
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", {
+    csv: `ID,Size\r\nrow-1,${formatBytes(2048)}\r\nrow-10,\r\nrow-11,\r\nrow-12,`,
+  }));
 });

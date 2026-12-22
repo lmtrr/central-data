@@ -131,3 +131,24 @@ it("tells the user when the password of a removed connection stays in the keycha
   await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
   expect(state.connections).toHaveLength(0);
 });
+
+it("deletes a password again at the removal when the dialog could not delete it", async () => {
+  let locked = true;
+  const deleted: string[] = [];
+  invoke.mockImplementation(async (command: string, args: { connectionId: string }) => {
+    if (command !== "secret_delete") return null;
+    if (locked) throw new Error("keychain is locked");
+    deleted.push(args.connectionId);
+    return null;
+  });
+  setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://old", authType: "basic", username: "u", enabled: true }]);
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("history", "Edit Connection…");
+  fireEvent.click(screen.getByLabelText("Enable HTTP basic authentication"));
+  fireEvent.click(dialogButton("OK"));
+  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
+  locked = false;
+  await choose("history", "Remove…");
+  await answer("", "Remove");
+  await waitFor(() => expect(deleted).toContain("s"));
+});

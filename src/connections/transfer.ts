@@ -8,7 +8,7 @@ const FILE_VERSION = 1;
 const FILE_NAME = "central-data-connections.json";
 
 // Only these fields leave or enter the app. A secret is never one of them.
-const FIELD_TYPES: Record<keyof Connection, "string" | "number" | "boolean" | "object"> = {
+const FIELD_TYPES: Record<Exclude<keyof Connection, "secretsLeft">, "string" | "number" | "boolean" | "object"> = {
   id: "string", name: "string", type: "string", url: "string", masterUrl: "string", nodeManagerUrl: "string",
   jobHistoryUrl: "string", username: "string", authType: "string", enabled: "boolean", tunnel: "object", proxy: "object",
   timeoutSec: "number", zeppelinUser: "string", zeppelinAnonymous: "boolean", zeppelinVersion: "string",

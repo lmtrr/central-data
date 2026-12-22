@@ -24,6 +24,8 @@ export interface Connection {
   zeppelinNotifySec?: number;
   hdfsUser?: string;
   dataNodeUrl?: string;
+  // The keychain can still have a password of a login that the connection does not use now.
+  secretsLeft?: boolean;
   // The group that holds the connection in the sidebar. No value means the top level.
   groupId?: string;
   hive?: { uri: string };

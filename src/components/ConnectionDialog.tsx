@@ -1,4 +1,4 @@
-import { secretAccounts, zeppelinAccount } from "../connections/secrets";
+import { accountsToDelete, secretAccounts, zeppelinAccount } from "../connections/secrets";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -246,11 +246,16 @@ export default function ConnectionDialog(props: Props) {
     if (!conn.enabled && props.conn.enabled !== false) {
       void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
     }
-    upsertConnection(conn);
     // The keychain can show a prompt, so a connection that had no login must not touch it.
     const accounts = secretAccounts(conn);
-    for (const account of secretAccounts(props.conn).filter((a) => !accounts.includes(a))) {
-      await invoke("secret_delete", { connectionId: account }).catch(reportError);
+    // The props follow the store, so read the old logins before the store changes.
+    const unused = accountsToDelete(props.conn).filter((a) => !accounts.includes(a));
+    upsertConnection({ ...conn, secretsLeft: unused.length > 0 || undefined });
+    try {
+      for (const account of unused) await invoke("secret_delete", { connectionId: account });
+      if (unused.length > 0) upsertConnection({ ...conn, secretsLeft: undefined });
+    } catch (e) {
+      reportError(e);
     }
     const typed: Record<string, string> = { [conn.id]: f.password, [zeppelinAccount(conn.id)]: f.zeppelinPassword };
     for (const account of accounts.filter((a) => typed[a] !== "")) {

@@ -25,6 +25,12 @@ it("moves connections and groups to a second Mac", async () => {
   expect(state.groups).toEqual([group]);
 });
 
+it("reads the SSH host of an SFTP connection from its own export", () => {
+  const { url: _url, ...rest } = spark;
+  const sftp: Connection = { ...rest, type: "sftp", sftp: { sshHost: "me@box:2222" } };
+  expect(parseConnections(serializeConnections({ connections: [sftp], groups: [] })).connections).toEqual([sftp]);
+});
+
 it("keeps a connection that is already in the app", async () => {
   invoke.mockResolvedValue(serializeConnections({ connections: [{ ...spark, name: "Old name" }], groups: [group] }));
   setState({ connections: [spark], groups: [group] });

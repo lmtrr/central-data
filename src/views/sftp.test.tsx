@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import DialogHost from "../components/DialogHost";
+import PopupMenu from "../components/PopupMenu";
+import type { Connection } from "../connections/types";
+import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { dropTargetOf, uploadDroppedFiles } from "../dragdrop";
+import { clearMessages, messages } from "../status";
+import { openFolder, setState } from "../store";
+import FileSystemView from "./FileSystemView";
+import { queryClient } from "./spark/query";
+
+const call = vi.hoisted(() => vi.fn());
+const invoke = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+const HOME = "/home/me";
+const RETRY_MS = 4000;
+const conn: Connection = { id: "s", name: "s", type: "sftp", authType: "none", sftp: { sshHost: "box" } };
+const item = (pathSuffix: string, type: string, link = false) =>
+  ({ pathSuffix, path: `${HOME}/${pathSuffix}`, type, link, length: 5, permission: "755" });
+
+let answers: Record<string, () => unknown>;
+beforeEach(() => {
+  answers = {
+    "sftp.home": () => ({ path: HOME }),
+    "sftp.list": () => [
+      item("data", "DIRECTORY"), item("current", "DIRECTORY", true), item("a:b.log", "FILE"), item("agent.sock", "OTHER"),
+    ],
+    "sftp.read": () => ({ bytes: 5, binary: false, text: "hello" }),
+  };
+  call.mockImplementation(async (method: string) => answers[method]?.() ?? {});
+  setState({ connections: [conn], tabs: [], activeTab: null });
+});
+afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); vi.clearAllMocks(); });
+
+const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+const listed = () => callsOf("sftp.list").map((params) => params.path);
+const pathInput = () => document.querySelector<HTMLInputElement>(".hdfs-path")!;
+const cell = (name: string) => screen.findByText(name, { selector: "td" });
+
+function show() {
+  render(() => (
+    <>
+      <FileSystemView conn={conn} service="sftp" tabKey="conn:s" />
+      <DialogHost />
+      {fallbackMenu() && <PopupMenu {...fallbackMenu()!} onClose={() => setFallbackMenu(null)} />}
+    </>
+  ));
+}
+
+async function choose(name: string, action: string) {
+  fireEvent.contextMenu(await cell(name));
+  fireEvent.click(await screen.findByText(action));
+}
+
+it("opens the home folder of the server and shows the kind of each item", async () => {
+  show();
+  await cell("data");
+  expect(listed()).toEqual([HOME]);
+  expect(callsOf("sftp.list")[0]).toMatchObject({ sshHost: "box" });
+  expect(pathInput().value).toBe(HOME);
+  const kinds = ["Folder", "Folder link", "File", "Other"];
+  for (const kind of kinds) expect(screen.getByText(kind, { selector: "td" })).toBeTruthy();
+  expect(screen.queryByText("Replication")).toBeNull();
+});
+
+it.each([
+  ["the user", () => { fireEvent.input(pathInput(), { target: { value: "/srv" } }); fireEvent.keyDown(pathInput(), { key: "Enter" }); }],
+  ["a folder request", () => openFolder(conn, "/srv")],
+])("keeps the folder that %s opens before the home folder is known", async (_, open) => {
+  const home = Promise.withResolvers<unknown>();
+  answers["sftp.home"] = () => home.promise;
+  show();
+  await waitFor(() => expect(callsOf("sftp.home")).toHaveLength(1));
+  expect(dropTargetOf(document.querySelector(".editor"))).toBeNull();
+  open();
+  await cell("data");
+  home.resolve({ path: HOME });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(listed()).toEqual(["/srv"]);
+  expect(pathInput().value).toBe("/srv");
+});
+
+it("shows the error of the home folder and reads it again on Retry", async () => {
+  answers["sftp.home"] = () => { throw new Error("Permission denied (publickey)"); };
+  show();
+  await screen.findByText(/Permission denied/, {}, { timeout: RETRY_MS });
+  expect(listed()).toEqual([]);
+  answers["sftp.home"] = () => ({ path: HOME });
+  fireEvent.click(screen.getByText("Retry"));
+  await cell("data");
+});
+
+it("does not read, download or drag an item that is not a file or a folder", async () => {
+  show();
+  const other = await cell("agent.sock");
+  fireEvent.click(other);
+  await screen.findByText("This item is not a file or a folder, so the app cannot show or download it.");
+  expect(screen.queryByText("Download")).toBeNull();
+  expect(callsOf("sftp.read")).toEqual([]);
+  fireEvent.dragStart(other);
+  expect(invoke).not.toHaveBeenCalledWith("drag_file_promise", expect.anything());
+  fireEvent.dragStart(await cell("a:b.log"));
+  expect(invoke).toHaveBeenCalledWith("drag_file_promise", expect.objectContaining({
+    method: "sftp.download", params: expect.objectContaining({ sshHost: "box", path: `${HOME}/a:b.log` }),
+  }));
+});
+
+it.each([
+  ["data", `The app deletes the folder ${HOME}/data and all its content from the server. You cannot undo this.`, true],
+  ["current", `The app deletes only the link ${HOME}/current, and not its target. You cannot undo this.`, false],
+])("tells what the delete of %s removes", async (name, message, recursive) => {
+  show();
+  await choose(name, "Delete…");
+  await screen.findByText(message);
+  fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(callsOf("sftp.delete")).toEqual([expect.objectContaining({ path: `${HOME}/${name}`, recursive })]));
+});
+
+it("accepts a colon in a name and refuses a slash", async () => {
+  show();
+  await cell("data");
+  for (const name of ["a/b", "10:30"]) {
+    fireEvent.click(await screen.findByText("New folder"));
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText("Create"));
+  }
+  await waitFor(() => expect(callsOf("sftp.mkdir")).toEqual([expect.objectContaining({ path: `${HOME}/10:30` })]));
+  expect(messages().map((m) => m.text)).toContain("A name cannot be empty and cannot contain /");
+});
+
+it("accepts a permission of three or four octal digits", async () => {
+  show();
+  for (const permission of ["77", "4755"]) {
+    await choose("data", "Change Permission…");
+    fireEvent.input(await screen.findByPlaceholderText("Permission"), { target: { value: permission } });
+    fireEvent.click(screen.getByText("Change"));
+  }
+  await waitFor(() => expect(callsOf("sftp.setPermission")).toEqual([expect.objectContaining({ permission: "4755" })]));
+});
+
+it("uploads dropped files to the open folder and asks before it replaces a file", async () => {
+  show();
+  const target = dropTargetOf(await cell("data"));
+  expect(target).toEqual({ kind: "sftp", connId: "s", path: HOME });
+  answers["sftp.upload"] = () => {
+    if (callsOf("sftp.upload").at(-1).overwrite) return {};
+    throw new Error("The file already exists");
+  };
+  const upload = uploadDroppedFiles(["/tmp/new.csv"], target!);
+  fireEvent.click(await screen.findByText("Replace"));
+  await upload;
+  expect(callsOf("sftp.upload")).toEqual([false, true].map((overwrite) =>
+    expect.objectContaining({ sshHost: "box", path: `${HOME}/new.csv`, source: "/tmp/new.csv", overwrite })));
+  await waitFor(() => expect(listed()).toEqual([HOME, HOME]));
+});
+
+it("does not offer a change of the permission for a link", async () => {
+  show();
+  fireEvent.contextMenu(await cell("current"));
+  await screen.findByText("Rename…");
+  expect(screen.queryByText("Change Permission…")).toBeNull();
+});

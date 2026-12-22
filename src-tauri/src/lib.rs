@@ -449,7 +449,7 @@ async fn secret_reveal(
     reveal_password(&state.vault, connection_id, device_confirms(&reason)).await
 }
 
-const DRAG_METHODS: [&str; 3] = ["zeppelin.note.export", "hdfs.download", "s3.download"];
+const DRAG_METHODS: [&str; 4] = ["zeppelin.note.export", "hdfs.download", "sftp.download", "s3.download"];
 const DRAG_DOWNLOAD_EVENT: &str = "drag-download";
 const DEST_PARAM: &str = "dest";
 const DEFAULT_DRAG_NAME: &str = "download";
@@ -941,6 +941,7 @@ mod tests {
         let dest = std::path::Path::new("/Users/me/Desktop/a.csv");
         let params = promised_download_params("hdfs.download", json!({"path": "/a.csv"}), dest).unwrap();
         assert_eq!(params, json!({"path": "/a.csv", "dest": "/Users/me/Desktop/a.csv"}));
+        assert!(promised_download_params("sftp.download", json!({"path": "/a.csv"}), dest).is_ok());
         assert!(promised_download_params("hdfs.upload", json!({}), dest).is_err());
         assert!(promised_download_params("hdfs.download", json!("text"), dest).is_err());
     }

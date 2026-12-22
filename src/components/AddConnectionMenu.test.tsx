@@ -10,9 +10,9 @@ const activeText = () =>
   document.querySelector(".add-conn-item.active .add-conn-label")?.textContent;
 
 describe("add-connection menu keyboard model", () => {
-  it("first enabled item in the full list is HDFS", () => {
+  it("first enabled item in the full list is SFTP", () => {
     const items = flatMenu("");
-    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "hdfs"));
+    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "sftp"));
   });
 
   it("filter 'spark' -> first enabled match is the Spark item", () => {
@@ -45,7 +45,7 @@ describe("add-connection menu keyboard model", () => {
 
   it("on open, highlight sits on the first ENABLED item (not AWS EMR)", async () => {
     render(() => <AddConnectionMenu x={10} y={10} onPick={vi.fn()} onClose={vi.fn()} />);
-    expect(activeText()).toBe("HDFS");
+    expect(activeText()).toBe("SFTP");
   });
 
   it("type 'spark' + Enter opens the Spark form", async () => {

@@ -1,6 +1,6 @@
 import { callSidecar } from "./sidecar";
 import { connExtras } from "./connections/params";
-import type { Connection } from "./connections/types";
+import type { Connection, FileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
@@ -8,18 +8,18 @@ import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask 
 import { queryClient } from "./views/spark/query";
 
 export interface DropTarget {
-  kind: "zeppelin" | "hdfs" | "s3";
+  kind: "zeppelin" | FileSystemType | "s3";
   connId: string;
   path: string;
 }
 
 export const NOTES_CHANGED_EVENT = "zeppelin-notes-changed";
-const DROP_KINDS: readonly string[] = ["zeppelin", "hdfs", "s3"] satisfies DropTarget["kind"][];
+const DROP_KINDS: readonly string[] = ["zeppelin", "hdfs", "sftp", "s3"] satisfies DropTarget["kind"][];
 const TARGET_SELECTOR = "[data-drop-kind]";
 const TARGET_CLASS = "drop-target";
-const HDFS_ROOT = "/";
+const ROOT = "/";
 const FILE_EXISTS = /already exists/i;
-const NO_TARGET_HINT = "Drop the files on a Zeppelin folder, an HDFS folder or an S3 folder.";
+const NO_TARGET_HINT = "Drop the files on a Zeppelin folder, an HDFS folder, an SFTP folder or an S3 folder.";
 
 export function isDropKind(kind: string | undefined): kind is DropTarget["kind"] {
   return kind !== undefined && DROP_KINDS.includes(kind);
@@ -68,11 +68,11 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
   return true;
 }
 
-function uploadToHdfs(conn: Connection, source: string, folder: string): Promise<boolean> {
+function uploadToFileSystem(service: FileSystemType, conn: Connection, source: string, folder: string): Promise<boolean> {
   const name = baseName(source);
-  const parent = folder === HDFS_ROOT ? "" : folder;
+  const parent = folder === ROOT ? "" : folder;
   return uploadFile(name, folder, (overwrite) => callSidecar(
-    "hdfs.upload", { baseUrl: conn.url, ...connExtras(conn), path: `${parent}/${name}`, source, overwrite }, conn.id));
+    `${service}.upload`, { baseUrl: conn.url, ...connExtras(conn), path: `${parent}/${name}`, source, overwrite }, conn.id));
 }
 
 const s3Place = (conn: Connection, prefix: string) => `s3://${conn.s3?.bucket ?? ""}/${prefix}`;
@@ -97,15 +97,14 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
       refresh: () => window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: conn.id })),
     };
   }
-  const isS3 = target.kind === "s3";
-  const upload = isS3 ? uploadToS3 : uploadToHdfs;
+  const { kind, path } = target;
   return {
     noun: "file",
     inProgress: "Uploading",
     done: "Uploaded",
-    place: `to ${isS3 ? s3Place(conn, target.path) : target.path}`,
-    send: (source) => upload(conn, source, target.path),
-    refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, isS3 ? "s3.list" : "hdfs.list"] }),
+    place: `to ${kind === "s3" ? s3Place(conn, path) : path}`,
+    send: (source) => (kind === "s3" ? uploadToS3(conn, source, path) : uploadToFileSystem(kind, conn, source, path)),
+    refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] }),
   };
 }
 

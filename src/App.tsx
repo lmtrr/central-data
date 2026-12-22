@@ -46,7 +46,7 @@ const ZeppelinNotesView = lazy(() => import("./views/zeppelin/ZeppelinNotesView"
 const SparkConnectionView = lazy(() => import("./views/spark/SparkConnectionView"));
 const FlinkView = lazy(() => import("./views/FlinkView"));
 const YarnView = lazy(() => import("./views/YarnView"));
-const HdfsView = lazy(() => import("./views/HdfsView"));
+const FileSystemView = lazy(() => import("./views/FileSystemView"));
 const HiveView = lazy(() => import("./views/HiveView"));
 const KafkaView = lazy(() => import("./views/KafkaView"));
 const S3View = lazy(() => import("./views/S3View"));
@@ -82,7 +82,8 @@ function EditorPane(props: { tab: OpenTab }) {
             </Show>
             <Show when={c().type === "flink"}><FlinkView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "yarn"}><YarnView conn={c()} tabKey={props.tab.key} /></Show>
-            <Show when={c().type === "hdfs"}><HdfsView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "hdfs"}><FileSystemView conn={c()} service="hdfs" tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "sftp"}><FileSystemView conn={c()} service="sftp" tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hive" || c().type === "glue"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "kafka"}><KafkaView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "s3"}><S3View conn={c()} tabKey={props.tab.key} /></Show>
@@ -391,7 +392,7 @@ export default function App() {
               <div class="welcome">
                 <div class="welcome-title">Central Data</div>
                 <div class="welcome-hint">
-                  Look into Spark, Flink, YARN, HDFS, Hive, Glue, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
+                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
                 </div>
                 <div class="welcome-actions">
                   <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>

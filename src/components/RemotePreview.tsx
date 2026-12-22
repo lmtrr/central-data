@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { Connection } from "../connections/types";
+import type { Connection, FileSystemType } from "../connections/types";
 import { isTextTableName, opensAsTable } from "../fileNames";
 import { sparkQuery } from "../views/spark/query";
 import PreviewTable, { type PreviewResult } from "./PreviewTable";
@@ -11,7 +11,7 @@ const KINDS = ["Table", "Text"] as const;
 
 interface Props {
   conn: () => Connection;
-  service: "hdfs" | "s3";
+  service: FileSystemType | "s3";
   name: string;
   target: Record<string, string>;
   size: number;

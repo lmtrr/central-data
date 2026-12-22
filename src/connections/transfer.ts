@@ -13,7 +13,7 @@ const FIELD_TYPES: Record<Exclude<keyof Connection, "secretsLeft">, "string" | "
   jobHistoryUrl: "string", username: "string", authType: "string", enabled: "boolean", tunnel: "object", proxy: "object",
   timeoutSec: "number", zeppelinUser: "string", zeppelinAnonymous: "boolean", zeppelinVersion: "string",
   zeppelinNotify: "boolean", zeppelinNotifySec: "number", hdfsUser: "string", dataNodeUrl: "string", groupId: "string",
-  hive: "object", glue: "object", kafka: "object", s3: "object",
+  sftp: "object", hive: "object", glue: "object", kafka: "object", s3: "object",
 };
 
 // The keychain account of a password starts with the connection ID.

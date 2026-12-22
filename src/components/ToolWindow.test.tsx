@@ -199,10 +199,13 @@ it("fills the known settings of an S3 provider that the user picks in the menu",
 it("accepts dropped files on the connections that can store them", async () => {
   const s3 = { ...zeppelin("store"), type: "s3" } as Connection;
   const kafka = { ...zeppelin("queue"), type: "kafka" } as Connection;
-  setState("connections", [s3, kafka]);
+  const sftp = { ...zeppelin("server"), type: "sftp" } as Connection;
+  setState("connections", [s3, kafka, sftp]);
   render(() => <ToolWindow />);
   expect(dropTargetOf(await row("store"))).toEqual({ kind: "s3", connId: "store", path: "" });
   expect(dropTargetOf(await row("queue"))).toBeNull();
+  // The home folder is not known here.
+  expect(dropTargetOf(await row("server"))).toBeNull();
 });
 
 it("tests only the connection that the user saved", async () => {

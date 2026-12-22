@@ -1,0 +1,340 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.PreviewLimits
+import dev.centraldata.sidecar.handlers.SftpPool
+import dev.centraldata.sidecar.handlers.registerSftp
+import dev.centraldata.sidecar.handlers.sftpArguments
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.Duration
+import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+private val SERVER_PROGRAMS = listOf("/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server")
+private const val HOST = "test-host"
+private const val LARGE_FILE_BYTES = 5_000_000
+private const val WAIT_SECONDS = 10L
+
+class SftpHandlersTest {
+    @TempDir lateinit var dir: Path
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val processes = CopyOnWriteArrayList<Process>()
+    private val server = dispatcher(SftpPool { startServer() })
+
+    @AfterEach
+    fun stop() = processes.forEach { it.destroy() }
+
+    private fun startServer(vararg options: String): Process {
+        val program = SERVER_PROGRAMS.firstOrNull { File(it).canExecute() } ?: error("sftp-server is not installed")
+        return ProcessBuilder(program, *options).start().also { processes += it }
+    }
+
+    private fun startScript(script: String): Process =
+        ProcessBuilder("sh", "-c", script).start().also { processes += it }
+
+    private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits()) =
+        Dispatcher(mapper).also { registerSftp(it, mapper, pool, limits) }
+
+    private fun Dispatcher.call(method: String, vararg params: Pair<String, Any>): JsonNode =
+        mapper.readTree(mapper.writeValueAsString(dispatch(mapper.writeValueAsString(
+            mapOf("id" to 1, "method" to method, "params" to mapOf("sshHost" to HOST) + params)))))
+
+    private fun Dispatcher.result(method: String, vararg params: Pair<String, Any>): JsonNode {
+        val response = call(method, *params)
+        return response.get("result") ?: error(response.toString())
+    }
+
+    private fun Dispatcher.failure(method: String, vararg params: Pair<String, Any>): String =
+        call(method, *params).at("/error/message").asText()
+
+    private fun path(name: String): String = dir.resolve(name).toString()
+
+    private fun write(name: String, text: String): Path = Files.writeString(dir.resolve(name), text)
+
+    private fun setMode(file: Path, mode: String) {
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(mode))
+    }
+
+    private fun mode(file: Path): String = PosixFilePermissions.toString(Files.getPosixFilePermissions(file))
+
+    private fun names(folder: Path = dir): Set<String> = folder.toFile().list().orEmpty().toSet()
+
+    @Test
+    fun `home gives the folder of the login`() {
+        assertEquals(Path.of("").toRealPath().toString(), server.result("sftp.home").get("path").asText())
+    }
+
+    @Test
+    fun `list gives folders first and shows the target of a link`() {
+        Files.createDirectory(dir.resolve("Folder"))
+        setMode(write("b.txt", "12345"), "rwxr-x---")
+        write("A.txt", "")
+        Files.createSymbolicLink(dir.resolve("a-link"), Path.of("Folder"))
+        Files.createSymbolicLink(dir.resolve("c-link"), Path.of("b.txt"))
+        Files.createSymbolicLink(dir.resolve("broken"), Path.of("missing"))
+
+        val items = server.result("sftp.list", "path" to "$dir/")
+
+        assertEquals(
+            listOf("a-link DIRECTORY true", "Folder DIRECTORY false", "A.txt FILE false", "b.txt FILE false",
+                "broken OTHER true", "c-link FILE true"),
+            items.map { "${it["pathSuffix"].asText()} ${it["type"].asText()} ${it["link"].asBoolean()}" })
+        assertEquals(5, items.last()["length"].asInt())
+        val file = items[3]
+        val source = dir.resolve("b.txt")
+        assertEquals(path("b.txt"), file["path"].asText())
+        assertEquals("750", file["permission"].asText())
+        assertEquals(5, file["length"].asInt())
+        assertEquals(Files.getAttribute(source, "unix:uid").toString(), file["owner"].asText())
+        assertEquals(Files.getAttribute(source, "unix:gid").toString(), file["group"].asText())
+        assertEquals(Files.getLastModifiedTime(source).to(TimeUnit.SECONDS) * 1000, file["modificationTime"].asLong())
+    }
+
+    @Test
+    fun `read does not end in the middle of a character`() {
+        write("t.txt", "xcaf\u00e9")
+        val chunk = server.result("sftp.read", "path" to path("t.txt"), "offset" to 1, "length" to 4)
+        assertEquals(mapper.readTree("""{"offset":1,"bytes":3,"binary":false,"text":"caf"}"""), chunk)
+    }
+
+    @Test
+    fun `preview reads a small file and a file above the limit`() {
+        write("t.csv", "id,name\n" + "1,a\n".repeat(1000))
+        val limited = dispatcher(SftpPool { startServer() }, PreviewLimits(fileBytes = 100, blockBytes = 64))
+        for (dispatcher in listOf(server, limited)) {
+            val rows = dispatcher.result("sftp.preview", "path" to path("t.csv"), "limit" to 2).get("rows")
+            assertEquals("""[["1","a"],["1","a"]]""", rows.toString())
+        }
+    }
+
+    @Test
+    fun `download replaces the local file with the complete remote file`() {
+        val content = Random(1).nextBytes(LARGE_FILE_BYTES)
+        Files.write(dir.resolve("remote"), content)
+        val dest = write("local", "old")
+        val result = server.result("sftp.download", "path" to path("remote"), "dest" to dest.toString())
+        assertEquals(LARGE_FILE_BYTES, result.get("bytes").asInt())
+        assertArrayEquals(content, Files.readAllBytes(dest))
+        assertEquals(setOf("remote", "local"), names())
+    }
+
+    @Test
+    fun `upload writes a new file`() {
+        val content = Random(1).nextBytes(LARGE_FILE_BYTES)
+        val source = Files.write(dir.resolve("local"), content)
+        val result = server.result("sftp.upload", "path" to path("remote"), "source" to source.toString())
+        assertEquals(LARGE_FILE_BYTES, result.get("bytes").asInt())
+        assertArrayEquals(content, Files.readAllBytes(dir.resolve("remote")))
+        assertEquals(setOf("remote", "local"), names())
+    }
+
+    @Test
+    fun `upload changes an existing file only with overwrite`() {
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        val message = server.failure("sftp.upload", "path" to target.toString(), "source" to source.toString())
+        assertTrue(message.contains("already exists"), message)
+        assertEquals("old", Files.readString(target))
+    }
+
+    @Test
+    fun `an overwrite keeps the permission and the link`() {
+        val withoutPosixRename = dispatcher(SftpPool { startServer("-P", "posix-rename") })
+        val source = write("local", "new")
+        val link = Files.createSymbolicLink(dir.resolve("link"), Path.of("remote"))
+        for (dispatcher in listOf(server, withoutPosixRename)) {
+            val target = write("remote", "old")
+            setMode(target, "rwxrwx-w-")
+            dispatcher.result("sftp.upload", "path" to link.toString(), "source" to source.toString(), "overwrite" to true)
+            assertTrue(Files.isSymbolicLink(link))
+            assertEquals("new", Files.readString(target))
+            assertEquals("rwxrwx-w-", mode(target))
+            assertEquals(setOf("local", "remote", "link"), names())
+        }
+    }
+
+    @Test
+    fun `a failed upload keeps the old file and removes the temporary file`() {
+        val dispatcher = dispatcher(SftpPool { startServer("-P", "setstat") })
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        val message = dispatcher.failure(
+            "sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
+        assertEquals("Could not upload $target: permission denied.", message)
+        assertEquals("old", Files.readString(target))
+        assertEquals(setOf("local", "remote"), names())
+    }
+
+    @Test
+    fun `mkdir makes a folder and refuses an existing name`() {
+        assertEquals("{}", server.result("sftp.mkdir", "path" to path("new")).toString())
+        assertTrue(Files.isDirectory(dir.resolve("new")))
+        assertEquals("${path("new")} already exists.", server.failure("sftp.mkdir", "path" to path("new")))
+    }
+
+    @Test
+    fun `rename moves an item and refuses an existing name`() {
+        write("a", "a")
+        write("b", "b")
+        assertEquals("${path("b")} already exists.",
+            server.failure("sftp.rename", "path" to path("a"), "destination" to path("b")))
+        assertEquals("{}", server.result("sftp.rename", "path" to path("a"), "destination" to path("c")).toString())
+        assertEquals(setOf("b", "c"), names())
+    }
+
+    @Test
+    fun `a recursive delete does not follow a link`() {
+        val keep = Files.createDirectory(dir.resolve("keep"))
+        write("keep/file", "x")
+        Files.createDirectories(dir.resolve("old/sub"))
+        write("old/sub/file", "x")
+        Files.createSymbolicLink(dir.resolve("old/sub/link"), keep)
+        val link = Files.createSymbolicLink(dir.resolve("link"), keep)
+
+        val message = server.failure("sftp.delete", "path" to path("old"), "recursive" to false)
+        assertTrue(message.startsWith("Could not delete ${path("old")}"), message)
+        server.result("sftp.delete", "path" to path("old"), "recursive" to true)
+        server.result("sftp.delete", "path" to "$link/", "recursive" to true)
+
+        assertEquals(setOf("keep"), names())
+        assertEquals(setOf("file"), names(keep))
+    }
+
+    @Test
+    fun `the root folder cannot be changed`() {
+        // No server can start here, so an error in the check cannot change the disk.
+        val withoutServer = dispatcher(SftpPool { error("The check did not stop the request") })
+        for (root in listOf("/", "//")) {
+            assertEquals("The root folder cannot be changed", withoutServer.failure("sftp.setPermission", "path" to root))
+        }
+        assertEquals("path must not contain the parts . or ..", withoutServer.failure("sftp.setPermission", "path" to "/tmp/.."))
+    }
+
+    @Test
+    fun `setPermission accepts three or four octal digits`() {
+        val folder = Files.createDirectory(dir.resolve("folder"))
+        for ((permission, expected) in listOf("1750" to "1750", "640" to "640", "0755" to "755")) {
+            server.result("sftp.setPermission", "path" to folder.toString(), "permission" to permission)
+            assertEquals(expected, server.result("sftp.list", "path" to dir.toString()).single()["permission"].asText())
+        }
+        assertEquals("Invalid permission: 888",
+            server.failure("sftp.setPermission", "path" to folder.toString(), "permission" to "888"))
+    }
+
+    @Test
+    fun `the content of an item that is not a regular file is refused`() {
+        assertEquals(0, ProcessBuilder("mkfifo", path("pipe.csv")).start().waitFor())
+        Files.createDirectory(dir.resolve("folder.csv"))
+        for (method in listOf("sftp.read", "sftp.preview", "sftp.download")) {
+            val dest = "dest" to path("local")
+            assertEquals("${path("pipe.csv")} is not a regular file.", server.failure(method, "path" to path("pipe.csv"), dest))
+            assertEquals("${path("folder.csv")} is a folder and not a file.",
+                server.failure(method, "path" to path("folder.csv"), dest))
+        }
+    }
+
+    @Test
+    fun `an error of the server has the path and the reason`() {
+        assertEquals("Could not read ${path("no")}: no such file or folder.", server.failure("sftp.read", "path" to path("no")))
+        val secret = write("secret", "x")
+        setMode(secret, "---------")
+        assertEquals("Could not read $secret: permission denied.", server.failure("sftp.read", "path" to secret.toString()))
+    }
+
+    @Test
+    fun `parallel requests share one process and a process that ended is replaced`() {
+        val threads = Executors.newFixedThreadPool(8)
+        try {
+            threads.invokeAll(List(8) { Callable { server.result("sftp.home") } }).forEach { it.get() }
+        } finally {
+            threads.shutdownNow()
+        }
+        val first = processes.single()
+        first.destroy()
+        first.waitFor()
+        server.result("sftp.home")
+        assertEquals(2, processes.size)
+    }
+
+    @Test
+    fun `only a request without an effect runs again when an old connection does not work`() {
+        val pool = SftpPool { startServer() }
+        for ((repeat, expectedCalls) in listOf(true to 2, false to 1)) {
+            var calls = 0
+            pool.use(HOST, repeat) { it.canonicalize(".") }
+            val request = {
+                pool.use(HOST, repeat) { engine ->
+                    if (calls++ == 0) processes.last().run { destroy(); waitFor() }
+                    engine.canonicalize(".")
+                }
+            }
+            if (repeat) request() else assertThrows(RuntimeException::class.java) { request() }
+            assertEquals(expectedCalls, calls)
+        }
+    }
+
+    @Test
+    fun `a connection closes after the idle time but not during a request`() {
+        val pool = SftpPool(idleTime = Duration.ofMillis(100)) { startServer() }
+        pool.use(HOST, repeat = false) { engine ->
+            Thread.sleep(500)
+            engine.canonicalize(".")
+        }
+        assertTrue(processes.single().waitFor(WAIT_SECONDS, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `the error of ssh is in the message`() {
+        val dispatcher = dispatcher(SftpPool { startScript("echo 'me@host: Permission denied (publickey).' >&2; exit 255") })
+        assertEquals("The SFTP connection to $HOST did not start: me@host: Permission denied (publickey).\n" +
+            "The app uses your SSH keys and SSH agent, and cannot ask for a password.", dispatcher.failure("sftp.home"))
+    }
+
+    @Test
+    fun `a connection that does not start in time is stopped`() {
+        val dispatcher = dispatcher(SftpPool(connectTime = Duration.ofSeconds(1)) { startScript("exec sleep 60") })
+        assertEquals("The SFTP connection to $HOST did not start in 1 s.", dispatcher.failure("sftp.home"))
+        assertTrue(processes.single().waitFor(WAIT_SECONDS, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `ssh gets the host and the port of the destination`() {
+        val destinations = mapOf(
+            "prod-alias" to "-s -- prod-alias sftp",
+            " me@bastion " to "-s -- me@bastion sftp",
+            "me@bastion:2222" to "-p 2222 -s -- me@bastion sftp",
+            "me@corp.example@bastion:2222" to "-p 2222 -s -- me@corp.example@bastion sftp",
+            "me@[fe80::1]:2222" to "-p 2222 -s -- me@fe80::1 sftp",
+            "[::1]" to "-s -- ::1 sftp",
+            "me@fe80::1" to "-s -- me@fe80::1 sftp",
+            "ssh://me@bastion:2222" to "-s -- ssh://me@bastion:2222 sftp",
+        )
+        val options = "-o BatchMode=yes -o ServerAliveInterval=30 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 "
+        for ((sshHost, arguments) in destinations) {
+            assertEquals(options + arguments, sftpArguments(sshHost).joinToString(" "), sshHost)
+        }
+    }
+
+    @Test
+    fun `a destination that is an option or has a bad port is refused`() {
+        for (bad in listOf("-oProxyCommand=true", " -v", "me@-oProxyCommand=true", "host:", "host:0", "host:99999", "[::1", "[::1]x", "")) {
+            val error = assertThrows(InvalidParamsException::class.java, { sftpArguments(bad) }, bad)
+            assertTrue(error.message!!.contains("Not a valid SSH host"), bad)
+        }
+    }
+}

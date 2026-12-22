@@ -11,12 +11,8 @@ import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
-import java.io.File
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.time.Duration
-import java.util.UUID
 
 internal const val DELIMITER = "/"
 
@@ -58,18 +54,8 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         return prefix
     }
 
-    protected fun download(params: JsonNode, key: String, dest: Path, limit: Duration?): Long {
-        // Keep the old file until S3 has sent the complete object.
-        val temp = dest.toAbsolutePath().resolveSibling(".central-data-${UUID.randomUUID()}.part")
-        try {
-            withS3(params, limit) { it.getObject(objectRequest(params, key).build(), temp) }
-            val size = Files.size(temp)
-            Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            return size
-        } finally {
-            Files.deleteIfExists(temp)
-        }
-    }
+    protected fun download(s3: S3Client, params: JsonNode, key: String, dest: Path): Long =
+        replaceFile(dest) { temp -> s3.getObject(objectRequest(params, key).build(), temp) }
 
     protected fun readRange(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long): ByteArray {
         val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").build()
@@ -140,19 +126,10 @@ class S3ReadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val key = params.requireText("key")
-        val offset = params.get("offset")?.takeIf { it.isIntegralNumber }?.asLong() ?: 0L
-        val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: HdfsReadHandler.DEFAULT_READ_BYTES
-        if (offset < 0) throw InvalidParamsException("offset must be 0 or more")
-        if (length !in 1..MAX_READ_BYTES) throw InvalidParamsException("length must be from 1 to $MAX_READ_BYTES")
-        val gzip = params.get("gzip")?.asBoolean() == true
-        if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
-        val content = readText(params, key, offset, length)
-        if (gzip) return mapper.valueToTree(gzipChunk(content, length))
-        // A shorter answer ends at the end of the object, so the limit did not cut a character.
-        return mapper.valueToTree(textChunk(offset, content, content.size >= length))
+        return mapper.valueToTree(readText(params) { offset, length -> readPart(params, key, offset, length) })
     }
 
-    private fun readText(params: JsonNode, key: String, offset: Long, length: Long): ByteArray =
+    private fun readPart(params: JsonNode, key: String, offset: Long, length: Long): ByteArray =
         withS3(params, metadataLimit(params)) { s3 ->
             try {
                 readRange(s3, params, key, offset, length)
@@ -165,7 +142,6 @@ class S3ReadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
 
     companion object {
         const val RANGE_NOT_SATISFIABLE = 416
-        const val MAX_READ_BYTES = 8L * HdfsPreviewHandler.BYTES_PER_MB
     }
 }
 
@@ -176,22 +152,12 @@ class S3PreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits =
         val key = params.requireText("key")
         val name = key.substringAfterLast('/')
         val format = previewFormat(name)
-        val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
         val size = withS3(params, metadataLimit(params)) { s3 ->
             s3.headObject { it.bucket(bucket).key(key) }.contentLength() ?: 0L
         }
-        if (size > limits.fileBytes) {
-            return withS3(params, limits.time) { s3 ->
-                val file = RemoteFile(name, size, limits) { offset, length -> readRange(s3, params, key, offset, length.toLong()) }
-                previewRemoteFile(format, file, limit, mapper)
-            }
-        }
-        val local = File.createTempFile("central-data-s3", ".${name.substringAfterLast('.')}")
-        try {
-            download(params, key, local.toPath(), limits.time)
-            return format.preview(local, limit, mapper)
-        } finally {
-            local.delete()
+        return withS3(params, limits.time) { s3 ->
+            val file = RemoteFile(name, size, limits) { offset, length -> readRange(s3, params, key, offset, length.toLong()) }
+            previewStoredFile(format, file, params, mapper) { download(s3, params, key, it) }
         }
     }
 }
@@ -200,10 +166,8 @@ class S3DownloadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val key = params.requireText("key")
-        val dest = Path.of(params.requireText("dest")).toAbsolutePath()
-        if (Files.isDirectory(dest)) throw InvalidParamsException("The destination is a folder: $dest")
-        if (!Files.isDirectory(dest.parent)) throw InvalidParamsException("The destination folder does not exist: ${dest.parent}")
-        return mapper.createObjectNode().put("bytes", download(params, key, dest, limit = null))
+        val dest = downloadDestination(params)
+        return mapper.createObjectNode().put("bytes", withS3(params, limit = null) { download(it, params, key, dest) })
     }
 }
 

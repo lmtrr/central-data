@@ -1,4 +1,7 @@
-export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
+export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
+
+/** The types that show a tree of files and folders with paths. */
+export type FileSystemType = Extract<ConnectionType, "hdfs" | "sftp">;
 
 export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
 export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
@@ -32,6 +35,7 @@ export interface Connection {
   secretsLeft?: boolean;
   // The group that holds the connection in the sidebar. No value means the top level.
   groupId?: string;
+  sftp?: { sshHost: string };
   hive?: { uri: string };
   // The access keys of Glue and S3 are in username and in the keychain.
   glue?: AwsSettings;
@@ -49,6 +53,7 @@ export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   yarn: "Hadoop YARN",
   flink: "Flink",
   hdfs: "HDFS",
+  sftp: "SFTP",
   hive: "Hive Metastore",
   glue: "AWS Glue",
   kafka: "Kafka",

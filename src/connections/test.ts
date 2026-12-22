@@ -40,6 +40,10 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       await callSidecar("hdfs.status", { baseUrl: conn.url, path: "/", ...extras }, conn.id);
       return { text: "Connected. The root folder is readable." };
     }
+    case "sftp": {
+      const home = await callSidecar<{ path: string }>("sftp.home", extras, conn.id);
+      return { text: `Connected. The home folder is ${home.path}.` };
+    }
     case "hive":
     case "glue": {
       const dbs = await callSidecar<string[]>(`${conn.type}.databases`, extras, conn.id);

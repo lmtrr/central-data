@@ -190,3 +190,20 @@ it("closes the tunnel of a test when the user cancels", async () => {
   fireEvent.click(screen.getByText("Cancel"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("tunnel_close", { connectionId: "c1" }));
 });
+
+it("saves an SFTP connection with only its SSH host, and tells the home folder in a test", async () => {
+  const onSaved = open({ type: "sftp" });
+  for (const label of [/^URL/, /^Proxy/, /tunneling/, /authentication/, /timeout/]) expect(screen.queryByLabelText(label)).toBeNull();
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("SSH host is required");
+  type(/^SSH host/, " me@box ");
+  invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? { path: "/home/me" } : null));
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("Connected. The home folder is /home/me.");
+  expect(invoke).toHaveBeenCalledWith("sidecar_call", { method: "sftp.home", params: { sshHost: "me@box" }, connectionId: "c1" });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toEqual({
+    id: "c1", name: "Test", type: "sftp", enabled: true, authType: "none", sftp: { sshHost: "me@box" },
+  });
+});

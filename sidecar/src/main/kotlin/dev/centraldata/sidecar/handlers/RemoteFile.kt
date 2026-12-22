@@ -2,13 +2,20 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.requireText
 import org.apache.avro.file.SeekableInput
 import org.apache.parquet.io.DelegatingSeekableInputStream
 import org.apache.parquet.io.InputFile
 import org.apache.parquet.io.SeekableInputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.time.Duration
+import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -30,9 +37,46 @@ class RemoteFile(
     val read: (offset: Long, length: Int) -> ByteArray,
 )
 
+/** Downloads a small file, and reads only ranges of a file that is larger than the limit. */
+internal fun previewStoredFile(format: PreviewFormat, file: RemoteFile, params: JsonNode, mapper: ObjectMapper,
+                               download: (Path) -> Unit): JsonNode {
+    val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
+    if (file.size > file.limits.fileBytes) return previewRemoteFile(format, file, limit, mapper)
+    val local = File.createTempFile("central-data-", ".${file.name.substringAfterLast('.')}")
+    try {
+        download(local.toPath())
+        return format.preview(local, limit, mapper)
+    } finally {
+        local.delete()
+    }
+}
+
+/** Keeps the old file at [dest] until [write] has written the complete new file. Returns the size of the new file. */
+internal fun replaceFile(dest: Path, write: (temp: Path) -> Unit): Long {
+    val temp = dest.toAbsolutePath().resolveSibling(tempName())
+    try {
+        write(temp)
+        val size = Files.size(temp)
+        Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        return size
+    } finally {
+        Files.deleteIfExists(temp)
+    }
+}
+
+internal fun tempName(): String = ".central-data-${UUID.randomUUID()}.part"
+
+internal fun downloadDestination(params: JsonNode): Path {
+    val dest = Path.of(params.requireText("dest")).toAbsolutePath()
+    if (Files.isDirectory(dest)) throw InvalidParamsException("The destination is a folder: $dest")
+    if (!Files.isDirectory(dest.parent)) throw InvalidParamsException("The destination folder does not exist: ${dest.parent}")
+    return dest
+}
+
 /** Reads the first rows of [file] in ranges. One time limit applies to all reads together. */
 internal fun previewRemoteFile(format: PreviewFormat, file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
-    withDeadline(file.limits.time) {
+    withDeadline(file.limits.time,
+        "The preview did not complete in ${file.limits.time.seconds} s. Download the file to see its content.") {
         try {
             format.previewRemote(file, limit, mapper)
         } catch (e: Exception) {
@@ -41,13 +85,13 @@ internal fun previewRemoteFile(format: PreviewFormat, file: RemoteFile, limit: I
     }
 
 // The timeout of the JDK HTTP client does not include the time to receive the body, so a different thread waits.
-private fun <T> withDeadline(time: Duration, action: () -> T): T {
+internal fun <T> withDeadline(time: Duration, message: String, action: () -> T): T {
     val task = FutureTask(action)
-    Thread(task, "remote-preview").apply { isDaemon = true }.start()
+    Thread(task, "deadline").apply { isDaemon = true }.start()
     try {
         return task.get(time.toMillis(), TimeUnit.MILLISECONDS)
     } catch (e: TimeoutException) {
-        throw RuntimeException("The preview did not complete in ${time.seconds} s. Download the file to see its content.", e)
+        throw RuntimeException(message, e)
     } catch (e: ExecutionException) {
         throw e.cause ?: e
     } finally {
@@ -99,10 +143,12 @@ internal class RemoteInputStream(private val file: RemoteFile) : InputStream() {
             throw RemoteReadException(e)
         }
         if (content.size == length) return content
-        throw RemoteReadException(RuntimeException(
-            "The server sent ${content.size} bytes and not $length bytes. The file possibly changed. Try again."))
+        throw RemoteReadException(incompleteFile(content.size.toLong(), length.toLong()))
     }
 }
+
+internal fun incompleteFile(received: Long, expected: Long) =
+    RuntimeException("The server sent $received bytes and not $expected bytes. The file possibly changed. Try again.")
 
 internal class RemoteParquetInput(private val file: RemoteFile) : InputFile {
     override fun getLength(): Long = file.size

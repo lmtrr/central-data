@@ -8,11 +8,11 @@ import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
-import { hdfsBrowserUrl, openLink } from "../links";
-import DataTable, { type Col } from "../components/DataTable";
+import { openLink } from "../links";
+import DataTable from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
-import type { Connection } from "../connections/types";
+import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
@@ -22,31 +22,16 @@ import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeade
 import { onFolderRequest } from "../store";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
+import { FILE_SYSTEMS, isFile, isFolder, isOther, type FileEntry } from "./fileSystems";
 import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
-const FOLDER = "DIRECTORY";
 const LIST_STALE_MS = 10_000;
-
-interface HdfsEntry {
-  pathSuffix: string;
-  path: string;
-  type: string;
-  length: number;
-  owner?: string;
-  group?: string;
-  permission?: string;
-  replication?: number;
-  blockSize?: number;
-  modificationTime?: number;
-}
 
 interface HdfsSummary { directoryCount?: number; fileCount?: number; length?: number; spaceConsumed?: number }
 
-const isFolder = (e: HdfsEntry) => e.type === FOLDER;
-
 export function normalizePath(raw: string): string {
-  const parts = raw.trim().split("/").filter(Boolean);
+  const parts = raw.split("/").filter(Boolean);
   return ROOT + parts.join("/");
 }
 
@@ -56,38 +41,24 @@ export function parentPath(path: string): string {
 
 const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
 
-const OCTAL_PERMISSION = /^[01]?[0-7]{3}$/;
-
-function isValidName(name: string): boolean {
-  return name !== "" && name !== "." && name !== ".." && !/[/:]/.test(name);
-}
-
-const COLUMNS: Col<HdfsEntry>[] = [
-  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, width: 320 },
-  { id: "kind", header: "Kind", accessor: (e) => (isFolder(e) ? "Folder" : "File"), width: 80 },
-  { id: "size", header: "Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.length), width: 100 },
-  { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 170 },
-  { id: "owner", header: "Owner", accessor: (e) => e.owner, width: 100 },
-  { id: "group", header: "Group", accessor: (e) => e.group, width: 110 },
-  { id: "permission", header: "Permission", accessor: (e) => e.permission, width: 100 },
-  { id: "replication", header: "Replication", kind: "number", accessor: (e) => (isFolder(e) ? null : e.replication), width: 100 },
-  { id: "blockSize", header: "Block Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.blockSize), width: 110, defaultHidden: true },
-];
-
-function FolderInfo(props: { conn: () => Connection; entry: HdfsEntry }) {
-  const summary = sparkQuery<HdfsSummary>(props.conn, "hdfs.summary", () => ({ path: props.entry.path }), LIST_STALE_MS);
-  const rows = createMemo<[string, string][]>(() => {
+function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummary: boolean }) {
+  const summary = sparkQuery<HdfsSummary>(
+    props.conn, "hdfs.summary", () => ({ path: props.entry.path }), LIST_STALE_MS, () => props.hasSummary);
+  const summaryRows = (): [string, string][] => {
     const s = summary.data();
     return [
-      ["Owner", `${props.entry.owner ?? "—"}:${props.entry.group ?? "—"}`],
-      ["Permission", props.entry.permission ?? "—"],
-      ["Modified", formatTime(props.entry.modificationTime)],
       ["Files", s ? String(s.fileCount ?? 0) : "…"],
       ["Folders", s ? String(Math.max((s.directoryCount ?? 1) - 1, 0)) : "…"],
       ["Size", s ? formatBytes(s.length) : "…"],
       ["Space consumed", s ? formatBytes(s.spaceConsumed) : "…"],
     ];
-  });
+  };
+  const rows = createMemo<[string, string][]>(() => [
+    ["Owner", `${props.entry.owner ?? "—"}:${props.entry.group ?? "—"}`],
+    ["Permission", props.entry.permission ?? "—"],
+    ["Modified", formatTime(props.entry.modificationTime)],
+    ...(props.hasSummary ? summaryRows() : []),
+  ]);
   return (
     <div class="kv-grid" style={{ flex: 1 }}>
       <Show when={summary.error()}>
@@ -100,13 +71,19 @@ function FolderInfo(props: { conn: () => Connection; entry: HdfsEntry }) {
   );
 }
 
-export default function HdfsView(props: { conn: Connection; tabKey: string }) {
+/** Shows the files of an HDFS cluster or of an SFTP server. */
+export default function FileSystemView(props: { conn: Connection; service: FileSystemType; tabKey: string }) {
   const conn = () => props.conn;
-  const [path, setPath] = createSignal(ROOT);
-  const [draft, setDraft] = createSignal(ROOT);
+  const fs = () => FILE_SYSTEMS[props.service];
+  const method = (name: string) => `${props.service}.${name}`;
+  // No path means that the server did not tell the home folder yet.
+  const [path, setPath] = createSignal<string | null>(fs().startsInHome ? null : ROOT);
+  const [draft, setDraft] = createSignal(path() ?? "");
   const [filter, setFilter] = createSignal("");
   const [selectedPath, setSelectedPath] = createSignal<string | null>(null);
-  const entries = sparkQuery<HdfsEntry[]>(conn, "hdfs.list", () => ({ path: path() }), LIST_STALE_MS);
+  const home = sparkQuery<{ path: string }>(conn, method("home"), () => ({}), LIST_STALE_MS, () => path() === null);
+  const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
+  const shown = () => (path() === null ? home : entries);
   const selected = createMemo(() => (entries.data() ?? []).find((e) => e.path === selectedPath()) ?? null);
 
   function go(next: string) {
@@ -118,52 +95,62 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
   }
 
   onFolderRequest(conn().id, go);
+  createEffect(() => {
+    const folder = home.data()?.path;
+    if (path() === null && folder !== undefined) go(folder);
+  });
 
-  async function download(entry: HdfsEntry) {
+  async function download(entry: FileEntry) {
     try {
       const { save } = await import("@tauri-apps/plugin-dialog");
       const dest = await save({ defaultPath: entry.pathSuffix });
       if (!dest) return;
       const result = await runTask(`Downloading "${entry.pathSuffix}"…`, () => callSidecar<{ bytes: number }>(
-        "hdfs.download", { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, dest }, conn().id));
+        method("download"), { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, dest }, conn().id));
       reportSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
     } catch (e) {
       reportError(e);
     }
   }
 
-  async function change(method: string, params: Record<string, unknown>, label: string, done: string) {
+  async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
     try {
-      await runTask(label, () => callSidecar(method, { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
+      await runTask(label, () => callSidecar(method(action), { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
       reportSuccess(done);
     } catch (e) {
       reportError(e);
     }
-    void queryClient.invalidateQueries({ queryKey: [conn().id, "hdfs.list"] });
+    void queryClient.invalidateQueries({ queryKey: [conn().id, method("list")] });
   }
 
   async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
     const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
     if (name === undefined || name === initialValue) return null;
-    if (isValidName(name)) return name;
-    reportError("A name cannot be empty and cannot contain / or :");
+    if (fs().name.pattern.test(name) && name !== "." && name !== "..") return name;
+    reportError(fs().name.error);
     return null;
+  }
+
+  async function upload() {
+    const folder = path();
+    if (folder !== null) await pickAndUpload({ kind: props.service, connId: conn().id, path: folder });
   }
 
   async function createFolder() {
     const parent = path();
+    if (parent === null) return;
     const name = await askName(`New folder in ${parent}`, "Create");
-    if (name) await change("hdfs.mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
+    if (name) await change("mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
   }
 
-  async function rename(entry: HdfsEntry) {
+  async function rename(entry: FileEntry) {
     const name = await askName(`Rename "${entry.pathSuffix}"`, "Rename", entry.pathSuffix);
     if (!name) return;
     const destination = childPath(parentPath(entry.path), name);
-    await change("hdfs.rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+    await change("rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
   }
 
-  async function changePermission(entry: HdfsEntry) {
+  async function changePermission(entry: FileEntry) {
     const answer = await promptDialog({
       title: `Change the permission of "${entry.pathSuffix}"`,
       message: `Enter an octal number, for example 644 or 755.${isFolder(entry) ? " The content of the folder does not change." : ""}`,
@@ -173,85 +160,97 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
     });
     const permission = answer?.trim();
     if (permission === undefined || permission === entry.permission) return;
-    if (!OCTAL_PERMISSION.test(permission)) { reportError("A permission has three octal digits, for example 644. A fourth digit in front can be 0 or 1."); return; }
-    await change("hdfs.setPermission", { path: entry.path, permission },
+    if (!fs().permission.pattern.test(permission)) { reportError(fs().permission.error); return; }
+    await change("setPermission", { path: entry.path, permission },
       `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
   }
 
-  async function remove(entry: HdfsEntry) {
+  async function remove(entry: FileEntry) {
     const confirmed = await confirmDialog({
       title: `Delete "${entry.pathSuffix}"?`,
-      message: `${isFolder(entry) ? `The app deletes the folder ${entry.path} and all its content` : `The app deletes ${entry.path}`} from HDFS. It does not go to the HDFS trash. You cannot undo this.`,
+      message: fs().deleteMessage(entry),
       confirmLabel: "Delete",
       danger: true,
     });
     if (!confirmed) return;
-    await change("hdfs.delete", { path: entry.path, recursive: isFolder(entry) }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
+    await change("delete", { path: entry.path, recursive: isFolder(entry) && !entry.link }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.
-  function dragEntry(entry: HdfsEntry, event: DragEvent) {
+  function dragEntry(entry: FileEntry, event: DragEvent) {
     event.preventDefault();
-    if (isFolder(entry)) return;
+    if (!isFile(entry)) return;
     dragOut({
       name: entry.pathSuffix,
-      method: "hdfs.download",
+      method: `${props.service}.download`,
       params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
       connectionId: conn().id,
     });
   }
 
-  const refresh = () => entries.reload();
+  const refresh = () => shown().reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));
 
-  createEffect(() => registerBreadcrumb(props.tabKey,
-    folderTrail(ROOT, path().split("/").filter(Boolean), (folders) => go(`/${folders.join("/")}`))));
+  createEffect(() => {
+    const folders = path()?.split("/").filter(Boolean);
+    registerBreadcrumb(props.tabKey, folders ? folderTrail(ROOT, folders, (parts) => go(`/${parts.join("/")}`)) : []);
+  });
   createEffect(() => {
     registerHeaderActions(props.tabKey,
       <>
         <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>
-        <button
-          class="icon-btn"
-          title="Open in browser"
-          onClick={() => void openLink(hdfsBrowserUrl(props.conn.url ?? "", path()))}
-        >
-          <ExternalLink />
-        </button>
+        <Show when={fs().browserUrl}>
+          {(browserUrl) => (
+            <button
+              class="icon-btn"
+              title="Open in browser"
+              onClick={() => void openLink(browserUrl()(conn(), path() ?? ROOT))}
+            >
+              <ExternalLink />
+            </button>
+          )}
+        </Show>
       </>,
     );
   });
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   return (
-    <div class="editor" data-drop-kind="hdfs" data-drop-conn={conn().id} data-drop-path={path()} data-drop-label={`Upload to ${path()}`}>
+    <div
+      class="editor"
+      data-drop-kind={path() === null ? undefined : props.service}
+      data-drop-conn={conn().id}
+      data-drop-path={path() ?? undefined}
+      data-drop-label={`Upload to ${path()}`}
+    >
       <div class="toolbar">
-        <button class="icon-btn" title="Up" disabled={path() === ROOT} onClick={() => go(parentPath(path()))}><ArrowUp /></button>
+        <button class="icon-btn" title="Up" disabled={path() === null || path() === ROOT} onClick={() => go(parentPath(path() ?? ROOT))}><ArrowUp /></button>
         <input
           class="hdfs-path"
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") go(draft()); }}
+          onKeyDown={(e) => { if (e.key === "Enter") go(draft().trim()); }}
         />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
-        <button title="Upload files to this folder" onClick={() => void pickAndUpload({ kind: "hdfs", connId: conn().id, path: path() })}>
+        <button title="Upload files to this folder" disabled={path() === null} onClick={() => void upload()}>
           <Upload size={13} /> Upload
         </button>
-        <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
+        <button title="Create a folder in this folder" disabled={path() === null} onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
       </div>
       <SplitPane
         direction="vertical"
-        persistKey={`hdfs:${conn().id}`}
+        persistKey={`${props.service}:${conn().id}`}
         defaultRatio={0.55}
         first={
           <div class="table-host">
             <DataTable
-              tableKey={`hdfs-entries:${conn().id}`}
+              tableKey={`${props.service}-entries:${conn().id}`}
               data={entries.data() ?? []}
-              columns={COLUMNS}
+              columns={fs().columns}
               rowKey={(e) => e.path}
-              loading={entries.loading()}
-              error={entries.error()}
+              loading={shown().loading()}
+              error={shown().error()}
               onRetry={refresh}
               emptyText="This folder is empty"
               filter={filter()}
@@ -260,11 +259,13 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
-                ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : [{ label: "Download…", onClick: () => void download(e) }]),
+                ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : []),
+                ...(isFile(e) ? [{ label: "Download…", onClick: () => void download(e) }] : []),
                 { label: "Copy Path", onClick: () => void copyText(e.path) },
                 { label: "", separator: true },
                 { label: "Rename…", onClick: () => void rename(e) },
-                { label: "Change Permission…", onClick: () => void changePermission(e) },
+                // The server would change the target of a link, and the list shows the permission of the link itself.
+                ...(e.link ? [] : [{ label: "Change Permission…", onClick: () => void changePermission(e) }]),
                 { label: "Delete…", onClick: () => void remove(e) },
               ]}
             />
@@ -281,14 +282,17 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
                       <span class="app-id">{entry().path}</span>
                       <span class="detail-actions">
                         <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
-                        <Show when={!isFolder(entry())}>
+                        <Show when={isFile(entry())}>
                           <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
                         </Show>
                       </span>
                     </div>
-                    <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} /></Show>
-                    <Show when={!isFolder(entry())}>
-                      <RemotePreview conn={conn} service="hdfs" name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
+                    <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} hasSummary={fs().hasFolderSummary} /></Show>
+                    <Show when={isOther(entry())}>
+                      <div class="nothing">This item is not a file or a folder, so the app cannot show or download it.</div>
+                    </Show>
+                    <Show when={isFile(entry())}>
+                      <RemotePreview conn={conn} service={props.service} name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
                     </Show>
                   </div>
                 )}

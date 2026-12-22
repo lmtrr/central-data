@@ -20,6 +20,7 @@ import Hash from "lucide-solid/icons/hash";
 import Upload from "lucide-solid/icons/upload";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
+import FolderLock from "lucide-solid/icons/folder-lock";
 import FolderInput from "lucide-solid/icons/folder-input";
 import CopyPlus from "lucide-solid/icons/copy-plus";
 import ChevronsDownUp from "lucide-solid/icons/chevrons-down-up";
@@ -82,13 +83,16 @@ export function refreshConnectionStatus(id: string): void {
 
 function TypeIcon(props: { type?: ConnectionType }) {
   return (
-    <Show when={props.type && hasBrand(props.type) && props.type} fallback={<FileIcon size={14} />}>
+    <Show when={props.type && hasBrand(props.type) && props.type} fallback={props.type === "sftp" ? <FolderLock size={14} /> : <FileIcon size={14} />}>
       {(type) => <BrandIcon type={type()} />}
     </Show>
   );
 }
 
 export { TypeIcon };
+
+// The tree does not know the home folder of an SFTP server, so a file has no destination there.
+const dropKindInTree = (type: ConnectionType) => (isDropKind(type) && type !== "sftp" ? type : undefined);
 
 export default function ToolWindow() {
   const [dialog, setDialog] = createSignal<"closed" | Connection>("closed");
@@ -792,7 +796,7 @@ export default function ToolWindow() {
         data-depth={props.depth}
         data-container={containerOfConn(conn()) ?? ""}
         aria-expanded={expanded()[conn().id] === true}
-        data-drop-kind={isDropKind(conn().type) ? conn().type : undefined}
+        data-drop-kind={dropKindInTree(conn().type)}
         data-drop-conn={conn().id}
         data-drop-path={conn().type === "hdfs" ? "/" : ""}
         style={indentStyle(props.depth)}

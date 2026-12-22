@@ -5,15 +5,17 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
-import java.io.File
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 
-private const val DIRECTORY = "DIRECTORY"
+internal const val DIRECTORY = "DIRECTORY"
+
+internal fun refuseRoot(path: String) {
+    if (path.trimEnd('/').isEmpty()) throw InvalidParamsException("The root folder cannot be changed")
+}
 
 abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun fsPath(params: JsonNode): String =
@@ -67,28 +69,17 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun download(params: JsonNode, dest: Path): Long {
         val request = request("GET", dataUrl(params), basicCredentials(params), null, params, acceptGzip = false)
-        // Keep the old file until the DataNode has sent a complete response.
-        val temp = Files.createTempFile(dest.toAbsolutePath().parent, ".central-data-", ".part")
-        try {
+        return replaceFile(dest) { temp ->
             val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofFile(temp))
             if (response.statusCode() != java.net.HttpURLConnection.HTTP_OK) {
                 throw HttpStatusException(response.statusCode(), request.uri().toString())
             }
-            val size = Files.size(temp)
-            Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            return size
-        } finally {
-            Files.deleteIfExists(temp)
         }
-    }
-
-    protected fun refuseRoot(params: JsonNode) {
-        if (fsPath(params).trimEnd('/').isEmpty()) throw InvalidParamsException("The root folder cannot be changed")
     }
 
     // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
     protected fun change(params: JsonNode, op: String, method: String, extra: String, refused: String): JsonNode {
-        refuseRoot(params)
+        refuseRoot(fsPath(params))
         if (json(params, opUrl(params, op, extra), method).get("boolean")?.asBoolean() != true) throw RuntimeException(refused)
         return mapper.createObjectNode()
     }
@@ -141,21 +132,27 @@ internal fun textChunk(offset: Long, content: ByteArray, cut: Boolean): HdfsChun
     return HdfsChunk(offset, size, false, String(content, 0, size, Charsets.UTF_8))
 }
 
+private const val DEFAULT_READ_BYTES = 65536L
+private const val MAX_READ_BYTES = 8L * HdfsPreviewHandler.BYTES_PER_MB
+
+/** Reads the part of a file that [params] select. [readRange] gives less than the length only at the end of the file. */
+internal fun readText(params: JsonNode, readRange: (offset: Long, length: Long) -> ByteArray): Any {
+    val offset = params.get("offset")?.takeIf { it.isIntegralNumber }?.asLong() ?: 0L
+    val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: DEFAULT_READ_BYTES
+    if (offset < 0) throw InvalidParamsException("offset must be 0 or more")
+    if (length !in 1..MAX_READ_BYTES) throw InvalidParamsException("length must be from 1 to $MAX_READ_BYTES")
+    val gzip = params.get("gzip")?.asBoolean() == true
+    if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
+    val content = readRange(offset, length)
+    if (gzip) return gzipChunk(content, length)
+    // A shorter answer ends at the end of the file, so the limit did not cut a character.
+    return textChunk(offset, content, content.size >= length)
+}
+
 class HdfsReadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val offset = params.get("offset")?.takeIf { it.isIntegralNumber }?.asLong() ?: 0L
-        val length = params.get("length")?.takeIf { it.isIntegralNumber }?.asLong() ?: DEFAULT_READ_BYTES
-        val gzip = params.get("gzip")?.asBoolean() == true
-        if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
-        val content = readRange(params, offset, length)
-        if (gzip) return mapper.valueToTree(gzipChunk(content, length))
-        // A shorter answer ends at the end of the file, so the limit did not cut a character.
-        return mapper.valueToTree(textChunk(offset, content, content.size >= length))
-    }
-
-    companion object {
-        const val DEFAULT_READ_BYTES = 65536L
+        return mapper.valueToTree(readText(params) { offset, length -> readRange(params, offset, length) })
     }
 }
 
@@ -164,19 +161,9 @@ class HdfsPreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits
         requireNotNull(params) { "params are required" }
         val name = fsPath(params).substringAfterLast('/')
         val format = previewFormat(name)
-        val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
         val size = getJson(params, "GETFILESTATUS").get("FileStatus")?.get("length")?.asLong() ?: 0L
-        if (size > limits.fileBytes) {
-            val file = RemoteFile(name, size, limits) { offset, length -> readRange(params, offset, length.toLong()) }
-            return previewRemoteFile(format, file, limit, mapper)
-        }
-        val local = File.createTempFile("central-data-hdfs", ".${name.substringAfterLast('.')}")
-        try {
-            download(params, local.toPath())
-            return format.preview(local, limit, mapper)
-        } finally {
-            local.delete()
-        }
+        val file = RemoteFile(name, size, limits) { offset, length -> readRange(params, offset, length.toLong()) }
+        return previewStoredFile(format, file, params, mapper) { download(params, it) }
     }
 
     companion object {
@@ -238,7 +225,7 @@ private val OCTAL_PERMISSION = Regex("[01]?[0-7]{3}")
 class HdfsSetPermissionHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        refuseRoot(params)
+        refuseRoot(fsPath(params))
         val permission = params.requireText("permission")
         if (!OCTAL_PERMISSION.matches(permission)) throw InvalidParamsException("Invalid permission: $permission")
         // WebHDFS gives an answer without a body here.

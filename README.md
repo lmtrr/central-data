@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, Flink, HDFS, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
+Add a connection for Spark History, YARN, Flink, HDFS, SFTP, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -18,6 +18,10 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
   HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
+- **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path to open a different folder.
+  Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
+  **Upload**, **New folder**, **Rename**, **Change Permission** and **Delete** change the server. You can also drop files on the open folder.
+  A delete asks for confirmation. The delete of a folder also deletes all its content. The delete of a link does not delete its target.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
@@ -369,6 +373,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
 | `hdfs.mkdir`, `hdfs.rename`, `hdfs.setPermission`, `hdfs.delete` | Change HDFS files and folders |
+| `sftp.home`, `sftp.list` | Read the path of the home folder, and browse an SFTP server |
+| `sftp.read`, `sftp.preview`, `sftp.download` | Read, preview, and download SFTP files |
+| `sftp.upload`, `sftp.mkdir`, `sftp.rename`, `sftp.setPermission`, `sftp.delete` | Upload SFTP files, and change files and folders |
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |

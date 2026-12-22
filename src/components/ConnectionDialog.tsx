@@ -63,7 +63,7 @@ function formFrom(conn: Connection): FormState {
     name: conn.name,
     url: conn.url ?? "",
     tunneling: conn.tunnel !== undefined,
-    sshHost: conn.tunnel?.sshHost ?? "",
+    sshHost: conn.sftp?.sshHost ?? conn.tunnel?.sshHost ?? "",
     basicAuth: conn.authType === "basic",
     username: conn.username ?? "",
     password: "",
@@ -136,6 +136,7 @@ export default function ConnectionDialog(props: Props) {
   const isZeppelin = () => type() === "zeppelin";
   const isSpark = () => type() === "spark-history";
   const isHdfs = () => type() === "hdfs";
+  const isSftp = () => type() === "sftp";
   const isAws = () => type() === "s3" || type() === "glue";
   const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
@@ -169,8 +170,14 @@ export default function ConnectionDialog(props: Props) {
     setTestResult(null);
   }
 
+  function sftpConnection(f: FormState): Connection {
+    const { id, groupId } = props.conn;
+    return { id, groupId, type: "sftp", name: f.name.trim(), enabled: f.enabled, authType: "none", sftp: { sshHost: f.sshHost.trim() } };
+  }
+
   function buildConnection(): Connection {
     const f = form();
+    if (isSftp()) return sftpConnection(f);
     const aws = {
       region: f.region.trim(),
       endpoint: f.endpoint.trim() || undefined,
@@ -227,7 +234,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
-    if (f.tunneling && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
+    if ((f.tunneling || isSftp()) && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
     if (f.proxyMode === "http" && !f.proxyHost.trim()) errs.proxyHost = "Proxy host is required";
     if (f.proxyMode === "http" && (!/^\d+$/.test(f.proxyPort.trim()) || Number(f.proxyPort) <= 0 || Number(f.proxyPort) > MAX_PORT)) {
       errs.proxyPort = `Port must be a number from 1 to ${MAX_PORT}`;
@@ -350,6 +357,20 @@ export default function ConnectionDialog(props: Props) {
     );
   }
 
+  function SshHostField(props: { hint: string }) {
+    return (
+      <Field label="SSH host" error={errors().sshHost}>
+        <input
+          list="ssh-hosts"
+          value={form().sshHost}
+          placeholder="user@host:port"
+          onInput={(e) => patch({ sshHost: e.currentTarget.value })}
+        />
+        <span class="cf-hint cf-hint-wrap">{props.hint}</span>
+      </Field>
+    );
+  }
+
   function TunnelFields() {
     return (
       <>
@@ -363,15 +384,7 @@ export default function ConnectionDialog(props: Props) {
           </span>
         </div>
         <Show when={form().tunneling}>
-          <Field label="SSH host" error={errors().sshHost}>
-            <input
-              list="ssh-hosts"
-              value={form().sshHost}
-              placeholder="user@host:port"
-              onInput={(e) => patch({ sshHost: e.currentTarget.value })}
-            />
-            <span class="cf-hint">Forwards the URL's host:port through SSH to a local port.</span>
-          </Field>
+          <SshHostField hint="Forwards the URL's host:port through SSH to a local port." />
         </Show>
       </>
     );
@@ -466,6 +479,9 @@ export default function ConnectionDialog(props: Props) {
               onInput={(e) => patch({ url: e.currentTarget.value })}
             />
           </Field>
+        </Show>
+        <Show when={isSftp()}>
+          <SshHostField hint="The app uses the SSH keys, the SSH agent and ~/.ssh/config of this Mac. It cannot ask for a password." />
         </Show>
         <Show when={isHdfs()}>
           <Field label="HDFS user">

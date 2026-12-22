@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
-import HdfsView from "./HdfsView";
+import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
 
 it("opens a JSON file as text and reads its rows only after the switch", async () => {
   call.mockImplementation(async (method: string) => answers[method]);
-  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   fireEvent.click(await screen.findByText("a.json"));
   await screen.findByText("hello");
   expect(pathsOf("hdfs.preview")).toEqual([]);
@@ -33,7 +33,7 @@ it("opens a JSON file as text and reads its rows only after the switch", async (
 
 it("shows the switch only for a file that can be text and a table", async () => {
   call.mockImplementation(async (method: string) => answers[method]);
-  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   fireEvent.click(await screen.findByText("b.parquet"));
   await screen.findByText("row-1");
   expect(screen.queryByRole("button", { name: "Text" })).toBeNull();
@@ -50,7 +50,7 @@ it("tells that a table preview is partial, and reads more rows on request", asyn
     if (params.limit > 200) await larger.promise;
     return { schema: [{ name: "id" }], rows: Array.from({ length: Math.min(total, params.limit) }, (_, i) => [`row-${i}`]) };
   });
-  render(() => <HdfsView conn={conn} tabKey="conn:h" />);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   fireEvent.click(await screen.findByText("b.parquet"));
   await screen.findByText("The first 200 rows are shown.");
   fireEvent.click(screen.getByText("Show more"));

@@ -53,7 +53,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
       title: "File Systems",
       items: [
         item("local", "Local", "home"),
-        item("sftp", "SFTP", "sftp"),
+        item("sftp", "SFTP", "sftp", true),
         item("hdfs", "HDFS", "apachehadoop", true),
       ],
     },

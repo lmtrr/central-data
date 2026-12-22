@@ -7,7 +7,7 @@ import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { clearMessages, messages } from "../status";
 import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
-import HdfsView from "./HdfsView";
+import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 import YarnView from "./YarnView";
 
@@ -38,7 +38,7 @@ function Menu() {
 
 function openHdfs(entry: object) {
   answer({ "hdfs.list": [entry], "hdfs.read": { bytes: 4, binary: false, text: "abcd" } });
-  render(() => <><HdfsView conn={conn} tabKey="conn:c" /><DialogHost /><Menu /></>);
+  render(() => <><FileSystemView conn={conn} service="hdfs" tabKey="conn:c" /><DialogHost /><Menu /></>);
 }
 
 const folder = { pathSuffix: "old", path: "/old", type: "DIRECTORY", length: 0 };
@@ -91,7 +91,7 @@ it("shows a gzip text file and a compressed CSV table from HDFS", async () => {
     "hdfs.read": { bytes: 4, binary: false, text: "abcd", truncated: true },
     "hdfs.preview": { schema: [{ name: "id" }], rows: [["row-1"]] },
   });
-  render(() => <HdfsView conn={conn} tabKey="conn:c" />);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:c" />);
   fireEvent.click(await screen.findByText("a.log.gz"));
   await screen.findByText("The first 4 B of the decompressed file are shown. Download the file to see all of it.");
   expect(calls("hdfs.read")).toEqual([expect.objectContaining({ path: "/a.log.gz", gzip: true, length: 1048576 })]);

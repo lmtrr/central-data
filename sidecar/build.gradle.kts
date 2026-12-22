@@ -31,6 +31,11 @@ dependencies {
     runtimeOnly("software.amazon.awssdk:sso:2.29.52")
     runtimeOnly("software.amazon.awssdk:ssooidc:2.29.52")
     runtimeOnly("software.amazon.awssdk:sts:2.29.52")
+    // Only the SFTP client is in use. The ssh program does the encryption, so the crypto libraries are not necessary.
+    implementation("com.hierynomus:sshj:0.50.0") {
+        exclude(group = "org.bouncycastle")
+        exclude(group = "com.hierynomus", module = "asn-one")
+    }
     implementation("org.jsoup:jsoup:1.21.2")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")

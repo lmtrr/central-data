@@ -207,16 +207,16 @@ const PRIMARY_URL_KEYS: [&str; 2] = ["baseUrl", "url"];
 
 struct SecondHost {
     url_key: &'static str,
-    tunnel_suffix: &'static str,
+    tunnel_kind: &'static str,
 }
 
 // Some services have data on more hosts. These hosts are behind the same SSH host as the main one.
 const SECOND_HOSTS: [SecondHost; 3] = [
     // HDFS file data comes from a DataNode.
-    SecondHost { url_key: "dataNodeUrl", tunnel_suffix: ":datanode" },
+    SecondHost { url_key: "dataNodeUrl", tunnel_kind: "datanode" },
     // The logs of a YARN container are on a NodeManager, and later on the JobHistory server.
-    SecondHost { url_key: "nodeUrl", tunnel_suffix: ":node" },
-    SecondHost { url_key: "historyUrl", tunnel_suffix: ":history" },
+    SecondHost { url_key: "nodeUrl", tunnel_kind: "node" },
+    SecondHost { url_key: "historyUrl", tunnel_kind: "history" },
 ];
 const TUNNEL_HOSTS_KEY: &str = "tunnelHosts";
 
@@ -280,7 +280,8 @@ fn tunnel_target(params: &Value, keys: &[&str]) -> Result<Option<(String, u16)>,
 
 fn ensure_tunnel(
     state: &SidecarState,
-    tunnel_id: &str,
+    connection_id: &str,
+    second_kind: Option<&str>,
     params: &Value,
     keys: &[&str],
 ) -> Result<Option<u16>, String> {
@@ -294,10 +295,14 @@ fn ensure_tunnel(
     let Some((remote_host, remote_port)) = tunnel_target(params, keys)? else {
         return Ok(None);
     };
+    let tunnel_id = match second_kind {
+        Some(kind) => tunnel::second_tunnel_id(connection_id, kind, &remote_host, remote_port),
+        None => connection_id.to_string(),
+    };
     let tunnels = &state.tunnels;
     tokio::task::block_in_place(|| {
         tunnels
-            .open(tunnel_id, ssh_host, &remote_host, remote_port)
+            .open(&tunnel_id, ssh_host, &remote_host, remote_port)
             .map(Some)
     })
 }
@@ -341,12 +346,11 @@ async fn call_sidecar(
 ) -> Result<Value, String> {
     let mut params = params;
     if let Some(conn_id) = connection_id {
-        if let Some(local_port) = ensure_tunnel(state, conn_id, &params, &PRIMARY_URL_KEYS)? {
+        if let Some(local_port) = ensure_tunnel(state, conn_id, None, &params, &PRIMARY_URL_KEYS)? {
             params = through_tunnel(params, &PRIMARY_URL_KEYS, local_port);
         }
-        for SecondHost { url_key, tunnel_suffix } in SECOND_HOSTS {
-            let tunnel_id = format!("{conn_id}{tunnel_suffix}");
-            if let Some(local_port) = ensure_tunnel(state, &tunnel_id, &params, &[url_key])? {
+        for SecondHost { url_key, tunnel_kind } in SECOND_HOSTS {
+            if let Some(local_port) = ensure_tunnel(state, conn_id, Some(tunnel_kind), &params, &[url_key])? {
                 params = through_tunnel(params, &[url_key], local_port);
             }
         }
@@ -377,9 +381,6 @@ async fn tunnel_open(
 #[tauri::command]
 fn tunnel_close(state: tauri::State<'_, SidecarState>, connection_id: String) {
     state.tunnels.close(&connection_id);
-    for host in SECOND_HOSTS {
-        state.tunnels.close(&format!("{connection_id}{}", host.tunnel_suffix));
-    }
 }
 
 #[tauri::command]

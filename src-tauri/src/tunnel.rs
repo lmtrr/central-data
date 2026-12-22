@@ -7,12 +7,30 @@ use std::time::{Duration, Instant};
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 // Shorter than WAIT_TIMEOUT, so that the error of ssh arrives before the tunnel gives up.
 const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=8";
+const MAX_SECOND_TUNNELS: usize = 8;
+
+// A connection ID is a UUID, so it has no separator.
+const ID_SEPARATOR: char = ':';
+
+pub fn second_tunnel_id(connection_id: &str, kind: &str, host: &str, port: u16) -> String {
+    [connection_id, kind, host, &port.to_string()].join(&ID_SEPARATOR.to_string())
+}
+
+// The main tunnel has no owner, because its ID is the connection ID.
+fn owner_of_second(tunnel_id: &str) -> Option<&str> {
+    tunnel_id.split_once(ID_SEPARATOR).map(|(connection_id, _)| connection_id)
+}
+
+fn belongs_to(tunnel_id: &str, connection_id: &str) -> bool {
+    tunnel_id == connection_id || owner_of_second(tunnel_id) == Some(connection_id)
+}
 
 pub struct Tunnel {
     pub ssh_host: String,
     pub remote_host: String,
     pub remote_port: u16,
     pub local_port: u16,
+    last_used: Instant,
     child: Child,
 }
 
@@ -34,16 +52,27 @@ pub struct TunnelState {
     open_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
+fn stop_least_recently_used(map: &mut HashMap<String, Tunnel>, connection_id: &str) {
+    let second = || map.iter().filter(|(id, _)| owner_of_second(id) == Some(connection_id));
+    if second().count() <= MAX_SECOND_TUNNELS {
+        return;
+    }
+    let oldest = second().min_by_key(|(_, t)| t.last_used).map(|(id, _)| id.clone());
+    if let Some(mut t) = oldest.and_then(|id| map.remove(&id)) {
+        t.kill();
+    }
+}
+
 impl TunnelState {
     pub fn open(
         &self,
-        connection_id: &str,
+        tunnel_id: &str,
         ssh_host: &str,
         remote_host: &str,
         remote_port: u16,
     ) -> Result<u16, String> {
         let destination = SshDestination::parse(ssh_host)?;
-        self.open_with(connection_id, ssh_host, remote_host, remote_port, |local_port| {
+        self.open_with(tunnel_id, ssh_host, remote_host, remote_port, |local_port| {
             Command::new("ssh")
                 .args(ssh_args(local_port, &destination, remote_host, remote_port))
                 .stdin(Stdio::null())
@@ -54,27 +83,27 @@ impl TunnelState {
 
     fn open_with(
         &self,
-        connection_id: &str,
+        tunnel_id: &str,
         ssh_host: &str,
         remote_host: &str,
         remote_port: u16,
         spawn: impl FnOnce(u16) -> std::io::Result<Child>,
     ) -> Result<u16, String> {
-        // Two callers that open the same connection at the same time must share one ssh process.
+        // Two callers that open the same tunnel at the same time must share one ssh process.
         let gate = self
             .open_gates
             .lock()
             .expect("tunnel gates")
-            .entry(connection_id.to_string())
+            .entry(tunnel_id.to_string())
             .or_default()
             .clone();
         let _open = gate.lock().expect("tunnel gate");
-        // Close removes the gate. A later open gets a new gate for the same connection.
+        // Close removes the gate. A later open gets a new gate for the same tunnel.
         let still_open = || {
             self.open_gates
                 .lock()
                 .expect("tunnel gates")
-                .get(connection_id)
+                .get(tunnel_id)
                 .is_some_and(|current| Arc::ptr_eq(current, &gate))
         };
         {
@@ -82,16 +111,18 @@ impl TunnelState {
             if !still_open() {
                 return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
             }
-            if let Some(t) = map.get_mut(connection_id) {
+            self.drop_unused_gates(&map);
+            if let Some(t) = map.get_mut(tunnel_id) {
                 if t.ssh_host == ssh_host
                     && t.remote_host == remote_host
                     && t.remote_port == remote_port
                     && t.alive()
                 {
+                    t.last_used = Instant::now();
                     return Ok(t.local_port);
                 }
                 t.kill();
-                map.remove(connection_id);
+                map.remove(tunnel_id);
             }
         }
         let local_port = free_port()?;
@@ -107,15 +138,19 @@ impl TunnelState {
             }
             drain_stderr(&mut child);
             map.insert(
-                connection_id.to_string(),
+                tunnel_id.to_string(),
                 Tunnel {
                     ssh_host: ssh_host.to_string(),
                     remote_host: remote_host.to_string(),
                     remote_port,
                     local_port,
+                    last_used: Instant::now(),
                     child,
                 },
             );
+            if let Some(connection_id) = owner_of_second(tunnel_id) {
+                stop_least_recently_used(&mut map, connection_id);
+            }
             return Ok(local_port);
         }
         let exited = !matches!(child.try_wait(), Ok(None));
@@ -131,6 +166,14 @@ impl TunnelState {
         })
     }
 
+    // A gate with more than one reference is in use by an open. New references need the lock of open_gates.
+    fn drop_unused_gates(&self, map: &HashMap<String, Tunnel>) {
+        self.open_gates
+            .lock()
+            .expect("tunnel gates")
+            .retain(|id, gate| map.contains_key(id) || Arc::strong_count(gate) > 1);
+    }
+
     pub fn info(&self, connection_id: &str) -> Option<(String, u16)> {
         let mut map = self.map.lock().expect("tunnel map");
         map.get_mut(connection_id)
@@ -139,10 +182,17 @@ impl TunnelState {
 
     pub fn close(&self, connection_id: &str) {
         let mut map = self.map.lock().expect("tunnel map");
-        self.open_gates.lock().expect("tunnel gates").remove(connection_id);
-        if let Some(mut t) = map.remove(connection_id) {
+        self.open_gates
+            .lock()
+            .expect("tunnel gates")
+            .retain(|id, _| !belongs_to(id, connection_id));
+        map.retain(|id, t| {
+            if !belongs_to(id, connection_id) {
+                return true;
+            }
             t.kill();
-        }
+            false
+        });
     }
 
     pub fn close_all(&self) {
@@ -303,6 +353,19 @@ fn parse_ssh_hosts(text: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    // A process that a parallel test starts holds a copy of the listener of free_port until its exec.
+    fn listen(port: u16) -> std::io::Result<TcpListener> {
+        let start = Instant::now();
+        loop {
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && start.elapsed() < Duration::from_secs(2) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                result => return result,
+            }
+        }
+    }
+
     #[test]
     fn concurrent_opens_for_one_connection_start_one_process() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -319,7 +382,7 @@ mod tests {
                     state.open_with("conn-1", "ssh-host", "remote", 80, |port| {
                         spawned.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(Duration::from_millis(300));
-                        let listener = TcpListener::bind(("127.0.0.1", port))?;
+                        let listener = listen(port)?;
                         listeners.lock().unwrap().push(listener);
                         Command::new("sleep").arg("30").spawn()
                     })
@@ -352,7 +415,7 @@ mod tests {
                         entered.wait();
                         release.wait();
                     }
-                    listeners.lock().unwrap().push(TcpListener::bind(("127.0.0.1", port))?);
+                    listeners.lock().unwrap().push(listen(port)?);
                     Command::new("sleep").arg("30").spawn()
                 })
             })
@@ -394,7 +457,7 @@ mod tests {
         let mut listener = None;
         state
             .open_with("noisy", "ssh-host", "remote", 80, |port| {
-                listener = Some(TcpListener::bind(("127.0.0.1", port))?);
+                listener = Some(listen(port)?);
                 Command::new("sh").args(["-c", &script]).stderr(Stdio::piped()).spawn()
             })
             .expect("tunnel opens");
@@ -417,29 +480,107 @@ mod tests {
         assert_eq!(parse_ssh_hosts("Host prod # main box\n"), vec!["prod"]);
     }
 
-    #[test]
-    fn close_during_an_open_leaves_no_tunnel() {
-        use std::sync::Arc;
+    #[derive(Default)]
+    struct FakeTunnels {
+        state: TunnelState,
+        listeners: Vec<TcpListener>,
+    }
 
-        let state = Arc::new(TunnelState::default());
-        let listeners = Arc::new(Mutex::new(Vec::new()));
-        let opener = {
-            let (state, listeners) = (state.clone(), listeners.clone());
-            std::thread::spawn(move || {
-                state.open_with("conn-3", "ssh-host", "remote", 80, |port| {
-                    std::thread::sleep(Duration::from_millis(300));
-                    listeners.lock().unwrap().push(TcpListener::bind(("127.0.0.1", port))?);
+    impl FakeTunnels {
+        fn open(&mut self, tunnel_id: &str, host: &str) -> u32 {
+            let listeners = &mut self.listeners;
+            self.state
+                .open_with(tunnel_id, "ssh-host", host, 8042, |port| {
+                    listeners.push(listen(port)?);
                     Command::new("sleep").arg("30").spawn()
                 })
-            })
-        };
-        std::thread::sleep(Duration::from_millis(100));
-        state.close("conn-3");
-        let opened = opener.join().unwrap();
-        let registered = state.info("conn-3");
-        state.close_all();
-        assert!(opened.is_err(), "{opened:?}");
-        assert!(registered.is_none());
+                .expect("tunnel opens");
+            self.state.map.lock().unwrap()[tunnel_id].child.id()
+        }
+
+        fn open_node(&mut self, connection_id: &str, host: &str) -> u32 {
+            self.open(&second_tunnel_id(connection_id, "node", host, 8042), host)
+        }
+    }
+
+    impl Drop for FakeTunnels {
+        fn drop(&mut self) {
+            self.state.close_all();
+        }
+    }
+
+    fn running(pid: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    #[test]
+    fn two_nodes_of_one_connection_keep_both_tunnels() {
+        let mut tunnels = FakeTunnels::default();
+        let first = tunnels.open_node("conn", "node-1");
+        let second = tunnels.open_node("conn", "node-2");
+        assert!(running(first), "the second node stopped the tunnel of the first node");
+        assert!(running(second));
+        assert_eq!(tunnels.open_node("conn", "node-1"), first);
+    }
+
+    #[test]
+    fn a_second_tunnel_above_the_limit_stops_the_least_recently_used_one() {
+        let mut tunnels = FakeTunnels::default();
+        let main = tunnels.open("conn", "main");
+        let other = tunnels.open_node("other", "node-0");
+        let nodes: Vec<u32> = (0..MAX_SECOND_TUNNELS)
+            .map(|n| tunnels.open_node("conn", &format!("node-{n}")))
+            .collect();
+        assert!(nodes.iter().all(|pid| running(*pid)));
+        tunnels.open_node("conn", "node-0");
+        let newest = tunnels.open_node("conn", "node-new");
+        let stopped: Vec<usize> = (0..nodes.len()).filter(|n| !running(nodes[*n])).collect();
+        assert_eq!(stopped, [1]);
+        assert!([main, other, newest].into_iter().all(running));
+    }
+
+    #[test]
+    fn a_close_stops_all_tunnels_of_its_connection_only() {
+        let mut tunnels = FakeTunnels::default();
+        let closed = [
+            tunnels.open("conn", "main"),
+            tunnels.open_node("conn", "node-1"),
+            tunnels.open_node("conn", "node-2"),
+        ];
+        let kept = [tunnels.open("conn-2", "main"), tunnels.open_node("conn-2", "node-1")];
+        tunnels.state.close("conn");
+        assert!(!closed.into_iter().any(running));
+        assert!(kept.into_iter().all(running));
+    }
+
+    #[test]
+    fn close_during_an_open_leaves_no_tunnel() {
+        for tunnel_id in ["conn-3".to_string(), second_tunnel_id("conn-3", "node", "node-1", 8042)] {
+            let state = Arc::new(TunnelState::default());
+            let listeners = Arc::new(Mutex::new(Vec::new()));
+            let opener = {
+                let (state, listeners, tunnel_id) = (state.clone(), listeners.clone(), tunnel_id.clone());
+                std::thread::spawn(move || {
+                    state.open_with(&tunnel_id, "ssh-host", "remote", 80, |port| {
+                        std::thread::sleep(Duration::from_millis(300));
+                        listeners.lock().unwrap().push(listen(port)?);
+                        Command::new("sleep").arg("30").spawn()
+                    })
+                })
+            };
+            std::thread::sleep(Duration::from_millis(100));
+            state.close("conn-3");
+            let opened = opener.join().unwrap();
+            let registered = state.info(&tunnel_id);
+            state.close_all();
+            assert!(opened.is_err(), "{tunnel_id}: {opened:?}");
+            assert!(registered.is_none());
+        }
     }
 
     fn parsed(value: &str) -> (String, Option<u16>) {

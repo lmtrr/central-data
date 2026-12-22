@@ -1,0 +1,162 @@
+import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
+import ArrowDown from "lucide-solid/icons/arrow-down";
+import ArrowUp from "lucide-solid/icons/arrow-up";
+import Copy from "lucide-solid/icons/copy";
+import { copyText } from "../contextmenu";
+import Info from "lucide-solid/icons/info";
+import TextWrap from "lucide-solid/icons/text-wrap";
+import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
+import { reportSuccess, trackLoading } from "../status";
+
+const DEFAULT_BYTE_LENGTH = 65536;
+const FOLLOW_INTERVAL_MS = 2000;
+const EMPTY_LOG: LogState = { start: 0, end: 0, text: "" };
+
+export interface LogRange { byteLength: number; offset?: number }
+
+interface Props {
+  /** The identity of the log. A new value shows a new log, and null means that there is no log to read. */
+  target: () => string | null;
+  read: (range: LogRange) => Promise<LogChunk>;
+  controls: JSX.Element;
+  /** Takes the place of the log text. */
+  unavailable?: string;
+}
+
+export default function LogViewer(props: Props) {
+  const [follow, setFollow] = createSignal(false);
+  const [wrap, setWrap] = createSignal(true);
+  const [search, setSearch] = createSignal("");
+  const [matchIndex, setMatchIndex] = createSignal(0);
+  const [log, setLog] = createSignal<LogState>(EMPTY_LOG);
+  const [error, setError] = createSignal<string | null>(null);
+  const [notice, setNotice] = createSignal<string | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  trackLoading(() => loading() && log().text === "");
+  let scroller: HTMLDivElement | undefined;
+  let stickToBottom = true;
+  let followTimer: ReturnType<typeof setInterval> | undefined;
+
+  async function load(byteLength = DEFAULT_BYTE_LENGTH, offset?: number) {
+    const requested = props.target();
+    if (requested == null) return;
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const chunk = await props.read({ byteLength, ...(offset !== undefined ? { offset } : {}) });
+      if (requested !== props.target()) return;
+      setLog((s) => appendChunk(s, chunk));
+      if (stickToBottom) requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scroller.scrollHeight; });
+    } catch (e) {
+      if (requested !== props.target()) return;
+      const msg = String(e);
+      if (msg.includes("-32010")) setNotice(msg.replace(/^.*?:\s*/, ""));
+      else setError(msg);
+    } finally {
+      if (requested === props.target()) setLoading(false);
+    }
+  }
+
+  function loadEarlier() {
+    const s = log();
+    const len = Math.min(DEFAULT_BYTE_LENGTH, s.start);
+    if (len <= 0) return;
+    void load(len, s.start - len);
+  }
+
+  function loadNew() {
+    if (loading()) return;
+    void load(DEFAULT_BYTE_LENGTH, log().text === "" ? undefined : log().end);
+  }
+
+  function setFollowing(on: boolean) {
+    setFollow(on);
+    clearInterval(followTimer);
+    if (!on) return;
+    followTimer = setInterval(loadNew, FOLLOW_INTERVAL_MS);
+    loadNew();
+  }
+
+  onCleanup(() => clearInterval(followTimer));
+
+  function onScroll() {
+    if (!scroller) return;
+    stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 30;
+  }
+
+  const lines = createMemo(() => log().text.split("\n"));
+  const matches = createMemo(() => {
+    const q = search().toLowerCase();
+    if (q === "") return [] as number[];
+    return lines().flatMap((l, i) => (l.toLowerCase().includes(q) ? [i] : []));
+  });
+
+  function jump(delta: number) {
+    const list = matches();
+    if (list.length === 0) return;
+    const next = (matchIndex() + delta + list.length) % list.length;
+    setMatchIndex(next);
+    const el = scroller?.querySelector(`[data-line="${list[next]}"]`);
+    if (el && scroller) {
+      scroller.scrollTop = (el as HTMLElement).offsetTop - scroller.clientHeight / 2;
+    }
+  }
+
+  function copyAll() {
+    void copyText(log().text).then(() => reportSuccess("Log copied"));
+  }
+
+  createEffect(on(props.target, (current) => {
+    setLog(EMPTY_LOG);
+    setError(null);
+    setNotice(null);
+    setLoading(false);
+    if (current != null) void load();
+  }));
+
+  return (
+    <div class="console">
+      <div class="toolbar">
+        {props.controls}
+        <button class={follow() ? "active-toggle" : ""} onClick={() => setFollowing(!follow())}>Follow</button>
+        <button onClick={loadEarlier} disabled={log().start <= 0 || loading()}>Load earlier</button>
+        <input placeholder="Search" value={search()} onInput={(e) => { setSearch(e.currentTarget.value); setMatchIndex(0); }} />
+        <Show when={matches().length > 0}>
+          <span class="muted">{matchIndex() + 1}/{matches().length}</span>
+          <button class="icon-btn" title="Previous" onClick={() => jump(-1)}><ArrowUp /></button>
+          <button class="icon-btn" title="Next" onClick={() => jump(1)}><ArrowDown /></button>
+        </Show>
+        <button class="icon-btn" title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
+        <button class="icon-btn" title="Copy" onClick={copyAll}><Copy /></button>
+      </div>
+      <Show when={error()}>
+        <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
+      </Show>
+      <Show when={notice()}>
+        <div class="console-note info"><Info size={14} /><span>{notice()}</span></div>
+      </Show>
+      <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
+        <div
+          ref={scroller}
+          class={`console-text ${wrap() ? "wrap" : "nowrap"}`}
+          onScroll={onScroll}
+        >
+          <For each={lines()}>
+            {(line, i) => (
+              <div
+                data-line={i()}
+                class={`log-line ${lineLevel(line)} ${matches().includes(i()) ? "match" : ""} ${i() === matches()[matchIndex()] ? "current-match" : ""}`}
+              >
+                {line === "" ? " " : line}
+              </div>
+            )}
+          </For>
+          <Show when={log().text === "" && !loading()}>
+            <div class="nothing">No log output</div>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+}

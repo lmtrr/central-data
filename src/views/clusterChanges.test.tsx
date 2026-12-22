@@ -84,6 +84,35 @@ it("shows YARN applications by state and stops only an active one after a confir
   await waitFor(() => expect(calls("yarn.application.kill")).toEqual([expect.objectContaining({ appId: "run" })]));
 });
 
+it("reads the logs of a YARN application, also of its running containers", async () => {
+  answer({
+    "yarn.applications": [app("run", "RUNNING", "UNDEFINED")],
+    "yarn.application.attempts": [
+      { id: 1, appAttemptId: "try_1", containerId: "c_1", logsLink: "http://old:8042/x" },
+      { id: 2, appAttemptId: "try_2", containerId: "c_2", logsLink: "//node:8042/x" },
+    ],
+    "yarn.containers": [{ id: "c_2" }, { id: "c_0007", nodeId: "other:1", logUrl: "https://other:8044/x" }],
+    "yarn.log.files": { source: "NODE", files: [{ name: "launch.sh", size: 9 }, { name: "stderr", size: 0 }, { name: "syslog", size: 5 }] },
+    "yarn.log": { start: 0, end: 5, total: 5, text: "hello" },
+  });
+  render(() => <YarnView conn={{ ...conn, type: "yarn", jobHistoryUrl: "http://history" }} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=run]")).not.toBeNull());
+  fireEvent.click(document.querySelector("tr[data-row=run]")!);
+  fireEvent.click(await screen.findByText("Logs"));
+  await screen.findByText("hello");
+  expect(calls("yarn.containers")[0]).toMatchObject({ attemptId: "try_2" });
+  expect(calls("yarn.log")[0]).toMatchObject({
+    containerId: "c_2", nodeUrl: "http://node:8042", historyUrl: "http://history", source: "NODE", file: "syslog",
+  });
+  fireEvent.change(screen.getByLabelText("Container"), { target: { value: "c_0007" } });
+  await waitFor(() => expect(calls("yarn.log").at(-1)).toMatchObject({ containerId: "c_0007", file: "syslog" }));
+  fireEvent.change(screen.getByLabelText("Log file"), { target: { value: "launch.sh" } });
+  await waitFor(() => expect(calls("yarn.log").at(-1)).toMatchObject({
+    containerId: "c_0007", nodeUrl: "https://other:8044", file: "launch.sh",
+  }));
+  expect(screen.getByText("Container 7 on other:1")).toBeTruthy();
+});
+
 it("opens the logs of a YARN application attempt", async () => {
   answer({
     "yarn.applications": [app("bad", "FINISHED", "FAILED")],

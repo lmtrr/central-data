@@ -12,12 +12,13 @@ import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
 type Tab = (typeof TABS)[number];
-const DETAIL_TABS = ["Details", "Attempts"] as const;
+const DETAIL_TABS = ["Details", "Logs", "Attempts"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
 
 const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
@@ -54,14 +55,6 @@ interface YarnApp {
   runningContainers?: number;
   memorySeconds?: number;
   vcoreSeconds?: number;
-}
-
-interface YarnAttempt {
-  id: number;
-  nodeId?: string | null;
-  startTime?: number;
-  finishedTime?: number;
-  logsLink?: string | null;
 }
 
 interface YarnMetrics {
@@ -312,7 +305,11 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                     </span>
                   </div>
                   <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} />
-                  <Show when={detailTab() === "Details"} fallback={<Attempts conn={conn} appId={app().id} />}>
+                  <Show when={detailTab() === "Attempts"}><Attempts conn={conn} appId={app().id} /></Show>
+                  <Show when={detailTab() === "Logs"}>
+                    <YarnLogs conn={conn} appId={app().id} active={isActive(app())} />
+                  </Show>
+                  <Show when={detailTab() === "Details"}>
                     <div class="kv-grid" style={{ flex: 1 }}>
                       <table>
                         <For each={appDetails(app())}>

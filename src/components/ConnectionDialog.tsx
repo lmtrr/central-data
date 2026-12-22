@@ -186,7 +186,7 @@ export default function ConnectionDialog(props: Props) {
       timeoutSec: f.timeoutSec.trim() ? Number(f.timeoutSec) : undefined,
       masterUrl: isSpark() && f.masterUrl.trim() ? f.masterUrl.trim() : undefined,
       nodeManagerUrl: isSpark() && f.nodeManagerUrl.trim() ? f.nodeManagerUrl.trim() : undefined,
-      jobHistoryUrl: isSpark() && f.jobHistoryUrl.trim() ? f.jobHistoryUrl.trim() : undefined,
+      jobHistoryUrl: (isSpark() || type() === "yarn") && f.jobHistoryUrl.trim() ? f.jobHistoryUrl.trim() : undefined,
       hdfsUser: isHdfs() && f.hdfsUser.trim() ? f.hdfsUser.trim() : undefined,
       dataNodeUrl: isHdfs() && f.dataNodeUrl.trim() ? f.dataNodeUrl.trim() : undefined,
       zeppelinUser: isZeppelin() && !f.zeppelinAnonymous ? f.zeppelinUser.trim() : undefined,
@@ -572,6 +572,13 @@ export default function ConnectionDialog(props: Props) {
                 <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
                   onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
                 <span class="cf-hint cf-hint-wrap">File content comes from a DataNode. Set this URL when the DataNode address of the cluster is not reachable from this Mac, for example with an SSH tunnel or a reverse proxy.</span>
+              </Field>
+            </Show>
+            <Show when={type() === "yarn"}>
+              <Field label="JobHistory URL">
+                <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
+                  onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
+                <span class="cf-hint cf-hint-wrap">YARN can move the logs of a finished application to the JobHistory server.</span>
               </Field>
             </Show>
           </Section>

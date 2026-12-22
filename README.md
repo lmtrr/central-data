@@ -18,6 +18,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **HDFS:** Browse, preview and download files. **New folder**, **Rename** and **Delete** change the cluster.
   A delete asks for confirmation.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
+  **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
@@ -338,6 +339,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.repository.*` | List, add and delete interpreter repositories |
 | `yarn.applications` | List applications from a YARN ResourceManager |
 | `yarn.application.attempts` | List the attempts of a YARN application and their log links |
+| `yarn.containers` | List the running containers of an application attempt |
+| `yarn.log.files`, `yarn.log` | List the log files of a container, and read a part of one |
 | `yarn.application.kill` | Stop a YARN application |
 | `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |
 | `flink.job.vertices`, `flink.job.exceptions`, `flink.job.checkpoints` | Details of a Flink job |

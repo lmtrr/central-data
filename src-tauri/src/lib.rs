@@ -204,7 +204,20 @@ async fn with_vault<T: Send + 'static>(
 }
 
 const PRIMARY_URL_KEYS: [&str; 2] = ["baseUrl", "url"];
-const DATA_NODE_URL_KEY: &str = "dataNodeUrl";
+
+struct SecondHost {
+    url_key: &'static str,
+    tunnel_suffix: &'static str,
+}
+
+// Some services have data on more hosts. These hosts are behind the same SSH host as the main one.
+const SECOND_HOSTS: [SecondHost; 3] = [
+    // HDFS file data comes from a DataNode.
+    SecondHost { url_key: "dataNodeUrl", tunnel_suffix: ":datanode" },
+    // The logs of a YARN container are on a NodeManager, and later on the JobHistory server.
+    SecondHost { url_key: "nodeUrl", tunnel_suffix: ":node" },
+    SecondHost { url_key: "historyUrl", tunnel_suffix: ":history" },
+];
 const TUNNEL_HOSTS_KEY: &str = "tunnelHosts";
 
 fn rewrite_url_param(params: Value, key: &str, local_port: u16) -> Value {
@@ -247,10 +260,6 @@ fn through_tunnel(params: Value, keys: &[&str], local_port: u16) -> Value {
         params[TUNNEL_HOSTS_KEY][local_port.to_string()] = Value::String(authority);
     }
     params
-}
-
-fn data_node_tunnel_id(connection_id: &str) -> String {
-    format!("{connection_id}:datanode")
 }
 
 // The host and port that a tunnel must reach for the first of the keys that is in the params.
@@ -335,15 +344,11 @@ async fn call_sidecar(
         if let Some(local_port) = ensure_tunnel(state, conn_id, &params, &PRIMARY_URL_KEYS)? {
             params = through_tunnel(params, &PRIMARY_URL_KEYS, local_port);
         }
-        // HDFS file data comes from a DataNode, which is a second host behind the same SSH host.
-        let data_node = ensure_tunnel(
-            state,
-            &data_node_tunnel_id(conn_id),
-            &params,
-            &[DATA_NODE_URL_KEY],
-        )?;
-        if let Some(local_port) = data_node {
-            params = through_tunnel(params, &[DATA_NODE_URL_KEY], local_port);
+        for SecondHost { url_key, tunnel_suffix } in SECOND_HOSTS {
+            let tunnel_id = format!("{conn_id}{tunnel_suffix}");
+            if let Some(local_port) = ensure_tunnel(state, &tunnel_id, &params, &[url_key])? {
+                params = through_tunnel(params, &[url_key], local_port);
+            }
         }
     }
     let params = add_stored_passwords(&state.vault, connection_id, params).await?;
@@ -372,7 +377,9 @@ async fn tunnel_open(
 #[tauri::command]
 fn tunnel_close(state: tauri::State<'_, SidecarState>, connection_id: String) {
     state.tunnels.close(&connection_id);
-    state.tunnels.close(&data_node_tunnel_id(&connection_id));
+    for host in SECOND_HOSTS {
+        state.tunnels.close(&format!("{connection_id}{}", host.tunnel_suffix));
+    }
 }
 
 #[tauri::command]
@@ -968,11 +975,11 @@ mod tests {
             Some(("namenode".to_string(), 9870))
         );
         assert_eq!(
-            tunnel_target(&params, &[DATA_NODE_URL_KEY]).unwrap(),
+            tunnel_target(&params, &["dataNodeUrl"]).unwrap(),
             Some(("datanode".to_string(), 9864))
         );
         let params = through_tunnel(params, &PRIMARY_URL_KEYS, 50001);
-        let params = through_tunnel(params, &[DATA_NODE_URL_KEY], 50002);
+        let params = through_tunnel(params, &["dataNodeUrl"], 50002);
         assert_eq!(params["baseUrl"], "http://127.0.0.1:50001");
         assert_eq!(params["dataNodeUrl"], "http://127.0.0.1:50002");
         assert_eq!(
@@ -984,7 +991,7 @@ mod tests {
     #[test]
     fn params_without_a_data_node_url_need_no_second_tunnel() {
         let params = json!({"baseUrl": "http://namenode:9870"});
-        assert_eq!(tunnel_target(&params, &[DATA_NODE_URL_KEY]).unwrap(), None);
+        assert_eq!(tunnel_target(&params, &["dataNodeUrl"]).unwrap(), None);
     }
 
     #[test]

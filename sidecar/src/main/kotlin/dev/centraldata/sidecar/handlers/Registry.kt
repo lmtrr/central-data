@@ -106,6 +106,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.HDFS_DELETE, HdfsDeleteHandler(mapper))
     dispatcher.register(Methods.YARN_APPLICATION_ATTEMPTS, YarnAttemptsHandler(mapper))
     dispatcher.register(Methods.YARN_APPLICATION_KILL, YarnApplicationKillHandler(mapper))
+    registerYarnLogs(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_NOTE_EXPORT, ZeppelinNoteExportHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_IMPORT, ZeppelinNoteImportHandler(mapper))
     dispatcher.register(Methods.SPARK_DAG_JOB, SparkDagJobHandler(mapper))

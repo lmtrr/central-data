@@ -1,4 +1,5 @@
 #[cfg(target_os = "macos")]
+#[cfg(target_os = "macos")]
 mod certificates;
 mod connection_files;
 mod device_auth;
@@ -62,6 +63,16 @@ struct SidecarState {
 }
 
 impl SidecarState {
+    #[cfg(target_os = "macos")]
+    async fn trusted_certificates(&self) -> Option<PathBuf> {
+        certificates::export(self.app.path().app_cache_dir().ok()?).await
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    async fn trusted_certificates(&self) -> Option<PathBuf> {
+        None
+    }
+
     async fn client(&self) -> Result<Arc<SidecarClient>, String> {
         let mut guard = self.client.lock().await;
         let stale = guard.as_ref().map(|c| c.is_closed()).unwrap_or(true);
@@ -72,10 +83,7 @@ impl SidecarState {
                     log::warn!("cannot forward a sidecar notification: {e}");
                 }
             });
-            let certificates = match self.app.path().app_cache_dir() {
-                Ok(dir) => certificates::export(dir).await,
-                Err(_) => None,
-            };
+            let certificates = self.trusted_certificates().await;
             *guard = Some(Arc::new(SidecarClient::spawn(
                 self.resources_dir.as_ref(),
                 certificates.as_deref(),

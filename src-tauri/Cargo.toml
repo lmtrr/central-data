@@ -14,7 +14,6 @@ tauri-build = { version = "2.5.1", features = [] }
 
 [dependencies]
 tempfile = "3"
-rustls-native-certs = "0.8"
 tauri = { version = "2.9.3", features = ["macos-private-api"] }
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-dialog = "2.4.2"
@@ -36,6 +35,9 @@ tauri = { version = "2.9.3", features = ["test"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
+core-foundation = "0.10"
+security-framework = "3"
+security-framework-sys = "2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSApplication", "NSAttributedString", "NSBezierPath", "NSColor", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSFont", "NSImage", "NSParagraphStyle", "NSPasteboard", "NSResponder", "NSStringDrawing", "NSText", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSError", "NSGeometry", "NSOperation", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }

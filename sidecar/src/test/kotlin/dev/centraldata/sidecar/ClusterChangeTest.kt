@@ -66,6 +66,12 @@ class ClusterChangeTest {
     }
 
     @Test
+    fun `the reason of a NameNode has no Java stack trace`() {
+        answer = { 403 to """{"RemoteException":{"message":"/data/x for client 10.0.0.1 already exists\n\tat org.apache.A.b(A.java:1)\n\tat C.d(C.java:2)\n"}}""" }
+        assertEquals("/data/x for client 10.0.0.1 already exists", error(call("hdfs.mkdir", "path" to "/data/x")))
+    }
+
+    @Test
     fun `the root folder cannot be deleted`() {
         for (path in listOf("/", "//")) {
             assertEquals("The root folder cannot be changed", error(call("hdfs.delete", "path" to path, "recursive" to true)))

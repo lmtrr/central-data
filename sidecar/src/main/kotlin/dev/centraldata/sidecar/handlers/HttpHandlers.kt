@@ -27,6 +27,7 @@ class HttpStatusException(val status: Int, uri: String, reason: String? = null) 
 })
 
 private const val MAX_REASON_LENGTH = 1000
+private const val STACK_TRACE_LINE = "\tat "
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()
@@ -100,6 +101,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun failureReason(response: HttpResponse<ByteArray>): String? {
         val reply = runCatching { mapper.readTree(decodeBody(response.body(), response.headers())) }.getOrNull()
         return (reply?.at("/RemoteException/message")?.asText()?.ifBlank { null } ?: reply?.get("message")?.asText())
+            ?.lineSequence()?.takeWhile { !it.startsWith(STACK_TRACE_LINE) }?.joinToString("\n")
             ?.take(MAX_REASON_LENGTH)?.ifBlank { null }
     }
 

@@ -2,7 +2,11 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fallbackMenu } from "../contextmenu";
 import DataTable, { type Col } from "./DataTable";
+
+const copyText = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
 interface Row { id: string }
 
@@ -52,4 +56,12 @@ it("opens a row with Enter or a double-click", () => {
   fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
   fireEvent.dblClick(document.querySelector("tr[data-row=row-2] td")!);
   expect(onOpen.mock.calls.map(([row]) => row.id)).toEqual(["row-1", "row-2"]);
+});
+
+it("keeps a cell with a tab, a line break or a quote as one cell in the copied text", () => {
+  const rows = [{ id: 'a\t"b"\nc' }, { id: "plain" }];
+  render(() => <DataTable tableKey="copy" data={rows} columns={COLUMNS} rowKey={(r) => r.id} />);
+  fireEvent.contextMenu(document.querySelector("tr[data-row]")!);
+  fallbackMenu()!.items.find((item) => item.label === "Copy All Rows")!.onClick!();
+  expect(copyText).toHaveBeenCalledWith('ID\n"a\t""b""\nc"\nplain');
 });

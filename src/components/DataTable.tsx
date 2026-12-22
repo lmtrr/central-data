@@ -86,6 +86,10 @@ function cellText(kind: CellKind, raw: unknown): string {
   }
 }
 
+// A spreadsheet reads a quoted cell as one cell, also with a line break in it.
+const tsvLine = (cells: string[]) =>
+  cells.map((text) => (/[\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)).join("\t");
+
 function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean; span?: number }) {
   const raw = () => props.col.accessor(props.row);
   const kind = () => props.col.kind ?? "text";
@@ -303,7 +307,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return displayed().slice(b.top, b.bottom + 1).map(r => cols.map(c => String(c.accessor(r.original) ?? "")));
   });
   function copyRange() {
-    void copyText(cells().map(row => row.join("\t")).join("\n")).catch(reportError);
+    void copyText(cells().map(tsvLine).join("\n")).catch(reportError);
   }
   function selectCell(e: MouseEvent, extend: boolean) {
     const td = (e.target as HTMLElement).closest("td");
@@ -375,7 +379,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const td = (e.target as HTMLElement).closest("td");
     const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
     const cols = visibleCols();
-    const tsv = (r: T) => cols.map((c) => cellText(c.kind ?? "text", c.accessor(r))).join("\t");
+    const tsv = (r: T) => tsvLine(cols.map((c) => cellText(c.kind ?? "text", c.accessor(r))));
     const items: MenuItem[] = [];
     if (cellIndex >= 0 && cellIndex < cols.length) {
       const col = cols[cellIndex];
@@ -389,7 +393,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       {
         label: "Copy All Rows",
         onClick: () => void copyText(
-          cols.map((c) => c.header).join("\t") + "\n" +
+          tsvLine(cols.map((c) => c.header)) + "\n" +
           exportRows().map(tsv).join("\n")),
       },
     );
@@ -438,6 +442,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                       return (
                         <th
                           class={col()?.kind === "number" ? "num" : ""}
+                          aria-sort={header.column.getIsSorted() ? (header.column.getIsSorted() === "asc" ? "ascending" : "descending") : undefined}
                           classList={{ frozen: offsets().has(header.column.id) }}
                           style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}
                           title={props.onExport ? "Shift-click to add a sort" : undefined}

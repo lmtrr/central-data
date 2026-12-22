@@ -652,6 +652,21 @@ it("recovers a short run missed before the first fallback poll and keeps unsaved
   expect(editor.state.doc.toString()).toBe("my original");
 });
 
+it("tells one time that the server refuses the address of the live connection", async () => {
+  await draftNote();
+  const refuse = () => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "CLOSED", data: { reason: "closed", refusedOrigin: "http://10.0.0.5:8080" },
+  } });
+  const told = () => messages().filter(m => m.text.includes("http://10.0.0.5:8080"));
+  refuse();
+  expect(told()).toHaveLength(1);
+  expect(told()[0].text).toContain("zeppelin.server.allowed.origins");
+  cleanup();
+  await draftNote();
+  refuse();
+  expect(told()).toHaveLength(1);
+});
+
 it.each(["missed run", "failed fetch", "first poll"])("recovers a finished result after a %s during REST polling", async scenario => {
   let tick!: () => void;
   const original = globalThis.setInterval;

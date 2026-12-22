@@ -40,6 +40,7 @@ class ZeppelinLiveTest {
     private val connector = ServerConnector(server).apply { host = "127.0.0.1" }
     @Volatile private var serverSession: Session? = null
     @Volatile private var loginRequired = false
+    @Volatile private var refusesOrigin = false
     @Volatile private var upgradeHeaders = emptyList<String>()
 
     inner class ZeppelinSocket : Session.Listener.AbstractAutoDemanding() {
@@ -51,6 +52,7 @@ class ZeppelinLiveTest {
         override fun onWebSocketText(message: String) {
             val node = mapper.readTree(message)
             received.add(node)
+            if (refusesOrigin) return serverSession!!.close()
             if (node.get("op").asText() != "COMPLETION") return
             if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
@@ -185,6 +187,23 @@ class ZeppelinLiveTest {
         val response = call("zeppelin.live.complete", mapOf(
             "sessionId" to sessionId, "paragraphId" to "p1", "buf" to "x", "cursor" to 1))
         assertEquals(-32602, response.get("error").get("code").asInt())
+    }
+
+    @Test
+    fun `a server that closes before its first message reports the refused origin`() {
+        refusesOrigin = true
+        open()
+        assertEquals("http://127.0.0.1:${connector.localPort}",
+            nextEvent("CLOSED").get("data").get("refusedOrigin")?.asText())
+    }
+
+    @Test
+    fun `a server that closes after a message does not report a refused origin`() {
+        open()
+        push("""{"op":"NOTE_RUNNING_STATUS","data":{"status":false}}""")
+        nextEvent("NOTE_RUNNING_STATUS")
+        serverSession!!.close()
+        assertEquals(false, nextEvent("CLOSED").get("data").has("refusedOrigin"))
     }
 
     @Test

@@ -18,7 +18,7 @@ export type LiveEvent =
   | { op: "PROGRESS"; data: { id: string; progress: number } }
   | { op: "NOTE_RUNNING_STATUS"; data: { status: boolean } }
   | { op: "ERROR_INFO" | "AUTH_INFO" | "SESSION_LOGOUT"; data: { info?: string } }
-  | { op: "CLOSED"; data: { reason?: string } };
+  | { op: "CLOSED"; data: { reason?: string; refusedOrigin?: string } };
 
 export interface ZeppelinCompletion {
   name: string;

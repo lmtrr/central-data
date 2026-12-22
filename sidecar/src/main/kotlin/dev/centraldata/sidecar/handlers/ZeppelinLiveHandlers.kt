@@ -45,11 +45,13 @@ class ZeppelinLiveSession(
     private val mapper: ObjectMapper,
     private val modelMapper: ObjectMapper,
     private val notifier: Notifier,
+    private val origin: String,
 ) : WebSocket.Listener {
     private val frames = StringBuilder()
     private val completions = ConcurrentHashMap<String, CompletableFuture<JsonNode>>()
     private val ended = AtomicBoolean(false)
     @Volatile private var socket: WebSocket? = null
+    @Volatile private var hasReceived = false
 
     val isEnded: Boolean get() = ended.get()
 
@@ -98,6 +100,7 @@ class ZeppelinLiveSession(
     }
 
     override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
+        hasReceived = true
         frames.append(data)
         if (last) {
             val message = frames.toString()
@@ -113,7 +116,9 @@ class ZeppelinLiveSession(
     }
 
     override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? {
-        end("the server closed the connection ($statusCode)")
+        // Zeppelin 0.12 accepts the handshake first. Then it closes the connection when it does not allow the Origin.
+        val refusedOrigin = origin.takeIf { !hasReceived && statusCode == WebSocket.NORMAL_CLOSURE }
+        end("the server closed the connection ($statusCode)", refusedOrigin)
         return null
     }
 
@@ -128,10 +133,12 @@ class ZeppelinLiveSession(
         return true
     }
 
-    private fun end(reason: String) {
+    private fun end(reason: String, refusedOrigin: String? = null) {
         if (!finish()) return
         socket?.abort()
-        emit(CLOSED_OP, mapper.createObjectNode().put("reason", reason))
+        val data = mapper.createObjectNode().put("reason", reason)
+        refusedOrigin?.let { data.put("refusedOrigin", it) }
+        emit(CLOSED_OP, data)
     }
 
     private fun receive(message: JsonNode) {
@@ -196,8 +203,10 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val noteId = params.requireText("noteId")
-        val session = ZeppelinLiveSession(UUID.randomUUID().toString(), ticket(params), mapper, modelMapper, notifier)
-        session.attach(connect(params, session))
+        val origin = origin(params)
+        val session = ZeppelinLiveSession(
+            UUID.randomUUID().toString(), ticket(params), mapper, modelMapper, notifier, origin)
+        session.attach(connect(params, session, origin))
         try {
             session.send("GET_NOTE", mapper.createObjectNode().put("id", noteId))
             ZeppelinLiveSessions.add(session)
@@ -210,12 +219,21 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         return mapper.createObjectNode().put("sessionId", session.id)
     }
 
-    private fun connect(params: JsonNode, session: ZeppelinLiveSession): WebSocket {
+    private fun baseUrl(params: JsonNode): String {
         val base = params.requireText("url").trimEnd('/')
         if (!base.startsWith("http")) throw InvalidParamsException("The Zeppelin URL must start with http or https")
+        return base
+    }
+
+    private fun origin(params: JsonNode): String {
+        val baseUri = URI.create(baseUrl(params))
+        return "${baseUri.scheme}://${tunneledAuthority(params, baseUri) ?: baseUri.rawAuthority}"
+    }
+
+    private fun connect(params: JsonNode, session: ZeppelinLiveSession, origin: String): WebSocket {
+        val base = baseUrl(params)
         val baseUri = URI.create(base)
         val realAuthority = tunneledAuthority(params, baseUri)
-        val origin = "${baseUri.scheme}://${realAuthority ?: baseUri.rawAuthority}"
         val builder = httpClient(params, baseUri, sessionKey(params)).newWebSocketBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .header("Origin", origin)

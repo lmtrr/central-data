@@ -55,6 +55,8 @@ const COPY_LIMIT = 10;
 const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
+// Each notebook tab gets the same refusal. One message for each address is enough.
+const toldOrigins = new Set<string>();
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 const SparkActivity = lazy(() => import("./SparkActivity"));
@@ -663,6 +665,13 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
+  function tellRefusedOrigin(origin: string) {
+    if (toldOrigins.has(origin)) return;
+    toldOrigins.add(origin);
+    reportInfo(`Zeppelin closed the live connection from ${origin}. Cell output comes every ${SYNC_MS / 1000} seconds. ` +
+      "For live output, ask the administrator to add this address to zeppelin.server.allowed.origins.");
+  }
+
   function onLiveEvent(event: LiveEvent) {
     switch (event.op) {
       case "CLOSED":
@@ -672,6 +681,7 @@ export default function ZeppelinView(props: Props) {
         live?.close();
         live = null;
         liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        if (event.data?.refusedOrigin) tellRefusedOrigin(event.data.refusedOrigin);
         void syncTick();
         return;
       case "NOTE":

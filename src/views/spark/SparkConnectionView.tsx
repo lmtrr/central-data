@@ -18,7 +18,7 @@ import { reportError } from "../../status";
 import { useMonitorActions } from "../../components/MonitorActions";
 import { registerBreadcrumb } from "../../breadcrumb";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
-import type { TabCount } from "./common";
+import { runningCount, type TabCount } from "./common";
 import InsightsPane from "./InsightsPane";
 
 const APP_COLUMNS: Col<SparkApplication>[] = [
@@ -160,8 +160,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     const upd: Record<string, TabCount | undefined> = {};
     for (const [tab, method] of COUNTED_DETAILS) {
       const d = queryClient.getQueryData([c.id, method, appParams(app)]) as { status?: string }[] | undefined;
-      const running = tab === "Jobs" || tab === "Stages" ? (d ?? []).filter((x) => x.status === "RUNNING").length : 0;
-      upd[tab] = d ? { total: d.length, running } : undefined;
+      upd[tab] = d ? { total: d.length, running: runningCount(d) } : undefined;
     }
     setCounts((prev) => ({ ...prev, ...upd }));
   }

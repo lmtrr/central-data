@@ -8,7 +8,7 @@ import { LABELS } from "../../spark/labels";
 import { clearMessages, messages } from "../../status";
 import { pendingAppSelection, requestAppSelection } from "../../store";
 import { queryClient } from "./query";
-import { ConsolePane, JobsPane, SqlPane, StagesPane } from "./panes";
+import { ConsolePane, EnvironmentPane, ExecutorsPane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
 
 const call = vi.hoisted(() => vi.fn());
@@ -239,4 +239,43 @@ it("opens the stage of an insight", async () => {
   fireEvent.click(screen.getByText("Stage 4"));
   await waitFor(() => expect(document.querySelector(".subtab.active")?.textContent).toMatch(/^Stages/));
   expect([...document.querySelectorAll("tr[data-row].selected")].at(-1)?.textContent).toContain("join");
+});
+
+it("counts the stages that run now, which Spark names ACTIVE", async () => {
+  const stage = (id: number, status: string) => ({ id, attemptId: 0, name: `stage ${id}`, status, numTasks: 1, numCompleteTasks: 0 });
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [app];
+    return method === "spark.stages" ? [stage(1, "ACTIVE"), stage(2, "COMPLETE"), stage(3, "PENDING")] : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  await waitFor(() => expect(screen.getByLabelText("3 stages").textContent).toBe("1 / 3"));
+  fireEvent.click(screen.getByText("Stages"));
+  await screen.findByText("stage 1");
+  expect(screen.getByLabelText("3 stages").textContent).toBe("1 / 3");
+});
+
+it("shows the garbage collection and shuffle values of an executor", async () => {
+  call.mockResolvedValue([{ id: "4", address: "node:1", active: false, totalDuration: 600000, totalGCTime: 90000,
+    totalInputBytes: 0, totalShuffleRead: 3072, totalShuffleWrite: 5120, removeReason: "Container killed by YARN" }]);
+  render(() => <ExecutorsPane conn={() => conn} app={app} />);
+  for (const text of ["1 min 30 s", "3.0 KiB", "5.0 KiB", "Container killed by YARN"]) await screen.findByText(text);
+});
+
+it("finds a query by its text and a setting by its value", async () => {
+  const query = (id: number, description: string) => ({ id, status: "COMPLETED", description, duration: 5, runningJobIds: [], successJobIds: [], failedJobIds: [] });
+  call.mockResolvedValue([query(1, "select a"), query(2, "insert b")]);
+  render(() => <SqlPane conn={() => conn} app={app} />);
+  await screen.findByText("select a");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "INSERT" } });
+  expect(screen.queryByText("select a")).toBeNull();
+  screen.getByText("insert b");
+  cleanup();
+  queryClient.clear();
+  call.mockResolvedValue({ runtime: {}, sparkProperties: [["spark.master", "yarn"], ["spark.app.name", "etl"]] });
+  render(() => <EnvironmentPane conn={() => conn} app={app} />);
+  await screen.findByText("spark.master");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "YARN" } });
+  expect(screen.queryByText("spark.app.name")).toBeNull();
+  screen.getByText("spark.master");
 });

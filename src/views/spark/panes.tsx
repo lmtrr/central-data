@@ -12,7 +12,7 @@ import type {
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
-import { reportCount, type PaneProps } from "./common";
+import { reportCount, runningCount, type PaneProps } from "./common";
 import FailureReason from "./FailureReason";
 import StageDetail from "./StageDetail";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -104,7 +104,7 @@ export function JobsPane(props: PaneProps) {
     setSelectedId(id);
     props.onJumped?.();
   });
-  reportCount(props, "Jobs", () => jobs.data()?.length, () => (jobs.data() ?? []).filter((j) => j.status === "RUNNING").length);
+  reportCount(props, "Jobs", () => jobs.data()?.length, () => runningCount(jobs.data()));
   const dag = sparkQuery<DagResult>(props.conn, "spark.dag.job", () => ({
     ...appParams(props.app),
     jobId: String(selected()?.id ?? -1),
@@ -203,7 +203,7 @@ export function StagesPane(props: PaneProps) {
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   const selected = createMemo(() => (stages.data() ?? []).find((s) => stageKey(s) === selectedKey()) ?? null);
   const [stageFilter, setStageFilter] = createSignal("");
-  reportCount(props, "Stages", () => stages.data()?.length, () => (stages.data() ?? []).filter((s) => s.status === "RUNNING").length);
+  reportCount(props, "Stages", () => stages.data()?.length, () => runningCount(stages.data()));
   createEffect(() => {
     const id = props.jumpTo?.();
     if (id == null) return;
@@ -266,6 +266,12 @@ const EXECUTOR_COLUMNS: Col<ExecutorSummary>[] = [
   { id: "memoryUsed", header: LABELS.executor.memoryUsed, kind: "bytes", accessor: (e) => e.memoryUsed, width: 110 },
   { id: "maxMemory", header: LABELS.executor.maxMemory, kind: "bytes", accessor: (e) => e.maxMemory, width: 110 },
   { id: "diskUsed", header: LABELS.executor.diskUsed, kind: "bytes", accessor: (e) => e.diskUsed, width: 100 },
+  { id: "taskTime", header: LABELS.executor.taskTime, kind: "duration", accessor: (e) => e.totalDuration, width: 100 },
+  { id: "gcTime", header: LABELS.executor.gcTime, kind: "duration", accessor: (e) => e.totalGCTime, width: 90 },
+  { id: "input", header: LABELS.executor.input, kind: "bytes", accessor: (e) => e.totalInputBytes, width: 100 },
+  { id: "shuffleRead", header: LABELS.executor.shuffleRead, kind: "bytes", accessor: (e) => e.totalShuffleRead, width: 120 },
+  { id: "shuffleWrite", header: LABELS.executor.shuffleWrite, kind: "bytes", accessor: (e) => e.totalShuffleWrite, width: 120 },
+  { id: "removeReason", header: LABELS.executor.removeReason, accessor: (e) => e.removeReason, width: 260 },
 ];
 
 export function ExecutorsPane(props: PaneProps) {
@@ -314,6 +320,7 @@ export function EnvironmentPane(props: PaneProps) {
   const [filter, setFilter] = createSignal("");
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({});
 
+  const matches = (text: string) => text.toLowerCase().includes(filter().toLowerCase());
   const rowsFor = (key: string): [string, string][] => {
     const data = env.data();
     if (!data) return [];
@@ -325,7 +332,7 @@ export function EnvironmentPane(props: PaneProps) {
       ];
     }
     return ((data as unknown as Record<string, [string, string][]>)[key] ?? [])
-      .filter(([k]) => k.toLowerCase().includes(filter().toLowerCase()));
+      .filter(([k, v]) => matches(k) || matches(v));
   };
 
   return (

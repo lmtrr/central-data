@@ -17,6 +17,12 @@ export interface TabCount {
   running: number;
 }
 
+// A job or a query that runs is RUNNING, and a stage is ACTIVE.
+const RUNNING_STATUSES = new Set(["RUNNING", "ACTIVE"]);
+
+export const runningCount = (items: { status?: string }[] | null) =>
+  items?.filter((item) => RUNNING_STATUSES.has(item.status ?? "")).length ?? 0;
+
 export function reportCount(props: PaneProps, name: string, n: () => number | undefined, running: () => number = () => 0): void {
   createEffect(() => {
     const total = n();

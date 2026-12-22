@@ -1,11 +1,12 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
+import { ColumnsChooser } from "../../components/ColumnsChooser";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
 import { LABELS } from "../../spark/labels";
 import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
-import { reportCount, type PaneProps } from "./common";
+import { reportCount, runningCount, type PaneProps } from "./common";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
 const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
@@ -23,7 +24,8 @@ export default function SqlPane(props: PaneProps) {
   const sql = sparkQuery<SqlExecutionInfo[]>(props.conn, "spark.sql", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => sql.data()?.find((s) => s.id === selectedId()));
-  reportCount(props, "SQL", () => sql.data()?.length);
+  const [filter, setFilter] = createSignal("");
+  reportCount(props, "SQL", () => sql.data()?.length, () => runningCount(sql.data()));
   return (
     <SplitPane
       direction="horizontal"
@@ -31,18 +33,26 @@ export default function SqlPane(props: PaneProps) {
       defaultRatio={0.5}
       minPx={280}
       first={
-        <DataTable
-          tableKey={`spark-sql:${props.conn().id}`}
-          data={sql.data() ?? []}
-          columns={SQL_COLUMNS}
-          rowKey={(s) => String(s.id)}
-          loading={sql.loading()}
-          error={sql.error()}
-          onRetry={sql.reload}
-          emptyText="No SQL executions"
-          selectedKey={selected() ? String(selected()!.id) : null}
-          onSelect={(s) => setSelectedId(s.id)}
-        />
+        <div class="pane">
+          <PaneHeader right={<ColumnsChooser tableKey={`spark-sql:${props.conn().id}`} />}>
+            <span class="pane-title">{sql.data()?.length ?? 0} queries</span>
+            <input class="pane-filter" placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          </PaneHeader>
+          <DataTable
+            tableKey={`spark-sql:${props.conn().id}`}
+            data={sql.data() ?? []}
+            columns={SQL_COLUMNS}
+            rowKey={(s) => String(s.id)}
+            loading={sql.loading()}
+            error={sql.error()}
+            onRetry={sql.reload}
+            emptyText="No SQL executions"
+            selectedKey={selected() ? String(selected()!.id) : null}
+            onSelect={(s) => setSelectedId(s.id)}
+            filter={filter()}
+            hideChooser
+          />
+        </div>
       }
       second={
         <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>

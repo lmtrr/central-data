@@ -71,6 +71,7 @@ export interface ExecutorSummary {
   executorLogs?: Record<string, string>;
   totalGCTime?: number;
   totalDuration?: number;
+  totalInputBytes?: number;
   totalShuffleRead?: number;
   totalShuffleWrite?: number;
   removeReason?: string;

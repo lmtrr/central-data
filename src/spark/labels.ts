@@ -69,6 +69,12 @@ export const LABELS = {
     memoryUsed: "Memory Used",
     maxMemory: "Max Memory",
     diskUsed: "Disk Used",
+    taskTime: "Task Time",
+    gcTime: "GC Time",
+    input: "Input",
+    shuffleRead: "Shuffle Read",
+    shuffleWrite: "Shuffle Write",
+    removeReason: "Remove Reason",
   },
   rdd: {
     id: "ID",

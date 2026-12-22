@@ -13,6 +13,7 @@ import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
+import { dragOut } from "../dragout";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -143,12 +144,6 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     go(normalizePrefix(draft(), bucket()));
   }
 
-  function openRow(target: EventTarget | null) {
-    const id = (target as HTMLElement).closest("tr.row")?.getAttribute("data-row");
-    const entry = entries().find((e) => e.key === id);
-    if (entry?.folder) go(entry.key);
-  }
-
   async function download(entry: S3Entry) {
     try {
       const { save } = await import("@tauri-apps/plugin-dialog");
@@ -160,6 +155,12 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     } catch (e) {
       reportError(e);
     }
+  }
+
+  function dragEntry(entry: S3Entry, event: DragEvent) {
+    event.preventDefault();
+    if (entry.folder) return;
+    dragOut({ name: entry.name, method: "s3.download", params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
   }
 
   onCleanup(onRefreshRequest(props.tabKey, refresh));
@@ -196,7 +197,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
         persistKey={`s3:${conn().id}`}
         defaultRatio={0.55}
         first={
-          <div class="table-host" onDblClick={(e) => openRow(e.target)}>
+          <div class="table-host">
             <DataTable
               tableKey={`s3-objects:${conn().id}`}
               data={entries()}
@@ -209,6 +210,8 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
               filter={filter()}
               selectedKey={selectedKey()}
               onSelect={(e) => setSelectedKey(e.key)}
+              onRowDragStart={dragEntry}
+              onOpen={(e) => { if (e.folder) go(e.key); }}
               rowMenu={(e) => [
                 e.folder ? { label: "Open", onClick: () => go(e.key) } : { label: "Download…", onClick: () => void download(e) },
                 { label: "Copy S3 URI", onClick: () => copy(s3Uri(e.key)) },

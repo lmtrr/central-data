@@ -58,6 +58,8 @@ interface DataTableProps<T> {
   onRetry?: () => void;
   selectedKey?: string | null;
   onSelect?: (row: T) => void;
+  /** Runs on a double-click, and on Enter for the selected row. */
+  onOpen?: (row: T) => void;
   rowMenu?: (row: T) => MenuItem[];
   onRowDragStart?: (row: T, event: DragEvent) => void;
   filter?: string;
@@ -250,8 +252,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       if (e.target === e.currentTarget) rangeKey(e);
       return;
     }
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     const rows = flatRows();
+    if (e.key === "Enter" && e.target === e.currentTarget) {
+      const row = rows.find((r) => r.id === props.selectedKey);
+      if (row) props.onOpen?.(row.original);
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     if (rows.length === 0) return;
     e.preventDefault();
     const index = rows.findIndex((r) => r.id === props.selectedKey);
@@ -467,6 +474,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                   data-row={row.id}
                   class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
                   onClick={() => props.onSelect?.(row.original)}
+                  onDblClick={() => props.onOpen?.(row.original)}
                   onContextMenu={(e) => rowContextMenu(e, row.original)}
                   draggable={props.onRowDragStart !== undefined}
                   onDragStart={(e) => props.onRowDragStart?.(row.original, e)}

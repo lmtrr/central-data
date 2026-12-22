@@ -4,7 +4,7 @@ import { endTask, reportError, startTask } from "./status";
 // The native side gives macOS a promise for the file. It runs the method when the user drops the file.
 export interface DraggableFile {
   name: string;
-  method: "zeppelin.note.export" | "hdfs.download";
+  method: "zeppelin.note.export" | "hdfs.download" | "s3.download";
   params: Record<string, unknown>;
   connectionId: string;
 }

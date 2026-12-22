@@ -131,12 +131,6 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
     setFilter("");
   }
 
-  function openRow(target: EventTarget | null) {
-    const id = (target as HTMLElement).closest("tr.row")?.getAttribute("data-row");
-    const entry = (entries.data() ?? []).find((e) => e.path === id);
-    if (entry && isFolder(entry)) go(entry.path);
-  }
-
   async function download(entry: HdfsEntry) {
     try {
       const { save } = await import("@tauri-apps/plugin-dialog");
@@ -248,7 +242,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
         persistKey={`hdfs:${conn().id}`}
         defaultRatio={0.55}
         first={
-          <div class="table-host" onDblClick={(e) => openRow(e.target)}>
+          <div class="table-host">
             <DataTable
               tableKey={`hdfs-entries:${conn().id}`}
               data={entries.data() ?? []}
@@ -262,6 +256,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
               selectedKey={selectedPath()}
               onSelect={(e) => setSelectedPath(e.path)}
               onRowDragStart={dragEntry}
+              onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
                 ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : [{ label: "Download…", onClick: () => void download(e) }]),
                 { label: "Copy Path", onClick: () => void copyText(e.path) },

@@ -426,7 +426,7 @@ async fn secret_reveal(
     reveal_password(&state.vault, connection_id, device_confirms(&reason)).await
 }
 
-const DRAG_METHODS: [&str; 2] = ["zeppelin.note.export", "hdfs.download"];
+const DRAG_METHODS: [&str; 3] = ["zeppelin.note.export", "hdfs.download", "s3.download"];
 const DRAG_DOWNLOAD_EVENT: &str = "drag-download";
 const DEST_PARAM: &str = "dest";
 const DEFAULT_DRAG_NAME: &str = "download";

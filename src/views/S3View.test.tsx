@@ -7,6 +7,8 @@ import S3View, { normalizePrefix, parentPrefix } from "./S3View";
 
 const call = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());
+const dragOut = vi.hoisted(() => vi.fn());
+vi.mock("../dragout", () => ({ dragOut }));
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save }));
@@ -131,6 +133,15 @@ it("downloads the selected object to the chosen file", async () => {
   await waitFor(() => expect(callsOf("s3.download")).toHaveLength(1));
   expect(save).toHaveBeenCalledWith({ defaultPath: "a.txt" });
   expect(callsOf("s3.download")[0]).toMatchObject({ bucket: "b", key: "a.txt", dest: "/tmp/out.txt" });
+});
+
+it("drags an object but not a folder out of the window", async () => {
+  show();
+  fireEvent.dragStart((await screen.findByText("data")).closest("tr")!);
+  fireEvent.dragStart(screen.getByText("a.txt").closest("tr")!);
+  expect(dragOut.mock.calls.map(([file]) => file)).toEqual([{
+    name: "a.txt", method: "s3.download", connectionId: "c", params: expect.objectContaining({ bucket: "b", key: "a.txt" }),
+  }]);
 });
 
 it("copies the S3 URI and the key", async () => {

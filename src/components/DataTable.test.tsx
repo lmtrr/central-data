@@ -45,3 +45,11 @@ it("selects rows with the arrow keys past the rows in the page", () => {
   fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowDown" });
   expect(selected()).toBe("row-3000");
 });
+
+it("opens a row with Enter or a double-click", () => {
+  const onOpen = vi.fn();
+  render(() => <DataTable tableKey="open" data={ROWS.slice(0, 3)} columns={COLUMNS} rowKey={(r) => r.id} selectedKey="row-1" onOpen={onOpen} />);
+  fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
+  fireEvent.dblClick(document.querySelector("tr[data-row=row-2] td")!);
+  expect(onOpen.mock.calls.map(([row]) => row.id)).toEqual(["row-1", "row-2"]);
+});

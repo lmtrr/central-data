@@ -56,3 +56,7 @@ it("shows the last Python exception without terminal colors or HTML output", () 
   ] });
   expect(details?.cause).toBe("ValueError: bad input");
 });
+
+it("shows the error of a shell command and not its earlier output", () => {
+  expect(failure("before\nls: /missing: No such file or directory\nExitValue: 1").cause).toBe("ls: /missing: No such file or directory");
+});

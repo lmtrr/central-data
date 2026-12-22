@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { executionTime, watchRun } from "./execution";
+import { formatRunTime, executionTime, watchRun } from "./execution";
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -108,4 +108,8 @@ it("shows elapsed time only for finished attempts with valid dates", () => {
   expect(executionTime(cell)).toBe(7257);
   expect(executionTime({ ...cell, status: "PENDING" })).toBeNull();
   expect(executionTime({ ...cell, dateFinished: "invalid" })).toBeNull();
+});
+
+it("does not show zero for a run that is shorter than the clock of Zeppelin", () => {
+  expect([formatRunTime(0), formatRunTime(2000)]).toEqual(["< 1 s", "2.0 s"]);
 });

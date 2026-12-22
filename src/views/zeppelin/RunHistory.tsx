@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
 import { formatDuration } from "../../format";
-import type { RunRecord } from "../../zeppelin/execution";
+import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
 
 const MIN_PRIOR_SUCCESSES = 3;
@@ -115,7 +115,7 @@ export default function RunHistory(props: {
               <span aria-hidden="true" style={{ width: "32%", background: "var(--border)", "line-height": "8px" }}>
                 <i style={{ display: "block", height: "8px", background: "var(--accent)", "margin-left": bar.offset, width: bar.width }} />
               </span>
-              {" "}{bar.run.status} | {formatDuration(bar.run.duration)} | Overlaps: {bar.overlaps} | {bar.run.started}
+              {" "}{bar.run.status} | {formatRunTime(bar.run.duration)} | Overlaps: {bar.overlaps} | {bar.run.started}
             </button>
           }</For>
         </>}</Show>
@@ -134,7 +134,7 @@ export default function RunHistory(props: {
           <For each={rows()}>{run =>
             <button class="note-hit" onClick={() => props.select(run.id)}>
               <span>Cell {positions().get(run.id)}</span>
-              {run.status} | {formatDuration(run.duration)}
+              {run.status} | {formatRunTime(run.duration)}
               {mode() === "Above median" ? ` | ${slower().get(run)}` : changes().get(run)}
               {" | "}{run.finished}
             </button>

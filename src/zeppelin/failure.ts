@@ -47,12 +47,19 @@ export function failureLine(results: ZeppelinResults | null | undefined, source:
   return { number, from, to: from + lines[number - 1].length };
 }
 
+// The shell interpreter adds the exit value after the output. The last output line has the error of the command.
+function shellCause(lines: string[]) {
+  const exit = lines.findLastIndex((line) => /^ExitValue: \d+$/.test(line));
+  return lines[exit - 1];
+}
+
 export function failureDetails(results: ZeppelinResults | null | undefined) {
   if (results?.code !== "ERROR") return null;
   const text = errorText(results);
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
     ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]/.test(line))
+    ?? shellCause(lines)
     ?? lines[0];
   if (!cause) return null;
   const apps = new Set(text.match(/\b(?:application_\d+_\d+|app-\d+-\d+)\b/g));

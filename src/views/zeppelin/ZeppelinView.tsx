@@ -31,7 +31,7 @@ import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, pa
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
-import { executionTime, readRunHistory, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
+import { executionTime, formatRunTime, readRunHistory, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
@@ -1527,7 +1527,7 @@ export default function ZeppelinView(props: Props) {
     if (p.status === "RUNNING") return "Running";
     const elapsed = executionTime(p);
     const time = parseZeppelinDate(elapsed == null ? p.dateUpdated : p.dateFinished);
-    return [elapsed == null ? "" : formatDuration(elapsed), p.user, time ? formatTime(time) : ""].filter(Boolean).join(" · ");
+    return [elapsed == null ? "" : formatRunTime(elapsed), p.user, time ? formatTime(time) : ""].filter(Boolean).join(" · ");
   }
 
   function rulerMarks() {

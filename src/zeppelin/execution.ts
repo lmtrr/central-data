@@ -1,3 +1,4 @@
+import { formatDuration } from "../format";
 import { isExecuting, isTerminal, parseZeppelinDate } from "./helpers";
 import type { ZeppelinParagraph } from "./types";
 
@@ -46,6 +47,9 @@ export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
     (parseZeppelinDate(b.finished) ?? Date.parse(b.finished)) - (parseZeppelinDate(a.finished) ?? Date.parse(a.finished))
   ).slice(0, RUN_LIMIT);
 }
+
+/** Zeppelin gives the times of a run in whole seconds. */
+export const formatRunTime = (ms: number) => (ms === 0 ? "< 1 s" : formatDuration(ms));
 
 export function executionTime(cell: ZeppelinParagraph) {
   if (!isTerminal(cell.status) || !cell.dateStarted || !cell.dateFinished) return null;

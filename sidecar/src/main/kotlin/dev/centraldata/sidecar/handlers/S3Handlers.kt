@@ -8,7 +8,9 @@ import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.awscore.exception.AwsServiceException
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.S3Configuration
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,6 +25,7 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
     dispatcher.register("s3.read", S3ReadHandler(mapper))
     dispatcher.register("s3.preview", S3PreviewHandler(mapper))
     dispatcher.register("s3.download", S3DownloadHandler(mapper))
+    dispatcher.register("s3.link", S3LinkHandler(mapper))
 }
 
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
@@ -157,5 +160,24 @@ class S3DownloadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         if (Files.isDirectory(dest)) throw InvalidParamsException("The destination is a folder: $dest")
         if (!Files.isDirectory(dest.parent)) throw InvalidParamsException("The destination folder does not exist: ${dest.parent}")
         return mapper.createObjectNode().put("bytes", download(params, key, dest, limit = null))
+    }
+}
+
+private val LINK_TIME = Duration.ofHours(1)
+
+/** Makes a link that gives read access to one object for one hour, without a request to S3. */
+class S3LinkHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val request = objectRequest(params, params.requireText("key")).build()
+        val url = withAws(params, "S3", null) { aws ->
+            val builder = S3Presigner.builder().region(aws.region).credentialsProvider(aws.credentials)
+            aws.endpoint?.let {
+                builder.endpointOverride(it)
+                    .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+            }
+            builder.build().use { signer -> signer.presignGetObject { it.signatureDuration(LINK_TIME).getObjectRequest(request) }.url() }
+        }
+        return mapper.createObjectNode().put("url", url.toString())
     }
 }

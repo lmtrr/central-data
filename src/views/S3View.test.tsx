@@ -2,7 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
+import { Show } from "solid-js";
 import BreadcrumbTrail from "../components/BreadcrumbTrail";
+import PopupMenu from "../components/PopupMenu";
+import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import S3View, { normalizePrefix, parentPrefix } from "./S3View";
@@ -184,4 +187,14 @@ it("changes a typed path to a folder prefix", () => {
 
 it("finds the parent of a prefix", () => {
   expect(["a/", "a/b/", "a//"].map(parentPrefix)).toEqual(["", "a/", "a/"]);
+});
+
+it("copies a temporary link of an object, but not of a folder", async () => {
+  answers["s3.link"] = ({ key }) => ({ url: `https://signed/${String(key)}` });
+  render(() => <><S3View conn={conn} tabKey="conn:c" /><Show when={fallbackMenu()}>{(menu) => <PopupMenu {...menu()} onClose={() => setFallbackMenu(null)} />}</Show></>);
+  fireEvent.contextMenu(await screen.findByText("data"));
+  expect(screen.queryByText("Copy Temporary Link")).toBeNull();
+  fireEvent.contextMenu(screen.getByText("a.txt"));
+  fireEvent.click(await screen.findByText("Copy Temporary Link"));
+  await waitFor(() => expect(copyText).toHaveBeenCalledWith("https://signed/a.txt"));
 });

@@ -260,4 +260,14 @@ class S3HandlersTest {
         val error = call("s3.download", "key" to "a", "dest" to File(dir, "no/out").path).get("error")
         assertEquals(RpcErrorCodes.INVALID_PARAMS, error.get("code").asInt())
     }
+
+    @Test
+    fun `a temporary link reads one object without the keys and shows no secret`() {
+        serve { it.reply(200, "content") }
+        val url = result("s3.link", "key" to "a b/c+d.txt")["url"].asText()
+        assertTrue(url.contains("X-Amz-Expires=3600"), url)
+        assertFalse(url.contains(SECRET))
+        assertEquals("content", java.net.URI(url).toURL().readText())
+        assertEquals("/my-bucket/a b/c+d.txt", requests.single().path)
+    }
 }

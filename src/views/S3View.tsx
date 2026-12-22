@@ -18,7 +18,7 @@ import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
-import { reportError, reportSuccess, runTask } from "../status";
+import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "";
@@ -160,6 +160,16 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     }
   }
 
+  async function copyLink(entry: S3Entry) {
+    try {
+      const { url } = await callSidecar<{ url: string }>("s3.link", { ...connExtras(conn()), key: entry.key }, conn().id);
+      await copyText(url);
+      reportInfo(`Copied a link to "${entry.name}". Each person with the link can read the file for one hour.`);
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   function dragEntry(entry: S3Entry, event: DragEvent) {
     event.preventDefault();
     if (entry.folder) return;
@@ -220,6 +230,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
                 e.folder ? { label: "Open", onClick: () => go(e.key) } : { label: "Download…", onClick: () => void download(e) },
                 { label: "Copy S3 URI", onClick: () => copy(s3Uri(e.key)) },
                 { label: "Copy Key", onClick: () => copy(e.key) },
+                ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),
               ]}
             />
           </div>

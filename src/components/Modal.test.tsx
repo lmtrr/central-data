@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createSignal, Show } from "solid-js";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import Modal from "./Modal";
+
+const onClose = vi.fn();
+const onEnter = vi.fn();
+beforeEach(() => { onClose.mockReset(); onEnter.mockReset(); });
+afterEach(cleanup);
+
+function open() {
+  const [shown, setShown] = createSignal(false);
+  render(() => (
+    <>
+      <button onClick={() => setShown(true)}>Open</button>
+      <Show when={shown()}>
+        <Modal label="Test" onClose={() => { onClose(); setShown(false); }} onEnter={onEnter}>
+          <input aria-label="Enabled" type="checkbox" />
+          <input aria-label="Name" autofocus />
+          <button disabled>Later</button>
+          <button>Cancel</button>
+        </Modal>
+      </Show>
+    </>
+  ));
+  screen.getByText("Open").focus();
+  fireEvent.click(screen.getByText("Open"));
+}
+
+const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement!, { key, ...init });
+
+it("takes the focus, closes with Escape and gives the focus back", () => {
+  open();
+  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+  press("Escape");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByText("Open"));
+});
+
+it("keeps the focus inside with Tab", () => {
+  open();
+  press("Tab");
+  expect(document.activeElement).toBe(screen.getByText("Cancel"));
+  press("Tab");
+  expect(document.activeElement).toBe(screen.getByLabelText("Enabled"));
+  press("Tab", { shiftKey: true });
+  expect(document.activeElement).toBe(screen.getByText("Cancel"));
+});
+
+it("accepts Enter in a field, but not on a button or during text composition", () => {
+  open();
+  press("Enter", { isComposing: true });
+  screen.getByText("Cancel").focus();
+  press("Enter");
+  expect(onEnter).not.toHaveBeenCalled();
+  screen.getByLabelText("Name").focus();
+  press("Enter");
+  expect(onEnter).toHaveBeenCalledOnce();
+});
+
+it("keeps the keys away from the shortcuts of the window", () => {
+  const shortcut = vi.fn();
+  window.addEventListener("keydown", shortcut);
+  open();
+  press("w", { metaKey: true });
+  window.removeEventListener("keydown", shortcut);
+  expect(shortcut).not.toHaveBeenCalled();
+});

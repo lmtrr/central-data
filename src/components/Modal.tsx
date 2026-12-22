@@ -1,0 +1,57 @@
+import { onCleanup, onMount, type JSX } from "solid-js";
+
+const TABBABLE = ["button", "input", "select", "textarea", "a[href]", "[tabindex]"]
+  .map((selector) => `${selector}:not(:disabled):not([tabindex="-1"])`).join(", ");
+
+interface Props {
+  label: string;
+  class?: string;
+  role?: "dialog" | "alertdialog";
+  /** Shows the dialog above a different dialog. */
+  top?: boolean;
+  onClose: () => void;
+  /** Runs when the user presses Enter in a field. */
+  onEnter?: () => void;
+  children: JSX.Element;
+}
+
+/** The element with the "autofocus" attribute gets the focus first. */
+export default function Modal(props: Props) {
+  let modal!: HTMLDivElement;
+  const previous = document.activeElement;
+  const tabbable = () => [...modal.querySelectorAll<HTMLElement>(TABBABLE)];
+
+  onMount(() => (modal.querySelector<HTMLElement>("[autofocus]") ?? tabbable()[0] ?? modal).focus());
+  onCleanup(() => {
+    if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+  });
+
+  // WebKit skips the buttons with Tab by default, and then the focus goes to the page behind the dialog.
+  function moveFocus(step: 1 | -1) {
+    const elements = tabbable();
+    const from = elements.indexOf(document.activeElement as HTMLElement);
+    const next = elements.at(from === -1 && step === -1 ? -1 : (from + step) % elements.length);
+    next?.focus();
+    if (next instanceof HTMLInputElement) next.select();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.isComposing || e.defaultPrevented) return;
+    if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
+    if (e.key === "Tab") { e.preventDefault(); moveFocus(e.shiftKey ? -1 : 1); return; }
+    if (e.key === "Enter" && props.onEnter && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+      props.onEnter();
+    }
+  }
+
+  return (
+    <div class={`modal-overlay ${props.top ? "top" : ""}`} onKeyDown={onKeyDown}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
+      <div ref={modal} class={`modal ${props.class ?? ""}`} role={props.role ?? "dialog"} aria-modal="true" aria-label={props.label} tabIndex={-1}>
+        {props.children}
+      </div>
+    </div>
+  );
+}

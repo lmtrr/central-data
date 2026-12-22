@@ -4,6 +4,7 @@ import Minus from "lucide-solid/icons/minus";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import RotateCw from "lucide-solid/icons/rotate-cw";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import Modal from "../../components/Modal";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
@@ -314,294 +315,292 @@ export default function ZeppelinSettingsDialog(props: Props) {
   ];
 
   return (
-    <div class="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div class="modal zep-settings" role="dialog" aria-label="Dependencies and Interpreter Settings">
-        <div class="zs-tabs">
-          <For each={TABS}>
-            {(t) => (
-              <button class={`zs-tab ${tab() === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
-                {t.label}
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="zs-body">
-          <Show when={tab() === "bindings"}>
-            <p class="zs-info">
-              Zeppelin 0.12 makes every interpreter available to every note.
-              The note's default interpreter is shown first.
-            </p>
-            <table class="zs-table">
-              <colgroup><col style={{ width: "64px" }} /><col style={{ width: "64px" }} /><col /></colgroup>
-              <thead><tr><th>Restart</th><th>Default</th><th>Name</th></tr></thead>
-              <tbody>
-                <For each={bindingRows(settings(), props.note?.defaultInterpreterGroup ?? null)}>
-                  {(r) => (
-                    <tr>
-                      <td>
-                        <button class="icon-btn" title={`Restart ${r.name} for this note`}
-                          onClick={() => void restartSetting(r.id)}>
-                          <RotateCw size={13} />
-                        </button>
-                      </td>
-                      <td><input type="checkbox" checked={r.isDefault} disabled readOnly /></td>
-                      <td>
-                        {r.isDefault ? "(default) " : ""}{r.name}
-                        <span class="zs-tags"> {r.interpreters.join(", ")}</span>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </Show>
-          <Show when={tab() === "dependencies"}>
-            <p class="zs-info">Server: Zeppelin {version()}</p>
-            <table class="zs-table">
-              <thead><tr><th>Artifact</th><th>Excludes</th><th>From</th></tr></thead>
-              <tbody>
-                <For each={depRows()}>
-                  {(d) => (
-                    <tr>
-                      <td title={d.artifact}>{d.artifact}</td>
-                      <td title={d.excludes}>{d.excludes}</td>
-                      <td title={d.from}>
-                        <a href="#" onClick={(e) => {
-                          e.preventDefault();
-                          setSelectedId(d.settingId);
-                          setTab("settings");
-                        }}>{d.from}</a>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-                <Show when={depRows().length === 0}>
-                  <tr><td colspan={3}><div class="zs-empty">No dependencies</div></td></tr>
-                </Show>
-              </tbody>
-            </table>
-          </Show>
-          <Show when={tab() === "settings"}>
-            <div class="zs-split">
-              <div class="zs-left">
-                <div class="zs-toolbar">
-                  <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
-                  <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
-                  <button class="icon-btn" title="Remove" onClick={async () => {
-                    const s = current();
-                    if (s && await confirmDialog({ title: `Remove interpreter setting "${s.name}"?`, confirmLabel: "Remove", danger: true })) {
-                      setDraftSettings((l) => l.filter((x) => x.id !== s.id));
-                      setSelectedId(draftSettings().find((x) => x.id !== s.id)?.id ?? null);
-                    }
-                  }}><Minus size={13} /></button>
-                  <button class="icon-btn" title="Restart" onClick={() => { const s = current(); if (s) void restartSetting(s.id); }}><RotateCw size={13} /></button>
-                  <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
-                </div>
-                <div class="zs-list">
-                  <For each={filteredSettings()}>
-                    {(s) => (
-                      <button class={`zs-item ${s.id === selectedId() ? "active" : ""}`} aria-current={s.id === selectedId()} onClick={() => setSelectedId(s.id)}>
-                        {s.name}
-                        <span class="zs-group">{s.group}</span>
+    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose}>
+      <div class="zs-tabs">
+        <For each={TABS}>
+          {(t) => (
+            <button class={`zs-tab ${tab() === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="zs-body">
+        <Show when={tab() === "bindings"}>
+          <p class="zs-info">
+            Zeppelin 0.12 makes every interpreter available to every note.
+            The note's default interpreter is shown first.
+          </p>
+          <table class="zs-table">
+            <colgroup><col style={{ width: "64px" }} /><col style={{ width: "64px" }} /><col /></colgroup>
+            <thead><tr><th>Restart</th><th>Default</th><th>Name</th></tr></thead>
+            <tbody>
+              <For each={bindingRows(settings(), props.note?.defaultInterpreterGroup ?? null)}>
+                {(r) => (
+                  <tr>
+                    <td>
+                      <button class="icon-btn" title={`Restart ${r.name} for this note`}
+                        onClick={() => void restartSetting(r.id)}>
+                        <RotateCw size={13} />
                       </button>
-                    )}
-                  </For>
-                </div>
+                    </td>
+                    <td><input type="checkbox" checked={r.isDefault} disabled readOnly /></td>
+                    <td>
+                      {r.isDefault ? "(default) " : ""}{r.name}
+                      <span class="zs-tags"> {r.interpreters.join(", ")}</span>
+                    </td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </Show>
+        <Show when={tab() === "dependencies"}>
+          <p class="zs-info">Server: Zeppelin {version()}</p>
+          <table class="zs-table">
+            <thead><tr><th>Artifact</th><th>Excludes</th><th>From</th></tr></thead>
+            <tbody>
+              <For each={depRows()}>
+                {(d) => (
+                  <tr>
+                    <td title={d.artifact}>{d.artifact}</td>
+                    <td title={d.excludes}>{d.excludes}</td>
+                    <td title={d.from}>
+                      <a href="#" onClick={(e) => {
+                        e.preventDefault();
+                        setSelectedId(d.settingId);
+                        setTab("settings");
+                      }}>{d.from}</a>
+                    </td>
+                  </tr>
+                )}
+              </For>
+              <Show when={depRows().length === 0}>
+                <tr><td colspan={3}><div class="zs-empty">No dependencies</div></td></tr>
+              </Show>
+            </tbody>
+          </table>
+        </Show>
+        <Show when={tab() === "settings"}>
+          <div class="zs-split">
+            <div class="zs-left">
+              <div class="zs-toolbar">
+                <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
+                <button class="icon-btn" title="Remove" onClick={async () => {
+                  const s = current();
+                  if (s && await confirmDialog({ title: `Remove interpreter setting "${s.name}"?`, confirmLabel: "Remove", danger: true })) {
+                    setDraftSettings((l) => l.filter((x) => x.id !== s.id));
+                    setSelectedId(draftSettings().find((x) => x.id !== s.id)?.id ?? null);
+                  }
+                }}><Minus size={13} /></button>
+                <button class="icon-btn" title="Restart" onClick={() => { const s = current(); if (s) void restartSetting(s.id); }}><RotateCw size={13} /></button>
+                <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
               </div>
-              <div class="zs-right">
-                <Show when={current()} fallback={<div class="zs-empty">Select a setting</div>}>
+              <div class="zs-list">
+                <For each={filteredSettings()}>
                   {(s) => (
-                    <>
-                      <div class="zs-row">
-                        <label>Name</label>
-                        <input value={s().name} onInput={(e) => patchSetting({ name: e.currentTarget.value })} />
-                        <span class={`zs-chip ${s().status === "ERROR" ? "error" : s().status === "DOWNLOADING" ? "warn" : "ready"}`}>
-                          {s().status ?? "READY"}
-                        </span>
-                      </div>
-                      <div class="zs-row zs-tagrow">
-                        <For each={s().interpreterGroup ?? []}>
-                          {(i) => <span class="zs-tag">%{i.name}</span>}
-                        </For>
-                      </div>
-                      <div class="zs-row">
-                        <label>Instantiation</label>
-                        per note
-                        <select value={s().option?.perNote ?? "shared"}
-                          onChange={(e) => patchOption({ perNote: e.currentTarget.value })}>
-                          <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
-                        </select>
-                        per user
-                        <select value={s().option?.perUser ?? "shared"}
-                          onChange={(e) => patchOption({ perUser: e.currentTarget.value })}>
-                          <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
-                        </select>
-                      </div>
-                      <div class="zs-row">
-                        <input type="checkbox" checked={s().option?.setPermission ?? false}
-                          onChange={(e) => patchOption({ setPermission: e.currentTarget.checked })} />
-                        <label>Set permission</label>
-                        <CommaListInput placeholder="owners, comma separated"
-                          disabled={!(s().option?.setPermission ?? false)}
-                          values={s().option?.owners ?? []}
-                          onChange={(owners) => patchOption({ owners })} />
-                      </div>
-                      <div class="zs-row">
-                        <input type="checkbox" checked={s().option?.isExistingProcess ?? false}
-                          onChange={(e) => patchOption({ isExistingProcess: e.currentTarget.checked })} />
-                        <label>Connect to an existing process</label>
-                        <input placeholder="Host" disabled={!(s().option?.isExistingProcess ?? false)}
-                          value={s().option?.host ?? ""} onInput={(e) => patchOption({ host: e.currentTarget.value })} />
-                        <input placeholder="Port" disabled={!(s().option?.isExistingProcess ?? false)}
-                          value={s().option?.port && s().option!.port! > 0 ? String(s().option!.port) : ""}
-                          onInput={(e) => patchOption({ port: Number(e.currentTarget.value) || -1 })} />
-                      </div>
-                      <div class="zs-subhead">Properties
-                        <button class="icon-btn" title="Add property" onClick={() => void addProperty()}><Plus size={12} /></button>
-                      </div>
-                      <div class="zs-props-wrap">
-                        <table class="zs-table zs-props">
-                          <colgroup>
-                            <col class="c-name" /><col class="c-value" /><col class="c-type" /><col /><col class="c-act" />
-                          </colgroup>
-                          <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th></th></tr></thead>
-                          <tbody>
-                            <For each={Object.keys(s().properties ?? {})}>
-                              {(key) => {
-                                const p = () => s().properties?.[key] ?? {};
-                                return (
-                                  <tr>
-                                    <td title={p().name ?? key}>{p().name ?? key}</td>
-                                    <td title={p().value ?? ""}>
-                                      <PropertyEditor property={p()} onChange={(value) => setProperty(key, { value })} />
-                                    </td>
-                                    <td title={p().type ?? "string"}>{p().type ?? "string"}</td>
-                                    <td title={p().description ?? ""}>{p().description ?? ""}</td>
-                                    <td><button class="icon-btn" title="Remove property" onClick={() => removeProperty(key)}><Minus size={12} /></button></td>
-                                  </tr>
-                                );
-                              }}
-                            </For>
-                          </tbody>
-                        </table>
-                      </div>
-                      <div class="zs-subhead">Dependencies
-                        <button class="icon-btn" title="Add dependency" onClick={() => patchSetting({
-                          dependencies: [...(s().dependencies ?? []), { groupArtifactVersion: "", exclusions: [] }],
-                        })}><Plus size={12} /></button>
-                      </div>
-                      <div class="zs-deps-wrap">
-                        <table class="zs-table">
-                          <colgroup><col /><col /><col class="c-act" /></colgroup>
-                          <thead><tr><th>Artifact</th><th>Exclude</th><th></th></tr></thead>
-                          <tbody>
-                            <Index each={s().dependencies ?? []}>
-                              {(d, i) => (
+                    <button class={`zs-item ${s.id === selectedId() ? "active" : ""}`} aria-current={s.id === selectedId()} onClick={() => setSelectedId(s.id)}>
+                      {s.name}
+                      <span class="zs-group">{s.group}</span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+            <div class="zs-right">
+              <Show when={current()} fallback={<div class="zs-empty">Select a setting</div>}>
+                {(s) => (
+                  <>
+                    <div class="zs-row">
+                      <label>Name</label>
+                      <input value={s().name} onInput={(e) => patchSetting({ name: e.currentTarget.value })} />
+                      <span class={`zs-chip ${s().status === "ERROR" ? "error" : s().status === "DOWNLOADING" ? "warn" : "ready"}`}>
+                        {s().status ?? "READY"}
+                      </span>
+                    </div>
+                    <div class="zs-row zs-tagrow">
+                      <For each={s().interpreterGroup ?? []}>
+                        {(i) => <span class="zs-tag">%{i.name}</span>}
+                      </For>
+                    </div>
+                    <div class="zs-row">
+                      <label>Instantiation</label>
+                      per note
+                      <select value={s().option?.perNote ?? "shared"}
+                        onChange={(e) => patchOption({ perNote: e.currentTarget.value })}>
+                        <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
+                      </select>
+                      per user
+                      <select value={s().option?.perUser ?? "shared"}
+                        onChange={(e) => patchOption({ perUser: e.currentTarget.value })}>
+                        <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
+                      </select>
+                    </div>
+                    <div class="zs-row">
+                      <input type="checkbox" checked={s().option?.setPermission ?? false}
+                        onChange={(e) => patchOption({ setPermission: e.currentTarget.checked })} />
+                      <label>Set permission</label>
+                      <CommaListInput placeholder="owners, comma separated"
+                        disabled={!(s().option?.setPermission ?? false)}
+                        values={s().option?.owners ?? []}
+                        onChange={(owners) => patchOption({ owners })} />
+                    </div>
+                    <div class="zs-row">
+                      <input type="checkbox" checked={s().option?.isExistingProcess ?? false}
+                        onChange={(e) => patchOption({ isExistingProcess: e.currentTarget.checked })} />
+                      <label>Connect to an existing process</label>
+                      <input placeholder="Host" disabled={!(s().option?.isExistingProcess ?? false)}
+                        value={s().option?.host ?? ""} onInput={(e) => patchOption({ host: e.currentTarget.value })} />
+                      <input placeholder="Port" disabled={!(s().option?.isExistingProcess ?? false)}
+                        value={s().option?.port && s().option!.port! > 0 ? String(s().option!.port) : ""}
+                        onInput={(e) => patchOption({ port: Number(e.currentTarget.value) || -1 })} />
+                    </div>
+                    <div class="zs-subhead">Properties
+                      <button class="icon-btn" title="Add property" onClick={() => void addProperty()}><Plus size={12} /></button>
+                    </div>
+                    <div class="zs-props-wrap">
+                      <table class="zs-table zs-props">
+                        <colgroup>
+                          <col class="c-name" /><col class="c-value" /><col class="c-type" /><col /><col class="c-act" />
+                        </colgroup>
+                        <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th></th></tr></thead>
+                        <tbody>
+                          <For each={Object.keys(s().properties ?? {})}>
+                            {(key) => {
+                              const p = () => s().properties?.[key] ?? {};
+                              return (
                                 <tr>
-                                  <td>
-                                    <input value={d().groupArtifactVersion}
-                                      onInput={(e) => setDependency(i, { groupArtifactVersion: e.currentTarget.value })} />
+                                  <td title={p().name ?? key}>{p().name ?? key}</td>
+                                  <td title={p().value ?? ""}>
+                                    <PropertyEditor property={p()} onChange={(value) => setProperty(key, { value })} />
                                   </td>
-                                  <td>
-                                    <CommaListInput values={d().exclusions ?? []}
-                                      onChange={(exclusions) => setDependency(i, { exclusions })} />
-                                  </td>
-                                  <td><button class="icon-btn" title="Remove dependency" onClick={() => patchSetting({
-                                    dependencies: (s().dependencies ?? []).filter((_, j) => j !== i),
-                                  })}><Minus size={12} /></button></td>
+                                  <td title={p().type ?? "string"}>{p().type ?? "string"}</td>
+                                  <td title={p().description ?? ""}>{p().description ?? ""}</td>
+                                  <td><button class="icon-btn" title="Remove property" onClick={() => removeProperty(key)}><Minus size={12} /></button></td>
                                 </tr>
-                              )}
-                            </Index>
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
-                  )}
-                </Show>
-              </div>
+                              );
+                            }}
+                          </For>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div class="zs-subhead">Dependencies
+                      <button class="icon-btn" title="Add dependency" onClick={() => patchSetting({
+                        dependencies: [...(s().dependencies ?? []), { groupArtifactVersion: "", exclusions: [] }],
+                      })}><Plus size={12} /></button>
+                    </div>
+                    <div class="zs-deps-wrap">
+                      <table class="zs-table">
+                        <colgroup><col /><col /><col class="c-act" /></colgroup>
+                        <thead><tr><th>Artifact</th><th>Exclude</th><th></th></tr></thead>
+                        <tbody>
+                          <Index each={s().dependencies ?? []}>
+                            {(d, i) => (
+                              <tr>
+                                <td>
+                                  <input value={d().groupArtifactVersion}
+                                    onInput={(e) => setDependency(i, { groupArtifactVersion: e.currentTarget.value })} />
+                                </td>
+                                <td>
+                                  <CommaListInput values={d().exclusions ?? []}
+                                    onChange={(exclusions) => setDependency(i, { exclusions })} />
+                                </td>
+                                <td><button class="icon-btn" title="Remove dependency" onClick={() => patchSetting({
+                                  dependencies: (s().dependencies ?? []).filter((_, j) => j !== i),
+                                })}><Minus size={12} /></button></td>
+                              </tr>
+                            )}
+                          </Index>
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </Show>
             </div>
-          </Show>
-          <Show when={tab() === "repositories"}>
-            <div class="zs-split">
-              <div class="zs-left">
-                <div class="zs-toolbar">
-                  <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
-                  <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
-                  <button class="icon-btn" title="Remove" onClick={async () => {
-                    const r = currentRepo();
-                    if (r && await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) {
-                      setDraftRepos((l) => l.filter((x) => x.id !== r.id));
-                      setSelectedRepoId(draftRepos().find((x) => x.id !== r.id)?.id ?? null);
-                    }
-                  }}><Minus size={13} /></button>
-                  <input class="zs-search" placeholder="Search" value={repoSearch()} onInput={(e) => setRepoSearch(e.currentTarget.value)} />
-                </div>
-                <div class="zs-list">
-                  <For each={filteredRepos()}>
-                    {(r) => (
-                      <button class={`zs-item ${r.id === selectedRepoId() ? "active" : ""}`} aria-current={r.id === selectedRepoId()} onClick={() => setSelectedRepoId(r.id)}>
-                        {r.id}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </div>
-              <div class="zs-right">
-                <Show when={currentRepo()} fallback={<div class="zs-empty">Select a repository</div>}>
-                  {(r) => (
-                    <>
-                      <div class="zs-row"><label>ID</label><input value={r().id} disabled /></div>
-                      <div class="zs-row"><label>URL</label>
-                        <input value={r().url ?? ""} onInput={(e) => patchRepo({ url: e.currentTarget.value })} /></div>
-                      <div class="zs-row"><label>Name</label>
-                        <input value={r().username ?? ""} onInput={(e) => patchRepo({ username: e.currentTarget.value })} /></div>
-                      <div class="zs-row"><label>Password</label>
-                        <input type="password" value={r().password ?? ""} onInput={(e) => patchRepo({ password: e.currentTarget.value })} /></div>
-                      <button class={`zs-collapser ${proxyOpen() ? "open" : ""}`} onClick={() => setProxyOpen(!proxyOpen())}>
-                        <ChevronRight size={13} class="disclosure" /> Proxy Settings (optional)
-                      </button>
-                      <Show when={proxyOpen()}>
-                        <div class="zs-row"><label>Protocol</label>
-                          <input value={r().proxy?.protocol ?? ""} onInput={(e) => patchRepoProxy({ protocol: e.currentTarget.value })} /></div>
-                        <div class="zs-row"><label>Host</label>
-                          <input value={r().proxy?.host ?? ""} onInput={(e) => patchRepoProxy({ host: e.currentTarget.value })} /></div>
-                        <div class="zs-row"><label>Port</label>
-                          <input value={r().proxy?.port ? String(r().proxy!.port) : ""}
-                            onInput={(e) => patchRepoProxy({ port: Number(e.currentTarget.value) || undefined })} /></div>
-                        <div class="zs-row"><label>Login</label>
-                          <input value={r().proxy?.login ?? ""} onInput={(e) => patchRepoProxy({ login: e.currentTarget.value })} /></div>
-                        <div class="zs-row"><label>Password</label>
-                          <input type="password" value={r().proxy?.password ?? ""} onInput={(e) => patchRepoProxy({ password: e.currentTarget.value })} /></div>
-                      </Show>
-                    </>
-                  )}
-                </Show>
-              </div>
-            </div>
-          </Show>
-        </div>
-        <Show when={adding()}>
-          <div class="zs-add">
-            <select value={addGroup()} onChange={(e) => setAddGroup(e.currentTarget.value)}>
-              <For each={Object.keys(groups())}>{(g) => <option value={g}>{g}</option>}</For>
-            </select>
-            <input placeholder="Setting name" value={addName()} onInput={(e) => setAddName(e.currentTarget.value)} />
-            <button onClick={addSetting}>Add</button>
-            <button onClick={() => setAdding(false)}>Cancel</button>
           </div>
         </Show>
-        <div class="zs-footer">
-          <Show when={busy()}><span class="zs-progress">Applying changes…</span></Show>
-          <Show when={applyErrors().length > 0}>
-            <div class="zs-errors">
-              <For each={applyErrors()}>{(e) => <div>{e.op}: {e.message}</div>}</For>
+        <Show when={tab() === "repositories"}>
+          <div class="zs-split">
+            <div class="zs-left">
+              <div class="zs-toolbar">
+                <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
+                <button class="icon-btn" title="Remove" onClick={async () => {
+                  const r = currentRepo();
+                  if (r && await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) {
+                    setDraftRepos((l) => l.filter((x) => x.id !== r.id));
+                    setSelectedRepoId(draftRepos().find((x) => x.id !== r.id)?.id ?? null);
+                  }
+                }}><Minus size={13} /></button>
+                <input class="zs-search" placeholder="Search" value={repoSearch()} onInput={(e) => setRepoSearch(e.currentTarget.value)} />
+              </div>
+              <div class="zs-list">
+                <For each={filteredRepos()}>
+                  {(r) => (
+                    <button class={`zs-item ${r.id === selectedRepoId() ? "active" : ""}`} aria-current={r.id === selectedRepoId()} onClick={() => setSelectedRepoId(r.id)}>
+                      {r.id}
+                    </button>
+                  )}
+                </For>
+              </div>
             </div>
-          </Show>
-          <span class="zs-spacer" />
-          <button onClick={() => props.onClose()}>Cancel</button>
-          <button class="primary" disabled={busy()} onClick={() => void onOk()}>OK</button>
-        </div>
+            <div class="zs-right">
+              <Show when={currentRepo()} fallback={<div class="zs-empty">Select a repository</div>}>
+                {(r) => (
+                  <>
+                    <div class="zs-row"><label>ID</label><input value={r().id} disabled /></div>
+                    <div class="zs-row"><label>URL</label>
+                      <input value={r().url ?? ""} onInput={(e) => patchRepo({ url: e.currentTarget.value })} /></div>
+                    <div class="zs-row"><label>Name</label>
+                      <input value={r().username ?? ""} onInput={(e) => patchRepo({ username: e.currentTarget.value })} /></div>
+                    <div class="zs-row"><label>Password</label>
+                      <input type="password" value={r().password ?? ""} onInput={(e) => patchRepo({ password: e.currentTarget.value })} /></div>
+                    <button class={`zs-collapser ${proxyOpen() ? "open" : ""}`} onClick={() => setProxyOpen(!proxyOpen())}>
+                      <ChevronRight size={13} class="disclosure" /> Proxy Settings (optional)
+                    </button>
+                    <Show when={proxyOpen()}>
+                      <div class="zs-row"><label>Protocol</label>
+                        <input value={r().proxy?.protocol ?? ""} onInput={(e) => patchRepoProxy({ protocol: e.currentTarget.value })} /></div>
+                      <div class="zs-row"><label>Host</label>
+                        <input value={r().proxy?.host ?? ""} onInput={(e) => patchRepoProxy({ host: e.currentTarget.value })} /></div>
+                      <div class="zs-row"><label>Port</label>
+                        <input value={r().proxy?.port ? String(r().proxy!.port) : ""}
+                          onInput={(e) => patchRepoProxy({ port: Number(e.currentTarget.value) || undefined })} /></div>
+                      <div class="zs-row"><label>Login</label>
+                        <input value={r().proxy?.login ?? ""} onInput={(e) => patchRepoProxy({ login: e.currentTarget.value })} /></div>
+                      <div class="zs-row"><label>Password</label>
+                        <input type="password" value={r().proxy?.password ?? ""} onInput={(e) => patchRepoProxy({ password: e.currentTarget.value })} /></div>
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </div>
+          </div>
+        </Show>
       </div>
-    </div>
+      <Show when={adding()}>
+        <div class="zs-add">
+          <select value={addGroup()} onChange={(e) => setAddGroup(e.currentTarget.value)}>
+            <For each={Object.keys(groups())}>{(g) => <option value={g}>{g}</option>}</For>
+          </select>
+          <input placeholder="Setting name" value={addName()} onInput={(e) => setAddName(e.currentTarget.value)} />
+          <button onClick={addSetting}>Add</button>
+          <button onClick={() => setAdding(false)}>Cancel</button>
+        </div>
+      </Show>
+      <div class="zs-footer">
+        <Show when={busy()}><span class="zs-progress">Applying changes…</span></Show>
+        <Show when={applyErrors().length > 0}>
+          <div class="zs-errors">
+            <For each={applyErrors()}>{(e) => <div>{e.op}: {e.message}</div>}</For>
+          </div>
+        </Show>
+        <span class="zs-spacer" />
+        <button onClick={() => props.onClose()}>Cancel</button>
+        <button class="primary" disabled={busy()} onClick={() => void onOk()}>OK</button>
+      </div>
+    </Modal>
   );
 }

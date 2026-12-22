@@ -10,14 +10,36 @@ interface SplitPaneProps {
   minPx?: number;
 }
 
+const DEFAULT_RATIO = 0.5;
+const MIN_RATIO = 0.1;
+const MAX_RATIO = 0.9;
+const KEY_STEP = 0.05;
+const KEY_DIRECTIONS: Record<SplitPaneProps["direction"], Record<string, number>> = {
+  vertical: { ArrowUp: -1, ArrowDown: 1 },
+  horizontal: { ArrowLeft: -1, ArrowRight: 1 },
+};
+
+const inLimits = (ratio: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
+
 export default function SplitPane(props: SplitPaneProps) {
   const vertical = () => props.direction === "vertical";
   const key = () => (props.persistKey ? `split:${props.persistKey}` : null);
-  const [ratio, setRatio] = createSignal(
-    key() ? setting(key()!, props.defaultRatio ?? 0.5) : (props.defaultRatio ?? 0.5),
-  );
+  const defaultRatio = () => props.defaultRatio ?? DEFAULT_RATIO;
+  const [ratio, setRatio] = createSignal(key() ? setting(key()!, defaultRatio()) : defaultRatio());
   const [dragging, setDragging] = createSignal(false);
   let container: HTMLDivElement | undefined;
+
+  function save(next: number) {
+    setRatio(next);
+    if (key()) setSetting(key()!, next);
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    const direction = KEY_DIRECTIONS[props.direction][e.key];
+    if (!direction || e.metaKey || e.altKey || e.ctrlKey) return;
+    e.preventDefault();
+    save(inLimits(ratio() + direction * KEY_STEP));
+  }
 
   function onPointerDown(e: PointerEvent) {
     if (!container) return;
@@ -27,17 +49,18 @@ export default function SplitPane(props: SplitPaneProps) {
     const move = (ev: PointerEvent) => {
       const pos = vertical() ? ev.clientY - rect.top : ev.clientX - rect.left;
       const size = vertical() ? rect.height : rect.width;
-      const next = Math.min(0.9, Math.max(0.1, pos / size));
-      setRatio(next);
+      setRatio(inLimits(pos / size));
     };
     const up = () => {
       setDragging(false);
-      if (key()) setSetting(key()!, ratio());
+      save(ratio());
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   return (
@@ -56,7 +79,16 @@ export default function SplitPane(props: SplitPaneProps) {
       </div>
       <div
         class={`splitter ${vertical() ? "h" : "v"} ${dragging() ? "dragging" : ""}`}
+        role="separator"
+        aria-label="Resize the panes"
+        aria-orientation={vertical() ? "horizontal" : "vertical"}
+        aria-valuenow={Math.round(ratio() * 100)}
+        aria-valuemin={MIN_RATIO * 100}
+        aria-valuemax={MAX_RATIO * 100}
+        tabIndex={0}
         onPointerDown={onPointerDown}
+        onDblClick={() => save(defaultRatio())}
+        onKeyDown={onKeyDown}
       />
       <div style={{ flex: `${1 - ratio()} 1 0`, "min-height": 0, "min-width": props.minPx ? `${props.minPx}px` : 0, display: "flex", "flex-direction": "column", overflow: "hidden" }}>
         {props.second}

@@ -482,6 +482,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
               {(row, rowIndex) => (
                 <tr
                   data-row={row.id}
+                  aria-selected={props.onSelect ? props.selectedKey === row.id : undefined}
                   class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
                   onClick={() => props.onSelect?.(row.original)}
                   onDblClick={() => props.onOpen?.(row.original)}

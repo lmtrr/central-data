@@ -32,7 +32,7 @@ export interface Connection {
   // The SASL user name is in username, and the SASL password is in the keychain.
   kafka?: { bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism };
   // The access key ID is in username, and the secret access key is in the keychain.
-  s3?: { region: string; bucket: string; endpoint?: string };
+  s3?: { region: string; bucket: string; endpoint?: string; profile?: string };
 }
 
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {

@@ -24,7 +24,10 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.
 - **S3:** Browse, preview and download objects. This view is read-only. It works with MinIO and other compatible servers.
-  Use an access key, or leave it out to use the AWS credentials of the Mac, SSO profiles included.
+  Use an access key, or enter the name of an AWS profile, SSO profiles included.
+  Without both, the app uses the default AWS credentials of the Mac.
+- **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
+  Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.
 Read them before you share them. A message from a library can contain a host name.

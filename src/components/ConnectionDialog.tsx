@@ -46,6 +46,7 @@ interface FormState {
   kafkaTls: boolean;
   saslMechanism: SaslMechanism;
   region: string;
+  awsProfile: string;
   bucket: string;
   endpoint: string;
 }
@@ -82,6 +83,7 @@ function formFrom(conn: Connection): FormState {
     region: conn.s3?.region ?? "",
     bucket: conn.s3?.bucket ?? "",
     endpoint: conn.s3?.endpoint ?? "",
+    awsProfile: conn.s3?.profile ?? "",
   };
 }
 
@@ -168,7 +170,12 @@ export default function ConnectionDialog(props: Props) {
         tls: f.kafkaTls || undefined,
         saslMechanism: f.basicAuth ? f.saslMechanism : undefined,
       } : undefined,
-      s3: type() === "s3" ? { region: f.region.trim(), bucket: f.bucket.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
+      s3: type() === "s3" ? {
+        region: f.region.trim(),
+        bucket: f.bucket.trim(),
+        endpoint: f.endpoint.trim() || undefined,
+        profile: f.basicAuth ? undefined : f.awsProfile.trim() || undefined,
+      } : undefined,
     };
   }
 
@@ -494,7 +501,10 @@ export default function ConnectionDialog(props: Props) {
             </Field>
             <BasicAuthFields />
             <Show when={!form().basicAuth}>
-              <span class="cf-hint cf-hint-wrap">Without an access key, the app uses the AWS environment, profile and SSO settings of this Mac.</span>
+              <Field label="AWS profile (optional)">
+                <input value={form().awsProfile} placeholder="default" onInput={(e) => patch({ awsProfile: e.currentTarget.value })} />
+                <span class="cf-hint cf-hint-wrap">A profile of ~/.aws/config or ~/.aws/credentials, SSO profiles included. Without a name, the app uses the default AWS login of this Mac.</span>
+              </Field>
             </Show>
           </Show>
           <Show when={isHttpService()}>

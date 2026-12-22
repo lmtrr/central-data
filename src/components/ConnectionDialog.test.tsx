@@ -33,6 +33,24 @@ it("saves an S3 access key ID in the connection and its secret only in the keych
   expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1", password: "hidden" });
 });
 
+it("saves an AWS profile only for an S3 connection without an access key", async () => {
+  const s3 = { region: "us-east-1", bucket: "logs", profile: "staging" };
+  let onSaved = open({ s3 });
+  fireEvent.input(screen.getByLabelText(/^AWS profile/), { target: { value: " prod " } });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].s3.profile).toBe("prod");
+
+  cleanup();
+  onSaved = open({ s3 });
+  fireEvent.click(screen.getByLabelText("Use an access key"));
+  type("Access key ID", "AKIA");
+  type("Secret access key", "hidden");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].s3.profile).toBeUndefined();
+});
+
 it("tests a Kafka connection with its security settings and its stored password", async () => {
   open({
     type: "kafka", authType: "basic", username: "app",

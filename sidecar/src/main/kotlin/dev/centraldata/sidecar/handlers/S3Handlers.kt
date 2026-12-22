@@ -9,6 +9,7 @@ import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
+import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.awscore.exception.AwsServiceException
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException
@@ -82,10 +83,25 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
     private fun credentials(params: JsonNode): AwsCredentialsProvider {
         val accessKey = optionalText(params, "username")
         val secretKey = optionalText(params, "password")
-        if (accessKey == null && secretKey == null) return DefaultCredentialsProvider.builder().build()
+        if (accessKey == null && secretKey == null) {
+            return optionalText(params, "profile")?.let { profileCredentials(it.trim()) }
+                ?: DefaultCredentialsProvider.builder().build()
+        }
         if (accessKey == null) throw InvalidParamsException("The access key ID is missing. Enter the two keys or no key.")
         if (secretKey == null) throw InvalidParamsException("The secret access key is missing. Enter the two keys or no key.")
         return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
+    }
+
+    private fun profileCredentials(name: String): AwsCredentialsProvider {
+        val provider = ProfileCredentialsProvider.create(name)
+        try {
+            provider.resolveCredentials()
+            return provider
+        } catch (e: RuntimeException) {
+            provider.close()
+            throw RuntimeException(
+                "The AWS profile \"$name\" has no usable credentials. Check its name, or sign in to it.", e)
+        }
     }
 
     private fun failureMessage(e: SdkException, limit: Duration?): String = when (e) {
@@ -109,7 +125,7 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         val message = e.message ?: e.javaClass.simpleName
         if (message.startsWith(NO_CREDENTIALS)) {
             return "No usable AWS credentials were found. Add an access key to the connection, " +
-                "or sign in to your default AWS profile."
+                "enter the name of an AWS profile, or sign in to your default AWS profile."
         }
         val cause = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IOException } ?: return message
         return "The S3 request failed: ${cause.message ?: cause.javaClass.simpleName}"

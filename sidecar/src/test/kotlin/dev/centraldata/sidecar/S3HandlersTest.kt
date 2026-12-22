@@ -27,20 +27,23 @@ class S3HandlersTest {
     private val requests = CopyOnWriteArrayList<Request>()
     private var server: HttpServer? = null
 
-    private data class Request(val method: String, val path: String, val query: String, val range: String?, val auth: String?)
+    private data class Request(val method: String, val path: String, val query: String, val range: String?, val auth: String?,
+        val sessionToken: String?)
 
     @AfterEach
     fun stop() {
         server?.stop(0)
         System.clearProperty("aws.accessKeyId")
         System.clearProperty("aws.secretAccessKey")
+        System.clearProperty("aws.sharedCredentialsFile")
     }
 
     private fun serve(answer: (HttpExchange) -> Unit) {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
                 requests += Request(exchange.requestMethod, exchange.requestURI.path, exchange.requestURI.query.orEmpty(),
-                    exchange.requestHeaders.getFirst("Range"), exchange.requestHeaders.getFirst("Authorization"))
+                    exchange.requestHeaders.getFirst("Range"), exchange.requestHeaders.getFirst("Authorization"),
+                    exchange.requestHeaders.getFirst("X-Amz-Security-Token"))
                 exchange.use(answer)
             }
             start()
@@ -119,6 +122,28 @@ class S3HandlersTest {
         result("s3.list", "username" to "", "password" to "")
         assertTrue(requests[0].auth.orEmpty().contains("Credential=AKIDTEST/"))
         assertTrue(requests[1].auth.orEmpty().contains("Credential=AKIDCHAIN/"))
+    }
+
+    private fun writeProfiles(text: String) {
+        val file = File(dir, "credentials").apply { writeText(text) }
+        System.setProperty("aws.sharedCredentialsFile", file.path)
+    }
+
+    @Test
+    fun `a named profile signs the request with its keys and session token`() {
+        serve { it.reply(200, listing("")) }
+        writeProfiles("[default]\naws_access_key_id=AKIDDEFAULT\naws_secret_access_key=x\n" +
+            "[staging]\naws_access_key_id=AKIDSTAGING\naws_secret_access_key=y\naws_session_token=token-1\n")
+        call("s3.list", "username" to "", "password" to "", "profile" to "staging")
+        assertTrue(requests.single().auth!!.contains("Credential=AKIDSTAGING/"), requests.single().auth)
+        assertEquals("token-1", requests.single().sessionToken)
+    }
+
+    @Test
+    fun `a profile that does not exist gives a message with its name`() {
+        writeProfiles("[default]\naws_access_key_id=AKIDDEFAULT\naws_secret_access_key=x\n")
+        val message = call("s3.list", "username" to "", "password" to "", "profile" to "missing")["error"]["message"].asText()
+        assertEquals("The AWS profile \"missing\" has no usable credentials. Check its name, or sign in to it.", message)
     }
 
     @Test

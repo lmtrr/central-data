@@ -196,7 +196,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
 
   createEffect(() => {
     const app = selected();
-    registerBreadcrumb(props.tabKey, app ? [app.id] : []);
+    registerBreadcrumb(props.tabKey, app ? [{ label: app.id }] : []);
   });
   createEffect(() => {
     registerHeaderActions(props.tabKey,

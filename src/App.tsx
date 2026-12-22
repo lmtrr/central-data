@@ -35,7 +35,8 @@ import { requestAddConnection } from "./addConnection";
 import { requestRefresh } from "./refresh";
 import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
-import { breadcrumbTrail, headerActions } from "./breadcrumb";
+import { headerActions } from "./breadcrumb";
+import BreadcrumbTrail from "./components/BreadcrumbTrail";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
 import type { Connection } from "./connections/types";
@@ -376,9 +377,7 @@ export default function App() {
                   <span class="crumb"><TypeIcon type={c().type} /> {c().name}</span>
                 )}
               </Show>
-              <For each={breadcrumbTrail()}>
-                {(part) => <span class="crumb muted">› {part}</span>}
-              </For>
+              <BreadcrumbTrail />
             </div>
             <div class="content-actions">{headerActions()}</div>
           </div>

@@ -565,6 +565,8 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
 }
 .breadcrumb { display: flex; align-items: center; gap: var(--s-1h); min-width: 0; overflow: hidden; }
 .crumb { display: inline-flex; align-items: center; gap: var(--s-1h); white-space: nowrap; font-weight: 500; }
+.crumb-link { height: auto; padding: 0 2px; border: 0; background: none; color: inherit; font-weight: inherit; }
+.crumb-link:hover { background: none; color: var(--text); text-decoration: underline; }
 .crumb.muted { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 .header-sep { width: 1px; height: 16px; margin: 0 var(--s-1h); background: var(--border); }
 .content-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }

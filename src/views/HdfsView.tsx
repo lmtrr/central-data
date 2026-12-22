@@ -19,7 +19,7 @@ import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
-import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient, sparkQuery } from "./spark/query";
@@ -201,7 +201,8 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
   const refresh = () => entries.reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));
 
-  createEffect(() => registerBreadcrumb(props.tabKey, path() === ROOT ? [ROOT] : path().split("/").filter(Boolean)));
+  createEffect(() => registerBreadcrumb(props.tabKey,
+    folderTrail(ROOT, path().split("/").filter(Boolean), (folders) => go(`/${folders.join("/")}`))));
   createEffect(() => {
     registerHeaderActions(props.tabKey,
       <>

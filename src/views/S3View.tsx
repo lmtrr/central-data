@@ -16,7 +16,7 @@ import { copyText } from "../contextmenu";
 import { dragOut } from "../dragout";
 import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
-import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { reportError, reportSuccess, runTask } from "../status";
 import { queryClient, sparkQuery } from "./spark/query";
 
@@ -164,7 +164,8 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
   }
 
   onCleanup(onRefreshRequest(props.tabKey, refresh));
-  createEffect(() => registerBreadcrumb(props.tabKey, [bucket(), ...prefix().split("/").filter(Boolean)]));
+  createEffect(() => registerBreadcrumb(props.tabKey,
+    folderTrail(bucket(), prefix().split("/").slice(0, -1), (folders) => go(folders.map((name) => `${name}/`).join("")))));
   createEffect(() => {
     registerHeaderActions(props.tabKey,
       <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>);

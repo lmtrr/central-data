@@ -860,7 +860,7 @@ export default function ZeppelinView(props: Props) {
         ><Ellipsis /></button>
       </>
     ));
-    registerBreadcrumb(props.tabKey, pathParts());
+    registerBreadcrumb(props.tabKey, pathParts().map((label) => ({ label })));
     return null;
   }
 

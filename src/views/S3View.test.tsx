@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
+import BreadcrumbTrail from "../components/BreadcrumbTrail";
+import { setState } from "../store";
 import { queryClient } from "./spark/query";
 import S3View, { normalizePrefix, parentPrefix } from "./S3View";
 
@@ -41,6 +43,19 @@ beforeEach(() => {
   call.mockImplementation(async (method: string, params: Params) => answers[method](params));
 });
 afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
+
+it("opens a folder above the current one from the header", async () => {
+  setState({ activeTab: "conn:c" });
+  render(() => <><BreadcrumbTrail /><S3View conn={conn} tabKey="conn:c" /></>);
+  await screen.findByText("a.txt");
+  fireEvent.input(pathInput(), { target: { value: "data/2024//01/" } });
+  fireEvent.keyDown(pathInput(), { key: "Enter" });
+  expect(screen.queryByRole("button", { name: "01" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "2024" }));
+  expect(pathInput().value).toBe("data/2024/");
+  fireEvent.click(screen.getByRole("button", { name: "b" }));
+  expect(pathInput().value).toBe("");
+});
 
 it("opens a folder with a double-click and goes back with Up", async () => {
   show();

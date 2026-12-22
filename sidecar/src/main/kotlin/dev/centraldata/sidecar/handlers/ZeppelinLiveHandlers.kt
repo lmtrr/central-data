@@ -210,12 +210,14 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         try {
             session.send("GET_NOTE", mapper.createObjectNode().put("id", noteId))
             ZeppelinLiveSessions.add(session)
-            if (session.isEnded) throw RuntimeException("The live connection to Zeppelin closed during the start")
         } catch (e: Exception) {
-            ZeppelinLiveSessions.remove(session.id)
-            session.close()
-            throw e
+            // The CLOSED event of an ended session tells the reason. The caller needs the session id to match it.
+            if (!session.isEnded) {
+                session.close()
+                throw e
+            }
         }
+        if (session.isEnded) ZeppelinLiveSessions.remove(session.id)
         return mapper.createObjectNode().put("sessionId", session.id)
     }
 

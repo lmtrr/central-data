@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 private const val WAIT_SECONDS = 5L
+private const val REFUSAL_ATTEMPTS = 30
 private const val TICKET = """{"status":"OK","body":{"principal":"dev","ticket":"t-123","roles":"[\"admin\"]"}}"""
 private const val ANONYMOUS_TICKET = """{"status":"OK","body":{"principal":"anonymous","ticket":"anonymous","roles":""}}"""
 
@@ -47,12 +48,12 @@ class ZeppelinLiveTest {
         override fun onWebSocketOpen(session: Session) {
             super.onWebSocketOpen(session)
             serverSession = session
+            if (refusesOrigin) session.close()
         }
 
         override fun onWebSocketText(message: String) {
             val node = mapper.readTree(message)
             received.add(node)
-            if (refusesOrigin) return serverSession!!.close()
             if (node.get("op").asText() != "COMPLETION") return
             if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
@@ -192,9 +193,13 @@ class ZeppelinLiveTest {
     @Test
     fun `a server that closes before its first message reports the refused origin`() {
         refusesOrigin = true
-        open()
-        assertEquals("http://127.0.0.1:${connector.localPort}",
-            nextEvent("CLOSED").get("data").get("refusedOrigin")?.asText())
+        // The close can arrive before or after the answer of open. Many attempts cover both orders.
+        repeat(REFUSAL_ATTEMPTS) {
+            val sessionId = open()
+            val closed = nextEvent("CLOSED")
+            assertEquals(sessionId, closed.get("sessionId").asText())
+            assertEquals("http://127.0.0.1:${connector.localPort}", closed.get("data").get("refusedOrigin")?.asText())
+        }
     }
 
     @Test

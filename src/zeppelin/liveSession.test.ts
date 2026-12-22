@@ -22,6 +22,16 @@ function sidecar(onOpen?: () => void) {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
+it("delivers a refusal that arrives before the answer of open", async () => {
+  const refusal = { op: "CLOSED", data: { refusedOrigin: "http://10.0.0.5:8080" } };
+  const api = sidecar(() => dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "session", ...refusal },
+  }));
+  const event = vi.fn();
+  expect(await openLiveSession(api.call, "n", event)).toBeNull();
+  expect(event).toHaveBeenCalledExactlyOnceWith(refusal);
+});
+
 it("releases listeners and stops the handshake timer when the server closes first", async () => {
   const api = sidecar();
   const event = vi.fn();

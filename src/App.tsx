@@ -81,7 +81,7 @@ function EditorPane(props: { tab: OpenTab }) {
             </Show>
             <Show when={c().type === "yarn"}><YarnView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hdfs"}><HdfsView conn={c()} tabKey={props.tab.key} /></Show>
-            <Show when={c().type === "hive"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "hive" || c().type === "glue"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "kafka"}><KafkaView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "s3"}><S3View conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "zeppelin"}>

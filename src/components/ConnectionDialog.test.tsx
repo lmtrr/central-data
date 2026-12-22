@@ -102,3 +102,14 @@ it("requires the endpoint of an S3 provider and keeps the provider", async () =>
     provider: "r2", region: "auto", bucket: "lake", endpoint: "https://account.r2.cloudflarestorage.com",
   });
 });
+
+it("saves an AWS Glue connection with its region and profile", async () => {
+  const onSaved = open({ type: "glue" });
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("Region is required");
+  fireEvent.input(screen.getByPlaceholderText("us-east-1"), { target: { value: "eu-west-1" } });
+  fireEvent.input(screen.getByPlaceholderText("default"), { target: { value: "etl" } });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].glue).toEqual({ region: "eu-west-1", profile: "etl" });
+});

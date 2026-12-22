@@ -1,9 +1,11 @@
-export type ConnectionType = "spark-history" | "yarn" | "hdfs" | "hive" | "kafka" | "s3" | "zeppelin";
+export type ConnectionType = "spark-history" | "yarn" | "hdfs" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
 
 export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
 export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
 
 export type S3ProviderId = "r2" | "spaces" | "gcs" | "linode" | "minio" | "yandex";
+
+export interface AwsSettings { region: string; endpoint?: string; profile?: string }
 
 export interface Connection {
   id: string;
@@ -31,10 +33,11 @@ export interface Connection {
   // The group that holds the connection in the sidebar. No value means the top level.
   groupId?: string;
   hive?: { uri: string };
+  // The access keys of Glue and S3 are in username and in the keychain.
+  glue?: AwsSettings;
   // The SASL user name is in username, and the SASL password is in the keychain.
   kafka?: { bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism };
-  // The access key ID is in username, and the secret access key is in the keychain.
-  s3?: { region: string; bucket: string; endpoint?: string; profile?: string; provider?: S3ProviderId };
+  s3?: AwsSettings & { bucket: string; provider?: S3ProviderId };
 }
 
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
@@ -42,6 +45,7 @@ export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   yarn: "Hadoop YARN",
   hdfs: "HDFS",
   hive: "Hive Metastore",
+  glue: "AWS Glue",
   kafka: "Kafka",
   s3: "S3",
   zeppelin: "Zeppelin",

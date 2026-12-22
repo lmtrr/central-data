@@ -28,6 +28,6 @@ describe("connectionMenu", () => {
 
   it("enables each connection type and S3 provider that the app supports", () => {
     const enabled = groups.flatMap((g) => g.items).filter((i) => i.enabled).map((i) => i.id);
-    expect(enabled).toEqual(["hdfs", "s3", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "spark-history", "zeppelin"]);
+    expect(enabled).toEqual(["hdfs", "s3", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "glue", "spark-history", "zeppelin"]);
   });
 });

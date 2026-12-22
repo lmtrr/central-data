@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, HDFS, Hive Metastore, Kafka, S3 or Zeppelin.
+Add a connection for Spark History, YARN, HDFS, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -22,6 +22,8 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
   It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS or S3 connection.
   Kerberos, TLS and HTTP transport are not supported.
+- **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.
+  Use an access key, an AWS profile or the default AWS credentials of the Mac.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.
@@ -341,6 +343,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
+| `glue.databases`, `glue.tables`, `glue.table`, `glue.partitions` | Read the AWS Glue Data Catalog. The results have the same form as the `hive` results |
 | `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
 | `kafka.messages` | Read messages of a topic without a consumer group |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |

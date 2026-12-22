@@ -23,6 +23,7 @@ dependencies {
     implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0")
     implementation("org.apache.kafka:kafka-clients:3.9.1")
     implementation("software.amazon.awssdk:s3:2.29.52")
+    implementation("software.amazon.awssdk:glue:2.29.52")
     // The default credential chain loads these modules by name for SSO and role profiles.
     runtimeOnly("software.amazon.awssdk:sso:2.29.52")
     runtimeOnly("software.amazon.awssdk:ssooidc:2.29.52")

@@ -78,15 +78,18 @@ data class HiveTableInfo(
     val viewText: String?
 )
 
-private fun partitionLimit(params: JsonNode?): Int =
+internal fun partitionLimit(params: JsonNode?): Int =
     params?.get("limit")?.takeIf { it.isNumber }?.asInt()?.coerceIn(1, MAX_PARTITIONS) ?: MAX_PARTITIONS
 
 private fun readPartitions(metastore: HiveMetastore, database: String, table: String, limit: Int): HivePartitions {
     if (metastore.table(database, table).partitionKeys.isNullOrEmpty()) return HivePartitions(emptyList(), 0)
     // A limit in the request gives the oldest names, for example the first days. The newest names are more useful.
     val names = metastore.partitionNames(database, table)
-    return HivePartitions(names.sortedDescending().take(limit), names.size)
+    return newestPartitions(names, limit)
 }
+
+internal fun newestPartitions(names: List<String>, limit: Int) =
+    HivePartitions(names.sortedDescending().take(limit), names.size)
 
 // ---------- connection ----------
 

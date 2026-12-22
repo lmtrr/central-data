@@ -178,3 +178,16 @@ it("shows the error of a table and reads it again on Retry", async () => {
   await click("Retry");
   await screen.findByText("Copy SELECT");
 });
+
+it("reads the catalog of an AWS Glue connection with the Glue methods", async () => {
+  const hive = call.getMockImplementation()!;
+  call.mockImplementation((method: string, params: { database: string; table: string }) => hive(method.replace("glue.", "hive."), params));
+  const glue = { id: "g", name: "g", type: "glue", authType: "none", glue: { region: "eu-west-1", profile: "etl" } } as Connection;
+  render(() => <HiveView conn={glue} tabKey="conn:g" />);
+  await click("sales");
+  await click("orders");
+  await click("Partitions");
+  await screen.findByText("day=2");
+  expect(methods()).toEqual(["glue.databases", "glue.tables", "glue.table", "glue.partitions"]);
+  expect(call.mock.calls[0][1]).toMatchObject({ region: "eu-west-1", profile: "etl" });
+});

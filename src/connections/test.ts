@@ -35,8 +35,9 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       await callSidecar("hdfs.status", { baseUrl: conn.url, path: "/", ...extras }, conn.id);
       return { text: "Connected. The root folder is readable." };
     }
-    case "hive": {
-      const dbs = await callSidecar<string[]>("hive.databases", extras, conn.id);
+    case "hive":
+    case "glue": {
+      const dbs = await callSidecar<string[]>(`${conn.type}.databases`, extras, conn.id);
       return { text: `Connected. ${dbs.length} databases` };
     }
     case "kafka": {

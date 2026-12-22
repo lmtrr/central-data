@@ -54,6 +54,7 @@ interface FormState {
 }
 
 function formFrom(conn: Connection): FormState {
+  const aws = conn.s3 ?? conn.glue;
   return {
     enabled: conn.enabled !== false,
     name: conn.name,
@@ -82,10 +83,10 @@ function formFrom(conn: Connection): FormState {
     bootstrapServers: conn.kafka?.bootstrapServers ?? "",
     kafkaTls: conn.kafka?.tls === true,
     saslMechanism: conn.kafka?.saslMechanism ?? "PLAIN",
-    region: conn.s3?.region ?? "",
+    region: aws?.region ?? "",
     bucket: conn.s3?.bucket ?? "",
-    endpoint: conn.s3?.endpoint ?? "",
-    awsProfile: conn.s3?.profile ?? "",
+    endpoint: aws?.endpoint ?? "",
+    awsProfile: aws?.profile ?? "",
   };
 }
 
@@ -101,9 +102,13 @@ interface CredentialLabels { enable: string; user: string; password: string }
 const HTTP_CREDENTIALS: CredentialLabels = {
   enable: "Enable HTTP basic authentication", user: "User name", password: "Password",
 };
+const AWS_CREDENTIALS: CredentialLabels = {
+  enable: "Use an access key", user: "Access key ID", password: "Secret access key",
+};
 const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> = {
   kafka: { enable: "Enable SASL authentication", user: "User name", password: "Password" },
-  s3: { enable: "Use an access key", user: "Access key ID", password: "Secret access key" },
+  s3: AWS_CREDENTIALS,
+  glue: AWS_CREDENTIALS,
 };
 
 export default function ConnectionDialog(props: Props) {
@@ -118,10 +123,17 @@ export default function ConnectionDialog(props: Props) {
   const isZeppelin = () => type() === "zeppelin";
   const isSpark = () => type() === "spark-history";
   const isHdfs = () => type() === "hdfs";
+  const isAws = () => type() === "s3" || type() === "glue";
   const isHadoop = () => type() === "yarn" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
   const isHttpService = () => isSpark() || isHadoop();
   const provider = () => s3Provider(props.conn.s3?.provider);
+  const endpointHelp = () => {
+    const { endpointExample: example, hint } = provider() ?? {};
+    if (hint) return { example, hint };
+    if (type() === "glue") return { example: "https://glue.us-east-1.amazonaws.com", hint: "Only for a private address of Glue." };
+    return { example: "http://localhost:9000", hint: "The address of an S3-compatible server, for example Ceph." };
+  };
   const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} Connection`;
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
@@ -145,6 +157,11 @@ export default function ConnectionDialog(props: Props) {
 
   function buildConnection(): Connection {
     const f = form();
+    const aws = {
+      region: f.region.trim(),
+      endpoint: f.endpoint.trim() || undefined,
+      profile: f.basicAuth ? undefined : f.awsProfile.trim() || undefined,
+    };
     const port = f.proxyPort.trim() ? Number(f.proxyPort) : undefined;
     return {
       ...props.conn,
@@ -174,13 +191,8 @@ export default function ConnectionDialog(props: Props) {
         tls: f.kafkaTls || undefined,
         saslMechanism: f.basicAuth ? f.saslMechanism : undefined,
       } : undefined,
-      s3: type() === "s3" ? {
-        region: f.region.trim(),
-        bucket: f.bucket.trim(),
-        endpoint: f.endpoint.trim() || undefined,
-        provider: props.conn.s3?.provider,
-        profile: f.basicAuth ? undefined : f.awsProfile.trim() || undefined,
-      } : undefined,
+      glue: type() === "glue" ? aws : undefined,
+      s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
     };
   }
 
@@ -192,6 +204,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
+    if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if (f.tunneling && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
@@ -485,16 +498,18 @@ export default function ConnectionDialog(props: Props) {
             </Field>
           </Show>
         </Show>
-        <Show when={type() === "s3"}>
+        <Show when={isAws()}>
           <Field label="Region" error={errors().region}>
             <input value={form().region} placeholder="us-east-1" onInput={(e) => patch({ region: e.currentTarget.value })} />
           </Field>
-          <Field label="Bucket">
-            <input value={form().bucket} onInput={(e) => patch({ bucket: e.currentTarget.value })} />
-          </Field>
+          <Show when={type() === "s3"}>
+            <Field label="Bucket">
+              <input value={form().bucket} onInput={(e) => patch({ bucket: e.currentTarget.value })} />
+            </Field>
+          </Show>
           <Field label={provider() ? "Endpoint" : "Endpoint (optional)"} error={errors().endpoint}>
-            <input value={form().endpoint} placeholder={provider()?.endpointExample ?? "http://localhost:9000"} onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
-            <span class="cf-hint">{provider()?.hint ?? "The address of an S3-compatible server, for example Ceph."}</span>
+            <input value={form().endpoint} placeholder={endpointHelp().example} onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
+            <span class="cf-hint">{endpointHelp().hint}</span>
           </Field>
           <BasicAuthFields />
           <Show when={!form().basicAuth && !provider()}>

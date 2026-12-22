@@ -6,22 +6,10 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
-import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.awscore.exception.AwsServiceException
-import software.amazon.awssdk.core.exception.ApiCallTimeoutException
-import software.amazon.awssdk.core.exception.SdkClientException
-import software.amazon.awssdk.core.exception.SdkException
-import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -40,20 +28,13 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun metadataLimit(params: JsonNode): Duration = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
 
-    protected fun <T> withS3(params: JsonNode, limit: Duration?, action: (S3Client) -> T): T {
-        val region = Region.of(params.requireText("region"))
-        val builder = S3Client.builder().region(region).overrideConfiguration { it.apiCallTimeout(limit) }
-        endpoint(params)?.let { builder.endpointOverride(it).forcePathStyle(true) }
-        val credentials = credentials(params)
-        try {
-            return builder.credentialsProvider(credentials).build().use(action)
-        } catch (e: SdkException) {
-            throw RuntimeException(failureMessage(e, limit), e)
-        } finally {
-            // The S3 client does not close a provider that it did not create.
-            (credentials as? AutoCloseable)?.close()
+    protected fun <T> withS3(params: JsonNode, limit: Duration?, action: (S3Client) -> T): T =
+        withAws(params, "S3", limit) { aws ->
+            val builder = S3Client.builder().region(aws.region).credentialsProvider(aws.credentials)
+                .overrideConfiguration { it.apiCallTimeout(limit) }
+            aws.endpoint?.let { builder.endpointOverride(it).forcePathStyle(true) }
+            builder.build().use(action)
         }
-    }
 
     protected fun download(params: JsonNode, key: String, dest: Path, limit: Duration?): Long {
         // Keep the old file until S3 has sent the complete object.
@@ -70,71 +51,6 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
 
     protected fun objectRequest(params: JsonNode, key: String): GetObjectRequest.Builder =
         GetObjectRequest.builder().bucket(params.requireText("bucket")).key(key)
-
-    protected fun optionalText(params: JsonNode, name: String): String? =
-        params.get(name)?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
-
-    private fun endpoint(params: JsonNode): URI? {
-        val text = optionalText(params, "endpoint")?.trim() ?: return null
-        return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
-            ?: throw InvalidParamsException("The endpoint must be an http or https URL")
-    }
-
-    private fun credentials(params: JsonNode): AwsCredentialsProvider {
-        val accessKey = optionalText(params, "username")
-        val secretKey = optionalText(params, "password")
-        if (accessKey == null && secretKey == null) {
-            return optionalText(params, "profile")?.let { profileCredentials(it.trim()) }
-                ?: DefaultCredentialsProvider.builder().build()
-        }
-        if (accessKey == null) throw InvalidParamsException("The access key ID is missing. Enter the two keys or no key.")
-        if (secretKey == null) throw InvalidParamsException("The secret access key is missing. Enter the two keys or no key.")
-        return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
-    }
-
-    private fun profileCredentials(name: String): AwsCredentialsProvider {
-        val provider = ProfileCredentialsProvider.create(name)
-        try {
-            provider.resolveCredentials()
-            return provider
-        } catch (e: RuntimeException) {
-            provider.close()
-            throw RuntimeException(
-                "The AWS profile \"$name\" has no usable credentials. Check its name, or sign in to it.", e)
-        }
-    }
-
-    private fun failureMessage(e: SdkException, limit: Duration?): String = when (e) {
-        is AwsServiceException -> serviceMessage(e)
-        is ApiCallTimeoutException -> "S3 did not answer in ${limit?.seconds} s"
-        is SdkClientException -> clientMessage(e)
-        else -> e.message ?: e.javaClass.simpleName
-    }
-
-    // The answer to a HEAD request has no body, so it has no error code.
-    private fun serviceMessage(e: AwsServiceException): String {
-        val details = e.awsErrorDetails()
-        val code = details?.errorCode()?.takeIf { it.isNotBlank() }
-        val message = details?.errorMessage()?.takeIf { it.isNotBlank() }
-        if (code != null && message != null) return "$code: $message"
-        if (e.statusCode() == HttpURLConnection.HTTP_FORBIDDEN) return "AccessDenied: The credentials do not give access"
-        return listOfNotNull(code, "S3 answered with HTTP ${e.statusCode()}").joinToString(": ")
-    }
-
-    private fun clientMessage(e: SdkClientException): String {
-        val message = e.message ?: e.javaClass.simpleName
-        if (message.startsWith(NO_CREDENTIALS)) {
-            return "No usable AWS credentials were found. Add an access key to the connection, " +
-                "enter the name of an AWS profile, or sign in to your default AWS profile."
-        }
-        val cause = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IOException } ?: return message
-        return "The S3 request failed: ${cause.message ?: cause.javaClass.simpleName}"
-    }
-
-    companion object {
-        private val ENDPOINT_SCHEMES = setOf("http", "https")
-        private const val NO_CREDENTIALS = "Unable to load credentials"
-    }
 }
 
 data class S3Folder(val name: String, val path: String)

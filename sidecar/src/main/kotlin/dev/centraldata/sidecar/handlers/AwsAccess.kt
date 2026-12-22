@@ -1,0 +1,97 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.requireText
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
+import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException
+import software.amazon.awssdk.core.exception.SdkClientException
+import software.amazon.awssdk.core.exception.SdkException
+import software.amazon.awssdk.regions.Region
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.time.Duration
+
+private val ENDPOINT_SCHEMES = setOf("http", "https")
+private const val NO_CREDENTIALS = "Unable to load credentials"
+
+internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider)
+
+/** Reads the region, the endpoint and the login of a connection, and gives a short message for a failure of [service]. */
+internal fun <T> withAws(params: JsonNode, service: String, limit: Duration?, action: (AwsAccess) -> T): T {
+    val access = AwsAccess(Region.of(params.requireText("region")), endpoint(params), credentials(params))
+    try {
+        return action(access)
+    } catch (e: SdkException) {
+        throw RuntimeException(failureMessage(e, service, limit), e)
+    } finally {
+        // An AWS client does not close a provider that it did not create.
+        (access.credentials as? AutoCloseable)?.close()
+    }
+}
+
+internal fun optionalText(params: JsonNode, name: String): String? =
+    params.get(name)?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
+
+private fun endpoint(params: JsonNode): URI? {
+    val text = optionalText(params, "endpoint")?.trim() ?: return null
+    return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
+        ?: throw InvalidParamsException("The endpoint must be an http or https URL")
+}
+
+private fun credentials(params: JsonNode): AwsCredentialsProvider {
+    val accessKey = optionalText(params, "username")
+    val secretKey = optionalText(params, "password")
+    if (accessKey == null && secretKey == null) {
+        return optionalText(params, "profile")?.let { profileCredentials(it.trim()) }
+            ?: DefaultCredentialsProvider.builder().build()
+    }
+    if (accessKey == null) throw InvalidParamsException("The access key ID is missing. Enter the two keys or no key.")
+    if (secretKey == null) throw InvalidParamsException("The secret access key is missing. Enter the two keys or no key.")
+    return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
+}
+
+private fun profileCredentials(name: String): AwsCredentialsProvider {
+    val provider = ProfileCredentialsProvider.create(name)
+    try {
+        provider.resolveCredentials()
+        return provider
+    } catch (e: RuntimeException) {
+        provider.close()
+        throw RuntimeException(
+            "The AWS profile \"$name\" has no usable credentials. Check its name, or sign in to it.", e)
+    }
+}
+
+private fun failureMessage(e: SdkException, service: String, limit: Duration?): String = when (e) {
+    is AwsServiceException -> serviceMessage(e, service)
+    is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s"
+    is SdkClientException -> clientMessage(e, service)
+    else -> e.message ?: e.javaClass.simpleName
+}
+
+// The answer to a HEAD request has no body, so it has no error code.
+private fun serviceMessage(e: AwsServiceException, service: String): String {
+    val details = e.awsErrorDetails()
+    val code = details?.errorCode()?.takeIf { it.isNotBlank() }
+    val message = details?.errorMessage()?.takeIf { it.isNotBlank() }
+    if (code != null && message != null) return "$code: $message"
+    if (e.statusCode() == HttpURLConnection.HTTP_FORBIDDEN) return "AccessDenied: The credentials do not give access"
+    return listOfNotNull(code, "$service answered with HTTP ${e.statusCode()}").joinToString(": ")
+}
+
+private fun clientMessage(e: SdkClientException, service: String): String {
+    val message = e.message ?: e.javaClass.simpleName
+    if (message.startsWith(NO_CREDENTIALS)) {
+        return "No usable AWS credentials were found. Add an access key to the connection, " +
+            "enter the name of an AWS profile, or sign in to your default AWS profile."
+    }
+    val cause = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IOException } ?: return message
+    return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
+}

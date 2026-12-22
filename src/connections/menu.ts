@@ -78,7 +78,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
         item("yarn", "Hadoop YARN", "apachehadoop", true),
         item("hive", "Hive Metastore", "apachehive", true),
         item("kafka", "Kafka", "apachekafka", true),
-        item("glue", "AWS Glue", "aws-glue"),
+        item("glue", "AWS Glue", "aws-glue", true),
         item("flink", "Flink", "apacheflink"),
         item("spark-history", "Spark", "apachespark", true),
       ],

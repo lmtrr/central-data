@@ -66,6 +66,8 @@ const COLUMN_COLUMNS: Col<ColumnRow>[] = [
   { id: "comment", header: "Comment", accessor: (c) => c.comment ?? "", width: 200 },
 ];
 
+// AWS Glue has the same methods and results as the Hive metastore.
+const method = (conn: () => Connection, name: string) => `${conn().type}.${name}`;
 const toRow = (name: string): Named => ({ name });
 const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
 const quoted = (identifier: string) => `\`${identifier.replaceAll("`", "``")}\``;
@@ -78,7 +80,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const [database, setDatabase] = createSignal<string | null>(null);
   const [table, setTable] = createSignal<string | null>(null);
   const [filter, setFilter] = createSignal("");
-  const databases = sparkQuery<string[]>(conn, "hive.databases", () => ({ uri: conn().hive?.uri }));
+  const databases = sparkQuery<string[]>(conn, method(conn, "databases"), () => ({}));
   const rows = createMemo(() => (databases.data() ?? []).map(toRow));
 
   function refresh() {
@@ -155,8 +157,7 @@ function TablesPane(props: {
   conn: () => Connection; database: string; selected: string | null; onSelect: (table: string) => void;
 }) {
   const [filter, setFilter] = createSignal("");
-  const tables = sparkQuery<string[]>(props.conn, "hive.tables", () => ({
-    uri: props.conn().hive?.uri,
+  const tables = sparkQuery<string[]>(props.conn, method(props.conn, "tables"), () => ({
     database: props.database,
   }));
   const rows = createMemo(() => (tables.data() ?? []).map(toRow));
@@ -193,8 +194,7 @@ function TablesPane(props: {
 
 function TableDetail(props: { conn: () => Connection; database: string; table: string }) {
   const [picked, setPicked] = createSignal<DetailTab>("Columns");
-  const info = sparkQuery<HiveTable>(props.conn, "hive.table", () => ({
-    uri: props.conn().hive?.uri,
+  const info = sparkQuery<HiveTable>(props.conn, method(props.conn, "table"), () => ({
     database: props.database,
     table: props.table,
   }));
@@ -229,7 +229,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
             <Show when={active(table()) === "Properties"}><PropertiesTab table={table()} /></Show>
             <Show when={active(table()) === "View SQL"}>
               <div class="console-text nowrap">
-                <pre class="hdfs-text">{table().viewText ?? "The metastore has no SQL for this view."}</pre>
+                <pre class="hdfs-text">{table().viewText ?? "The catalog has no SQL for this view."}</pre>
               </div>
             </Show>
           </>
@@ -285,8 +285,7 @@ function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
 function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
   const [filter, setFilter] = createSignal("");
   const partitioned = () => props.table.partitionKeys.length > 0;
-  const partitions = sparkQuery<HivePartitions>(props.conn, "hive.partitions", () => ({
-    uri: props.conn().hive?.uri,
+  const partitions = sparkQuery<HivePartitions>(props.conn, method(props.conn, "partitions"), () => ({
     database: props.table.database,
     table: props.table.name,
     limit: PARTITION_LIMIT,
@@ -310,7 +309,7 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         loading={partitions.loading()}
         error={partitions.error()}
         onRetry={partitions.reload}
-        emptyText="The metastore has no partitions for this table"
+        emptyText="The catalog has no partitions for this table"
         pageSize={LIST_PAGE_SIZE}
         filter={filter()}
         hideChooser

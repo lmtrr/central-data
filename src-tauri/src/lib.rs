@@ -6,6 +6,7 @@ mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
 mod logs;
+mod open_files;
 mod lsp;
 mod result_files;
 mod result_pages;
@@ -627,6 +628,7 @@ fn drag_file_promise(
 pub fn run() {
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
+    let open_files = open_files::raise_limit();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -637,6 +639,9 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             logs::start(app.handle());
+            if let Err(e) = open_files {
+                log::warn!("cannot raise the limit of open files: {e}");
+            }
             let resources_dir = app.path().resource_dir().ok();
             app.manage(lsp::LspState::default());
             app.manage(result_files::Exports::default());

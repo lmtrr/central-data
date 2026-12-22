@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+// Shorter than WAIT_TIMEOUT, so that the error of ssh arrives before the tunnel gives up.
+const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=8";
 
 pub struct Tunnel {
     pub ssh_host: String,
@@ -40,8 +42,13 @@ impl TunnelState {
         remote_host: &str,
         remote_port: u16,
     ) -> Result<u16, String> {
+        let destination = SshDestination::parse(ssh_host)?;
         self.open_with(connection_id, ssh_host, remote_host, remote_port, |local_port| {
-            spawn_ssh(local_port, ssh_host, remote_host, remote_port)
+            Command::new("ssh")
+                .args(ssh_args(local_port, &destination, remote_host, remote_port))
+                .stdin(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
         })
     }
 
@@ -147,29 +154,88 @@ impl TunnelState {
     }
 }
 
-fn spawn_ssh(
+#[derive(Debug, PartialEq)]
+struct SshDestination {
+    // An alias, `host` or `user@host`. An IPv6 host has no brackets, because ssh reads them as a part of the name.
+    target: String,
+    port: Option<u16>,
+}
+
+impl SshDestination {
+    // ssh reads `user@host:port` as a host with the name `host:port`, so the port must be an option.
+    fn parse(value: &str) -> Result<Self, String> {
+        let invalid = || format!("Not a valid SSH host: {value}. Use an SSH alias, host, or user@host:port.");
+        let value = value.trim();
+        if value.starts_with("ssh://") {
+            return Ok(Self { target: value.to_string(), port: None });
+        }
+        let (user, address) = match value.rsplit_once('@') {
+            Some((user, address)) => (Some(user), address),
+            None => (None, value),
+        };
+        let (host, port) = split_host_port(address).ok_or_else(invalid)?;
+        // ssh reads a value that starts with "-" as an option, for example -oProxyCommand.
+        if host.is_empty() || host.starts_with('-') || value.starts_with('-') {
+            return Err(invalid());
+        }
+        let port = match port {
+            Some(port) => Some(port.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(invalid)?),
+            None => None,
+        };
+        let target = match user {
+            Some(user) => format!("{user}@{host}"),
+            None => host.to_string(),
+        };
+        Ok(Self { target, port })
+    }
+}
+
+fn split_host_port(address: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(rest) = address.strip_prefix('[') {
+        let (host, tail) = rest.split_once(']')?;
+        if tail.is_empty() {
+            return Some((host, None));
+        }
+        return Some((host, Some(tail.strip_prefix(':')?)));
+    }
+    match address.split_once(':') {
+        // More than one colon is an IPv6 address without brackets.
+        Some((_, rest)) if rest.contains(':') => Some((address, None)),
+        Some((host, port)) => Some((host, Some(port))),
+        None => Some((address, None)),
+    }
+}
+
+fn ssh_args(
     local_port: u16,
-    ssh_host: &str,
+    destination: &SshDestination,
     remote_host: &str,
     remote_port: u16,
-) -> std::io::Result<Child> {
-    Command::new("ssh")
-        .args([
-            "-N",
-            "-o",
-            "ExitOnForwardFailure=yes",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ServerAliveInterval=30",
-            "-o",
-            "StrictHostKeyChecking=accept-new",
-            "-L",
-            &format!("{local_port}:{remote_host}:{remote_port}"),
-            ssh_host,
-        ])
-        .stderr(Stdio::piped())
-        .spawn()
+) -> Vec<String> {
+    let remote_host = if remote_host.contains(':') && !remote_host.starts_with('[') {
+        format!("[{remote_host}]")
+    } else {
+        remote_host.to_string()
+    };
+    let mut args = vec!["-N".to_string()];
+    for option in [
+        "ExitOnForwardFailure=yes",
+        "BatchMode=yes",
+        "ServerAliveInterval=30",
+        "StrictHostKeyChecking=accept-new",
+        SSH_CONNECT_TIMEOUT,
+    ] {
+        args.extend(["-o".to_string(), option.to_string()]);
+    }
+    args.extend([
+        "-L".to_string(),
+        format!("127.0.0.1:{local_port}:{remote_host}:{remote_port}"),
+    ]);
+    if let Some(port) = destination.port {
+        args.extend(["-p".to_string(), port.to_string()]);
+    }
+    args.extend(["--".to_string(), destination.target.clone()]);
+    args
 }
 
 // ssh blocks when it writes to a full pipe.
@@ -374,6 +440,54 @@ mod tests {
         state.close_all();
         assert!(opened.is_err(), "{opened:?}");
         assert!(registered.is_none());
+    }
+
+    fn parsed(value: &str) -> (String, Option<u16>) {
+        let destination = SshDestination::parse(value).expect(value);
+        (destination.target, destination.port)
+    }
+
+    #[test]
+    fn an_ssh_host_can_have_a_port() {
+        for (value, target, port) in [
+            ("prod-alias", "prod-alias", None),
+            ("me@bastion", "me@bastion", None),
+            ("me@bastion:2222", "me@bastion", Some(2222)),
+            ("me@corp.example@bastion:2222", "me@corp.example@bastion", Some(2222)),
+            ("me@[fe80::1]:2222", "me@fe80::1", Some(2222)),
+            ("[::1]", "::1", None),
+            ("me@fe80::1", "me@fe80::1", None),
+            ("ssh://me@bastion:2222", "ssh://me@bastion:2222", None),
+        ] {
+            assert_eq!(parsed(value), (target.to_string(), port), "{value}");
+        }
+    }
+
+    #[test]
+    fn an_ssh_host_that_is_an_option_or_has_a_bad_port_is_refused() {
+        let state = TunnelState::default();
+        for bad in ["-oProxyCommand=true", " -v", "me@-oProxyCommand=true", "host:", "host:0", "host:99999", "[::1", ""] {
+            let error = state.open("bad", bad, "remote", 80).unwrap_err();
+            assert!(error.contains("Not a valid SSH host"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn ssh_gets_the_destination_after_the_end_of_the_options() {
+        let destination = SshDestination::parse("me@bastion:2222").unwrap();
+        let args = ssh_args(5000, &destination, "namenode", 9870).join(" ");
+        assert!(args.contains("-L 127.0.0.1:5000:namenode:9870"), "{args}");
+        assert!(args.contains("-o ConnectTimeout="), "{args}");
+        assert!(args.ends_with("-p 2222 -- me@bastion"), "{args}");
+    }
+
+    #[test]
+    fn an_ipv6_remote_host_has_brackets_in_the_forward() {
+        let destination = SshDestination::parse("bastion").unwrap();
+        for remote in ["fd00::5", "[fd00::5]"] {
+            let args = ssh_args(5000, &destination, remote, 80);
+            assert!(args.contains(&"127.0.0.1:5000:[fd00::5]:80".to_string()), "{args:?}");
+        }
     }
 
     #[test]

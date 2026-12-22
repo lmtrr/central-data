@@ -3,11 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { requestRefresh } from "../refresh";
+import { fallbackMenu } from "../contextmenu";
 import KafkaView from "./KafkaView";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+const copyText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
 const conn: Connection = {
   id: "k", name: "k", type: "kafka", authType: "basic", username: "app",
@@ -50,7 +53,7 @@ beforeEach(() => {
     return result;
   });
 });
-afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); });
+afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); copyText.mockClear(); });
 
 const mount = (kafka = conn.kafka) => render(() => <KafkaView conn={{ ...conn, kafka }} tabKey="conn:k" />);
 
@@ -233,4 +236,29 @@ it("shows the lag of each partition of a consumer group", async () => {
   expect(await screen.findByText("client-a")).toBeTruthy();
   expect(screen.getByText("Coordinator: broker:9093")).toBeTruthy();
   expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
+});
+
+async function copyFromMenu(cell: HTMLElement, label: string) {
+  fireEvent.contextMenu(cell);
+  fallbackMenu()!.items.find((item) => item.label === label)!.onClick!();
+  return copyText.mock.lastCall![0];
+}
+
+it("shows the start of a long value in the table and copies the complete value", async () => {
+  const long = "x".repeat(5000);
+  overrides["kafka.messages"] = { messages: [message(41, long)], complete: true };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  const cell = await screen.findByText("x".repeat(200));
+  expect(await copyFromMenu(cell, 'Copy "Value"')).toBe(long);
+});
+
+it("copies messages as JSON Lines", async () => {
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  const cell = await screen.findByText("key-41");
+  const { messages } = results["kafka.messages"] as { messages: object[] };
+  expect(JSON.parse(await copyFromMenu(cell, "Copy Message as JSON"))).toEqual(messages[0]);
+  const lines = (await copyFromMenu(cell, "Copy All Messages as JSON Lines")).split("\n");
+  expect(lines.map((line) => JSON.parse(line))).toEqual(messages);
 });

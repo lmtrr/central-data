@@ -35,6 +35,8 @@ export interface Col<T> {
   kind?: CellKind;
   progressTotal?: (row: T) => number;
   width?: number;
+  /** The cell shows only the start of a longer text. A copy has the complete text. */
+  maxChars?: number;
   defaultHidden?: boolean;
 }
 
@@ -91,7 +93,10 @@ const tsvLine = (cells: string[]) =>
   cells.map((text) => (/[\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)).join("\t");
 
 function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean; span?: number }) {
-  const raw = () => props.col.accessor(props.row);
+  const raw = () => {
+    const value = props.col.accessor(props.row);
+    return typeof value === "string" && props.col.maxChars ? value.slice(0, props.col.maxChars) : value;
+  };
   const kind = () => props.col.kind ?? "text";
   const title = () => {
     const v = raw();

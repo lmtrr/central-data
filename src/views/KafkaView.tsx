@@ -7,9 +7,11 @@ import Tabs from "../components/Tabs";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
+import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
+import { reportError } from "../status";
 import { invalidateConnection, type Query, queryClient, sparkQuery } from "./spark/query";
 
 type ViewTab = "Topics" | "Consumer groups" | "Schemas";
@@ -128,8 +130,8 @@ const MESSAGE_COLUMNS: Col<KafkaMessage>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (m) => m.partition, width: 80 },
   { id: "offset", header: "Offset", kind: "number", accessor: (m) => m.offset, width: 100 },
   { id: "timestamp", header: "Time", kind: "date", accessor: (m) => m.timestamp, width: 170 },
-  { id: "key", header: "Key", accessor: (m) => m.key?.slice(0, CELL_PREVIEW_CHARS), width: 140 },
-  { id: "value", header: "Value", accessor: (m) => m.value?.slice(0, CELL_PREVIEW_CHARS), width: 320 },
+  { id: "key", header: "Key", accessor: (m) => m.key, maxChars: CELL_PREVIEW_CHARS, width: 140 },
+  { id: "value", header: "Value", accessor: (m) => m.value, maxChars: CELL_PREVIEW_CHARS, width: 320 },
 ];
 
 const SUBJECT_COLUMNS: Col<string>[] = [{ id: "subject", header: "Subject", accessor: (s) => s, width: 300 }];
@@ -331,6 +333,10 @@ function TopicConsumers(props: { conn: () => Connection; topic: string }) {
   );
 }
 
+function copyMessages(messages: KafkaMessage[]) {
+  void copyText(messages.map((m) => JSON.stringify(m)).join("\n")).catch(reportError);
+}
+
 function MessagesPane(props: { conn: () => Connection; topic: string; partitions: number[] }) {
   const [partition, setPartition] = createSignal(ALL_PARTITIONS);
   const [from, setFrom] = createSignal<StartPosition>("latest");
@@ -429,6 +435,10 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
             emptyText={page() ? (searched() ? "No message has this text" : "No messages") : "Click Load to read messages"}
             selectedKey={selectedKey()}
             onSelect={(m) => setSelectedKey(messageKey(m))}
+            rowMenu={(m) => [
+              { label: "Copy Message as JSON", onClick: () => copyMessages([m]) },
+              { label: "Copy All Messages as JSON Lines", onClick: () => copyMessages(messages()) },
+            ]}
           />
         }
         second={

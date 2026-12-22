@@ -31,6 +31,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
   Glue and S3 connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
+  The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
 - **S3:** Browse, preview and download objects. Previews also open gzip text and `.csv.gz` files. **Upload**, **New folder** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.

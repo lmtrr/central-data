@@ -8,6 +8,7 @@ import dev.centraldata.sidecar.handlers.MessageRequest
 import dev.centraldata.sidecar.handlers.configRows
 import dev.centraldata.sidecar.handlers.groupDetail
 import dev.centraldata.sidecar.handlers.kafkaMessage
+import dev.centraldata.sidecar.handlers.isCompleteListing
 import dev.centraldata.sidecar.handlers.partitionRow
 import dev.centraldata.sidecar.handlers.readMessages
 import dev.centraldata.sidecar.handlers.registerHandlers
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTimeout
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.apache.kafka.common.errors.TimeoutException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertAll
 import java.net.InetAddress
@@ -155,6 +157,14 @@ class KafkaHandlersTest {
             listOf(mapOf("name" to "cleanup.policy", "value" to "compact"),
                 mapOf("name" to "secret.key", "value" to "[hidden]")),
             rows)
+    }
+
+    @Test
+    fun `a group list without the groups of one broker is not complete`() {
+        val down = TimeoutException("broker 2")
+        assertTrue(isCompleteListing(3, emptyList()))
+        assertFalse(isCompleteListing(3, listOf(down)))
+        assertThrows(TimeoutException::class.java) { isCompleteListing(0, listOf(down)) }
     }
 
     @Test

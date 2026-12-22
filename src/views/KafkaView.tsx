@@ -54,6 +54,8 @@ interface KafkaTopicDetail {
 
 interface KafkaGroup { groupId: string; state: string | null; members: number | null; lag: number | null }
 
+interface KafkaGroupPage { groups: KafkaGroup[]; complete: boolean }
+
 interface KafkaGroupOffset {
   topic: string;
   partition: number;
@@ -126,9 +128,10 @@ const MESSAGE_COLUMNS: Col<KafkaMessage>[] = [
 
 const messageKey = (m: KafkaMessage) => `${m.partition}:${m.offset}`;
 
+const MAX_JSON_DEPTH = 20;
 const JSON_TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|\{\s*\}|\[\s*\]|[{}[\],:]|\s+/g;
 
-/** Returns null when the text is not a JSON object or array. */
+/** Returns null when the text is not a JSON object or array, or when its nesting is too deep to show. */
 function prettyJson(text: string): string | null {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -138,8 +141,11 @@ function prettyJson(text: string): string | null {
   }
   // JSON.stringify would change numbers that are larger than 2^53, so only the spaces change here.
   let depth = 0;
+  let tooDeep = false;
   const newLine = () => `\n${"  ".repeat(depth)}`;
-  return text.replace(JSON_TOKENS, (token) => {
+  const pretty = text.replace(JSON_TOKENS, (token) => {
+    tooDeep ||= depth > MAX_JSON_DEPTH;
+    if (tooDeep) return "";
     if (token.startsWith('"')) return token;
     if (!token.trim()) return "";
     if (token.length > 1) return token[0] + token[token.length - 1];
@@ -150,6 +156,7 @@ function prettyJson(text: string): string | null {
       default: return `${token} `;
     }
   });
+  return tooDeep ? null : pretty;
 }
 
 function connectionParams(conn: Connection) {
@@ -294,21 +301,32 @@ function ConfigPane(props: { conn: () => Connection; detail: Query<KafkaTopicDet
   );
 }
 
+function MissingGroupsNote(props: { page: KafkaGroupPage | null }) {
+  return (
+    <Show when={props.page?.complete === false}>
+      <div class="console-note">Some consumer groups are missing. At least one broker did not answer.</div>
+    </Show>
+  );
+}
+
 function TopicConsumers(props: { conn: () => Connection; topic: string }) {
-  const groups = sparkQuery<KafkaGroup[]>(props.conn, "kafka.groups", () => ({
+  const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
   }));
   return (
-    <DataTable
-      tableKey={`kafka-consumers:${props.conn().id}`}
-      data={groups.data() ?? []}
-      columns={GROUP_COLUMNS}
-      rowKey={(g) => g.groupId}
-      loading={groups.loading()}
-      error={groups.error()}
-      onRetry={groups.reload}
-      emptyText="No consumer group reads this topic"
-    />
+    <>
+      <MissingGroupsNote page={groups.data()} />
+      <DataTable
+        tableKey={`kafka-consumers:${props.conn().id}`}
+        data={groups.data()?.groups ?? []}
+        columns={GROUP_COLUMNS}
+        rowKey={(g) => g.groupId}
+        loading={groups.loading()}
+        error={groups.error()}
+        onRetry={groups.reload}
+        emptyText="No consumer group reads this topic"
+      />
+    </>
   );
 }
 
@@ -438,13 +456,14 @@ function MessageDetail(props: { message: KafkaMessage }) {
 function GroupsTab(props: { conn: () => Connection }) {
   const [filter, setFilter] = createSignal("");
   const [selected, setSelected] = createSignal<string | null>(null);
-  const groups = sparkQuery<KafkaGroup[]>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
+  const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
 
   return (
     <>
       <div class="toolbar">
         <input placeholder="Filter groups" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
       </div>
+      <MissingGroupsNote page={groups.data()} />
       <SplitPane
         direction="horizontal"
         persistKey={`kafka-groups:${props.conn().id}`}
@@ -452,7 +471,7 @@ function GroupsTab(props: { conn: () => Connection }) {
         first={
           <DataTable
             tableKey={`kafka-groups:${props.conn().id}`}
-            data={groups.data() ?? []}
+            data={groups.data()?.groups ?? []}
             columns={GROUP_COLUMNS}
             rowKey={(g) => g.groupId}
             loading={groups.loading()}

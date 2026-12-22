@@ -32,7 +32,7 @@ const results: Record<string, unknown> = {
     ],
     configs: [{ name: "cleanup.policy", value: "compact" }],
   },
-  "kafka.groups": [{ groupId: "billing", state: "Stable", members: 2, lag: 7 }],
+  "kafka.groups": { groups: [{ groupId: "billing", state: "Stable", members: 2, lag: 7 }], complete: true },
   "kafka.group": {
     state: "Stable", coordinator: "broker:9093",
     offsets: [{ topic: "orders", partition: 1, committed: 10, end: 17, lag: 7, clientId: "client-a" }],
@@ -140,6 +140,21 @@ it("formats a JSON value and does not change its large numbers", async () => {
   fireEvent.click(await screen.findByText("key-41"));
   expect(container.querySelector(".console-text")?.textContent)
     .toBe('{\n  "id": 12345678901234567890,\n  "tags": []\n}');
+});
+
+it("shows deeply nested JSON as it is, because its indentation can fill the memory", async () => {
+  const value = "[".repeat(3000) + "]".repeat(3000);
+  overrides["kafka.messages"] = { messages: [message(41, value)], complete: true };
+  const { container } = await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(await screen.findByText("key-41"));
+  expect(container.querySelector(".console-text")?.textContent).toBe(value);
+});
+
+it("warns when a broker did not list its consumer groups", async () => {
+  overrides["kafka.groups"] = { groups: [], complete: false };
+  await openTopic("Consumers");
+  expect(await screen.findByText(/Some consumer groups are missing/)).toBeTruthy();
 });
 
 it("tells the user about tombstones, binary values, cut values and missing messages", async () => {

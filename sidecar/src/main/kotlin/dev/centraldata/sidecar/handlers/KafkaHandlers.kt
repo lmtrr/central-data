@@ -10,6 +10,7 @@ import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.Config
 import org.apache.kafka.clients.admin.ConsumerGroupDescription
+import org.apache.kafka.clients.admin.ConsumerGroupListing
 import org.apache.kafka.clients.admin.DescribeClusterOptions
 import org.apache.kafka.clients.admin.ListConsumerGroupOffsetsSpec
 import org.apache.kafka.clients.admin.ListTopicsOptions
@@ -290,10 +291,20 @@ internal fun configRows(config: Config): List<Map<String, String?>> =
         mapOf("name" to it.name(), "value" to if (it.isSensitive) HIDDEN_VALUE else it.value())
     }
 
-private fun listGroups(admin: Admin, topic: String?): List<Map<String, Any?>> {
+/** Returns false when a broker did not list its groups. An error of all brokers is an error of the request. */
+internal fun isCompleteListing(found: Int, errors: Collection<Throwable>): Boolean {
+    if (found == 0) errors.firstOrNull()?.let { throw it }
+    return errors.isEmpty()
+}
+
+private fun listGroups(admin: Admin, topic: String?): Map<String, Any> {
     val result = admin.listConsumerGroups()
     val listings = result.valid().await()
-    if (listings.isEmpty()) result.errors().await().firstOrNull()?.let { throw it }
+    val complete = isCompleteListing(listings.size, result.errors().await())
+    return mapOf("groups" to readGroups(admin, listings, topic), "complete" to complete)
+}
+
+private fun readGroups(admin: Admin, listings: Collection<ConsumerGroupListing>, topic: String?): List<Map<String, Any?>> {
     val ids = listings.map { it.groupId() }.sorted()
     if (ids.isEmpty()) return emptyList()
 

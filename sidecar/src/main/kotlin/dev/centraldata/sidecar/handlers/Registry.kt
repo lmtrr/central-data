@@ -10,6 +10,7 @@ object Methods {
     const val PING = "system.ping"
     const val FILE_PREVIEW = "file.preview"
     const val SPARK_APPLICATIONS = "spark.applications"
+    const val SPARK_APPLICATION = "spark.application"
     const val SPARK_VERSION = "spark.version"
     const val SPARK_JOBS = "spark.jobs"
     const val SPARK_STAGES = "spark.stages"
@@ -79,6 +80,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.PING, PingHandler())
     dispatcher.register(Methods.FILE_PREVIEW, FilePreviewHandler(mapper))
     dispatcher.register(Methods.SPARK_APPLICATIONS, SparkApplicationsHandler(mapper))
+    dispatcher.register(Methods.SPARK_APPLICATION, SparkApplicationHandler(mapper))
     dispatcher.register(Methods.YARN_APPLICATIONS, YarnApplicationsHandler(mapper))
     dispatcher.register(Methods.SPARK_VERSION, SparkVersionHandler(mapper))
     dispatcher.register(Methods.SPARK_JOBS, SparkJobsHandler(mapper))

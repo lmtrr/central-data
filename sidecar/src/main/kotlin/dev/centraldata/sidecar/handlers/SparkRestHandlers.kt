@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.jetbrains.spark.monitoring.data.ApplicationEnvironmentInfo
+import com.jetbrains.spark.monitoring.data.ApplicationInfo
 import com.jetbrains.spark.monitoring.data.ExecutorSummary
 import com.jetbrains.spark.monitoring.data.JobData
 import com.jetbrains.spark.monitoring.data.RDDStorageInfo
@@ -14,6 +15,7 @@ import dev.centraldata.sidecar.RpcErrorCodes
 import dev.centraldata.sidecar.RpcException
 import dev.centraldata.sidecar.model.SqlExecutionInfo
 import dev.centraldata.sidecar.requireText
+import java.net.HttpURLConnection
 import java.net.URI
 
 internal fun appPath(params: JsonNode): String {
@@ -40,6 +42,19 @@ class SparkVersionHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val version = modelMapper.treeToValue(body, VersionInfo::class.java)
         return mapper.valueToTree(version)
     }
+}
+
+/** The result is null when the server does not have the application. */
+class SparkApplicationHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode =
+        try {
+            super.handle(params)
+        } catch (e: HttpStatusException) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            mapper.nullNode()
+        }
+
+    override fun read(body: JsonNode) = modelMapper.treeToValue(body, ApplicationInfo::class.java)!!
 }
 
 class SparkJobsHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {

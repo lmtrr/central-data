@@ -1,9 +1,10 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
+import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
@@ -11,7 +12,8 @@ import { formatBytes, formatDuration, formatTime } from "../format";
 import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
-import { reportError, reportSuccess, runTask } from "../status";
+import { reportError, reportInfo, reportSuccess, runTask } from "../status";
+import { clearAppSelection, openConnectionTab, pendingAppSelection, requestAppSelection, state } from "../store";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -23,9 +25,11 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 
 const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
 type AppStateFilter = (typeof APP_STATES)[number];
+const SPARK_TYPE = "SPARK";
 const ENDED_STATES = new Set(["FINISHED", "FAILED", "KILLED"]);
 
 const isActive = (app: YarnApp) => !ENDED_STATES.has(app.state ?? "");
+const isSpark = (app: YarnApp) => app.applicationType?.toUpperCase() === SPARK_TYPE;
 
 function inState(app: YarnApp, filter: AppStateFilter): boolean {
   if (filter === "All") return true;
@@ -188,6 +192,37 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
   );
 }
 
+function OpenInSpark(props: { appId: string }) {
+  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
+  const servers = createMemo(() => state.connections.filter((c) => c.type === "spark-history" && c.enabled !== false));
+
+  function openIn(server: Connection) {
+    requestAppSelection(server.id, props.appId);
+    openConnectionTab(server);
+  }
+
+  function open(button: HTMLElement) {
+    if (servers().length === 1) { openIn(servers()[0]); return; }
+    const { left, bottom } = button.getBoundingClientRect();
+    setMenuAt({ x: left, y: bottom + 2 });
+  }
+
+  return (
+    <Show when={servers().length > 0}>
+      <button onClick={(e) => open(e.currentTarget)}>Open in Spark</button>
+      <Show when={menuAt()}>
+        {(at) => (
+          <PopupMenu
+            x={at().x} y={at().y}
+            onClose={() => setMenuAt(null)}
+            items={servers().map((server) => ({ label: server.name, onClick: () => openIn(server) }))}
+          />
+        )}
+      </Show>
+    </Show>
+  );
+}
+
 export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [tab, setTab] = createSignal<Tab>("Applications");
@@ -202,6 +237,23 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const scheduler = sparkQuery<{ queues: YarnQueue[] }>(conn, "yarn.scheduler", () => ({}), APPS_STALE_MS, () => tab() === "Queues");
   const shownApps = createMemo(() => (apps.data() ?? []).filter((a) => inState(a, stateFilter())));
   const selected = createMemo(() => (apps.data() ?? []).find((a) => a.id === selectedId()) ?? null);
+
+  createEffect(() => {
+    const want = pendingAppSelection(conn().id);
+    if (!want || apps.loading()) return;
+    const list = apps.data();
+    clearAppSelection(conn().id);
+    // The table shows the error of a list that did not load.
+    if (!list) return;
+    if (!list.some((a) => a.id === want)) {
+      reportInfo(`YARN does not list application ${want}.`);
+      return;
+    }
+    setStateFilter("All");
+    setTab("Applications");
+    setFilter("");
+    setSelectedId(want);
+  });
 
   const summary = createMemo<[string, string][]>(() => {
     const m = metrics.data();
@@ -296,6 +348,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                     <span class="app-name">{app().name ?? app().id}</span>
                     <span class="app-id">{app().id}</span>
                     <span class="detail-actions">
+                      <Show when={isSpark(app())}><OpenInSpark appId={app().id} /></Show>
                       <Show when={app().trackingUrl}>
                         {(url) => <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>}
                       </Show>

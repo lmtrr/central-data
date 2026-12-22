@@ -21,6 +21,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
+  For a Spark application, **Open in Spark** shows it in a Spark History connection.
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. This view is read-only.
@@ -40,7 +41,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
 
-Use Command+K to find connections, tabs and commands, and the notes and Spark applications that the app loaded before.
+Use Command+K to find connections, tabs and commands, and the notes, Spark applications and YARN applications that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.
@@ -331,6 +332,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `file.preview` | Preview parquet, avro, orc, or csv files |
 | `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |
+| `spark.application` | Read one application by its ID. The result is null when the server does not have it |
 | `spark.jobs`, `spark.stages`, `spark.executors`, `spark.storage`, `spark.environment` | Read the parts of a Spark application |
 | `spark.stage.summary`, `spark.stage.tasks` | Distribution of the task times, and the failed or slowest tasks |
 | `spark.sql`, `spark.sql.execution` | List SQL queries, and read the plan and metrics of one query |

@@ -5,6 +5,8 @@ import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { clearMessages, messages } from "../status";
+import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
 import HdfsView from "./HdfsView";
 import { queryClient } from "./spark/query";
 import YarnView from "./YarnView";
@@ -14,7 +16,14 @@ const openUrl = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 
-afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); call.mockReset(); });
+afterEach(() => {
+  cleanup();
+  setFallbackMenu(null);
+  queryClient.clear();
+  clearMessages();
+  setState({ connections: [], tabs: [], activeTab: null });
+  call.mockReset();
+});
 
 const conn = { id: "c", name: "c", type: "hdfs", url: "http://localhost", authType: "none" } as Connection;
 const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
@@ -140,4 +149,63 @@ it("opens the logs of a YARN application attempt", async () => {
   fireEvent.click(await screen.findByText("Attempts"));
   fireEvent.click(await screen.findByText("Open logs"));
   expect(openUrl).toHaveBeenCalledWith("http://node:8042/logs");
+});
+
+const history = (id: string, enabled = true): Connection =>
+  ({ id, name: `history ${id}`, type: "spark-history", url: `http://${id}`, authType: "none", enabled });
+
+async function openYarnApp(applicationType: string, connections: Connection[]) {
+  setState({ connections });
+  answer({ "yarn.applications": [{ ...app("run", "RUNNING", "UNDEFINED"), applicationType }] });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=run]")).not.toBeNull());
+  fireEvent.click(document.querySelector("tr[data-row=run]")!);
+  await screen.findByText("Stop");
+}
+
+it("opens a YARN application in the only enabled Spark History connection", async () => {
+  await openYarnApp("Spark", [history("h1"), history("h2", false)]);
+  fireEvent.click(screen.getByText("Open in Spark"));
+  expect(state.activeTab).toBe("conn:h1");
+  expect(pendingAppSelection("h1")).toBe("run");
+});
+
+it("lets the user choose between the Spark History connections", async () => {
+  await openYarnApp("SPARK", [history("h1"), history("h2")]);
+  fireEvent.click(screen.getByText("Open in Spark"));
+  expect(state.activeTab).toBeNull();
+  expect(screen.getByText("history h1")).toBeTruthy();
+  fireEvent.click(screen.getByText("history h2"));
+  expect(state.activeTab).toBe("conn:h2");
+  expect(pendingAppSelection("h2")).toBe("run");
+});
+
+it.each([
+  ["an application of another type", "MAPREDUCE", [history("h1")]],
+  ["no enabled Spark History connection", "SPARK", [history("h1", false)]],
+])("does not offer Spark for %s", async (_case, type, connections) => {
+  await openYarnApp(type, connections);
+  expect(screen.queryByText("Open in Spark")).toBeNull();
+});
+
+it("shows a requested YARN application also when the filters and the tab hide it", async () => {
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED"), app("bad", "FINISHED", "FAILED")], "yarn.nodes": [] });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=run]")).not.toBeNull());
+  fireEvent.click(screen.getByText("Failed", { selector: ".segmented button" }));
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "bad" } });
+  fireEvent.click(screen.getByText("Nodes", { selector: ".subtab-label" }));
+  requestAppSelection("c", "run");
+  await waitFor(() => expect(document.querySelector(".detail-header .app-id")?.textContent).toBe("run"));
+  expect(document.querySelector("tr[data-row=run]")).not.toBeNull();
+  expect((screen.getByPlaceholderText("Filter") as HTMLInputElement).value).toBe("");
+  expect(pendingAppSelection("c")).toBeUndefined();
+});
+
+it("reports a requested YARN application that is not in the list", async () => {
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED")] });
+  requestAppSelection("c", "gone");
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  await waitFor(() => expect(messages()).toMatchObject([{ kind: "info", text: "YARN does not list application gone." }]));
+  expect(pendingAppSelection("c")).toBeUndefined();
 });

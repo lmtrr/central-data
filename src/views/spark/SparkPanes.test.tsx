@@ -5,6 +5,8 @@ import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import { LABELS } from "../../spark/labels";
+import { clearMessages, messages } from "../../status";
+import { pendingAppSelection, requestAppSelection } from "../../store";
 import { queryClient } from "./query";
 import { ConsolePane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
@@ -23,7 +25,7 @@ const conn: Connection = { id: "s", name: "s", type: "spark-history", url: "http
 const app: SparkApplication = { id: "app-1", name: "job", attempts: [{ attemptId: "2", completed: false }] };
 
 beforeEach(() => call.mockReset());
-afterEach(() => { cleanup(); queryClient.clear(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); queryClient.clear(); clearMessages(); vi.useRealTimers(); });
 
 it("updates the details of the selected stage after a refresh", async () => {
   let inputBytes = 1024;
@@ -165,4 +167,61 @@ it("shows the operators and the plan of a query, and goes to its job", async () 
   await screen.findByText("== Physical Plan ==");
   fireEvent.click(screen.getByText("Job 4"));
   expect(onJobClick).toHaveBeenCalledWith(4);
+});
+
+const listed: SparkApplication = { id: "app-9", name: "listed job", attempts: [{ attemptId: "1", completed: false }] };
+const lookups = () => call.mock.calls.filter(([method]) => method === "spark.application").map(([, params]) => params);
+const openApp = () => document.querySelector(".detail-header .app-id")?.textContent;
+
+function answerApps(list: () => Promise<SparkApplication[]>, lookup: () => Promise<SparkApplication | null>) {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return list();
+    return method === "spark.application" ? lookup() : [];
+  });
+}
+
+it("asks the server one time for a requested application that the loaded list does not have", async () => {
+  const list = Promise.withResolvers<SparkApplication[]>();
+  const lookup = Promise.withResolvers<SparkApplication>();
+  answerApps(() => list.promise, () => lookup.promise);
+  requestAppSelection("s", "app-1");
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await waitFor(() => expect(call).toHaveBeenCalled());
+  expect(lookups()).toEqual([]);
+  list.resolve([listed]);
+  await waitFor(() => expect(lookups()).toEqual([expect.objectContaining({ baseUrl: "http://s", appId: "app-1" })]));
+  await queryClient.invalidateQueries({ queryKey: ["s"] });
+  lookup.resolve(app);
+  await waitFor(() => expect(openApp()).toBe("app-1"));
+  expect(lookups()).toHaveLength(1);
+  expect(pendingAppSelection("s")).toBeUndefined();
+});
+
+it("opens a requested application when the list fails", async () => {
+  answerApps(async () => { throw "no list"; }, async () => app);
+  requestAppSelection("s", "app-1");
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await waitFor(() => expect(openApp()).toBe("app-1"), { timeout: 4000 });
+});
+
+it("reports a requested application that the server does not have", async () => {
+  answerApps(async () => [listed], async () => null);
+  requestAppSelection("s", "app-1");
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await waitFor(() => expect(messages()).toMatchObject([{
+    kind: "error", text: "Spark History has no application app-1. A new application can take some time to show.",
+  }]));
+  expect(pendingAppSelection("s")).toBeUndefined();
+});
+
+it("keeps the application that the user selects during the search for a requested one", async () => {
+  const lookup = Promise.withResolvers<SparkApplication>();
+  answerApps(async () => [listed], () => lookup.promise);
+  requestAppSelection("s", "app-1");
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await waitFor(() => expect(lookups()).toHaveLength(1));
+  fireEvent.click(await screen.findByText("listed job"));
+  lookup.resolve(app);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(openApp()).toBe("app-9");
 });

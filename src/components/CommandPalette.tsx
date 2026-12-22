@@ -6,7 +6,6 @@ import {
   activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, requestAppSelection, state, toggleSidebar,
 } from "../store";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
-import type { SparkApplication } from "../format";
 import { queryClient } from "../views/spark/query";
 import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
@@ -55,12 +54,17 @@ function noteItems(conn: Connection): PaletteItem[] {
   });
 }
 
-function applicationItems(conn: Connection): PaletteItem[] {
-  const lists = queryClient.getQueriesData<SparkApplication[]>({ queryKey: [conn.id, "spark.applications"] });
+interface CachedApplication {
+  id: string;
+  name?: string | null;
+}
+
+function applicationItems(conn: Connection, method: string, kind: string): PaletteItem[] {
+  const lists = queryClient.getQueriesData<CachedApplication[]>({ queryKey: [conn.id, method] });
   const apps = new Map(lists.flatMap(([, list]) => list ?? []).map((app) => [app.id, app]));
   return [...apps.values()].map((app) => ({
-    label: app.name,
-    hint: `Spark application · ${app.id} · ${conn.name}`,
+    label: app.name || app.id,
+    hint: `${kind} · ${app.id} · ${conn.name}`,
     run: () => {
       requestAppSelection(conn.id, app.id);
       openConnectionTab(conn);
@@ -72,7 +76,8 @@ function applicationItems(conn: Connection): PaletteItem[] {
 function cachedItems(conn: Connection): PaletteItem[] {
   if (conn.enabled === false) return [];
   if (conn.type === "zeppelin") return noteItems(conn);
-  if (conn.type === "spark-history") return applicationItems(conn);
+  if (conn.type === "spark-history") return applicationItems(conn, "spark.applications", "Spark application");
+  if (conn.type === "yarn") return applicationItems(conn, "yarn.applications", "YARN application");
   return [];
 }
 

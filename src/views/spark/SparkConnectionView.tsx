@@ -14,6 +14,7 @@ import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
+import { reportError } from "../../status";
 import { useMonitorActions } from "../../components/MonitorActions";
 import { registerBreadcrumb } from "../../breadcrumb";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
@@ -104,14 +105,34 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     if (fresh && fresh !== current) setSelected(fresh);
   });
 
+  // A new selection makes the answer of an earlier search out of date.
+  let selectionGen = 0;
+
+  function select(app: SparkApplication) {
+    selectionGen++;
+    setSelected(app);
+  }
+
+  async function findAndSelect(appId: string) {
+    const gen = ++selectionGen;
+    try {
+      const app = await callSidecar<SparkApplication | null>(
+        "spark.application", { baseUrl: conn().url, ...connExtras(conn()), appId }, conn().id);
+      if (gen !== selectionGen) return;
+      if (app) select(app);
+      else reportError(`Spark History has no application ${appId}. A new application can take some time to show.`);
+    } catch (e) {
+      if (gen === selectionGen) reportError(e);
+    }
+  }
+
   createEffect(() => {
     const want = pendingAppSelection(props.conn.id);
-    if (!want) return;
+    if (!want || apps.loading()) return;
     const app = (apps.data() ?? []).find((a) => a.id === want);
-    if (app) {
-      setSelected(app);
-      clearAppSelection(props.conn.id);
-    }
+    clearAppSelection(props.conn.id);
+    if (app) select(app);
+    else void untrack(() => findAndSelect(want));
   });
 
   const filtered = createMemo(() =>
@@ -283,7 +304,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
             onRetry={refresh}
             emptyText="No applications"
             selectedKey={selected()?.id ?? null}
-            onSelect={(app) => setSelected(app)}
+            onSelect={select}
             rowMenu={(app) => [
               {
                 label: "Open in Spark UI",

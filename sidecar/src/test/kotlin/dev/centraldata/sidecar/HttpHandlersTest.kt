@@ -58,6 +58,17 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `spark application returns one application, and null when the server does not have it`() {
+        val base = stub("/api/v1/applications/app-1",
+            """{"id":"app-1","name":"job","attempts":[{"startTime":"2024-01-01T00:00:00.000GMT","completed":true}]}""")
+        val result = call("spark.application", mapOf("baseUrl" to base, "appId" to "app-1")).get("result")
+        assertEquals("job", result.get("name").asText())
+        assertEquals(true, result.get("attempts")[0].get("completed").asBoolean())
+        val missing = call("spark.application", mapOf("baseUrl" to base, "appId" to "gone"))
+        assertEquals(true, missing.path("result").isNull, missing.toString())
+    }
+
+    @Test
     fun `yarn applications returns typed app list`() {
         val base = stub("/ws/v1/cluster/apps",
             """{"apps":{"app":[{"id":"application_1_1","user":"me","state":"RUNNING"}]}}""")

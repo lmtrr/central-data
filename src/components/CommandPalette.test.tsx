@@ -11,6 +11,7 @@ vi.mock("../sidecar", () => ({ callSidecar: call }));
 
 const zeppelin: Connection = { id: "z", name: "lab", type: "zeppelin", url: "http://z", authType: "none" };
 const spark: Connection = { id: "s", name: "history", type: "spark-history", url: "http://s", authType: "none" };
+const yarn: Connection = { id: "y", name: "cluster", type: "yarn", url: "http://y", authType: "none" };
 const NOTES_KEY = ["z", "zeppelin.notes"];
 
 beforeEach(() => {
@@ -77,6 +78,28 @@ it("finds an application one time by its ID and opens its connection with the ap
   expect(state.activeTab).toBe("conn:s");
   expect(pendingAppSelection("s")).toBe(app.id);
   expect(call).not.toHaveBeenCalled();
+});
+
+it("finds a cached YARN application and opens its connection with the application selected", () => {
+  setState("connections", [yarn]);
+  const id = "application_1700000000000_0043";
+  queryClient.setQueryData(["y", "yarn.applications", {}], [{ id, name: "Hourly load" }, { id: "application_1700000000000_0044", name: null }]);
+  openPalette();
+  search("application_17");
+  expect(labels()).toEqual(expect.arrayContaining(["Hourly load", "application_1700000000000_0044"]));
+  expect(screen.getByText(`YARN application · ${id} · cluster`)).toBeTruthy();
+  fireEvent.click(screen.getByText("Hourly load"));
+  expect(state.activeTab).toBe("conn:y");
+  expect(pendingAppSelection("y")).toBe(id);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("does not show the YARN applications of a disabled connection", () => {
+  setState("connections", [{ ...yarn, enabled: false }]);
+  queryClient.setQueryData(["y", "yarn.applications", {}], [{ id: "application_1_1", name: "Hourly load" }]);
+  openPalette();
+  search("hourly");
+  expect(labels()).toEqual([]);
 });
 
 it("shows no notes without a query", () => {

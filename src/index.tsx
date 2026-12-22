@@ -1,5 +1,6 @@
 /* @refresh reload */
 import "./styles.css";
+import { reportUnexpectedErrors, showStartFailure } from "./unexpectedErrors";
 
 async function start() {
   if (import.meta.env.VITE_MOCK_IPC) {
@@ -17,7 +18,8 @@ async function start() {
   keepTypedText();
   const { installAppearance } = await import("./appearance");
   installAppearance();
+  reportUnexpectedErrors();
   render(() => <App />, root);
 }
 
-void start();
+start().catch(showStartFailure);

@@ -667,6 +667,17 @@ it("tells one time that the server refuses the address of the live connection", 
   expect(told()).toHaveLength(1);
 });
 
+it.each([["tries again", {}, 2], ["does not try again", { refusedOrigin: "http://10.0.0.6:8080" }, 1]])(
+  "%s to open the live connection after a close with %o", async (_name, data, opens) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await draftNote();
+      dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "CLOSED", data } });
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(api.mock.calls.filter(([method]) => method === "zeppelin.live.open")).toHaveLength(opens);
+    } finally { vi.useRealTimers(); }
+  });
+
 it.each(["missed run", "failed fetch", "first poll"])("recovers a finished result after a %s during REST polling", async scenario => {
   let tick!: () => void;
   const original = globalThis.setInterval;

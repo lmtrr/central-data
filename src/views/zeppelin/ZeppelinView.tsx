@@ -659,7 +659,7 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       live = session;
-      if (!session) liveRetryAt = Date.now() + LIVE_RETRY_MS;
+      if (!session) liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
     } finally {
       liveConnecting = false;
     }
@@ -681,7 +681,11 @@ export default function ZeppelinView(props: Props) {
         live?.close();
         live = null;
         liveRetryAt = Date.now() + LIVE_RETRY_MS;
-        if (event.data?.refusedOrigin) tellRefusedOrigin(event.data.refusedOrigin);
+        if (event.data?.refusedOrigin) {
+          // The answer stays the same until an administrator changes the server.
+          liveRetryAt = Infinity;
+          tellRefusedOrigin(event.data.refusedOrigin);
+        }
         void syncTick();
         return;
       case "NOTE":

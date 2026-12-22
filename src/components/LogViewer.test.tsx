@@ -26,7 +26,7 @@ it("goes to the next match with Enter and to the previous match with Shift+Enter
 });
 
 it("keeps the visible lines in place when earlier lines load", async () => {
-  mount(async ({ offset }) => (offset === 0 ? chunk(0, "early\n") : chunk(6, "late")));
+  mount(async ({ offset }) => (offset === 0 ? chunk(0, "early\n", 10) : chunk(6, "late")));
   const line = await screen.findByText("late");
   const scroller = line.parentElement!;
   Object.defineProperty(scroller, "scrollHeight", { get: () => scroller.querySelectorAll(".log-line").length * 100 });
@@ -35,4 +35,22 @@ it("keeps the visible lines in place when earlier lines load", async () => {
   fireEvent.click(screen.getByText("Load earlier"));
   await screen.findByText("early");
   await waitFor(() => expect(scroller.scrollTop).toBe(130));
+});
+
+it("shows the new log when the server starts the file again during a follow", async () => {
+  vi.useFakeTimers();
+  let file = "old line 1\nold line 2\n";
+  mount(async ({ offset }) => (offset === undefined
+    ? chunk(0, file)
+    : chunk(Math.min(offset, file.length), file.slice(offset), file.length)));
+  fireEvent.click(screen.getByText("Follow"));
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("old line 2");
+  file = "new line 1\n";
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("new line 1");
+  expect(screen.queryByText("old line 2")).toBeNull();
+  file += "new line 2\n";
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("new line 2");
 });

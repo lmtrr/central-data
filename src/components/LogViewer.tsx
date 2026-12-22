@@ -46,6 +46,11 @@ export default function LogViewer(props: Props) {
     try {
       const chunk = await props.read({ byteLength, ...(offset !== undefined ? { offset } : {}) });
       if (requested !== props.target()) return;
+      // The server started a new file with the same name, so the old offsets have no meaning.
+      if (offset !== undefined && chunk.total < log().end) {
+        setLog(EMPTY_LOG);
+        return await load();
+      }
       const heightBefore = scroller?.scrollHeight ?? 0;
       const earlier = chunk.start < log().start;
       setLog((s) => appendChunk(s, chunk));

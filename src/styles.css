@@ -633,6 +633,7 @@ table.data th {
   transition: color var(--dur-snap) var(--ease-out);
 }
 table.data th:hover { color: var(--text); }
+table.data th:focus-visible { color: var(--text); outline: 2px solid rgba(79, 140, 255, 0.75); outline-offset: -2px; }
 table.data th.num, table.data td.num { text-align: right; }
 table.data td {
   padding: 0 var(--s-2);

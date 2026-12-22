@@ -444,14 +444,21 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                     {(header, headerIndex) => {
                       const col = () => props.columns.find((c) => c.id === header.column.id);
                       const isLast = () => headerIndex() === hg().headers.length - 1;
+                      const toggleSort = header.column.getToggleSortingHandler();
                       return (
                         <th
                           class={col()?.kind === "number" ? "num" : ""}
                           aria-sort={header.column.getIsSorted() ? (header.column.getIsSorted() === "asc" ? "ascending" : "descending") : undefined}
                           classList={{ frozen: offsets().has(header.column.id) }}
                           style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}
-                          title={props.onExport ? "Shift-click to add a sort" : undefined}
-                          onClick={header.column.getToggleSortingHandler()}
+                          title={props.onExport ? "Shift-click or Shift+Enter to add a sort" : undefined}
+                          tabIndex={0}
+                          onClick={toggleSort}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                            e.preventDefault();
+                            toggleSort?.(e);
+                          }}
                         >
                           {header.column.columnDef.header as string}
                           <Show when={header.column.getIsSorted()}>

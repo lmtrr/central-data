@@ -65,3 +65,12 @@ it("keeps a cell with a tab, a line break or a quote as one cell in the copied t
   fallbackMenu()!.items.find((item) => item.label === "Copy All Rows")!.onClick!();
   expect(copyText).toHaveBeenCalledWith('ID\n"a\t""b""\nc"\nplain');
 });
+
+it("sorts with Enter and Space on a column header", () => {
+  render(() => <DataTable tableKey="keyboard" data={ROWS.slice(0, 3)} columns={COLUMNS} rowKey={(r) => r.id} />);
+  const header = document.querySelector("th")!;
+  fireEvent.keyDown(header, { key: "Enter" });
+  expect(header.getAttribute("aria-sort")).toBe("ascending");
+  fireEvent.keyDown(header, { key: " " });
+  expect(shown()).toEqual(["row-2", "row-1", "row-0"]);
+});

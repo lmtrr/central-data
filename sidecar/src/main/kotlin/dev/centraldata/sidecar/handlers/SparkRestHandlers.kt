@@ -178,7 +178,10 @@ data class YarnLog(val total: Long, val text: String)
 
 private val YARN_LOG_LENGTH = Regex("LogLength:(\\d+)")
 
-internal fun parseYarnLog(body: String): YarnLog {
+private const val YARN_LOG_END = "End of LogType:"
+
+/** One character of the body is one byte. The server sends a maximum of `requested` bytes of the log. */
+private fun parseYarnLog(body: String, requested: Long): YarnLog {
     val total = YARN_LOG_LENGTH.find(body)?.groupValues?.get(1)?.toLong()
         ?: throw RuntimeException("Unexpected YARN log response format")
     val contents = body.indexOf("LogContents:")
@@ -186,9 +189,12 @@ internal fun parseYarnLog(body: String): YarnLog {
     var text = body.substring(contents + "LogContents:".length)
     if (text.startsWith("\r\n")) text = text.substring(2)
     else if (text.startsWith("\n")) text = text.substring(1)
-    val trailer = text.lastIndexOf("\nEnd of LogType:")
+    // Only some versions start a new line for the end mark, so the length tells where the log ends.
+    val length = minOf(requested, total, text.length.toLong()).toInt()
+    if (text.substring(length).trimStart().startsWith(YARN_LOG_END)) return YarnLog(total, text.substring(0, length))
+    // The log can have a different length when it grows during the request.
+    val trailer = text.lastIndexOf("\n$YARN_LOG_END")
     if (trailer >= 0) text = text.substring(0, trailer)
-    else if (text.startsWith("End of LogType:")) text = ""
     return YarnLog(total, text)
 }
 
@@ -213,8 +219,8 @@ private class YarnLogTail(val total: Long, val bytes: ByteArray) {
 }
 
 // In ISO-8859-1 one character is one byte, so the text positions are byte positions.
-private fun yarnLogTail(body: ByteArray): YarnLogTail {
-    val log = parseYarnLog(String(body, Charsets.ISO_8859_1))
+private fun yarnLogTail(body: ByteArray, requested: Long): YarnLogTail {
+    val log = parseYarnLog(String(body, Charsets.ISO_8859_1), requested)
     return YarnLogTail(log.total, log.text.toByteArray(Charsets.ISO_8859_1))
 }
 
@@ -306,7 +312,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             } else {
                 getBytes(jobHistory, jhsPath + q, credentials, params)
             }
-            yarnLogTail(body)
+            yarnLogTail(body, size)
         }
         val tail = fetch(byteLength)
         if (offset == null) return tail.chunk(tail.start, tail.bytes.size.toLong())

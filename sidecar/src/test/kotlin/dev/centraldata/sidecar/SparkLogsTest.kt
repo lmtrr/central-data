@@ -42,11 +42,26 @@ class SparkLogsTest {
     }
 
     // The NodeManager answers with the last N bytes of the file.
-    private fun yarn(log: String): String = serve("/node/containerlogs/container_1/me/stderr") { query ->
+    private fun yarn(log: String, trailer: String = "\nEnd of LogType:stderr\n"): String = serve("/node/containerlogs/container_1/me/stderr") { query ->
         val size = Regex("size=-(\\d+)").find(query)!!.groupValues[1].toInt()
         val bytes = log.toByteArray()
         "LogType:stderr\nLogLength:${bytes.size}\nLogContents:\n".toByteArray() +
-            bytes.copyOfRange(maxOf(0, bytes.size - size), bytes.size) + "\nEnd of LogType:stderr\n".toByteArray()
+            bytes.copyOfRange(maxOf(0, bytes.size - size), bytes.size) + trailer.toByteArray()
+    }
+
+    // Hadoop 3 does not start a new line for the end mark of a running container.
+    @Test
+    fun `a YARN log of a running container is complete and has no end mark`() {
+        val trailer = "End of LogType:stderr.This log file belongs to a running container (container_1) and so may not be complete.\n"
+        for (log in listOf("one\ntwo\n", "one\ntw", "")) {
+            val base = yarn(log, trailer)
+            for (length in listOf(100, 3)) {
+                val chunk = logs(base, mapOf("byteLength" to length))
+                assertEquals(log.takeLast(length), chunk["text"].asText())
+                assertEquals(log.length, chunk["end"].asInt())
+            }
+            server!!.stop(0)
+        }
     }
 
     @Test

@@ -109,7 +109,7 @@ class KafkaHandlersTest {
             "bootstrapServers" to "127.0.0.1:$port", "timeoutSec" to 1,
             "saslMechanism" to "PLAIN", "username" to "u", "password" to SECRET)
         assertAll(listOf("kafka.topics", "kafka.topic", "kafka.groups", "kafka.group", "kafka.messages",
-            "kafka.produce", "kafka.group.resetOffsets").map { method ->
+            "kafka.produce", "kafka.group.resetOffsets", "kafka.topic.create", "kafka.topic.delete").map { method ->
             {
                 assertTimeout(Duration.ofSeconds(10)) {
                     val response = call(method, *connection,

@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.handlers.KafkaSettings
 import dev.centraldata.sidecar.handlers.OutgoingMessage
 import dev.centraldata.sidecar.handlers.ResetRequest
+import dev.centraldata.sidecar.handlers.createTopic
+import dev.centraldata.sidecar.handlers.deleteTopic
+import dev.centraldata.sidecar.handlers.newTopic
 import dev.centraldata.sidecar.handlers.producerProperties
 import dev.centraldata.sidecar.handlers.requireTarget
 import dev.centraldata.sidecar.handlers.resetOffsets
@@ -11,10 +14,13 @@ import dev.centraldata.sidecar.handlers.sendMessage
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AlterConsumerGroupOffsetsResult
 import org.apache.kafka.clients.admin.ConsumerGroupDescription
+import org.apache.kafka.clients.admin.CreateTopicsResult
+import org.apache.kafka.clients.admin.DeleteTopicsResult
 import org.apache.kafka.clients.admin.DescribeConsumerGroupsResult
 import org.apache.kafka.clients.admin.DescribeTopicsResult
 import org.apache.kafka.clients.admin.ListOffsetsResult
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
+import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.clients.admin.TopicDescription
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
@@ -27,11 +33,14 @@ import org.apache.kafka.common.KafkaFuture
 import org.apache.kafka.common.Node
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.TopicPartitionInfo
+import org.apache.kafka.common.errors.InvalidReplicationFactorException
 import org.apache.kafka.common.errors.LeaderNotAvailableException
 import org.apache.kafka.common.errors.NetworkException
 import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.errors.TimeoutException
 import org.apache.kafka.common.errors.TopicAuthorizationException
+import org.apache.kafka.common.errors.TopicDeletionDisabledException
+import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
 import org.apache.kafka.common.internals.KafkaFutureImpl
 import org.apache.kafka.common.protocol.Errors
@@ -43,6 +52,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.util.Optional
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Future
 
@@ -83,8 +93,14 @@ class KafkaChangeHandlersTest {
         val leaders: Map<Int, Node?> = mapOf(0 to node, 1 to node),
         val offsets: (TopicPartition, OffsetSpec) -> KafkaFuture<ListOffsetsResultInfo> = { _, _ -> offset(0) },
         val alterErrors: Map<Int, Errors> = emptyMap(),
+        val internal: Boolean = false,
+        val topicChangeError: Exception? = null,
     ) {
         var changed: Map<Int, Long>? = null
+            private set
+        var created: NewTopic? = null
+            private set
+        var deleted: String? = null
             private set
 
         val admin = Proxy.newProxyInstance(Admin::class.java.classLoader, arrayOf(Admin::class.java)) { _, method, args ->
@@ -95,6 +111,8 @@ class KafkaChangeHandlersTest {
                 "listOffsets" -> ListOffsetsResult(typed<TopicPartition, OffsetSpec>(args[0])
                     .mapValues { (key, spec) -> offsets(key, spec) })
                 "alterConsumerGroupOffsets" -> alter(typed(args[1]))
+                "createTopics" -> create((args[0] as Collection<*>).single() as NewTopic)
+                "deleteTopics" -> delete((args[0] as Collection<*>).single() as String)
                 else -> throw UnsupportedOperationException(method.name)
             }
         } as Admin
@@ -105,9 +123,21 @@ class KafkaChangeHandlersTest {
         private fun topics(name: String): DescribeTopicsResult {
             val partitions = leaders.map { (id, leader) -> TopicPartitionInfo(id, leader, listOf(node), listOf(node)) }
             val topic: KafkaFuture<TopicDescription> =
-                if (name == TOPIC) KafkaFuture.completedFuture(TopicDescription(TOPIC, false, partitions))
+                if (name == TOPIC) KafkaFuture.completedFuture(TopicDescription(TOPIC, internal, partitions))
                 else failed(UnknownTopicOrPartitionException())
             return object : DescribeTopicsResult(null, mapOf(name to topic)) {}
+        }
+
+        private fun <T> topicChange(): KafkaFuture<T> = topicChangeError?.let { failed(it) } ?: KafkaFuture.completedFuture(null)
+
+        private fun create(topic: NewTopic): CreateTopicsResult {
+            created = topic
+            return object : CreateTopicsResult(mapOf(topic.name() to topicChange())) {}
+        }
+
+        private fun delete(name: String): DeleteTopicsResult {
+            deleted = name
+            return object : DeleteTopicsResult(null, mapOf(name to topicChange())) {}
         }
 
         private fun alter(offsets: Map<TopicPartition, OffsetAndMetadata>): AlterConsumerGroupOffsetsResult {
@@ -120,7 +150,7 @@ class KafkaChangeHandlersTest {
     }
 
     private fun offset(value: Long): KafkaFuture<ListOffsetsResultInfo> =
-        KafkaFuture.completedFuture(ListOffsetsResultInfo(value, 0, java.util.Optional.empty()))
+        KafkaFuture.completedFuture(ListOffsetsResultInfo(value, 0, Optional.empty()))
 
     private fun resetError(cluster: FakeCluster, to: String = "latest"): String =
         assertThrows(Exception::class.java) { resetOffsets(cluster.admin, request(to)) }.message!!
@@ -257,5 +287,64 @@ class KafkaChangeHandlersTest {
     fun `a change that fails for one partition names this partition`() {
         val message = resetError(FakeCluster(alterErrors = mapOf(1 to Errors.TOPIC_AUTHORIZATION_FAILED)))
         assertTrue(message.startsWith("Kafka did not confirm the new offsets of these partitions: 1 ("), message)
+    }
+
+    private val settings = KafkaSettings.from(mapper.valueToTree(mapOf("bootstrapServers" to "b:9092")))
+
+    private fun topicParams(vararg params: Pair<String, Any?>): NewTopic =
+        newTopic(mapper.valueToTree(mapOf("topic" to TOPIC) + params))
+
+    private fun createError(error: Exception): String? = assertThrows(RuntimeException::class.java) {
+        settings.translateErrors { createTopic(FakeCluster(topicChangeError = error).admin, topicParams()) }
+    }.message
+
+    private fun deleteError(cluster: FakeCluster, name: String = TOPIC): String? =
+        assertThrows(Exception::class.java) { deleteTopic(cluster.admin, name) }.message
+
+    @Test
+    fun `a topic is created with its settings, and an absent number uses the default of the broker`() {
+        val cluster = FakeCluster()
+        val configs = mapOf("retention.ms" to "1000")
+        assertEquals(emptyMap<String, Any>(),
+            createTopic(cluster.admin, topicParams("partitions" to 3, "replication" to 2, "configs" to configs)))
+        assertEquals(NewTopic(TOPIC, 3, 2.toShort()).configs(configs), cluster.created)
+        createTopic(cluster.admin, topicParams())
+        assertEquals(NewTopic(TOPIC, Optional.empty(), Optional.empty()).configs(emptyMap()), cluster.created)
+    }
+
+    @Test
+    fun `a new topic with a number out of range or a setting without a text is an invalid param`() {
+        val invalid = listOf("partitions" to 0, "partitions" to 10_001, "partitions" to 1.5, "replication" to 0,
+            "replication" to 32_768, "configs" to "a", "configs" to mapOf("retention.ms" to 5), "configs" to mapOf("" to "v"))
+        for (param in invalid) {
+            assertThrows(InvalidParamsException::class.java, { topicParams(param) }, param.toString())
+        }
+    }
+
+    @Test
+    fun `a topic that Kafka does not create gives the reason`() {
+        assertEquals("The topic $TOPIC exists already", createError(TopicExistsException("exists")))
+        assertEquals("Kafka does not let this user create the topic $TOPIC", createError(TopicAuthorizationException(setOf(TOPIC))))
+        assertEquals("Only 1 broker is registered.", createError(InvalidReplicationFactorException("Only 1 broker is registered.")))
+    }
+
+    @Test
+    fun `only a topic that exists and is not internal is deleted`() {
+        val cluster = FakeCluster()
+        assertEquals("The topic other does not exist", deleteError(cluster, "other"))
+        assertNull(cluster.deleted)
+        assertEquals(emptyMap<String, Any>(), deleteTopic(cluster.admin, TOPIC))
+        assertEquals(TOPIC, cluster.deleted)
+        val internal = FakeCluster(internal = true)
+        assertEquals("The topic $TOPIC is internal, and Kafka needs it", deleteError(internal))
+        assertNull(internal.deleted)
+    }
+
+    @Test
+    fun `a topic that Kafka does not delete gives the reason`() {
+        assertEquals("The Kafka brokers do not allow the deletion of topics (delete.topic.enable is false)",
+            deleteError(FakeCluster(topicChangeError = TopicDeletionDisabledException("disabled"))))
+        assertEquals("Kafka does not let this user delete the topic $TOPIC",
+            deleteError(FakeCluster(topicChangeError = TopicAuthorizationException(setOf(TOPIC)))))
     }
 }

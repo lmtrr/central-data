@@ -102,6 +102,14 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
         val request = ResetRequest.from(params)
         settings.withAdmin { resetOffsets(it, request) }
     }
+    register("kafka.topic.create") { settings, params ->
+        val topic = newTopic(params)
+        settings.withAdmin { createTopic(it, topic) }
+    }
+    register("kafka.topic.delete") { settings, params ->
+        val topic = params.requireText("topic")
+        settings.withAdmin { deleteTopic(it, topic) }
+    }
     dispatcher.register("kafka.subjects", registry)
     dispatcher.register("kafka.schema", RpcHandler { params -> mapper.valueToTree(registry.schema(params)) })
 }

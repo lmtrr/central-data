@@ -32,6 +32,9 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
   Glue and S3 connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
+  **New Topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
+  **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
+  Double-click a group in the **Consumers** tab of a topic to open it in **Consumer groups**. The view can refresh automatically, but it does not load messages again.
   **Send Message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
   **Reset Offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
@@ -371,6 +374,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
 | `glue.databases`, `glue.tables`, `glue.table`, `glue.partitions` | Read the AWS Glue Data Catalog. The results have the same form as the `hive` results |
 | `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
+| `kafka.topic.create` | Create a topic. The broker gives the default values for absent partitions and replication |
+| `kafka.topic.delete` | Delete a topic that is not internal, with all its messages |
 | `kafka.messages` | Read messages of a topic without a consumer group |
 | `kafka.produce` | Send one text message to a topic that exists. The result is its partition and offset |
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |

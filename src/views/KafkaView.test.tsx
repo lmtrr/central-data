@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { headerActions } from "../breadcrumb";
 import type { Connection } from "../connections/types";
+import { dialogRequest, resolveDialog } from "../dialogs";
 import { requestRefresh } from "../refresh";
 import { fallbackMenu } from "../contextmenu";
 import KafkaView from "./KafkaView";
 import { clearMessages, messages as statusMessages } from "../status";
+import { setState, setSetting } from "../store";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
@@ -239,9 +242,13 @@ it("shows the lag of each partition of a consumer group", async () => {
   expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
 });
 
-async function copyFromMenu(cell: HTMLElement, label: string) {
+function menuItem(cell: HTMLElement, label: string) {
   fireEvent.contextMenu(cell);
-  fallbackMenu()!.items.find((item) => item.label === label)!.onClick!();
+  return fallbackMenu()!.items.find((item) => item.label === label);
+}
+
+async function copyFromMenu(cell: HTMLElement, label: string) {
+  menuItem(cell, label)!.onClick!();
   return copyText.mock.lastCall![0];
 }
 
@@ -386,4 +393,123 @@ it("keeps the reset dialog open after an error", async () => {
   fireEvent.click(dialogButton("Reset"));
   expect((await screen.findByRole("alert")).textContent).toContain("The group billing is active");
   expect(dialogButton("Reset").disabled).toBe(false);
+});
+
+const connectionParams = { username: "app", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN" };
+const topicCell = (name: string) => screen.findByText(name, { selector: "td" });
+const topicRow = (name: string, internal = false) => ({ name, partitions: 1, replication: 1, internal, underReplicated: 0 });
+
+async function openTopicDialog() {
+  mount();
+  await topicCell("orders");
+  fireEvent.click(screen.getByText("New Topic…"));
+}
+
+it("creates a topic with settings, reads the list again and selects the topic", async () => {
+  overrides["kafka.topic.create"] = {};
+  await openTopicDialog();
+  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+  expect(dialogButton("Create").disabled).toBe(true);
+  fireEvent.input(screen.getByPlaceholderText("Filter topics"), { target: { value: "pay" } });
+  fill("Name", "clicks");
+  fill("Partitions", "6");
+  fill("Replication", "2");
+  fireEvent.click(screen.getByText("Add setting"));
+  fill("Setting name", "retention.ms");
+  fill("Setting value", "1000");
+  overrides["kafka.topics"] = [topicRow("clicks"), topicRow("orders")];
+  fireEvent.click(dialogButton("Create"));
+  expect(dialogButton("Creating…").disabled).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.create")).toEqual([
+    { ...connectionParams, topic: "clicks", partitions: 6, replication: 2, configs: { "retention.ms": "1000" } },
+  ]);
+  expect(statusMessages()).toMatchObject([{ kind: "success", text: "Created the topic clicks" }]);
+  expect((await topicCell("clicks")).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+  expect(callsOf("kafka.topic").at(-1)).toMatchObject({ topic: "clicks" });
+});
+
+it("leaves the partitions and the replication of a new topic to the broker by default", async () => {
+  overrides["kafka.topic.create"] = {};
+  await openTopicDialog();
+  fill("Name", "clicks");
+  fireEvent.click(dialogButton("Create"));
+  await waitFor(() => expect(callsOf("kafka.topic.create")).toEqual([{ ...connectionParams, topic: "clicks", configs: {} }]));
+});
+
+it("keeps the topic dialog and its content after an error", async () => {
+  overrides["kafka.topic.create"] = new Error("The topic orders exists already");
+  await openTopicDialog();
+  fill("Name", "orders");
+  fireEvent.click(dialogButton("Create"));
+  expect((await screen.findByRole("alert")).textContent).toContain("The topic orders exists already");
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("orders");
+  expect(dialogButton("Create").disabled).toBe(false);
+});
+
+it("deletes a topic only after a confirmation, clears its selection and reads the list again", async () => {
+  overrides["kafka.topic.delete"] = {};
+  mount();
+  menuItem(await topicCell("orders"), "Delete Topic…")!.onClick!();
+  expect(dialogRequest()).toMatchObject({ danger: true, message: expect.stringContaining("all its messages") });
+  resolveDialog(null);
+  await Promise.resolve();
+  expect(callsOf("kafka.topic.delete")).toHaveLength(0);
+
+  menuItem(await topicCell("orders"), "Delete Topic…")!.onClick!();
+  overrides["kafka.topics"] = [topicRow("payments")];
+  resolveDialog(true);
+  await screen.findByText("Select a topic to see its details");
+  expect(callsOf("kafka.topic.delete")).toEqual([{ ...connectionParams, topic: "orders" }]);
+  await waitFor(() => expect(screen.queryByText("orders")).toBeNull());
+  await waitFor(() => expect(callsOf("kafka.topics")).toHaveLength(2));
+});
+
+it("keeps the topic and reads the list again when Kafka does not delete it", async () => {
+  overrides["kafka.topic.delete"] = new Error("Kafka does not let this user delete the topic orders");
+  mount();
+  menuItem(await topicCell("orders"), "Delete Topic…")!.onClick!();
+  resolveDialog(true);
+  await waitFor(() => expect(statusMessages()).toMatchObject([{ kind: "error", text: expect.stringContaining("delete the topic orders") }]));
+  await waitFor(() => expect(callsOf("kafka.topics")).toHaveLength(2));
+  expect((await topicCell("orders")).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+});
+
+it("does not offer to delete an internal topic", async () => {
+  mount();
+  await topicCell("orders");
+  fireEvent.click(screen.getByLabelText("Show internal topics"));
+  expect(menuItem(screen.getByText("__consumer_offsets"), "Delete Topic…")).toBeUndefined();
+});
+
+it("refreshes at the chosen interval but does not load the messages again, and has no web link", async () => {
+  setState("activeTab", "conn:k");
+  setSetting("autorefresh:k", 0.02);
+  try {
+    await openMessages();
+    render(() => <>{headerActions()}</>);
+    expect(screen.getByTitle("Refresh (⌘R)")).toBeTruthy();
+    expect(screen.queryByTitle("Open in browser")).toBeNull();
+    fireEvent.click(screen.getByText("Load"));
+    await screen.findByText("key-41");
+    const reads = callsOf("kafka.topic").length;
+    await waitFor(() => expect(callsOf("kafka.topic").length).toBeGreaterThan(reads + 1));
+    expect(callsOf("kafka.messages")).toHaveLength(1);
+    expect(screen.getByText("key-41")).toBeTruthy();
+  } finally {
+    setSetting("autorefresh:k", 0);
+    setState("activeTab", null);
+  }
+});
+
+it.each<[string, (cell: HTMLElement) => void]>([
+  ["a double-click", (cell) => fireEvent.dblClick(cell)],
+  ["Enter", (cell) => { fireEvent.click(cell); fireEvent.keyDown(cell.closest("table")!, { key: "Enter" }); }],
+  ["the menu", (cell) => menuItem(cell, "Open Consumer Group")!.onClick!()],
+])("opens the consumer group of a topic with %s", async (_action, open) => {
+  await openTopic("Consumers");
+  open(await screen.findByText("billing"));
+  expect(await screen.findByText("Coordinator: broker:9093")).toBeTruthy();
+  expect(screen.getByPlaceholderText("Filter groups")).toBeTruthy();
+  expect((await screen.findByText("billing", { selector: "td" })).closest("tr")!.getAttribute("aria-selected")).toBe("true");
 });

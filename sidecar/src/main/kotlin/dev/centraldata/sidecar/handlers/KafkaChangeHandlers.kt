@@ -5,6 +5,7 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.clients.producer.KafkaProducer
@@ -20,13 +21,19 @@ import org.apache.kafka.common.errors.NetworkException
 import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.errors.TimeoutException
 import org.apache.kafka.common.errors.TopicAuthorizationException
+import org.apache.kafka.common.errors.TopicDeletionDisabledException
+import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.errors.UnknownMemberIdException
 import org.apache.kafka.common.header.Header
 import org.apache.kafka.common.header.internals.RecordHeader
 import org.apache.kafka.common.serialization.ByteArraySerializer
+import java.util.Optional
 
 private const val UNKNOWN_SEND_RESULT = "Kafka did not confirm the message. " +
     "The app does not know if Kafka stored it. Read the newest messages of the topic before you send it again."
+
+private const val MAX_NEW_PARTITIONS = 10_000L
+private const val MAX_REPLICATION = Short.MAX_VALUE.toLong()
 
 // This is not a data class, because an array has no useful equals().
 internal class OutgoingMessage(
@@ -208,3 +215,45 @@ private fun failures(
 private fun describe(failures: Map<TopicPartition, ApiException>): String =
     failures.entries.sortedBy { it.key.partition() }
         .joinToString("; ") { (key, error) -> "${key.partition()} (${error.message ?: error.javaClass.simpleName})" }
+
+/** An absent number of partitions or replicas means the default value of the broker. */
+internal fun newTopic(params: JsonNode?): NewTopic {
+    val partitions = params.optionalNumber("partitions", 1L..MAX_NEW_PARTITIONS)?.toInt()
+    val replication = params.optionalNumber("replication", 1L..MAX_REPLICATION)?.toShort()
+    return NewTopic(params.requireText("topic"), Optional.ofNullable(partitions), Optional.ofNullable(replication))
+        .configs(topicConfigs(params))
+}
+
+private fun topicConfigs(params: JsonNode?): Map<String, String> {
+    val configs = params?.get("configs")?.takeIf { !it.isNull } ?: return emptyMap()
+    if (!configs.isObject) throw InvalidParamsException("configs must be an object")
+    return configs.fieldNames().asSequence().associateWith { name ->
+        if (name.isEmpty()) throw InvalidParamsException("A setting needs a name")
+        configs.requireText(name)
+    }
+}
+
+internal fun createTopic(admin: Admin, topic: NewTopic): Map<String, Any> {
+    try {
+        admin.createTopics(listOf(topic)).values().getValue(topic.name()).await()
+    } catch (e: TopicExistsException) {
+        throw RuntimeException("The topic ${topic.name()} exists already")
+    } catch (e: TopicAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user create the topic ${topic.name()}")
+    }
+    return emptyMap()
+}
+
+internal fun deleteTopic(admin: Admin, name: String): Map<String, Any> {
+    if (describeTopic(admin, name).isInternal) {
+        throw InvalidParamsException("The topic $name is internal, and Kafka needs it")
+    }
+    try {
+        admin.deleteTopics(listOf(name)).topicNameValues().getValue(name).await()
+    } catch (e: TopicDeletionDisabledException) {
+        throw RuntimeException("The Kafka brokers do not allow the deletion of topics (delete.topic.enable is false)")
+    } catch (e: TopicAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user delete the topic $name")
+    }
+    return emptyMap()
+}

@@ -1,16 +1,13 @@
-import { createSignal, For, Index, Show } from "solid-js";
-import Plus from "lucide-solid/icons/plus";
-import X from "lucide-solid/icons/x";
+import { createSignal, For, Show } from "solid-js";
 import Modal from "../components/Modal";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { callSidecar } from "../sidecar";
 import { reportSuccess, runTask } from "../status";
+import KafkaPairRows, { type KafkaPair } from "./KafkaPairRows";
 import { queryClient } from "./spark/query";
 
 const AUTOMATIC_PARTITION = "";
-
-interface MessageHeader { key: string; value: string }
 
 interface Props {
   conn: Connection;
@@ -24,12 +21,9 @@ export default function KafkaSendDialog(props: Props) {
   const [key, setKey] = createSignal("");
   const [value, setValue] = createSignal("");
   const [tombstone, setTombstone] = createSignal(false);
-  const [headers, setHeaders] = createSignal<MessageHeader[]>([]);
+  const [headers, setHeaders] = createSignal<KafkaPair[]>([]);
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-
-  const changeHeader = (index: number, change: Partial<MessageHeader>) =>
-    setHeaders((list) => list.map((header, i) => (i === index ? { ...header, ...change } : header)));
 
   // A closed dialog cannot show the error of a message that is on its way.
   const close = () => { if (!sending()) props.onClose(); };
@@ -100,26 +94,8 @@ export default function KafkaSendDialog(props: Props) {
             </Show>
           </span>
         </div>
-        <div class="cf-row">
-          <span class="cf-label">Headers</span>
-          <div class="cf-field">
-            <Index each={headers()}>
-              {(header, i) => (
-                <div class="cf-inline">
-                  <input aria-label="Header key" placeholder="Key" value={header().key}
-                    onInput={(e) => changeHeader(i, { key: e.currentTarget.value })} />
-                  <input aria-label="Header value" placeholder="Value" value={header().value}
-                    onInput={(e) => changeHeader(i, { value: e.currentTarget.value })} />
-                  <button class="icon-btn" title="Remove header"
-                    onClick={() => setHeaders((list) => list.filter((_, index) => index !== i))}><X /></button>
-                </div>
-              )}
-            </Index>
-            <div>
-              <button onClick={() => setHeaders((list) => [...list, { key: "", value: "" }])}><Plus size={13} /> Add header</button>
-            </div>
-          </div>
-        </div>
+        <KafkaPairRows label="Headers" item="Header" keyLabel="Header key" keyPlaceholder="Key"
+          pairs={headers()} onChange={setHeaders} />
         <Show when={error()}><div class="test-result err" role="alert">{error()}</div></Show>
       </div>
       <div class="modal-footer">

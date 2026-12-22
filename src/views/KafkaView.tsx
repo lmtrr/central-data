@@ -1,20 +1,20 @@
-import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import DataTable, { type Col } from "../components/DataTable";
+import { useMonitorActions } from "../components/MonitorActions";
 import PaneHeader from "../components/PaneHeader";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
-import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
+import { confirmDialog } from "../dialogs";
 import { formatTime } from "../format";
-import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
-import { reportError } from "../status";
+import { reportError, reportSuccess, runTask } from "../status";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
-import { invalidateConnection, type Query, queryClient, sparkQuery } from "./spark/query";
+import KafkaTopicDialog from "./KafkaTopicDialog";
+import { type Query, queryClient, sparkQuery } from "./spark/query";
 
 type ViewTab = "Topics" | "Consumer groups" | "Schemas";
 const TOPIC_TABS = ["Partitions", "Messages", "Consumers", "Config"] as const;
@@ -194,29 +194,67 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   // A second try doubles the time until the user sees that a broker is down.
   queryClient.setQueryDefaults([props.conn.id], { retry: false });
 
-  const refresh = () => invalidateConnection(conn().id);
-  onCleanup(onRefreshRequest(props.tabKey, refresh));
-  createEffect(() => registerHeaderActions(props.tabKey,
-    <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>));
-  onCleanup(() => unregisterHeaderChrome(props.tabKey));
+  useMonitorActions(props.tabKey, () => conn().id);
+
+  const [selectedGroup, setSelectedGroup] = createSignal<string | null>(null);
+  // The groups tab mounts again with an empty filter, so its filter cannot hide the group.
+  function openGroup(groupId: string) {
+    setSelectedGroup(groupId);
+    setTab("Consumer groups");
+  }
 
   return (
     <div class="editor">
       <Tabs tabs={tabs()} active={active()} onSelect={setTab} />
-      <Show when={active() === "Topics"}><TopicsTab conn={conn} /></Show>
-      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} /></Show>
+      <Show when={active() === "Topics"}><TopicsTab conn={conn} onOpenGroup={openGroup} /></Show>
+      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
     </div>
   );
 }
 
-function TopicsTab(props: { conn: () => Connection }) {
+function TopicsTab(props: { conn: () => Connection; onOpenGroup: (groupId: string) => void }) {
   const [filter, setFilter] = createSignal("");
   const [showInternal, setShowInternal] = createSignal(false);
+  const [createOpen, setCreateOpen] = createSignal(false);
   const [selected, setSelected] = createSignal<string | null>(null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
+
+  function showNewTopic(name: string) {
+    setFilter("");
+    setSelected(name);
+  }
+
+  function forgetTopic(connId: string, name: string) {
+    if (selected() === name) setSelected(null);
+    // Kafka deletes in the background, so the next answer can still contain the topic.
+    queryClient.setQueriesData<KafkaTopic[]>({ queryKey: [connId, "kafka.topics"] },
+      (list) => list?.filter((t) => t.name !== name));
+    // A new topic with the same name must not show the partitions of the old one.
+    queryClient.removeQueries({ queryKey: [connId, "kafka.topic", { topic: name }] });
+  }
+
+  async function deleteTopic(name: string) {
+    const conn = props.conn();
+    const confirmed = await confirmDialog({
+      title: `Delete the topic "${name}"?`,
+      message: "Kafka deletes the topic with all its messages. You cannot undo this.",
+      confirmLabel: "Delete topic",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Deleting the topic ${name}…`, () =>
+        callSidecar("kafka.topic.delete", { ...connExtras(conn), topic: name }, conn.id));
+      reportSuccess(`Deleted the topic ${name}`);
+      forgetTopic(conn.id, name);
+    } catch (e) {
+      reportError(e);
+    }
+    void queryClient.invalidateQueries({ queryKey: [conn.id, "kafka.topics"] });
+  }
 
   return (
     <>
@@ -226,7 +264,11 @@ function TopicsTab(props: { conn: () => Connection }) {
           <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
           Show internal topics
         </label>
+        <button onClick={() => setCreateOpen(true)}>New Topic…</button>
       </div>
+      <Show when={createOpen()}>
+        <KafkaTopicDialog conn={props.conn()} onCreated={showNewTopic} onClose={() => setCreateOpen(false)} />
+      </Show>
       <SplitPane
         direction="horizontal"
         persistKey={`kafka-topics:${props.conn().id}`}
@@ -244,11 +286,14 @@ function TopicsTab(props: { conn: () => Connection }) {
             filter={filter()}
             selectedKey={selected()}
             onSelect={(t) => setSelected(t.name)}
+            rowMenu={(t) => t.internal ? [] : [
+              { label: "Delete Topic…", danger: true, onClick: () => void deleteTopic(t.name) },
+            ]}
           />
         }
         second={
           <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
-            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} />}
+            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} onOpenGroup={props.onOpenGroup} />}
           </Show>
         }
       />
@@ -256,7 +301,14 @@ function TopicsTab(props: { conn: () => Connection }) {
   );
 }
 
-function TopicDetail(props: { conn: () => Connection; topic: string; internal: boolean }) {
+interface TopicDetailProps {
+  conn: () => Connection;
+  topic: string;
+  internal: boolean;
+  onOpenGroup: (groupId: string) => void;
+}
+
+function TopicDetail(props: TopicDetailProps) {
   const [sendOpen, setSendOpen] = createSignal(false);
   const [tab, setTab] = createSignal<TopicTab>("Partitions");
   const detail = sparkQuery<KafkaTopicDetail>(props.conn, "kafka.topic", () => ({
@@ -294,7 +346,7 @@ function TopicDetail(props: { conn: () => Connection; topic: string; internal: b
         <MessagesPane conn={props.conn} topic={props.topic} partitions={partitionIds()} />
       </div>
       <Show when={tab() === "Consumers"}>
-        <TopicConsumers conn={props.conn} topic={props.topic} />
+        <TopicConsumers conn={props.conn} topic={props.topic} onOpenGroup={props.onOpenGroup} />
       </Show>
       <Show when={tab() === "Config"}>
         <ConfigPane conn={props.conn} detail={detail} />
@@ -327,7 +379,8 @@ function MissingGroupsNote(props: { page: KafkaGroupPage | null }) {
   );
 }
 
-function TopicConsumers(props: { conn: () => Connection; topic: string }) {
+function TopicConsumers(props: { conn: () => Connection; topic: string; onOpenGroup: (groupId: string) => void }) {
+  const [selected, setSelected] = createSignal<string | null>(null);
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
   }));
@@ -343,6 +396,10 @@ function TopicConsumers(props: { conn: () => Connection; topic: string }) {
         error={groups.error()}
         onRetry={groups.reload}
         emptyText="No consumer group reads this topic"
+        selectedKey={selected()}
+        onSelect={(g) => setSelected(g.groupId)}
+        onOpen={(g) => props.onOpenGroup(g.groupId)}
+        rowMenu={(g) => [{ label: "Open Consumer Group", onClick: () => props.onOpenGroup(g.groupId) }]}
       />
     </>
   );
@@ -516,9 +573,8 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
   );
 }
 
-function GroupsTab(props: { conn: () => Connection }) {
+function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string) => void }) {
   const [filter, setFilter] = createSignal("");
-  const [selected, setSelected] = createSignal<string | null>(null);
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
 
   return (
@@ -542,12 +598,12 @@ function GroupsTab(props: { conn: () => Connection }) {
             onRetry={groups.reload}
             emptyText="No consumer groups"
             filter={filter()}
-            selectedKey={selected()}
-            onSelect={(g) => setSelected(g.groupId)}
+            selectedKey={props.selected}
+            onSelect={(g) => props.onSelect(g.groupId)}
           />
         }
         second={
-          <Show when={selected()} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
+          <Show when={props.selected} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
             {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} />}
           </Show>
         }

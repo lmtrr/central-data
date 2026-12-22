@@ -11,7 +11,7 @@ import {
 } from "../views/spark/query";
 import PopupMenu from "./PopupMenu";
 
-function MonitorActions(props: { connId: string; url: string }) {
+function MonitorActions(props: { connId: string; openPage?: () => void }) {
   const [seconds, setSeconds] = createSignal(autoRefreshSeconds(props.connId));
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   const refresh = () => void invalidateConnection(props.connId);
@@ -30,7 +30,9 @@ function MonitorActions(props: { connId: string; url: string }) {
         <span>{seconds() === 0 ? "Auto-refresh: Off" : `Every ${seconds()} s`}</span>
         <ChevronDown size={12} />
       </button>
-      <button class="icon-btn" title="Open in browser" onClick={() => void openLink(props.url)}><ExternalLink /></button>
+      <Show when={props.openPage}>
+        <button class="icon-btn" title="Open in browser" onClick={() => props.openPage?.()}><ExternalLink /></button>
+      </Show>
       <Show when={menuAt()}>
         {(at) => (
           <PopupMenu
@@ -48,9 +50,10 @@ function MonitorActions(props: { connId: string; url: string }) {
   );
 }
 
-/** Puts the refresh buttons and the link to the web page of a server in the header of a tab. */
-export function useMonitorActions(tabKey: string, connId: () => string, url: () => string): void {
+/** Puts the refresh buttons in the header of a tab, with a link to the web page of the server if it has one. */
+export function useMonitorActions(tabKey: string, connId: () => string, url?: () => string): void {
+  const openPage = url && (() => void openLink(url()));
   onCleanup(onRefreshRequest(tabKey, () => void invalidateConnection(connId())));
-  createEffect(() => registerHeaderActions(tabKey, <MonitorActions connId={connId()} url={url()} />));
+  createEffect(() => registerHeaderActions(tabKey, <MonitorActions connId={connId()} openPage={openPage} />));
   onCleanup(() => unregisterHeaderChrome(tabKey));
 }

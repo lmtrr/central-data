@@ -81,8 +81,11 @@ export function refreshConnectionStatus(id: string): void {
 }
 
 function TypeIcon(props: { type?: ConnectionType }) {
-  if (props.type && hasBrand(props.type)) return <BrandIcon type={props.type!} />;
-  return <FileIcon size={14} />;
+  return (
+    <Show when={props.type && hasBrand(props.type) && props.type} fallback={<FileIcon size={14} />}>
+      {(type) => <BrandIcon type={type()} />}
+    </Show>
+  );
 }
 
 export { TypeIcon };

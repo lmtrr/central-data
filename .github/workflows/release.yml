@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Compare the tag with the version of the app
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
       - uses: actions/setup-node@v7
         with:
@@ -46,7 +46,7 @@ jobs:
           path: ${{ env.ARCHIVE }}*
           retention-days: 7
       - name: Make a draft release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" "$ARCHIVE" "$ARCHIVE.sha256" --draft --verify-tag --generate-notes

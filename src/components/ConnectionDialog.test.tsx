@@ -159,10 +159,34 @@ it("saves the proxy of an S3 connection and requires its host and port", async (
   fireEvent.change(screen.getByLabelText("Proxy"), { target: { value: "http" } });
   fireEvent.click(screen.getByText("OK"));
   await screen.findByText("Proxy host is required");
-  await screen.findByText("Port must be a number");
+  await screen.findByText("Port must be a number from 1 to 65535");
   type(/^Proxy host/, "proxy.local");
   type(/^Port/, "3128");
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].proxy).toEqual({ mode: "http", host: "proxy.local", port: 3128 });
+});
+
+it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
+  const onSaved = open({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864", proxy: { mode: "http", host: "proxy", port: 70000 } });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(screen.getAllByText("The URL must start with http:// or https://")).toHaveLength(2));
+  screen.getByText("Port must be a number from 1 to 65535");
+  type(/^URL/, "http://nn:9870");
+  type(/^DataNode URL/, "https://dn:9864");
+  type(/^Port/, "3128");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+});
+
+it("closes the tunnel of a test when the user cancels", async () => {
+  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(invoke).not.toHaveBeenCalledWith("tunnel_close", expect.anything());
+  cleanup();
+  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tunnel_open", expect.objectContaining({ connectionId: "c1" })));
+  fireEvent.click(screen.getByText("Cancel"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tunnel_close", { connectionId: "c1" }));
 });

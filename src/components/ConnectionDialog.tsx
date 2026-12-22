@@ -1,5 +1,5 @@
 import { accountsToDelete, registryAccount, secretAccounts, zeppelinAccount } from "../connections/secrets";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show, untrack } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
@@ -118,6 +118,12 @@ const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> =
   glue: AWS_CREDENTIALS,
 };
 
+const HTTP_URL = /^https?:\/\/[^/]/i;
+const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const;
+const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"];
+const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort"];
+const MAX_PORT = 65535;
+
 export default function ConnectionDialog(props: Props) {
   const [form, setForm] = createSignal<FormState>(formFrom(props.conn));
   const [extended, setExtended] = createSignal(false);
@@ -211,20 +217,20 @@ export default function ConnectionDialog(props: Props) {
     const f = form();
     const errs: Record<string, string> = {};
     if (!f.name.trim()) errs.name = "Name is required";
+    for (const field of URL_FIELDS) {
+      if (f[field].trim() && !HTTP_URL.test(f[field].trim())) errs[field] = "The URL must start with http:// or https://";
+    }
     if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
-    if (type() === "kafka" && f.registryUrl.trim() && !/^https?:\/\/[^/]/.test(f.registryUrl.trim())) {
-      errs.registryUrl = "The URL must start with http:// or https://";
-    }
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
     if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if (f.tunneling && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
     if (f.proxyMode === "http" && !f.proxyHost.trim()) errs.proxyHost = "Proxy host is required";
-    if (f.proxyMode === "http" && (!/^\d+$/.test(f.proxyPort.trim()) || Number(f.proxyPort) <= 0)) {
-      errs.proxyPort = "Port must be a number";
+    if (f.proxyMode === "http" && (!/^\d+$/.test(f.proxyPort.trim()) || Number(f.proxyPort) <= 0 || Number(f.proxyPort) > MAX_PORT)) {
+      errs.proxyPort = `Port must be a number from 1 to ${MAX_PORT}`;
     }
     if (f.timeoutSec.trim() && (!/^\d+$/.test(f.timeoutSec.trim()) || Number(f.timeoutSec) <= 0)) {
       errs.timeoutSec = "Timeout must be a positive number";
@@ -237,11 +243,22 @@ export default function ConnectionDialog(props: Props) {
     }
     // A collapsed section hides its error, and then OK seems to do nothing.
     if (errs.notifySec) setNotifications(true);
-    if (errs.timeoutSec || (isZeppelin() && (errs.username || errs.sshHost || errs.proxyHost || errs.proxyPort))) {
-      setExtended(true);
-    }
+    const extendedFields = isZeppelin() ? [...EXTENDED_FIELDS, ...ZEPPELIN_EXTENDED_FIELDS] : EXTENDED_FIELDS;
+    if (extendedFields.some((field) => errs[field])) setExtended(true);
     setErrors(errs);
     return Object.keys(errs).length === 0;
+  }
+
+  let testedTunnel = false;
+  let closed = false;
+  // The props are empty after the dialog closes, but a test can end later.
+  const connectionId = untrack(() => props.conn.id);
+  const closeTunnel = () => void invoke("tunnel_close", { connectionId }).catch(() => {});
+
+  function cancel() {
+    closed = true;
+    if (testedTunnel) closeTunnel();
+    props.onClose();
   }
 
   async function onTest() {
@@ -252,6 +269,7 @@ export default function ConnectionDialog(props: Props) {
     try {
       let tunnelNote = "";
       if (conn.tunnel) {
+        testedTunnel = true;
         const hp = urlHostPort(conn.url ?? "");
         if (!hp) throw new Error("Cannot parse the URL to tunnel to");
         const port = await invoke<number>("tunnel_open", {
@@ -274,6 +292,7 @@ export default function ConnectionDialog(props: Props) {
       setTestResult({ ok: false, text: String(e) });
     } finally {
       setTesting(false);
+      if (closed && testedTunnel) closeTunnel();
     }
   }
 
@@ -281,12 +300,7 @@ export default function ConnectionDialog(props: Props) {
     if (!validate()) return;
     const f = form();
     const conn = buildConnection();
-    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost) {
-      void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
-    }
-    if (!conn.enabled && props.conn.enabled !== false) {
-      void invoke("tunnel_close", { connectionId: conn.id }).catch(() => {});
-    }
+    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost || (!conn.enabled && props.conn.enabled !== false)) closeTunnel();
     // The keychain can show a prompt, so a connection that had no login must not touch it.
     const accounts = secretAccounts(conn);
     // The props follow the store, so read the old logins before the store changes.
@@ -424,7 +438,7 @@ export default function ConnectionDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label={title()} onClose={props.onClose} onEnter={() => void onOk()}>
+    <Modal class="conn-form" label={title()} onClose={cancel} onEnter={() => void onOk()}>
       <div class="modal-title">
         {title()}
       </div>
@@ -569,14 +583,14 @@ export default function ConnectionDialog(props: Props) {
           <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
             <Show when={isHdfs()}>
-              <Field label="DataNode URL">
+              <Field label="DataNode URL" error={errors().dataNodeUrl}>
                 <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
                   onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
                 <span class="cf-hint cf-hint-wrap">File content comes from a DataNode. Set this URL when the DataNode address of the cluster is not reachable from this Mac, for example with an SSH tunnel or a reverse proxy.</span>
               </Field>
             </Show>
             <Show when={type() === "yarn"}>
-              <Field label="JobHistory URL">
+              <Field label="JobHistory URL" error={errors().jobHistoryUrl}>
                 <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
                   onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
                 <span class="cf-hint cf-hint-wrap">YARN can move the logs of a finished application to the JobHistory server.</span>
@@ -587,15 +601,15 @@ export default function ConnectionDialog(props: Props) {
         <Show when={isSpark()}>
           <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
-            <Field label="Spark Master UI URL">
+            <Field label="Spark Master UI URL" error={errors().masterUrl}>
               <input value={form().masterUrl} placeholder="http://localhost:8080"
                 onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
             </Field>
-            <Field label="YARN NodeManager URL">
+            <Field label="YARN NodeManager URL" error={errors().nodeManagerUrl}>
               <input value={form().nodeManagerUrl} placeholder="http://localhost:8042"
                 onInput={(e) => patch({ nodeManagerUrl: e.currentTarget.value })} />
             </Field>
-            <Field label="YARN JobHistory URL">
+            <Field label="YARN JobHistory URL" error={errors().jobHistoryUrl}>
               <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
                 onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
             </Field>
@@ -635,7 +649,7 @@ export default function ConnectionDialog(props: Props) {
           {testing() ? "Testing…" : "Test connection"}
         </button>
         <span class="modal-footer-gap" />
-        <button onClick={() => props.onClose()}>Cancel</button>
+        <button onClick={cancel}>Cancel</button>
         <button class="primary" onClick={() => void onOk()}>OK</button>
       </div>
     </Modal>

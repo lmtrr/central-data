@@ -36,7 +36,11 @@ export interface Connection {
   // The access keys of Glue and S3 are in username and in the keychain.
   glue?: AwsSettings;
   // The SASL user name is in username, and the SASL password is in the keychain.
-  kafka?: { bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism };
+  kafka?: {
+    bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism;
+    // The password of the registry is in the keychain.
+    schemaRegistryUrl?: string; registryUsername?: string;
+  };
   s3?: AwsSettings & { bucket: string; provider?: S3ProviderId };
 }
 

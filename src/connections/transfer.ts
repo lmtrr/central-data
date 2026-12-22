@@ -53,7 +53,13 @@ function withoutSecrets(conn: Connection): Connection {
   const known = knownFields({ ...conn });
   const urls = (["url", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const)
     .flatMap((key) => (known[key] ? [[key, withoutUrlSecret(known[key])]] : []));
-  return { ...known, ...Object.fromEntries(urls) };
+  const { kafka } = known;
+  const registryUrl = kafka?.schemaRegistryUrl;
+  return {
+    ...known,
+    ...Object.fromEntries(urls),
+    ...(kafka && registryUrl ? { kafka: { ...kafka, schemaRegistryUrl: withoutUrlSecret(registryUrl) } } : {}),
+  };
 }
 
 export function serializeConnections({ connections, groups }: ConnectionFile): string {

@@ -95,26 +95,18 @@ impl SidecarState {
     }
 }
 
-fn inject_passwords(
-    params: Value,
-    password: Option<String>,
-    zeppelin_password: Option<String>,
-) -> Value {
-    let Value::Object(mut map) = params else {
-        return params;
-    };
-    // A password in the params comes from the connection form and is newer than the keychain.
-    for (key, stored) in [("password", password), ("zeppelinPassword", zeppelin_password)] {
-        let typed = map
-            .get(key)
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty());
-        if let (false, Some(stored)) = (typed, stored) {
-            map.insert(key.to_string(), Value::String(stored));
-        }
-    }
-    Value::Object(map)
+struct Login {
+    user_key: &'static str,
+    password_key: &'static str,
+    /// The keychain account is the connection ID and this suffix.
+    account_suffix: &'static str,
 }
+
+const LOGINS: [Login; 3] = [
+    Login { user_key: "username", password_key: "password", account_suffix: "" },
+    Login { user_key: "zeppelinUser", password_key: "zeppelinPassword", account_suffix: ":zeppelin" },
+    Login { user_key: "registryUsername", password_key: "registryPassword", account_suffix: ":registry" },
+];
 
 fn has_text(params: &Value, key: &str) -> bool {
     params.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
@@ -122,34 +114,33 @@ fn has_text(params: &Value, key: &str) -> bool {
 
 // The params have a user name only when the connection has a login. Without a login, a refused
 // keychain prompt must not stop the request.
-fn needs_http_password(params: &Value) -> bool {
-    has_text(params, "username") && !has_text(params, "password")
-}
-
-fn needs_zeppelin_password(params: &Value) -> bool {
-    has_text(params, "zeppelinUser")
-        && !has_text(params, "zeppelinPassword")
-        && params.get("zeppelinAnonymous").and_then(Value::as_bool) != Some(true)
+// A password in the params comes from the connection form and is newer than the keychain.
+fn needs_password(params: &Value, login: &Login) -> bool {
+    let anonymous = login.user_key == "zeppelinUser"
+        && params.get("zeppelinAnonymous").and_then(Value::as_bool) == Some(true);
+    has_text(params, login.user_key) && !has_text(params, login.password_key) && !anonymous
 }
 
 async fn add_stored_passwords<S: secrets::SecretStore + 'static>(
     vault: &Arc<std::sync::Mutex<secrets::Vault<S>>>,
     connection_id: Option<&str>,
-    params: Value,
+    mut params: Value,
 ) -> Result<Value, String> {
     let Some(id) = connection_id else {
         return Ok(params);
     };
-    let http = needs_http_password(&params).then(|| id.to_string());
-    let zeppelin = needs_zeppelin_password(&params).then(|| format!("{id}:zeppelin"));
-    let accounts: Vec<String> = [&http, &zeppelin].into_iter().flatten().cloned().collect();
-    if accounts.is_empty() {
+    let logins: Vec<&Login> = LOGINS.iter().filter(|login| needs_password(&params, login)).collect();
+    if logins.is_empty() {
         return Ok(params);
     }
-    let mut stored = keychain_passwords(vault, accounts, KEYCHAIN_WAIT).await?.into_iter();
-    let password = http.and_then(|_| stored.next().flatten());
-    let zeppelin_password = zeppelin.and_then(|_| stored.next().flatten());
-    Ok(inject_passwords(params, password, zeppelin_password))
+    let accounts = logins.iter().map(|login| format!("{id}{}", login.account_suffix)).collect();
+    let stored = keychain_passwords(vault, accounts, KEYCHAIN_WAIT).await?;
+    for (login, password) in logins.iter().zip(stored) {
+        if let Some(password) = password {
+            params[login.password_key] = Value::String(password);
+        }
+    }
+    Ok(params)
 }
 
 const KEYCHAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -744,35 +735,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "id\r\n001");
     }
 
-    #[test]
-    fn inject_passwords_adds_fields_when_some() {
-        let params = inject_passwords(
-            json!({"baseUrl": "http://x"}),
-            Some("pw".into()),
-            Some("zp".into()),
-        );
-        assert_eq!(params["password"], "pw");
-        assert_eq!(params["zeppelinPassword"], "zp");
-        assert_eq!(params["baseUrl"], "http://x");
-    }
-
-    #[test]
-    fn inject_passwords_leaves_params_when_none() {
-        let params = inject_passwords(json!({"baseUrl": "http://x"}), None, None);
-        assert_eq!(params, json!({"baseUrl": "http://x"}));
-    }
-
-    #[test]
-    fn inject_passwords_keeps_a_password_typed_in_the_form() {
-        let params = inject_passwords(
-            json!({"password": "typed", "zeppelinPassword": "typed-zp"}),
-            Some("kc".into()),
-            Some("kc-zp".into()),
-        );
-        assert_eq!(params["password"], "typed");
-        assert_eq!(params["zeppelinPassword"], "typed-zp");
-    }
-
     struct SlowStore(std::time::Duration);
 
     impl secrets::SecretStore for SlowStore {
@@ -865,7 +827,7 @@ mod tests {
     impl secrets::SecretStore for FixedStore {
         fn get(&self, account: &str) -> Result<Option<String>, String> {
             let vault = account == secrets::VAULT_ACCOUNT;
-            Ok(vault.then(|| r#"{"c1":"http","c1:zeppelin":"zp"}"#.to_string()))
+            Ok(vault.then(|| r#"{"c1":"http","c1:zeppelin":"zp","c1:registry":"rp"}"#.to_string()))
         }
         fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
             Ok(())
@@ -929,6 +891,15 @@ mod tests {
             add(json!({"username": "u", "zeppelinUser": "z"})).await,
             Ok(json!({"username": "u", "zeppelinUser": "z", "password": "http", "zeppelinPassword": "zp"}))
         );
+        assert_eq!(
+            add(json!({"registryUsername": "r", "password": ""})).await,
+            Ok(json!({"registryUsername": "r", "password": "", "registryPassword": "rp"}))
+        );
+        assert_eq!(
+            add(json!({"username": "u", "password": ""})).await,
+            Ok(json!({"username": "u", "password": "http"}))
+        );
+        assert_eq!(add(json!({"username": "u", "password": "typed"})).await.unwrap()["password"], "typed");
     }
 
     #[test]
@@ -965,12 +936,6 @@ mod tests {
         assert_eq!(params, json!({"path": "/a.csv", "dest": "/Users/me/Desktop/a.csv"}));
         assert!(promised_download_params("hdfs.upload", json!({}), dest).is_err());
         assert!(promised_download_params("hdfs.download", json!("text"), dest).is_err());
-    }
-
-    #[test]
-    fn inject_passwords_fills_an_empty_password_from_the_keychain() {
-        let params = inject_passwords(json!({"password": ""}), Some("kc".into()), None);
-        assert_eq!(params["password"], "kc");
     }
 
     #[test]

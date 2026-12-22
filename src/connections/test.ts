@@ -10,6 +10,7 @@ export interface TestResult {
 export interface TypedSecrets {
   password?: string;
   zeppelinPassword?: string;
+  registryPassword?: string;
 }
 
 export async function testConnection(conn: Connection, typed: TypedSecrets = {}): Promise<TestResult> {
@@ -46,7 +47,11 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     }
     case "kafka": {
       const topics = await callSidecar<unknown[]>("kafka.topics", extras, conn.id);
-      return { text: `Connected. ${topics.length} topics` };
+      if (!conn.kafka?.schemaRegistryUrl) return { text: `Connected. ${topics.length} topics` };
+      const registry = await callSidecar<{ subjects: number }>("kafka.registry", extras, conn.id).catch((e) => {
+        throw new Error(`Kafka is connected, but the schema registry is not. ${e}`);
+      });
+      return { text: `Connected. ${topics.length} topics, ${registry.subjects} schema subjects` };
     }
     case "zeppelin": {
       const v = await callSidecar<{ version: string }>(

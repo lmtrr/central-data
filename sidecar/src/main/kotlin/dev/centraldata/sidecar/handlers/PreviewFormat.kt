@@ -131,6 +131,8 @@ private val CONVERSIONS = GenericData().apply {
     addLogicalTypeConversion(TimeConversions.LocalTimestampNanosConversion())
 }
 
+internal fun avroJsonValue(value: Any?, schema: Schema): Any? = avroValue(value, schema, null)
+
 private fun avroValue(value: Any?, declared: Schema, parquetType: Type?): Any? {
     if (value == null) return null
     val schema = valueSchema(value, declared)

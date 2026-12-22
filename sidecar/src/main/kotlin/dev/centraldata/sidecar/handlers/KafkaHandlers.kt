@@ -73,6 +73,7 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, call: (KafkaSettings, JsonNode?) -> Any) =
         dispatcher.register(method, RpcHandler { params -> mapper.valueToTree(call(KafkaSettings.from(params), params)) })
 
+    val registry = SchemaRegistryHandler(mapper)
     register("kafka.topics") { settings, _ -> settings.withAdmin(::listTopics) }
     register("kafka.topic") { settings, params ->
         val topic = params.requireText("topic")
@@ -88,11 +89,13 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
     }
     register("kafka.messages") { settings, params ->
         val request = MessageRequest.from(params)
-        settings.withConsumer { readMessages(it, request, settings.connectTimeout) }
+        val decoder = params.optionalText(REGISTRY_URL)?.let { MessageDecoder(mapper) { path -> registry.get(params, path) } }
+        settings.withConsumer { readMessages(it, request, settings.connectTimeout, decoder) }
     }
+    dispatcher.register("kafka.registry", registry)
 }
 
-private fun JsonNode?.optionalText(name: String): String? =
+internal fun JsonNode?.optionalText(name: String): String? =
     this?.get(name)?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
 
 // This is not a data class, because toString() must not show the password.
@@ -430,16 +433,20 @@ internal data class KafkaMessage(
     val keyBinary: Boolean,
     val valueBinary: Boolean,
     val truncated: Boolean,
+    val keySchema: String? = null,
+    val valueSchema: String? = null,
 )
 
 internal data class KafkaHeader(val key: String, val value: String?, val binary: Boolean)
 
-internal data class MessagePage(val messages: List<KafkaMessage>, val complete: Boolean, val scanned: Int)
+internal data class MessagePage(val messages: List<KafkaMessage>, val complete: Boolean, val scanned: Int,
+    val registryError: String? = null)
 
 internal fun readMessages(
     consumer: Consumer<ByteArray, ByteArray>,
     request: MessageRequest,
     connectTimeout: Duration,
+    decoder: MessageDecoder? = null,
     timeLimit: Duration = if (request.contains == null) READ_TIME_LIMIT else SEARCH_TIME_LIMIT,
 ): MessagePage {
     val known = consumer.partitionsFor(request.topic, connectTimeout).orEmpty()
@@ -453,15 +460,16 @@ internal fun readMessages(
 
     val begin = consumer.beginningOffsets(readable, connectTimeout)
     val end = consumer.endOffsets(readable, connectTimeout)
-    val collector = MessageCollector(request.limit, request.contains, messageOrder(request))
-    val reader = RangeReader(consumer, collector, System.nanoTime() + timeLimit.toNanos())
+    val collector = MessageCollector(request.limit, request.contains, messageOrder(request), decoder)
+    // The search for the start offsets has its own timeout, so the time to read starts after it.
+    fun reader() = RangeReader(consumer, collector, System.nanoTime() + timeLimit.toNanos())
     val finished = if (request.from == StartPosition.LATEST) {
-        reader.readBackward(begin, end)
+        reader().readBackward(begin, end)
     } else {
         val start = startOffsets(consumer, request, begin, end, connectTimeout)
-        reader.readForward(readable.associateWith { start.getValue(it) until end.getValue(it) })
+        reader().readForward(readable.associateWith { start.getValue(it) until end.getValue(it) })
     }
-    return MessagePage(collector.messages(), finished && readable.size == wanted.size, collector.scanned)
+    return MessagePage(collector.messages(), finished && readable.size == wanted.size, collector.scanned, decoder?.error)
 }
 
 private fun startOffsets(
@@ -491,6 +499,7 @@ private class MessageCollector(
     val limit: Int,
     private val contains: String?,
     private val order: Comparator<KafkaMessage>,
+    private val decoder: MessageDecoder?,
 ) {
     var scanned = 0
         private set
@@ -499,9 +508,11 @@ private class MessageCollector(
 
     fun add(record: ConsumerRecord<ByteArray, ByteArray>) {
         scanned++
-        if (contains != null && !hasText(record.value(), contains) && !hasText(record.key(), contains)) return
+        val key = decoder?.decode(record.key())
+        val value = decoder?.decode(record.value())
+        if (contains != null && !hasText(record.value(), value, contains) && !hasText(record.key(), key, contains)) return
         counts.merge(TopicPartition(record.topic(), record.partition()), 1, Int::plus)
-        kept.add(kafkaMessage(record))
+        kept.add(kafkaMessage(record, key, value))
         if (kept.size > limit) kept.poll()
     }
 
@@ -510,8 +521,8 @@ private class MessageCollector(
     fun messages(): List<KafkaMessage> = kept.sortedWith(order)
 }
 
-private fun hasText(bytes: ByteArray?, text: String): Boolean =
-    bytes != null && String(bytes, Charsets.UTF_8).contains(text, ignoreCase = true)
+private fun hasText(bytes: ByteArray?, decoded: SchemaText?, text: String): Boolean =
+    (decoded?.text ?: bytes?.let { String(it, Charsets.UTF_8) })?.contains(text, ignoreCase = true) == true
 
 private class RangeReader(
     private val consumer: Consumer<ByteArray, ByteArray>,
@@ -560,9 +571,13 @@ private class RangeReader(
     }
 }
 
-internal fun kafkaMessage(record: ConsumerRecord<ByteArray, ByteArray>): KafkaMessage {
-    val key = decode(record.key(), MAX_KEY_BYTES)
-    val value = decode(record.value(), MAX_VALUE_BYTES)
+internal fun kafkaMessage(
+    record: ConsumerRecord<ByteArray, ByteArray>,
+    keyText: SchemaText? = null,
+    valueText: SchemaText? = null,
+): KafkaMessage {
+    val key = decode(keyText?.text?.toByteArray() ?: record.key(), MAX_KEY_BYTES)
+    val value = decode(valueText?.text?.toByteArray() ?: record.value(), MAX_VALUE_BYTES)
     val allHeaders = record.headers().toArray()
     val headers = allHeaders.take(MAX_HEADERS).map { it.key() to decode(it.value(), MAX_KEY_BYTES) }
     return KafkaMessage(
@@ -576,6 +591,8 @@ internal fun kafkaMessage(record: ConsumerRecord<ByteArray, ByteArray>): KafkaMe
         valueBinary = value.binary,
         truncated = key.truncated || value.truncated || headers.any { it.second.truncated } ||
             allHeaders.size > MAX_HEADERS,
+        keySchema = keyText?.schema,
+        valueSchema = valueText?.schema,
     )
 }
 

@@ -186,6 +186,26 @@ it("tells the user about tombstones, binary values, cut values and missing messa
   expect(screen.getByText(/Some messages are missing/)).toBeTruthy();
 });
 
+it("shows the schema of a decoded message and how to decode a binary one", async () => {
+  overrides["kafka.messages"] = {
+    messages: [
+      message(3, '{"city":"Hue"}', { valueSchema: "Avro, ID 5" }),
+      message(2, "00 00 00 00 06 08", { valueBinary: true, valueSchema: "Protobuf, ID 6" }),
+      message(1, "00 00 00 00 07 08", { valueBinary: true }),
+    ],
+    complete: true, registryError: "Cannot connect",
+  };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(await screen.findByText("key-3"));
+  expect(screen.getByText("Avro, ID 5")).toBeTruthy();
+  expect(screen.getByText(/The schema registry failed.*Cannot connect/)).toBeTruthy();
+  fireEvent.click(screen.getByText("key-2"));
+  expect(screen.getByText(/cannot decode it with its schema \(Protobuf, ID 6\)/)).toBeTruthy();
+  fireEvent.click(screen.getByText("key-1"));
+  expect(screen.getByText(/set the schema registry URL/)).toBeTruthy();
+});
+
 it("shows the lag of each partition of a consumer group", async () => {
   mount();
   fireEvent.click(screen.getByText("Consumer groups"));

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.KafkaSettings
+import dev.centraldata.sidecar.handlers.MessageDecoder
 import dev.centraldata.sidecar.handlers.MessageRequest
 import dev.centraldata.sidecar.handlers.configRows
 import dev.centraldata.sidecar.handlers.groupDetail
@@ -266,6 +267,26 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `a slow search for the start time does not use the time to read`() {
+        val slow = object : MockConsumer<ByteArray, ByteArray>(OffsetResetStrategy.EARLIEST) {
+            override fun offsetsForTimes(times: Map<TopicPartition, Long>, timeout: Duration): Map<TopicPartition, OffsetAndTimestamp> {
+                Thread.sleep(300)
+                return times.mapValues { OffsetAndTimestamp(0, 0) }
+            }
+        }.apply {
+            val key = TopicPartition(TOPIC, 0)
+            updatePartitions(TOPIC, listOf(PartitionInfo(TOPIC, 0, node1, arrayOf(node1), arrayOf(node1))))
+            updateBeginningOffsets(mapOf(key to 0L))
+            updateEndOffsets(mapOf(key to 1L))
+            schedulePollTask { addRecord(record(0, 0, "a".toByteArray())) }
+        }
+        val page = readMessages(slow, request("from" to "time", "time" to 0), Duration.ofSeconds(1),
+            timeLimit = Duration.ofMillis(200))
+        assertEquals(listOf("a"), page.messages.map { it.value })
+        assertTrue(page.complete)
+    }
+
+    @Test
     fun `a search gives the messages with the text in the key or the value and counts the messages that it read`() {
         val records = listOf(
             record(0, 0, "Order A-7 paid".toByteArray()),
@@ -286,7 +307,7 @@ class KafkaHandlersTest {
             updateBeginningOffsets(mapOf(key to 0L))
             updateEndOffsets(mapOf(key to 5L))
         }
-        val page = readMessages(silent, request("from" to "latest"), Duration.ofSeconds(1), Duration.ofMillis(50))
+        val page = readMessages(silent, request("from" to "latest"), Duration.ofSeconds(1), timeLimit = Duration.ofMillis(50))
         assertFalse(page.complete)
         assertEquals(0, page.messages.size)
     }
@@ -310,6 +331,21 @@ class KafkaHandlersTest {
         val avro = kafkaMessage(record(0, 0, byteArrayOf(0, 0, 0, 0, 5, 65)))
         assertEquals("00 00 00 00 05 41", avro.value)
         assertTrue(avro.valueBinary)
+    }
+
+    @Test
+    fun `a message with a schema ID is decoded and the search reads the decoded text`() {
+        val schema = """{"type":"record","name":"Order","fields":[{"name":"city","type":"string"}]}"""
+        val decoder = MessageDecoder(mapper) { mapper.valueToTree(mapOf("schema" to schema)) }
+        val city = byteArrayOf(0, 0, 0, 0, 5, 8) + "Hué".toByteArray()
+        val records = listOf(record(0, 0, city, key = "k".toByteArray()), record(0, 1, "plain".toByteArray()))
+        val page = readMessages(consumer(mapOf(0 to 2L), records), request("from" to "earliest", "contains" to "\"city\""),
+            Duration.ofSeconds(1), decoder)
+        val message = page.messages.single()
+        assertEquals("""{"city":"Hué"}""", message.value)
+        assertEquals("Avro, ID 5", message.valueSchema)
+        assertNull(message.keySchema)
+        assertFalse(message.valueBinary)
     }
 
     @Test

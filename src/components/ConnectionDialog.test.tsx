@@ -18,7 +18,7 @@ function open(conn: Partial<Connection>, isNew = true) {
   return onSaved;
 }
 
-const type = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
+const type = (label: string | RegExp, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
 
 it("saves an S3 access key ID in the connection and its secret only in the keychain", async () => {
   const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
@@ -65,6 +65,32 @@ it("tests a Kafka connection with its security settings and its stored password"
       bootstrapServers: "broker:9093", tls: true, saslMechanism: "SCRAM-SHA-512", username: "app",
     }),
   });
+});
+
+it("keeps the login of the schema registry apart from the login of Kafka", async () => {
+  const onSaved = open({ type: "kafka", kafka: { bootstrapServers: "broker:9092" } });
+  type(/^Schema registry URL/, "registry:8081");
+  fireEvent.click(screen.getByText("OK"));
+  expect(await screen.findByText("The URL must start with http:// or https://")).toBeTruthy();
+  type(/^Schema registry URL/, "http://registry:8081");
+  type("Registry user (optional)", "me");
+  type("Registry password", "hidden");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const saved = onSaved.mock.calls[0][0];
+  expect(saved.kafka).toMatchObject({ schemaRegistryUrl: "http://registry:8081", registryUsername: "me" });
+  expect(JSON.stringify(saved)).not.toContain("hidden");
+  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1:registry", password: "hidden" });
+});
+
+it("tells when Kafka answers and the schema registry does not", async () => {
+  open({ type: "kafka", kafka: { bootstrapServers: "broker:9092", schemaRegistryUrl: "http://registry:8081" } });
+  invoke.mockImplementation(async (_command: string, args: { method?: string }) => {
+    if (args?.method === "kafka.registry") throw new Error("no answer");
+    return [];
+  });
+  fireEvent.click(screen.getByText("Test connection"));
+  expect(await screen.findByText(/Kafka is connected, but the schema registry is not/)).toBeTruthy();
 });
 
 it("changes the keychain only when a connection stops its login", async () => {

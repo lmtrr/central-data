@@ -1,0 +1,149 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.HttpStatusException
+import dev.centraldata.sidecar.handlers.MessageDecoder
+import dev.centraldata.sidecar.handlers.SchemaRegistryHandler
+import org.apache.avro.Schema
+import org.apache.avro.generic.GenericData
+import org.apache.avro.generic.GenericDatumWriter
+import org.apache.avro.io.EncoderFactory
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.nio.ByteBuffer
+
+private const val ORDER = """{"type":"record","name":"Order","namespace":"shop","fields":[
+    {"name":"id","type":"long"},
+    {"name":"note","type":["null","string"]},
+    {"name":"price","type":{"type":"bytes","logicalType":"decimal","precision":9,"scale":2}},
+    {"name":"day","type":{"type":"int","logicalType":"date"}}]}"""
+
+class SchemaRegistryTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val requests = mutableListOf<String>()
+
+    private fun decoder(replies: Map<String, Map<String, Any>>) = MessageDecoder(mapper) { path ->
+        requests.add(path)
+        mapper.valueToTree(replies[path] ?: throw HttpStatusException(404, path))
+    }
+
+    private fun framed(id: Int, body: ByteArray): ByteArray =
+        ByteBuffer.allocate(5 + body.size).put(0).putInt(id).put(body).array()
+
+    private fun avro(schema: Schema, value: Any): ByteArray {
+        val out = ByteArrayOutputStream()
+        val encoder = EncoderFactory.get().binaryEncoder(out, null)
+        GenericDatumWriter<Any>(schema).write(value, encoder)
+        encoder.flush()
+        return out.toByteArray()
+    }
+
+    private fun order(schema: Schema) = GenericData.Record(schema).apply {
+        put("id", 7L)
+        put("note", "paid")
+        put("price", ByteBuffer.wrap(1250.toBigInteger().toByteArray()))
+        put("day", 20_000)
+    }
+
+    @Test
+    fun `an Avro message becomes JSON with readable logical types and one request for each schema`() {
+        val schema = Schema.Parser().parse(ORDER)
+        val decoder = decoder(mapOf("/schemas/ids/3" to mapOf("schema" to ORDER)))
+        val message = framed(3, avro(schema, order(schema)))
+        repeat(2) {
+            assertEquals("""{"id":7,"note":"paid","price":"12.50","day":"2024-10-04"}""", decoder.decode(message)?.text)
+        }
+        assertEquals(listOf("/schemas/ids/3"), requests)
+    }
+
+    @Test
+    fun `an Avro schema can use the schemas of other subjects`() {
+        val list = """{"type":"array","items":"shop.Order"}"""
+        val reference = mapOf("name" to "shop.Order", "subject" to "shop/order v", "version" to 2)
+        val decoder = decoder(mapOf(
+            "/schemas/ids/4" to mapOf("schema" to list, "references" to listOf(reference, reference)),
+            "/subjects/shop%2Forder%20v/versions/2" to mapOf("schema" to ORDER)))
+        val schema = Schema.Parser().parse(ORDER)
+        val message = framed(4, avro(Schema.createArray(schema), listOf(order(schema))))
+        assertEquals("""[{"id":7,"note":"paid","price":"12.50","day":"2024-10-04"}]""", decoder.decode(message)?.text)
+        assertNull(decoder.error)
+    }
+
+    @Test
+    fun `an Avro text and a JSON message give their plain text`() {
+        val decoder = decoder(mapOf(
+            "/schemas/ids/1" to mapOf("schema" to "\"string\""),
+            "/schemas/ids/2" to mapOf("schema" to "{}", "schemaType" to "JSON")))
+        val text = avro(Schema.create(Schema.Type.STRING), "key-1")
+        assertEquals("key-1", decoder.decode(framed(1, text))?.text)
+        assertEquals("""{"a":1}""", decoder.decode(framed(2, """{"a":1}""".toByteArray()))?.text)
+    }
+
+    @Test
+    fun `a message that does not agree with its schema has the name of the schema and no text`() {
+        val decoder = decoder(mapOf(
+            "/schemas/ids/1" to mapOf("schema" to "\"bytes\""),
+            "/schemas/ids/2" to mapOf("schema" to "syntax = \"proto3\";", "schemaType" to "PROTOBUF")))
+        val hugeLength = byteArrayOf(-2, -1, -1, -1, 15)
+        for (body in listOf(hugeLength, byteArrayOf(2, 65, 66), byteArrayOf())) {
+            assertNull(decoder.decode(framed(1, body))!!.text)
+        }
+        val protobuf = decoder.decode(framed(2, byteArrayOf(0, 8, 1)))!!
+        assertNull(protobuf.text)
+        assertEquals("Protobuf, ID 2", protobuf.schema)
+    }
+
+    @Test
+    fun `other binary messages stay as they are`() {
+        val decoder = decoder(emptyMap())
+        for (bytes in listOf(null, byteArrayOf(), byteArrayOf(0, 0, 1), "text".toByteArray(), framed(9, byteArrayOf(1)))) {
+            assertNull(decoder.decode(bytes))
+        }
+        assertEquals(listOf("/schemas/ids/9"), requests)
+        assertNull(decoder.error)
+    }
+
+    @Test
+    fun `a registry that fails gets no more requests and its error is kept`() {
+        val decoder = MessageDecoder(mapper) { path ->
+            requests.add(path)
+            throw RuntimeException("Cannot connect")
+        }
+        for (id in 1..3) assertNull(decoder.decode(framed(id, byteArrayOf(1))))
+        assertEquals(1, requests.size)
+        assertEquals("Cannot connect", decoder.error)
+    }
+
+    @Test
+    fun `the registry gets its own login and not the login of Kafka`() {
+        var authorization: String? = null
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/subjects") { exchange ->
+            authorization = exchange.requestHeaders.getFirst("Authorization")
+            val reply = """["a-value","b-value"]""".toByteArray()
+            exchange.sendResponseHeaders(200, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        server.start()
+        try {
+            fun call(vararg login: Pair<String, String>): JsonNode = SchemaRegistryHandler(mapper).handle(mapper.valueToTree(
+                mapOf("schemaRegistryUrl" to "http://127.0.0.1:${server.address.port}", "username" to "k", "password" to "p") + login))
+            assertEquals(2, call().path("subjects").asInt())
+            assertNull(authorization)
+            call("registryUsername" to "me", "registryPassword" to "pw")
+            assertTrue(authorization!!.startsWith("Basic "))
+            assertThrows(InvalidParamsException::class.java) { call("registryUsername" to "me") }
+        } finally {
+            server.stop(0)
+        }
+    }
+}

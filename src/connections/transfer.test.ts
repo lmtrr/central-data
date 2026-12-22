@@ -35,7 +35,12 @@ it("keeps a connection that is already in the app", async () => {
 
 it("writes no secret to the file", () => {
   const leaky = { ...spark, url: "http://me:hidden@spark:18080", password: "hidden" } as Connection;
-  expect(serializeConnections({ connections: [leaky], groups: [] })).not.toContain("hidden");
+  const kafka: Connection = {
+    ...spark, type: "kafka", url: undefined, kafka: { bootstrapServers: "b:9092", schemaRegistryUrl: "http://me:hidden@registry:8081" },
+  };
+  const file = serializeConnections({ connections: [leaky, kafka], groups: [] });
+  expect(file).not.toContain("hidden");
+  expect(file).toContain("registry:8081");
 });
 
 const fileWith = (change: object) => JSON.stringify({

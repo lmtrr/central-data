@@ -28,7 +28,7 @@ import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { s3Defaults } from "../connections/s3Providers";
-import { accountsToDelete } from "../connections/secrets";
+import { accountsToDelete, allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
@@ -63,8 +63,6 @@ import { confirmDialog, promptDialog } from "../dialogs";
 
 const NEW_GROUP_NAME = "New Group";
 const GROUP_KEY_PREFIX = "group:";
-// The keychain accounts of a connection: the HTTP password and the Zeppelin password.
-const SECRET_SUFFIXES = ["", ":zeppelin"];
 const groupKey = (id: string) => `${GROUP_KEY_PREFIX}${id}`;
 const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}`;
 const indentStyle = (depth: number) =>
@@ -261,9 +259,10 @@ export default function ToolWindow() {
   function duplicate(conn: Connection) {
     const copy = duplicateConnection(conn.id);
     if (!copy) return;
-    for (const suffix of SECRET_SUFFIXES) {
-      void invoke("secret_copy", { from: `${conn.id}${suffix}`, to: `${copy.id}${suffix}` }).catch(reportError);
-    }
+    const targets = allAccounts(copy.id);
+    allAccounts(conn.id).forEach((from, i) => {
+      void invoke("secret_copy", { from, to: targets[i] }).catch(reportError);
+    });
     setSelected(copy.id);
   }
 

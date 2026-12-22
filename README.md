@@ -28,7 +28,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
-  It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. It does not decode Avro or Protobuf.
+  It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro and JSON Schema messages. It does not decode Protobuf.
 - **S3:** Browse, preview and download objects. This view is read-only. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
@@ -352,6 +352,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `glue.databases`, `glue.tables`, `glue.table`, `glue.partitions` | Read the AWS Glue Data Catalog. The results have the same form as the `hive` results |
 | `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
 | `kafka.messages` | Read messages of a topic without a consumer group |
+| `kafka.registry` | Check the schema registry |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
 | `s3.link` | Sign a link that reads one S3 object for one hour |

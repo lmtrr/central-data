@@ -1,4 +1,4 @@
-import { accountsToDelete, secretAccounts, zeppelinAccount } from "../connections/secrets";
+import { accountsToDelete, registryAccount, secretAccounts, zeppelinAccount } from "../connections/secrets";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -47,6 +47,9 @@ interface FormState {
   bootstrapServers: string;
   kafkaTls: boolean;
   saslMechanism: SaslMechanism;
+  registryUrl: string;
+  registryUsername: string;
+  registryPassword: string;
   region: string;
   awsProfile: string;
   bucket: string;
@@ -83,6 +86,9 @@ function formFrom(conn: Connection): FormState {
     bootstrapServers: conn.kafka?.bootstrapServers ?? "",
     kafkaTls: conn.kafka?.tls === true,
     saslMechanism: conn.kafka?.saslMechanism ?? "PLAIN",
+    registryUrl: conn.kafka?.schemaRegistryUrl ?? "",
+    registryUsername: conn.kafka?.registryUsername ?? "",
+    registryPassword: "",
     region: aws?.region ?? "",
     bucket: conn.s3?.bucket ?? "",
     endpoint: aws?.endpoint ?? "",
@@ -138,7 +144,7 @@ export default function ConnectionDialog(props: Props) {
   const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} Connection`;
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
-  const [storedPasswords, setStoredPasswords] = createSignal({ http: false, zeppelin: false });
+  const [storedPasswords, setStoredPasswords] = createSignal({ http: false, zeppelin: false, registry: false });
   const isStored = (account: string) => invoke<boolean>("secret_exists", { connectionId: account }).catch(() => false);
 
   onMount(() => {
@@ -146,9 +152,10 @@ export default function ConnectionDialog(props: Props) {
   });
   onMount(async () => {
     if (props.isNew) return;
-    const [http, zeppelin] = await Promise.all([props.conn.id, zeppelinAccount(props.conn.id)]
+    const { id } = props.conn;
+    const [http, zeppelin, registry] = await Promise.all([id, zeppelinAccount(id), registryAccount(id)]
       .map((account) => secretAccounts(props.conn).includes(account) && isStored(account)));
-    setStoredPasswords({ http, zeppelin });
+    setStoredPasswords({ http, zeppelin, registry });
   });
 
   function patch(p: Partial<FormState>) {
@@ -163,6 +170,7 @@ export default function ConnectionDialog(props: Props) {
       endpoint: f.endpoint.trim() || undefined,
       profile: f.basicAuth ? undefined : f.awsProfile.trim() || undefined,
     };
+    const registryUrl = f.registryUrl.trim();
     const port = f.proxyPort.trim() ? Number(f.proxyPort) : undefined;
     return {
       ...props.conn,
@@ -191,6 +199,8 @@ export default function ConnectionDialog(props: Props) {
         bootstrapServers: f.bootstrapServers.trim(),
         tls: f.kafkaTls || undefined,
         saslMechanism: f.basicAuth ? f.saslMechanism : undefined,
+        schemaRegistryUrl: registryUrl || undefined,
+        registryUsername: (registryUrl && f.registryUsername.trim()) || undefined,
       } : undefined,
       glue: type() === "glue" ? aws : undefined,
       s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
@@ -204,6 +214,9 @@ export default function ConnectionDialog(props: Props) {
     if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
+    if (type() === "kafka" && f.registryUrl.trim() && !/^https?:\/\/[^/]/.test(f.registryUrl.trim())) {
+      errs.registryUrl = "The URL must start with http:// or https://";
+    }
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
     if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
@@ -253,6 +266,7 @@ export default function ConnectionDialog(props: Props) {
       const r = await testConnection(conn, {
         ...(f.basicAuth && f.password !== "" ? { password: f.password } : {}),
         ...(isZeppelin() && !f.zeppelinAnonymous && f.zeppelinPassword !== "" ? { zeppelinPassword: f.zeppelinPassword } : {}),
+        ...(conn.kafka?.registryUsername && f.registryPassword !== "" ? { registryPassword: f.registryPassword } : {}),
       });
       if (isZeppelin() && r.version) patch({ zeppelinVersion: r.version });
       setTestResult({ ok: true, text: r.text + tunnelNote });
@@ -285,7 +299,11 @@ export default function ConnectionDialog(props: Props) {
       setSecretsLeft(conn.id, true);
       reportError(e);
     }
-    const typed: Record<string, string> = { [conn.id]: f.password, [zeppelinAccount(conn.id)]: f.zeppelinPassword };
+    const typed: Record<string, string> = {
+      [conn.id]: f.password,
+      [zeppelinAccount(conn.id)]: f.zeppelinPassword,
+      [registryAccount(conn.id)]: f.registryPassword,
+    };
     for (const account of accounts.filter((a) => typed[a] !== "")) {
       await invoke("secret_set", { connectionId: account, password: typed[account] }).catch(reportError);
     }
@@ -497,6 +515,27 @@ export default function ConnectionDialog(props: Props) {
                 <For each={SASL_MECHANISMS}>{(m) => <option value={m}>{m}</option>}</For>
               </select>
             </Field>
+          </Show>
+          <Field label="Schema registry URL (optional)" error={errors().registryUrl}>
+            <input value={form().registryUrl} placeholder="http://localhost:8081"
+              onInput={(e) => patch({ registryUrl: e.currentTarget.value })} />
+            <span class="cf-hint">Decodes the Avro messages of a topic.</span>
+          </Field>
+          <Show when={form().registryUrl.trim()}>
+            <Field label="Registry user (optional)">
+              <input value={form().registryUsername} onInput={(e) => patch({ registryUsername: e.currentTarget.value })} />
+            </Field>
+            <Show when={form().registryUsername.trim()}>
+              <Field label="Registry password">
+                <PasswordField
+                  value={form().registryPassword}
+                  onInput={(registryPassword) => patch({ registryPassword })}
+                  stored={storedPasswords().registry}
+                  account={registryAccount(props.conn.id)}
+                  owner={props.conn.name}
+                />
+              </Field>
+            </Show>
           </Show>
         </Show>
         <Show when={isAws()}>

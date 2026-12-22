@@ -74,3 +74,25 @@ it("sorts with Enter and Space on a column header", () => {
   fireEvent.keyDown(header, { key: " " });
   expect(shown()).toEqual(["row-2", "row-1", "row-0"]);
 });
+
+it("keeps the width of a column for the next time, and a double-click resets it", () => {
+  const columns: Col<Row>[] = [{ id: "id", header: "ID", accessor: (r) => r.id, width: 100 }, { id: "last", header: "Last", accessor: () => "" }];
+  const show = () => render(() => <DataTable tableKey="widths" data={ROWS.slice(0, 3)} columns={columns} rowKey={(r) => r.id} />);
+  const header = () => document.querySelector("th")!;
+  const edge = () => header().querySelector(".col-resize")!;
+  const first = show();
+  fireEvent.mouseDown(edge(), { clientX: 100 });
+  fireEvent.mouseMove(document, { clientX: 150 });
+  fireEvent.mouseUp(document, { clientX: 150 });
+  expect(header().style.width).toBe("150px");
+  first.unmount();
+
+  const second = show();
+  expect(header().style.width).toBe("150px");
+  fireEvent.dblClick(edge());
+  expect(header().style.width).toBe("100px");
+  second.unmount();
+
+  show();
+  expect(header().style.width).toBe("100px");
+});

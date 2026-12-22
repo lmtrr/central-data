@@ -4,6 +4,7 @@ import {
   getCoreRowModel,
   getSortedRowModel,
   type ColumnDef,
+  type ColumnSizingState,
   type SortingState,
   type VisibilityState,
 } from "@tanstack/solid-table";
@@ -150,6 +151,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return v;
   };
   const [visibility, setVisibility] = createSignal<VisibilityState>(initialVisibility());
+  const widthsKey = () => `widths:${props.tableKey}`;
+  const [widths, setWidths] = createSignal(setting<ColumnSizingState>(widthsKey(), {}));
   let wrap: HTMLDivElement | undefined;
   trackLoading(() => props.loading);
 
@@ -210,6 +213,12 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     state: {
       get columnVisibility() { return visibility(); },
       get sorting() { return sorting(); },
+      get columnSizing() { return widths(); },
+    },
+    onColumnSizingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(widths()) : updater;
+      setWidths(next);
+      setSetting(widthsKey(), next);
     },
     onColumnVisibilityChange: (updater) => {
       const next = typeof updater === "function" ? updater(visibility()) : updater;
@@ -467,8 +476,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                           </Show>
                           <span
                             class="col-resize"
+                            title="Drag to change the width. Double-click to reset it."
                             onMouseDown={(e) => { e.stopPropagation(); header.getResizeHandler()(e); }}
                             onClick={(e) => e.stopPropagation()}
+                            onDblClick={() => header.column.resetSize()}
                           />
                         </th>
                       );

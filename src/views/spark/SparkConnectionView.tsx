@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Clock from "lucide-solid/icons/clock";
 import ExternalLink from "lucide-solid/icons/external-link";
@@ -6,6 +6,7 @@ import ChevronDown from "lucide-solid/icons/chevron-down";
 import { openLink } from "../../links";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
+import Tabs from "../../components/Tabs";
 import PopupMenu from "../../components/PopupMenu";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import { LABELS } from "../../spark/labels";
@@ -337,23 +338,16 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                   <span class="app-name">{app().name}</span>
                   <span class="app-id">{app().id}</span>
                 </div>
-                <div class="subtabs">
-                  <For each={DETAIL_TABS}>
-                    {(tab) => (
-                      <div class={`subtab ${detailTab() === tab ? "active" : ""}`} onClick={() => setDetailTab(tab)}>
-                        <span class="subtab-label">{tab}</span>
-                        <Show when={counts()[tab]}>
-                          {(c) => (
-                            <span class="subtab-count" aria-label={countAria(tab, c())} title={countAria(tab, c())}>
-                              <Show when={c().running > 0}><i class="dot running" /></Show>
-                              {c().running > 0 ? `${c().running} / ${c().total}` : c().total}
-                            </span>
-                          )}
-                        </Show>
-                      </div>
+                <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} badge={(tab) => (
+                  <Show when={counts()[tab]}>
+                    {(c) => (
+                      <span class="subtab-count" aria-label={countAria(tab, c())} title={countAria(tab, c())}>
+                        <Show when={c().running > 0}><i class="dot running" /></Show>
+                        {c().running > 0 ? `${c().running} / ${c().total}` : c().total}
+                      </span>
                     )}
-                  </For>
-                </div>
+                  </Show>
+                )} />
                 <Show when={app().id} keyed>
                   {(_appId) => (
                     <>

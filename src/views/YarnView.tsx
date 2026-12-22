@@ -8,6 +8,7 @@ import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
 import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
+import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
 import { formatBytes, formatDuration, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
@@ -295,18 +296,11 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           </For>
         </div>
       </Show>
-      <div class="subtabs">
-        <For each={TABS}>
-          {(t) => (
-            <div class={`subtab ${tab() === t ? "active" : ""}`} onClick={() => setTab(t)}>
-              <span class="subtab-label">{t}</span>
-              <Show when={t === "Applications" && apps.data()}>
-                {(list) => <span class="subtab-count">{list().length}</span>}
-              </Show>
-            </div>
-          )}
-        </For>
-      </div>
+      <Tabs tabs={TABS} active={tab()} onSelect={setTab} badge={(t) => (
+        <Show when={t === "Applications" && apps.data()}>
+          {(list) => <span class="subtab-count">{list().length}</span>}
+        </Show>
+      )} />
       <Show when={menuPos()}>
         {(p) => (
           <PopupMenu
@@ -365,15 +359,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                       </Show>
                     </span>
                   </div>
-                  <div class="subtabs">
-                    <For each={DETAIL_TABS}>
-                      {(t) => (
-                        <div class={`subtab ${detailTab() === t ? "active" : ""}`} onClick={() => setDetailTab(t)}>
-                          <span class="subtab-label">{t}</span>
-                        </div>
-                      )}
-                    </For>
-                  </div>
+                  <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} />
                   <Show when={detailTab() === "Details"} fallback={<Attempts conn={conn} appId={app().id} />}>
                     <div class="kv-grid" style={{ flex: 1 }}>
                       <table>

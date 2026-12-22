@@ -2,12 +2,12 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import DataTable, { type Col } from "../../components/DataTable";
 import PaneHeader from "../../components/PaneHeader";
+import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
 import { formatBytes, formatDuration, formatDurationNs, formatTime, type SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
 import { LABELS } from "../../spark/labels";
 import type { StageData, TaskData, TaskSummary } from "../../spark/types";
-import { SubTabs } from "./common";
 import DagView from "./DagView";
 import { errorSummary } from "./failure";
 import FailureReason from "./FailureReason";
@@ -203,7 +203,7 @@ export default function StageDetail(props: {
       <PaneHeader
         right={<Show when={tab() === "Tasks"}><ColumnsChooser tableKey={tasksTableKey(props.conn())} /></Show>}
       >
-        <SubTabs tabs={["Metrics", "Distribution", "Tasks", "DAG"]} active={tab} onPick={setTab} />
+        <Tabs tabs={["Metrics", "Distribution", "Tasks", "DAG"]} active={tab()} onSelect={setTab} />
       </PaneHeader>
       <Show when={props.stage.failureReason}>
         {(reason) => <FailureReason title="Failure" text={reason()} />}

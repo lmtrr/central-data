@@ -3,6 +3,7 @@ import Copy from "lucide-solid/icons/copy";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import SplitPane from "../components/SplitPane";
+import Tabs from "../components/Tabs";
 import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
@@ -217,13 +218,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
                 <Copy size={13} /> Copy location
               </button>
             </div>
-            <div class="subtabs">
-              <For each={tabs(table())}>
-                {(tab) => (
-                  <div class={`subtab ${active(table()) === tab ? "active" : ""}`} onClick={() => setPicked(tab)}>{tab}</div>
-                )}
-              </For>
-            </div>
+            <Tabs tabs={tabs(table())} active={active(table())} onSelect={setPicked} />
             <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
             <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} /></Show>
             <Show when={active(table()) === "Properties"}><PropertiesTab table={table()} /></Show>

@@ -2,9 +2,10 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
+import Tabs from "../../components/Tabs";
 import { LABELS } from "../../spark/labels";
 import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
-import { reportCount, SubTabs, type PaneProps } from "./common";
+import { reportCount, type PaneProps } from "./common";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
 const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
@@ -73,7 +74,7 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
           {(id) => <button class="link-button" onClick={() => props.onJobClick?.(id)}>Job {id}</button>}
         </For>
       )}>
-        <SubTabs tabs={["Operators", "Plan"]} active={tab} onPick={setTab} />
+        <Tabs tabs={["Operators", "Plan"]} active={tab()} onSelect={setTab} />
       </PaneHeader>
       <Show when={detail.error()}>
         <div class="error-banner"><span class="msg">{detail.error()}</span><button onClick={detail.reload}>Retry</button></div>

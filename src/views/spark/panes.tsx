@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
+import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
 import { formatDuration, formatTime, latestAttempt } from "../../format";
@@ -11,7 +12,7 @@ import type {
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
-import { reportCount, SubTabs, type PaneProps } from "./common";
+import { reportCount, type PaneProps } from "./common";
 import FailureReason from "./FailureReason";
 import StageDetail from "./StageDetail";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -159,7 +160,7 @@ export function JobsPane(props: PaneProps) {
                 </Show>
               )}
             >
-              <SubTabs tabs={["Stages", "DAG"]} active={rightTab} onPick={setRightTab} />
+              <Tabs tabs={["Stages", "DAG"]} active={rightTab()} onSelect={setRightTab} />
             </PaneHeader>
             <For each={jobStages()?.filter((stage) => stage.failureReason)}>
               {(stage) => <FailureReason title={`Stage ${stage.id}`} text={stage.failureReason!} />}

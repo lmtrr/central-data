@@ -3,6 +3,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import PaneHeader from "../components/PaneHeader";
 import SplitPane from "../components/SplitPane";
+import Tabs from "../components/Tabs";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
@@ -163,20 +164,6 @@ function connectionParams(conn: Connection) {
   return { bootstrapServers: conn.kafka?.bootstrapServers };
 }
 
-function Subtabs<T extends string>(props: { tabs: readonly T[]; active: T; onSelect: (tab: T) => void }) {
-  return (
-    <div class="subtabs">
-      <For each={props.tabs}>
-        {(tab) => (
-          <div class={`subtab ${props.active === tab ? "active" : ""}`} onClick={() => props.onSelect(tab)}>
-            <span class="subtab-label">{tab}</span>
-          </div>
-        )}
-      </For>
-    </div>
-  );
-}
-
 function Nothing(props: { children: JSX.Element }) {
   return <div class="nothing">{props.children}</div>;
 }
@@ -195,7 +182,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <Subtabs tabs={VIEW_TABS} active={tab()} onSelect={setTab} />
+      <Tabs tabs={VIEW_TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Topics"} fallback={<GroupsTab conn={conn} />}>
         <TopicsTab conn={conn} />
       </Show>
@@ -258,7 +245,7 @@ function TopicDetail(props: { conn: () => Connection; topic: string }) {
   return (
     <div class="pane">
       <div class="detail-header"><span class="app-name">{props.topic}</span></div>
-      <Subtabs tabs={TOPIC_TABS} active={tab()} onSelect={setTab} />
+      <Tabs tabs={TOPIC_TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Partitions"}>
         <DataTable
           tableKey={`kafka-partitions:${props.conn().id}`}

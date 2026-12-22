@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
+import CircleStop from "lucide-solid/icons/circle-stop";
 import Clock from "lucide-solid/icons/clock";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ExternalLink from "lucide-solid/icons/external-link";
@@ -10,6 +11,10 @@ import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
 import { formatBytes, formatDuration, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
+import { connExtras } from "../connections/params";
+import { confirmDialog } from "../dialogs";
+import { callSidecar } from "../sidecar";
+import { reportError, reportSuccess, runTask } from "../status";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import {
   APPS_STALE_MS, AUTO_REFRESH_CHOICES, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds,
@@ -19,6 +24,20 @@ import {
 const BYTES_PER_MB = 1024 * 1024;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
 type Tab = (typeof TABS)[number];
+
+const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
+type AppStateFilter = (typeof APP_STATES)[number];
+const ENDED_STATES = new Set(["FINISHED", "FAILED", "KILLED"]);
+
+const isActive = (app: YarnApp) => !ENDED_STATES.has(app.state ?? "");
+
+function inState(app: YarnApp, filter: AppStateFilter): boolean {
+  if (filter === "All") return true;
+  if (filter === "Active") return isActive(app);
+  // An application can end normally and report a failure in its final status.
+  const failed = [app.state, app.finalStatus].some((s) => s === "FAILED" || s === "KILLED");
+  return !isActive(app) && failed === (filter === "Failed");
+}
 
 interface YarnApp {
   id: string;
@@ -151,6 +170,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [tab, setTab] = createSignal<Tab>("Applications");
   const [filter, setFilter] = createSignal("");
+  const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [autoRefresh, setAutoRefresh] = createSignal(autoRefreshSeconds(conn().id));
   const [menuPos, setMenuPos] = createSignal<{ x: number; y: number } | null>(null);
@@ -159,6 +179,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const metrics = sparkQuery<YarnMetrics>(conn, "yarn.metrics", () => ({}), APPS_STALE_MS);
   const nodes = sparkQuery<YarnNode[]>(conn, "yarn.nodes", () => ({}), APPS_STALE_MS, () => tab() === "Nodes");
   const scheduler = sparkQuery<{ queues: YarnQueue[] }>(conn, "yarn.scheduler", () => ({}), APPS_STALE_MS, () => tab() === "Queues");
+  const shownApps = createMemo(() => (apps.data() ?? []).filter((a) => inState(a, stateFilter())));
   const selected = createMemo(() => (apps.data() ?? []).find((a) => a.id === selectedId()) ?? null);
 
   const summary = createMemo<[string, string][]>(() => {
@@ -176,6 +197,24 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
 
   function refresh() {
     invalidateConnection(conn().id);
+  }
+
+  async function stopApp(app: YarnApp) {
+    const confirmed = await confirmDialog({
+      title: `Stop "${app.name || app.id}"?`,
+      message: `YARN stops ${app.id} and all its containers. You cannot undo this.`,
+      confirmLabel: "Stop application",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Stopping ${app.id}…`, () => callSidecar(
+        "yarn.application.kill", { baseUrl: conn().url, ...connExtras(conn()), appId: app.id }, conn().id));
+      reportSuccess(`YARN accepted the request to stop ${app.id}`);
+    } catch (e) {
+      reportError(e);
+    }
+    refresh();
   }
 
   startAutoRefresh(autoRefresh, refresh);
@@ -247,6 +286,11 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
           <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <div class="segmented">
+            <For each={APP_STATES}>
+              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
+            </For>
+          </div>
         </div>
         <SplitPane
           direction="vertical"
@@ -255,7 +299,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           first={
             <DataTable
               tableKey={`yarn-apps:${conn().id}`}
-              data={apps.data() ?? []}
+              data={shownApps()}
               columns={APP_COLUMNS}
               initialSorting={[{ id: "startedTime", desc: true }]}
               rowKey={(a) => a.id}
@@ -275,13 +319,14 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                   <div class="detail-header">
                     <span class="app-name">{app().name ?? app().id}</span>
                     <span class="app-id">{app().id}</span>
-                    <Show when={app().trackingUrl}>
-                      {(url) => (
-                        <span class="detail-actions">
-                          <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>
-                        </span>
-                      )}
-                    </Show>
+                    <span class="detail-actions">
+                      <Show when={app().trackingUrl}>
+                        {(url) => <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>}
+                      </Show>
+                      <Show when={isActive(app())}>
+                        <button class="danger" onClick={() => void stopApp(app())}><CircleStop size={13} /> Stop</button>
+                      </Show>
+                    </span>
                   </div>
                   <div class="kv-grid" style={{ flex: 1 }}>
                     <table>

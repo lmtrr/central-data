@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, expect, it, vi } from "vitest";
+import DialogHost from "../components/DialogHost";
+import PopupMenu from "../components/PopupMenu";
+import type { Connection } from "../connections/types";
+import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import HdfsView from "./HdfsView";
+import { queryClient } from "./spark/query";
+import YarnView from "./YarnView";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+
+afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); call.mockReset(); });
+
+const conn = { id: "c", name: "c", type: "hdfs", url: "http://localhost", authType: "none" } as Connection;
+const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+
+function answer(results: Record<string, unknown>) {
+  call.mockImplementation(async (method: string) => results[method] ?? {});
+}
+
+function Menu() {
+  return <>{fallbackMenu() && <PopupMenu {...fallbackMenu()!} onClose={() => setFallbackMenu(null)} />}</>;
+}
+
+function openHdfs(entry: object) {
+  answer({ "hdfs.list": [entry], "hdfs.read": { bytes: 4, binary: false, text: "abcd" } });
+  render(() => <><HdfsView conn={conn} tabKey="conn:c" /><DialogHost /><Menu /></>);
+}
+
+const folder = { pathSuffix: "old", path: "/old", type: "DIRECTORY", length: 0 };
+
+it("deletes an HDFS folder with its content only after a confirmation", async () => {
+  openHdfs(folder);
+  fireEvent.contextMenu(await screen.findByText("old"));
+  fireEvent.click(await screen.findByText("Delete…"));
+  await screen.findByText('Delete "old"?');
+  expect(calls("hdfs.delete")).toEqual([]);
+  fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(calls("hdfs.delete")).toEqual([expect.objectContaining({ path: "/old", recursive: true })]));
+  await waitFor(() => expect(calls("hdfs.list")).toHaveLength(2));
+});
+
+it("creates an HDFS folder in the open folder and refuses a path as its name", async () => {
+  openHdfs(folder);
+  for (const name of ["a/b", "new"]) {
+    fireEvent.click(await screen.findByText("New folder"));
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText("Create"));
+  }
+  await waitFor(() => expect(calls("hdfs.mkdir")).toEqual([expect.objectContaining({ path: "/new" })]));
+});
+
+it("reads the next part of an HDFS text file on request", async () => {
+  openHdfs({ pathSuffix: "a.log", path: "/a.log", type: "FILE", length: 8 });
+  fireEvent.click(await screen.findByText("a.log"));
+  fireEvent.click(await screen.findByText("Show more"));
+  await waitFor(() => expect(document.querySelector(".hdfs-text")?.textContent).toBe("abcdabcd"));
+  expect(calls("hdfs.read")[1]).toMatchObject({ path: "/a.log", offset: 4 });
+  expect(screen.queryByText("Show more")).toBeNull();
+});
+
+it("shows YARN applications by state and stops only an active one after a confirmation", async () => {
+  const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED"), app("bad", "FINISHED", "FAILED"), app("good", "FINISHED", "SUCCEEDED")] });
+  render(() => <><YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" /><DialogHost /></>);
+  const rows = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  const pick = (state: string) => fireEvent.click(screen.getByText(state, { selector: ".segmented button" }));
+  pick("Failed");
+  expect(rows()).toEqual(["bad"]);
+  fireEvent.click(document.querySelector("tr[data-row=bad]")!);
+  expect(screen.queryByText("Stop")).toBeNull();
+  pick("Active");
+  expect(rows()).toEqual(["run"]);
+  fireEvent.click(document.querySelector("tr[data-row=run]")!);
+  fireEvent.click(await screen.findByText("Stop"));
+  fireEvent.click(await screen.findByText("Stop application"));
+  await waitFor(() => expect(calls("yarn.application.kill")).toEqual([expect.objectContaining({ appId: "run" })]));
+});

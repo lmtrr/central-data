@@ -2,12 +2,36 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 
 class YarnMetricsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/metrics", basicCredentials(params), params)
         return body.get("clusterMetrics") ?: mapper.createObjectNode()
+    }
+}
+
+private val YARN_APPLICATION_ID = Regex("application_\\d+_\\d+")
+
+class YarnApplicationKillHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val appId = params.requireText("appId")
+        if (!YARN_APPLICATION_ID.matches(appId)) throw InvalidParamsException("Invalid application ID: $appId")
+        val body = mapper.createObjectNode().put("state", "KILLED")
+        return try {
+            sendJson("PUT", params.requireText("baseUrl"), "/ws/v1/cluster/apps/$appId/state${userQuery(params)}",
+                basicCredentials(params), body, params)
+        } catch (e: HttpStatusException) {
+            if (e.status != 401 && e.status != 403) throw e
+            throw RuntimeException("YARN refused the request (HTTP ${e.status}). " +
+                "The cluster must allow your user to stop this application.")
+        }
+    }
+
+    private fun userQuery(params: JsonNode?): String {
+        val user = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() } ?: return ""
+        return "?user.name=" + java.net.URLEncoder.encode(user, Charsets.UTF_8)
     }
 }
 

@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
+import FolderPlus from "lucide-solid/icons/folder-plus";
 import Upload from "lucide-solid/icons/upload";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
@@ -18,8 +19,9 @@ import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { reportError, reportSuccess, runTask, trackLoading } from "../status";
-import { sparkQuery } from "./spark/query";
+import { reportError, reportInfo, reportSuccess, runTask, trackLoading } from "../status";
+import { confirmDialog, promptDialog } from "../dialogs";
+import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const FOLDER = "DIRECTORY";
@@ -53,6 +55,12 @@ export function normalizePath(raw: string): string {
 
 export function parentPath(path: string): string {
   return path.slice(0, path.lastIndexOf("/")) || ROOT;
+}
+
+const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
+
+function isValidName(name: string): boolean {
+  return name !== "" && name !== "." && name !== ".." && !/[/:]/.test(name);
 }
 
 const COLUMNS: Col<HdfsEntry>[] = [
@@ -110,8 +118,32 @@ function TablePreview(props: { conn: () => Connection; entry: HdfsEntry }) {
 function TextPreview(props: { conn: () => Connection; entry: HdfsEntry }) {
   const chunk = sparkQuery<HdfsChunk>(
     props.conn, "hdfs.read", () => ({ path: props.entry.path, length: TEXT_PREVIEW_BYTES }), LIST_STALE_MS);
-  const partial = () => props.entry.length > (chunk.data()?.bytes ?? 0);
+  // The parts after the first one. New data for the first part makes them invalid.
+  const [more, setMore] = createSignal<HdfsChunk[]>([]);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  createEffect(on(chunk.data, () => setMore([])));
+  const shownBytes = () => [chunk.data(), ...more()].reduce((sum, c) => sum + (c?.bytes ?? 0), 0);
+  const text = () => [chunk.data(), ...more()].map((c) => c?.text ?? "").join("");
+  const partial = () => props.entry.length > shownBytes();
   trackLoading(chunk.loading);
+
+  async function showMore() {
+    const first = chunk.data();
+    setLoadingMore(true);
+    try {
+      const next = await callSidecar<HdfsChunk>("hdfs.read", {
+        baseUrl: props.conn().url, ...connExtras(props.conn()),
+        path: props.entry.path, offset: shownBytes(), length: TEXT_PREVIEW_BYTES,
+      }, props.conn().id);
+      if (first !== chunk.data()) return;
+      if (next.binary) reportInfo("The next part of the file is not text. Download the file to see it.");
+      else setMore((parts) => [...parts, next]);
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   return (
     <>
       <Show when={chunk.error()}>
@@ -122,10 +154,11 @@ function TextPreview(props: { conn: () => Connection; entry: HdfsEntry }) {
           <Show when={!c().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
             <Show when={partial()}>
               <div class="console-note">
-                The first {formatBytes(c().bytes)} of {formatBytes(props.entry.length)} are shown.
+                The first {formatBytes(shownBytes())} of {formatBytes(props.entry.length)} are shown.
+                <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>
               </div>
             </Show>
-            <div class="console-text nowrap"><pre class="hdfs-text">{c().text}</pre></div>
+            <div class="console-text nowrap"><pre class="hdfs-text">{text()}</pre></div>
           </Show>
         )}
       </Show>
@@ -167,6 +200,48 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
     } catch (e) {
       reportError(e);
     }
+  }
+
+  async function change(method: string, params: Record<string, unknown>, label: string, done: string) {
+    try {
+      await runTask(label, () => callSidecar(method, { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
+      reportSuccess(done);
+    } catch (e) {
+      reportError(e);
+    }
+    void queryClient.invalidateQueries({ queryKey: [conn().id, "hdfs.list"] });
+  }
+
+  async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
+    const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
+    if (name === undefined || name === initialValue) return null;
+    if (isValidName(name)) return name;
+    reportError("A name cannot be empty and cannot contain / or :");
+    return null;
+  }
+
+  async function createFolder() {
+    const parent = path();
+    const name = await askName(`New folder in ${parent}`, "Create");
+    if (name) await change("hdfs.mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
+  }
+
+  async function rename(entry: HdfsEntry) {
+    const name = await askName(`Rename "${entry.pathSuffix}"`, "Rename", entry.pathSuffix);
+    if (!name) return;
+    const destination = childPath(parentPath(entry.path), name);
+    await change("hdfs.rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+  }
+
+  async function remove(entry: HdfsEntry) {
+    const confirmed = await confirmDialog({
+      title: `Delete "${entry.pathSuffix}"?`,
+      message: `${isFolder(entry) ? `The app deletes the folder ${entry.path} and all its content` : `The app deletes ${entry.path}`} from HDFS. It does not go to the HDFS trash. You cannot undo this.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await change("hdfs.delete", { path: entry.path, recursive: isFolder(entry) }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.
@@ -218,6 +293,7 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
         <button title="Upload files to this folder" onClick={() => void pickAndUpload({ kind: "hdfs", connId: conn().id, path: path() })}>
           <Upload size={13} /> Upload
         </button>
+        <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
       </div>
       <SplitPane
         direction="vertical"
@@ -241,6 +317,9 @@ export default function HdfsView(props: { conn: Connection; tabKey: string }) {
               rowMenu={(e) => [
                 ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : [{ label: "Download…", onClick: () => void download(e) }]),
                 { label: "Copy Path", onClick: () => void copyText(e.path) },
+                { label: "", separator: true },
+                { label: "Rename…", onClick: () => void rename(e) },
+                { label: "Delete…", onClick: () => void remove(e) },
               ]}
             />
           </div>

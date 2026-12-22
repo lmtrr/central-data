@@ -20,16 +20,18 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         params.requireText("path").takeIf { it.startsWith("/") }
             ?: throw InvalidParamsException("path must start with /")
 
-    protected fun opUrl(params: JsonNode, op: String, extra: String = ""): String {
-        val encodedPath = fsPath(params).split("/").joinToString("/") { encode(it) }
+    protected fun opUrl(params: JsonNode, op: String, extra: String = "", path: String = fsPath(params)): String {
+        val encodedPath = path.split("/").joinToString("/") { encode(it) }
         val user = params.get("hdfsUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
         val userParam = if (user == null) "" else "&user.name=${encode(user)}"
         return params.requireText("baseUrl").trimEnd('/') + "/webhdfs/v1" + encodedPath.trimEnd('/') +
             "?op=$op$extra$userParam"
     }
 
-    protected fun getJson(params: JsonNode, op: String): JsonNode {
-        val response = bytes(params, opUrl(params, op))
+    protected fun getJson(params: JsonNode, op: String): JsonNode = json(params, opUrl(params, op))
+
+    protected fun json(params: JsonNode, url: String, method: String = "GET"): JsonNode {
+        val response = bytes(params, url, method)
         if (response.statusCode() !in 200..299) throw failure(response)
         return mapper.readTree(decodeBody(response.body(), response.headers()))
     }
@@ -80,7 +82,14 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         }
     }
 
-    private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+    // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
+    protected fun change(params: JsonNode, op: String, method: String, extra: String, refused: String): JsonNode {
+        if (fsPath(params).trimEnd('/').isEmpty()) throw InvalidParamsException("The root folder cannot be changed")
+        if (json(params, opUrl(params, op, extra), method).get("boolean")?.asBoolean() != true) throw RuntimeException(refused)
+        return mapper.createObjectNode()
+    }
+
+    protected fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
 
     companion object {
         val REDIRECTS = 300..399
@@ -175,6 +184,33 @@ class HdfsUploadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         val response = bytes(params, target, "PUT", source)
         if (response.statusCode() !in 200..299) throw failure(response)
         return mapper.createObjectNode().put("bytes", Files.size(source))
+    }
+}
+
+class HdfsMkdirHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return change(params, "MKDIRS", "PUT", "", "HDFS did not create the folder.")
+    }
+}
+
+class HdfsRenameHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val destination = params.requireText("destination")
+        if (!destination.startsWith("/")) throw InvalidParamsException("destination must start with /")
+        // A rename into an existing folder moves the item into that folder.
+        val status = bytes(params, opUrl(params, "GETFILESTATUS", path = destination)).statusCode()
+        if (status == java.net.HttpURLConnection.HTTP_OK) throw RuntimeException("$destination already exists.")
+        return change(params, "RENAME", "PUT", "&destination=${encode(destination)}", "HDFS did not rename the item.")
+    }
+}
+
+class HdfsDeleteHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val recursive = params.get("recursive")?.asBoolean() == true
+        return change(params, "DELETE", "DELETE", "&recursive=$recursive", "HDFS did not delete the item.")
     }
 }
 

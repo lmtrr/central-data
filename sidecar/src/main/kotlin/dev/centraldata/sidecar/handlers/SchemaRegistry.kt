@@ -22,9 +22,20 @@ private val FORMAT_LABELS = mapOf(AVRO to "Avro", JSON to "JSON", PROTOBUF to "P
 internal const val REGISTRY_URL = "schemaRegistryUrl"
 
 /** Reads the REST API of a Confluent schema registry. Karapace, Redpanda and Apicurio have the same API. */
-internal class SchemaRegistryHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+internal class SchemaRegistry(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode =
-        mapper.valueToTree(mapOf("subjects" to get(params, "/subjects").size()))
+        mapper.valueToTree(get(params, "/subjects").map { it.asText() }.sorted())
+
+    /** Without a version in the params, the result has the latest schema. */
+    fun schema(params: JsonNode?): SubjectSchema {
+        val path = versionsPath(params.requireText("subject"))
+        val version = params?.get("version")?.takeIf { it.isInt }?.asText() ?: "latest"
+        val versions = get(params, path).map { it.asInt() }.sortedDescending()
+        val reply = get(params, "$path/$version")
+        val type = schemaType(reply)
+        return SubjectSchema(reply.path("id").asInt(), reply.path("version").asInt(), versions, FORMAT_LABELS[type] ?: type,
+            reply.path("schema").asText(), reply.path("references").map { "${it.path("subject").asText()}, version ${it.path("version").asInt()}" })
+    }
 
     fun get(params: JsonNode?, path: String): JsonNode =
         get(params.requireText(REGISTRY_URL), path, login(params), params)
@@ -36,6 +47,15 @@ internal class SchemaRegistryHandler(mapper: ObjectMapper) : HttpGetHandler(mapp
         return BasicCredentials(username, password)
     }
 }
+
+internal data class SubjectSchema(val id: Int, val version: Int, val versions: List<Int>, val type: String,
+    val schema: String, val references: List<String>)
+
+private fun versionsPath(subject: String): String =
+    "/subjects/${URLEncoder.encode(subject, Charsets.UTF_8).replace("+", "%20")}/versions"
+
+// The registry gives no type for Avro.
+private fun schemaType(reply: JsonNode): String = reply.path("schemaType").asText(AVRO)
 
 /** The text is null when the app cannot decode the message with its schema. */
 internal class SchemaText(val text: String?, val schema: String)
@@ -68,8 +88,7 @@ internal class MessageDecoder(private val mapper: ObjectMapper, private val get:
 
     private fun load(id: Int): RegisteredSchema? {
         val reply = runCatching { fetch("/schemas/ids/$id") }.getOrNull() ?: return null
-        // The registry gives no type for Avro.
-        val type = reply.path("schemaType").asText(AVRO)
+        val type = schemaType(reply)
         val read = runCatching { reader(type, reply) }.getOrDefault { null }
         return RegisteredSchema("${FORMAT_LABELS[type] ?: type}, ID $id", read)
     }
@@ -95,8 +114,7 @@ internal class MessageDecoder(private val mapper: ObjectMapper, private val get:
     /** Gives the schemas that the reply uses. A schema comes after the schemas that it uses. */
     private fun references(reply: JsonNode, paths: MutableSet<String> = mutableSetOf()): List<Reference> =
         reply.path("references").flatMap { reference ->
-            val subject = URLEncoder.encode(reference.path("subject").asText(), Charsets.UTF_8).replace("+", "%20")
-            val path = "/subjects/$subject/versions/${reference.path("version").asInt()}"
+            val path = "${versionsPath(reference.path("subject").asText())}/${reference.path("version").asInt()}"
             if (!paths.add(path)) return@flatMap emptyList()
             val referenced = fetch(path)
             references(referenced, paths) + Reference(reference.path("name").asText(), referenced.path("schema").asText())
@@ -106,21 +124,56 @@ internal class MessageDecoder(private val mapper: ObjectMapper, private val get:
         val parser = Schema.Parser(NameValidator.NO_VALIDATION).setValidateDefaults(false)
         references.forEach { parser.parse(it.text) }
         val schema = parser.parse(text)
-        return { body -> if (matches(schema, body)) avroText(schema, body) else null }
+        // The Confluent serializer writes bytes without their length.
+        if (schema.type == Schema.Type.BYTES) return ::strictUtf8
+        return { body -> if (AvroCheck(body).agrees(schema)) avroText(schema, body) else null }
     }
 
     private fun avroText(schema: Schema, body: ByteArray): String {
         val value = avroJsonValue(GenericDatumReader<Any?>(schema).read(null, avroDecoder(body)), schema)
         return value as? String ?: mapper.writeValueAsString(value)
     }
+}
 
-    // A read of other data can ask for a very large array, and an OutOfMemoryError stops the sidecar.
-    // A skip finds such data and allocates nothing.
-    private fun matches(schema: Schema, body: ByteArray): Boolean {
-        val decoder = avroDecoder(body)
-        GenericDatumReader.skip(schema, decoder)
+private fun avroDecoder(body: ByteArray) = DecoderFactory.get().binaryDecoder(body, null)
+
+/**
+ * A read of other data can ask for a very large array, and an OutOfMemoryError stops the sidecar.
+ * This check finds such data and allocates nothing. The skip of the Avro library does not look into a block with a size.
+ */
+private class AvroCheck(private val body: ByteArray) {
+    private val decoder = avroDecoder(body)
+    private var items = 0L
+
+    fun agrees(schema: Schema): Boolean {
+        skip(schema)
         return decoder.isEnd
     }
 
-    private fun avroDecoder(body: ByteArray) = DecoderFactory.get().binaryDecoder(body, null)
+    private fun skip(schema: Schema) {
+        when (schema.type!!) {
+            Schema.Type.RECORD -> schema.fields.forEach { skip(it.schema()) }
+            Schema.Type.ARRAY -> skipBlocks(decoder.readArrayStart(), decoder::arrayNext) { skip(schema.elementType) }
+            Schema.Type.MAP -> skipBlocks(decoder.readMapStart(), decoder::mapNext) {
+                decoder.skipString()
+                skip(schema.valueType)
+            }
+            Schema.Type.UNION -> skip(schema.types[decoder.readIndex()])
+            Schema.Type.STRING -> decoder.skipString()
+            Schema.Type.BYTES -> decoder.skipBytes()
+            Schema.Type.FIXED -> decoder.skipFixed(schema.fixedSize)
+            else -> GenericDatumReader.skip(schema, decoder)
+        }
+    }
+
+    // Each item has at least one byte in real data, so there cannot be more items than bytes.
+    private fun skipBlocks(first: Long, next: () -> Long, skipItem: () -> Unit) {
+        var count = first
+        while (count != 0L) {
+            require(count in 1..body.size - items) { "The number of items is not possible" }
+            items += count
+            repeat(count.toInt()) { skipItem() }
+            count = next()
+        }
+    }
 }

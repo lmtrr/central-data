@@ -86,7 +86,7 @@ it("keeps the login of the schema registry apart from the login of Kafka", async
 it("tells when Kafka answers and the schema registry does not", async () => {
   open({ type: "kafka", kafka: { bootstrapServers: "broker:9092", schemaRegistryUrl: "http://registry:8081" } });
   invoke.mockImplementation(async (_command: string, args: { method?: string }) => {
-    if (args?.method === "kafka.registry") throw new Error("no answer");
+    if (args?.method === "kafka.subjects") throw new Error("no answer");
     return [];
   });
   fireEvent.click(screen.getByText("Test connection"));

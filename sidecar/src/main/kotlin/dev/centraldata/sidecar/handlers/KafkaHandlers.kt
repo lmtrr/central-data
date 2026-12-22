@@ -73,7 +73,7 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, call: (KafkaSettings, JsonNode?) -> Any) =
         dispatcher.register(method, RpcHandler { params -> mapper.valueToTree(call(KafkaSettings.from(params), params)) })
 
-    val registry = SchemaRegistryHandler(mapper)
+    val registry = SchemaRegistry(mapper)
     register("kafka.topics") { settings, _ -> settings.withAdmin(::listTopics) }
     register("kafka.topic") { settings, params ->
         val topic = params.requireText("topic")
@@ -92,7 +92,8 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
         val decoder = params.optionalText(REGISTRY_URL)?.let { MessageDecoder(mapper) { path -> registry.get(params, path) } }
         settings.withConsumer { readMessages(it, request, settings.connectTimeout, decoder) }
     }
-    dispatcher.register("kafka.registry", registry)
+    dispatcher.register("kafka.subjects", registry)
+    dispatcher.register("kafka.schema", RpcHandler { params -> mapper.valueToTree(registry.schema(params)) })
 }
 
 internal fun JsonNode?.optionalText(name: String): String? =
@@ -610,7 +611,7 @@ private fun decode(bytes: ByteArray?, maxBytes: Int): Decoded {
 }
 
 // A zero byte is valid UTF-8, but it shows a binary format, for example an Avro message with a schema ID.
-private fun strictUtf8(bytes: ByteArray, length: Int): String? = try {
+internal fun strictUtf8(bytes: ByteArray, length: Int = bytes.size): String? = try {
     Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, length)).toString().takeIf { '\u0000' !in it }
 } catch (e: CharacterCodingException) {
     null

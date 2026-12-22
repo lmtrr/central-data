@@ -48,10 +48,10 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     case "kafka": {
       const topics = await callSidecar<unknown[]>("kafka.topics", extras, conn.id);
       if (!conn.kafka?.schemaRegistryUrl) return { text: `Connected. ${topics.length} topics` };
-      const registry = await callSidecar<{ subjects: number }>("kafka.registry", extras, conn.id).catch((e) => {
+      const subjects = await callSidecar<string[]>("kafka.subjects", extras, conn.id).catch((e) => {
         throw new Error(`Kafka is connected, but the schema registry is not. ${e}`);
       });
-      return { text: `Connected. ${topics.length} topics, ${registry.subjects} schema subjects` };
+      return { text: `Connected. ${topics.length} topics, ${subjects.length} schema subjects` };
     }
     case "zeppelin": {
       const v = await callSidecar<{ version: string }>(

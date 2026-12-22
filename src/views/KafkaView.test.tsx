@@ -52,7 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); });
 
-const mount = () => render(() => <KafkaView conn={conn} tabKey="conn:k" />);
+const mount = (kafka = conn.kafka) => render(() => <KafkaView conn={{ ...conn, kafka }} tabKey="conn:k" />);
 
 async function openTopic(tab: string) {
   const view = mount();
@@ -204,6 +204,26 @@ it("shows the schema of a decoded message and how to decode a binary one", async
   expect(screen.getByText(/cannot decode it with its schema \(Protobuf, ID 6\)/)).toBeTruthy();
   fireEvent.click(screen.getByText("key-1"));
   expect(screen.getByText(/set the schema registry URL/)).toBeTruthy();
+});
+
+it("shows the schemas only with a registry, and reads the version that the user selects", async () => {
+  mount();
+  await screen.findByText("orders");
+  expect(screen.queryByText("Schemas")).toBeNull();
+  cleanup();
+
+  overrides["kafka.subjects"] = ["orders-value"];
+  overrides["kafka.schema"] = {
+    id: 7, version: 2, versions: [2, 1], type: "Avro", schema: '{"type":"string"}', references: ["money, version 1"],
+  };
+  mount({ ...conn.kafka!, schemaRegistryUrl: "http://registry:8081" });
+  fireEvent.click(screen.getByText("Schemas"));
+  fireEvent.click(await screen.findByText("orders-value"));
+  expect(await screen.findByText("Avro, ID 7")).toBeTruthy();
+  expect(screen.getByText("Uses money, version 1")).toBeTruthy();
+  expect(callsOf("kafka.schema")[0]).not.toHaveProperty("version");
+  fireEvent.change(screen.getByLabelText("Version"), { target: { value: "1" } });
+  await waitFor(() => expect(callsOf("kafka.schema").at(-1)).toMatchObject({ subject: "orders-value", version: 1 }));
 });
 
 it("shows the lag of each partition of a consumer group", async () => {

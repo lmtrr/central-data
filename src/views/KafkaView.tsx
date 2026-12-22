@@ -12,8 +12,7 @@ import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { invalidateConnection, type Query, queryClient, sparkQuery } from "./spark/query";
 
-const VIEW_TABS = ["Topics", "Consumer groups"] as const;
-type ViewTab = (typeof VIEW_TABS)[number];
+type ViewTab = "Topics" | "Consumer groups" | "Schemas";
 const TOPIC_TABS = ["Partitions", "Messages", "Consumers", "Config"] as const;
 type TopicTab = (typeof TOPIC_TABS)[number];
 
@@ -68,6 +67,8 @@ interface KafkaGroupOffset {
 }
 
 interface KafkaGroupDetail { state: string; coordinator: string | null; offsets: KafkaGroupOffset[] }
+
+interface KafkaSchema { id: number; version: number; versions: number[]; type: string; schema: string; references: string[] }
 
 interface KafkaMessage {
   partition: number;
@@ -131,6 +132,8 @@ const MESSAGE_COLUMNS: Col<KafkaMessage>[] = [
   { id: "value", header: "Value", accessor: (m) => m.value?.slice(0, CELL_PREVIEW_CHARS), width: 320 },
 ];
 
+const SUBJECT_COLUMNS: Col<string>[] = [{ id: "subject", header: "Subject", accessor: (s) => s, width: 300 }];
+
 const messageKey = (m: KafkaMessage) => `${m.partition}:${m.offset}`;
 
 const MAX_JSON_DEPTH = 20;
@@ -168,6 +171,9 @@ function connectionParams(conn: Connection) {
   return { bootstrapServers: conn.kafka?.bootstrapServers };
 }
 
+// These params are in the key of the cache, so a new address does not show the old schemas.
+const registryParams = (conn: Connection) => ({ schemaRegistryUrl: conn.kafka?.schemaRegistryUrl });
+
 function Nothing(props: { children: JSX.Element }) {
   return <div class="nothing">{props.children}</div>;
 }
@@ -175,6 +181,10 @@ function Nothing(props: { children: JSX.Element }) {
 export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [tab, setTab] = createSignal<ViewTab>("Topics");
+  const tabs = (): ViewTab[] =>
+    ["Topics", "Consumer groups", ...(conn().kafka?.schemaRegistryUrl ? ["Schemas" as const] : [])];
+  // The user can remove the registry while its tab is open.
+  const active = () => (tabs().includes(tab()) ? tab() : "Topics");
   // A second try doubles the time until the user sees that a broker is down.
   queryClient.setQueryDefaults([props.conn.id], { retry: false });
 
@@ -186,10 +196,10 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <Tabs tabs={VIEW_TABS} active={tab()} onSelect={setTab} />
-      <Show when={tab() === "Topics"} fallback={<GroupsTab conn={conn} />}>
-        <TopicsTab conn={conn} />
-      </Show>
+      <Tabs tabs={tabs()} active={active()} onSelect={setTab} />
+      <Show when={active() === "Topics"}><TopicsTab conn={conn} /></Show>
+      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} /></Show>
+      <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
     </div>
   );
 }
@@ -518,6 +528,76 @@ function GroupsTab(props: { conn: () => Connection }) {
         }
       />
     </>
+  );
+}
+
+function SchemasTab(props: { conn: () => Connection }) {
+  const [filter, setFilter] = createSignal("");
+  const [selected, setSelected] = createSignal<string | null>(null);
+  const subjects = sparkQuery<string[]>(props.conn, "kafka.subjects", () => registryParams(props.conn()));
+
+  return (
+    <>
+      <div class="toolbar">
+        <input placeholder="Filter subjects" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+      </div>
+      <SplitPane
+        direction="horizontal"
+        persistKey={`kafka-schemas:${props.conn().id}`}
+        defaultRatio={0.4}
+        first={
+          <DataTable
+            tableKey={`kafka-schemas:${props.conn().id}`}
+            data={subjects.data() ?? []}
+            columns={SUBJECT_COLUMNS}
+            rowKey={(s) => s}
+            loading={subjects.loading()}
+            error={subjects.error()}
+            onRetry={subjects.reload}
+            emptyText="The registry has no schemas"
+            filter={filter()}
+            selectedKey={selected()}
+            onSelect={setSelected}
+          />
+        }
+        second={
+          <Show when={selected()} keyed fallback={<Nothing>Select a subject to see its schema</Nothing>}>
+            {(subject) => <SchemaDetail conn={props.conn} subject={subject} />}
+          </Show>
+        }
+      />
+    </>
+  );
+}
+
+function SchemaDetail(props: { conn: () => Connection; subject: string }) {
+  const [version, setVersion] = createSignal<number | null>(null);
+  const detail = sparkQuery<KafkaSchema>(props.conn, "kafka.schema", () => ({
+    ...registryParams(props.conn()), subject: props.subject, ...(version() === null ? {} : { version: version() }),
+  }));
+  return (
+    <div class="pane">
+      <div class="detail-header"><span class="app-name">{props.subject}</span></div>
+      <Show when={detail.error()}>
+        {(error) => <Nothing>{error()}<button onClick={detail.reload}>Retry</button></Nothing>}
+      </Show>
+      <Show when={detail.data()} fallback={<Show when={detail.loading()}><Nothing>Loading…</Nothing></Show>}>
+        {(schema) => (
+          <>
+            <PaneHeader>
+              <select aria-label="Version" value={String(schema().version)} onChange={(e) => setVersion(Number(e.currentTarget.value))}>
+                <For each={schema().versions}>{(v) => <option value={String(v)}>Version {v}</option>}</For>
+              </select>
+              <span class="pane-title">{schema().type}, ID {schema().id}</span>
+            </PaneHeader>
+            <Show when={schema().references.length > 0}>
+              <div class="console-note">Uses {schema().references.join("; ")}</div>
+            </Show>
+            <div class="console-text wrap"><div class="log-line">{prettyJson(schema().schema) ?? schema().schema}</div></div>
+          </>
+        )}
+      </Show>
+    </div>
   );
 }
 

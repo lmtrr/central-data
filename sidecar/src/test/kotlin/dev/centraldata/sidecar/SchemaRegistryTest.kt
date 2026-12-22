@@ -6,7 +6,8 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.HttpStatusException
 import dev.centraldata.sidecar.handlers.MessageDecoder
-import dev.centraldata.sidecar.handlers.SchemaRegistryHandler
+import dev.centraldata.sidecar.handlers.SchemaRegistry
+import dev.centraldata.sidecar.handlers.SubjectSchema
 import org.apache.avro.Schema
 import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericDatumWriter
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
+import java.lang.management.ManagementFactory
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -108,7 +110,7 @@ class SchemaRegistryTest {
     @Test
     fun `a message that does not agree with its schema has the name of the schema and no text`() {
         val decoder = decoder(mapOf(
-            "/schemas/ids/1" to mapOf("schema" to "\"bytes\""),
+            "/schemas/ids/1" to mapOf("schema" to "\"string\""),
             "/schemas/ids/2" to mapOf("schema" to PAYMENT, "schemaType" to "PROTOBUF", "references" to listOf(MONEY_REFERENCE)),
             "/subjects/money/versions/1" to mapOf("schema" to MONEY)))
         val hugeLength = byteArrayOf(-2, -1, -1, -1, 15)
@@ -118,6 +120,41 @@ class SchemaRegistryTest {
         val protobuf = decoder.decode(framed(2, byteArrayOf(0, 10, 99)))!!
         assertNull(protobuf.text)
         assertEquals("Protobuf, ID 2", protobuf.schema)
+    }
+
+    @Test
+    fun `a false item count or length in an Avro block is found before the read`() {
+        val decoder = decoder(mapOf(
+            "/schemas/ids/1" to mapOf("schema" to """{"type":"array","items":"null"}"""),
+            "/schemas/ids/2" to mapOf("schema" to """{"type":"array","items":"string"}""")))
+        // A negative count comes before the size of the block in bytes.
+        assertEquals("""["a"]""", decoder.decode(framed(2, longs(-1, 2) + byteArrayOf(2, 97, 0)))?.text)
+        val hugeCount = framed(1, longs(-50_000_000, 0, 0))
+        val hugeLength = framed(2, longs(-1, 4, 50_000_000, 0))
+        for (message in listOf(hugeCount, hugeLength)) {
+            decoder.decode(message)
+            val before = allocatedBytes()
+            assertNull(decoder.decode(message)!!.text)
+            assertTrue(allocatedBytes() - before < 1_000_000)
+        }
+    }
+
+    private fun longs(vararg values: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val encoder = EncoderFactory.get().binaryEncoder(out, null)
+        values.forEach(encoder::writeLong)
+        encoder.flush()
+        return out.toByteArray()
+    }
+
+    private fun allocatedBytes(): Long =
+        (ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean).currentThreadAllocatedBytes
+
+    @Test
+    fun `Avro bytes have no length, because the Confluent serializer writes them as they are`() {
+        val decoder = decoder(mapOf("/schemas/ids/1" to mapOf("schema" to "\"bytes\"")))
+        assertEquals("hello", decoder.decode(framed(1, "hello".toByteArray()))?.text)
+        assertNull(decoder.decode(framed(1, byteArrayOf(-1, 0)))!!.text)
     }
 
     @Test
@@ -168,27 +205,49 @@ class SchemaRegistryTest {
         assertEquals("Cannot connect", decoder.error)
     }
 
-    @Test
-    fun `the registry gets its own login and not the login of Kafka`() {
-        var authorization: String? = null
+    /** Runs a registry that answers with the text for the path. The Authorization header of each request goes to the list. */
+    private fun withRegistry(replies: Map<String, String>, logins: MutableList<String?> = mutableListOf(), test: (String) -> Unit) {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
-        server.createContext("/subjects") { exchange ->
-            authorization = exchange.requestHeaders.getFirst("Authorization")
-            val reply = """["a-value","b-value"]""".toByteArray()
-            exchange.sendResponseHeaders(200, reply.size.toLong())
-            exchange.responseBody.use { it.write(reply) }
+        server.createContext("/") { exchange ->
+            logins.add(exchange.requestHeaders.getFirst("Authorization"))
+            val reply = replies[exchange.requestURI.rawPath]
+            val body = (reply ?: "{}").toByteArray()
+            exchange.sendResponseHeaders(if (reply == null) 404 else 200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
         }
         server.start()
         try {
-            fun call(vararg login: Pair<String, String>): JsonNode = SchemaRegistryHandler(mapper).handle(mapper.valueToTree(
-                mapOf("schemaRegistryUrl" to "http://127.0.0.1:${server.address.port}", "username" to "k", "password" to "p") + login))
-            assertEquals(2, call().path("subjects").asInt())
-            assertNull(authorization)
-            call("registryUsername" to "me", "registryPassword" to "pw")
-            assertTrue(authorization!!.startsWith("Basic "))
-            assertThrows(InvalidParamsException::class.java) { call("registryUsername" to "me") }
+            test("http://127.0.0.1:${server.address.port}")
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun `the registry gets its own login and not the login of Kafka`() {
+        val logins = mutableListOf<String?>()
+        withRegistry(mapOf("/subjects" to """["b-value","a-value"]"""), logins) { url ->
+            fun subjects(vararg login: Pair<String, String>): JsonNode = SchemaRegistry(mapper).handle(mapper.valueToTree(
+                mapOf("schemaRegistryUrl" to url, "username" to "k", "password" to "p") + login))
+            assertEquals("""["a-value","b-value"]""", subjects().toString())
+            subjects("registryUsername" to "me", "registryPassword" to "pw")
+            assertThrows(InvalidParamsException::class.java) { subjects("registryUsername" to "me") }
+        }
+        assertEquals(listOf(null, "Basic bWU6cHc="), logins)
+    }
+
+    @Test
+    fun `a subject gives its latest schema or the schema of a version`() {
+        val latest = """{"id":7,"version":2,"schemaType":"PROTOBUF","schema":"syntax","references":[{"name":"m","subject":"money","version":1}]}"""
+        withRegistry(mapOf(
+            "/subjects/shop%2Forder/versions" to "[1,2]",
+            "/subjects/shop%2Forder/versions/latest" to latest,
+            "/subjects/shop%2Forder/versions/1" to """{"id":3,"version":1,"schema":"{}"}""",
+        )) { url ->
+            fun schema(vararg version: Pair<String, Int>) = SchemaRegistry(mapper).schema(mapper.valueToTree(
+                mapOf("schemaRegistryUrl" to url, "subject" to "shop/order") + version))
+            assertEquals(SubjectSchema(7, 2, listOf(2, 1), "Protobuf", "syntax", listOf("money, version 1")), schema())
+            assertEquals(SubjectSchema(3, 1, listOf(2, 1), "Avro", "{}", emptyList()), schema("version" to 1))
         }
     }
 }

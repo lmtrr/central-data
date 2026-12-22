@@ -65,10 +65,6 @@ object Methods {
     const val ZEPPELIN_LIVE_OPEN = "zeppelin.live.open"
     const val ZEPPELIN_LIVE_CLOSE = "zeppelin.live.close"
     const val ZEPPELIN_LIVE_COMPLETE = "zeppelin.live.complete"
-    const val HIVE_DATABASES = "hive.databases"
-    const val HIVE_TABLES = "hive.tables"
-    const val KAFKA_TOPICS = "kafka.topics"
-    const val S3_LIST = "s3.list"
     val CLOUD_METHODS = listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue")
 }
 
@@ -101,10 +97,9 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.SPARK_DAG_JOB, SparkDagJobHandler(mapper))
     dispatcher.register(Methods.SPARK_DAG_STAGE, SparkDagStageHandler(mapper))
     dispatcher.register(Methods.SPARK_LOGS, SparkLogsHandler(mapper))
-    dispatcher.register(Methods.HIVE_DATABASES, HiveHandler(mapper, databases = true))
-    dispatcher.register(Methods.HIVE_TABLES, HiveHandler(mapper, databases = false))
-    dispatcher.register(Methods.KAFKA_TOPICS, KafkaTopicsHandler(mapper))
-    dispatcher.register(Methods.S3_LIST, S3ListHandler(mapper))
+    registerHive(dispatcher, mapper)
+    registerKafka(dispatcher, mapper)
+    registerS3(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTES, ZeppelinNotesHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_GET, ZeppelinNoteGetHandler(mapper))

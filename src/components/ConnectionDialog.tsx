@@ -1,8 +1,8 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
-import type { Connection } from "../connections/types";
-import { CONNECTION_TYPE_LABELS } from "../connections/types";
+import type { Connection, SaslMechanism } from "../connections/types";
+import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
 import { testConnection } from "../connections/test";
 import { urlHostPort } from "../connections/params";
 import { upsertConnection } from "../store";
@@ -42,6 +42,8 @@ interface FormState {
   notifySec: string;
   hiveUri: string;
   bootstrapServers: string;
+  kafkaTls: boolean;
+  saslMechanism: SaslMechanism;
   region: string;
   bucket: string;
   endpoint: string;
@@ -74,6 +76,8 @@ function formFrom(conn: Connection): FormState {
     notifySec: String(conn.zeppelinNotifySec ?? 60),
     hiveUri: conn.hive?.uri ?? "",
     bootstrapServers: conn.kafka?.bootstrapServers ?? "",
+    kafkaTls: conn.kafka?.tls === true,
+    saslMechanism: conn.kafka?.saslMechanism ?? "PLAIN",
     region: conn.s3?.region ?? "",
     bucket: conn.s3?.bucket ?? "",
     endpoint: conn.s3?.endpoint ?? "",
@@ -85,6 +89,16 @@ const URL_PLACEHOLDERS: Partial<Record<Connection["type"], string>> = {
   zeppelin: "http://localhost:8080",
   yarn: "http://localhost:8088",
   hdfs: "http://localhost:9870",
+};
+
+interface CredentialLabels { enable: string; user: string; password: string }
+
+const HTTP_CREDENTIALS: CredentialLabels = {
+  enable: "Enable HTTP basic authentication", user: "User name", password: "Password",
+};
+const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> = {
+  kafka: { enable: "Enable SASL authentication", user: "User name", password: "Password" },
+  s3: { enable: "Use an access key", user: "Access key ID", password: "Secret access key" },
 };
 
 export default function ConnectionDialog(props: Props) {
@@ -100,6 +114,7 @@ export default function ConnectionDialog(props: Props) {
   const isSpark = () => type() === "spark-history";
   const isHdfs = () => type() === "hdfs";
   const isHadoop = () => type() === "yarn" || isHdfs();
+  const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
   const isHttpService = () => isSpark() || isHadoop();
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
@@ -147,7 +162,11 @@ export default function ConnectionDialog(props: Props) {
       zeppelinNotify: isZeppelin() ? f.notifyExec : undefined,
       zeppelinNotifySec: isZeppelin() && f.notifySec.trim() ? Number(f.notifySec) : undefined,
       hive: type() === "hive" ? { uri: f.hiveUri.trim() } : undefined,
-      kafka: type() === "kafka" ? { bootstrapServers: f.bootstrapServers.trim() } : undefined,
+      kafka: type() === "kafka" ? {
+        bootstrapServers: f.bootstrapServers.trim(),
+        tls: f.kafkaTls || undefined,
+        saslMechanism: f.basicAuth ? f.saslMechanism : undefined,
+      } : undefined,
       s3: type() === "s3" ? { region: f.region.trim(), bucket: f.bucket.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
     };
   }
@@ -160,7 +179,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
-    if (f.basicAuth && !f.username.trim()) errs.username = "User name is required";
+    if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if (f.tunneling && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
     if (f.proxyMode === "http" && !f.proxyHost.trim()) errs.proxyHost = "Proxy host is required";
     if (f.proxyMode === "http" && (!/^\d+$/.test(f.proxyPort.trim()) || Number(f.proxyPort) <= 0)) {
@@ -310,15 +329,15 @@ export default function ConnectionDialog(props: Props) {
           <span class="cf-field">
             <label class="cf-check">
               <input type="checkbox" checked={form().basicAuth} onChange={(e) => patch({ basicAuth: e.currentTarget.checked })} />
-              Enable HTTP basic authentication
+              {credentials().enable}
             </label>
           </span>
         </div>
         <Show when={form().basicAuth}>
-          <Field label="User name" error={errors().username}>
+          <Field label={credentials().user} error={errors().username}>
             <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
           </Field>
-          <Field label="Password">
+          <Field label={credentials().password}>
             <PasswordField
               value={form().password}
               onInput={(password) => patch({ password })}
@@ -439,6 +458,23 @@ export default function ConnectionDialog(props: Props) {
               <input value={form().bootstrapServers} placeholder="localhost:9092"
                 onInput={(e) => patch({ bootstrapServers: e.currentTarget.value })} />
             </Field>
+            <div class="cf-row">
+              <span class="cf-label" />
+              <span class="cf-field">
+                <label class="cf-check">
+                  <input type="checkbox" checked={form().kafkaTls} onChange={(e) => patch({ kafkaTls: e.currentTarget.checked })} />
+                  Use TLS
+                </label>
+              </span>
+            </div>
+            <BasicAuthFields />
+            <Show when={form().basicAuth}>
+              <Field label="SASL mechanism">
+                <select value={form().saslMechanism} onChange={(e) => patch({ saslMechanism: e.currentTarget.value as SaslMechanism })}>
+                  <For each={SASL_MECHANISMS}>{(m) => <option value={m}>{m}</option>}</For>
+                </select>
+              </Field>
+            </Show>
           </Show>
           <Show when={type() === "s3"}>
             <Field label="Region" error={errors().region}>
@@ -449,7 +485,12 @@ export default function ConnectionDialog(props: Props) {
             </Field>
             <Field label="Endpoint (optional)">
               <input value={form().endpoint} placeholder="http://localhost:9000" onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
+              <span class="cf-hint">The address of an S3-compatible server, for example MinIO.</span>
             </Field>
+            <BasicAuthFields />
+            <Show when={!form().basicAuth}>
+              <span class="cf-hint cf-hint-wrap">Without an access key, the app uses the AWS environment, profile and SSO settings of this Mac.</span>
+            </Show>
           </Show>
           <Show when={isHttpService()}>
             <TunnelFields />

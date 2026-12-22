@@ -62,7 +62,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
       items: [
         item("cos", "Tencent COS", "cloud"),
         item("oss", "Alibaba OSS", "alibabacloud"),
-        item("s3", "AWS S3", "s3"),
+        item("s3", "AWS S3", "s3", true),
         item("azure", "Azure", "cloud"),
         item("r2", "Cloudflare R2", "cloudflare"),
         item("spaces", "DigitalOcean Spaces", "digitalocean"),
@@ -76,7 +76,8 @@ export function connectionMenu(): ConnectionMenuGroup[] {
       title: "Monitoring",
       items: [
         item("yarn", "Hadoop YARN", "apachehadoop", true),
-        item("hive", "Hive Metastore", "apachehive"),
+        item("hive", "Hive Metastore", "apachehive", true),
+        item("kafka", "Kafka", "apachekafka", true),
         item("glue", "AWS Glue", "aws-glue"),
         item("flink", "Flink", "apacheflink"),
         item("spark-history", "Spark", "apachespark", true),

@@ -36,14 +36,11 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       return { text: "Connected. The root folder is readable." };
     }
     case "hive": {
-      const dbs = await callSidecar<string[]>("hive.databases", { uri: conn.hive?.uri, ...extras });
+      const dbs = await callSidecar<string[]>("hive.databases", extras, conn.id);
       return { text: `Connected. ${dbs.length} databases` };
     }
     case "kafka": {
-      const topics = await callSidecar<unknown[]>(
-        "kafka.topics",
-        { bootstrapServers: conn.kafka?.bootstrapServers, ...extras },
-      );
+      const topics = await callSidecar<unknown[]>("kafka.topics", extras, conn.id);
       return { text: `Connected. ${topics.length} topics` };
     }
     case "zeppelin": {
@@ -55,12 +52,7 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       return { text: `Connected. Zeppelin ${v.version}`, version: v.version };
     }
     case "s3": {
-      await callSidecar("s3.list", {
-        bucket: conn.s3?.bucket,
-        region: conn.s3?.region,
-        endpoint: conn.s3?.endpoint,
-        ...extras,
-      });
+      await callSidecar("s3.list", extras, conn.id);
       return { text: "Connected." };
     }
   }

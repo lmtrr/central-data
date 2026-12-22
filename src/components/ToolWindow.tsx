@@ -31,7 +31,7 @@ import { dragOut } from "../dragout";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { setPaletteOpen } from "./CommandPalette";
 import BrandIcon, { hasBrand } from "./BrandIcon";
-import type { Connection, ConnectionType, CreatableConnectionType } from "../connections/types";
+import type { Connection, ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
   addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openTab, removeConnection, removeGroup,
@@ -149,7 +149,7 @@ export default function ToolWindow() {
     }
   }
 
-  function openDialogFor(type: CreatableConnectionType) {
+  function openDialogFor(type: ConnectionType) {
     setDialogIsNew(true);
     setDialog({
       id: crypto.randomUUID(),

@@ -2,12 +2,17 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.admin.AdminClient
 import org.apache.kafka.clients.admin.AdminClientConfig
 import java.util.Properties
 import java.util.concurrent.TimeUnit
+
+internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
+    dispatcher.register("kafka.topics", KafkaTopicsHandler(mapper))
+}
 
 class KafkaTopicsHandler(private val mapper: ObjectMapper) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {

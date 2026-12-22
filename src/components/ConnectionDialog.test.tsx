@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import type { Connection } from "../connections/types";
+import ConnectionDialog from "./ConnectionDialog";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+function open(conn: Partial<Connection>) {
+  invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? [] : null));
+  const onSaved = vi.fn();
+  render(() => (
+    <ConnectionDialog isNew conn={{ id: "c1", name: "Test", authType: "none", type: "s3", ...conn }} onClose={vi.fn()} onSaved={onSaved} />
+  ));
+  return onSaved;
+}
+
+const type = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
+
+it("saves an S3 access key ID in the connection and its secret only in the keychain", async () => {
+  const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
+  fireEvent.click(screen.getByLabelText("Use an access key"));
+  type("Access key ID", "AKIA");
+  type("Secret access key", "hidden");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const saved = onSaved.mock.calls[0][0];
+  expect(saved).toMatchObject({ username: "AKIA", authType: "basic" });
+  expect(JSON.stringify(saved)).not.toContain("hidden");
+  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1", password: "hidden" });
+});
+
+it("tests a Kafka connection with its security settings and its stored password", async () => {
+  open({
+    type: "kafka", authType: "basic", username: "app",
+    kafka: { bootstrapServers: "broker:9093", tls: true, saslMechanism: "SCRAM-SHA-512" },
+  });
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("Connected. 0 topics");
+  expect(invoke).toHaveBeenCalledWith("sidecar_call", {
+    method: "kafka.topics",
+    connectionId: "c1",
+    params: expect.objectContaining({
+      bootstrapServers: "broker:9093", tls: true, saslMechanism: "SCRAM-SHA-512", username: "app",
+    }),
+  });
+});

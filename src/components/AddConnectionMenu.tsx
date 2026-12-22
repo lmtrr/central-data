@@ -2,13 +2,14 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
 import { themeName } from "../appearance";
-import type { CreatableConnectionType } from "../connections/types";
+import type { ConnectionType } from "../connections/types";
 import Home from "lucide-solid/icons/house";
 import Cloud from "lucide-solid/icons/cloud";
 import FolderLock from "lucide-solid/icons/folder-lock";
 import sparkSvg from "../assets/brands/apachespark.svg?raw";
 import hadoopSvg from "../assets/brands/apachehadoop.svg?raw";
 import hiveSvg from "../assets/brands/apachehive.svg?raw";
+import kafkaSvg from "../assets/brands/apachekafka.svg?raw";
 import s3Svg from "../assets/brands/s3.svg?raw";
 import zeppelinPng from "../assets/brands/zeppelin.png";
 import emrSvg from "../assets/brands/aws-emr.svg?raw";
@@ -30,6 +31,7 @@ const SVG_ICONS: Record<string, { hex: string; svg: string }> = {
   apachespark: { hex: "#E25A1C", svg: sparkSvg },
   apachehadoop: { hex: "#66CCFF", svg: hadoopSvg },
   apachehive: { hex: "#FDEE21", svg: hiveSvg },
+  apachekafka: { hex: "#231F20", svg: kafkaSvg },
   apacheflink: { hex: "#E6526F", svg: flinkSvg },
   alibabacloud: { hex: "#FF6A00", svg: alibabaSvg },
   cloudflare: { hex: "#F38020", svg: cloudflareSvg },
@@ -67,7 +69,7 @@ function MenuIcon(props: { icon: string }) {
 interface Props {
   x: number;
   y: number;
-  onPick: (type: CreatableConnectionType) => void;
+  onPick: (type: ConnectionType) => void;
   onClose: () => void;
 }
 
@@ -98,7 +100,7 @@ export default function AddConnectionMenu(props: Props) {
 
   function pick(item: ConnectionMenuItem) {
     if (!item.enabled) return;
-    props.onPick(item.id as CreatableConnectionType);
+    props.onPick(item.id as ConnectionType);
     props.onClose();
   }
 

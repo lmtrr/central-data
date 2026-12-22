@@ -1,6 +1,7 @@
 export type ConnectionType = "spark-history" | "yarn" | "hdfs" | "hive" | "kafka" | "s3" | "zeppelin";
 
-export type CreatableConnectionType = "spark-history" | "zeppelin" | "yarn" | "hdfs";
+export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
+export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
 
 export interface Connection {
   id: string;
@@ -26,7 +27,9 @@ export interface Connection {
   // The group that holds the connection in the sidebar. No value means the top level.
   groupId?: string;
   hive?: { uri: string };
-  kafka?: { bootstrapServers: string };
+  // The SASL user name is in username, and the SASL password is in the keychain.
+  kafka?: { bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism };
+  // The access key ID is in username, and the secret access key is in the keychain.
   s3?: { region: string; bucket: string; endpoint?: string };
 }
 

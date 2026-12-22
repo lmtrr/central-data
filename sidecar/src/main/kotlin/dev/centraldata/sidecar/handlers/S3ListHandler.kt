@@ -2,12 +2,17 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import java.net.URI
+
+internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
+    dispatcher.register("s3.list", S3ListHandler(mapper))
+}
 
 class S3ListHandler(private val mapper: ObjectMapper) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {

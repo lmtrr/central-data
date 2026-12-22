@@ -22,12 +22,12 @@ describe("connectionMenu", () => {
       "Google Cloud Storage", "Linode", "MinIO", "Yandex Object Storage",
     ]);
     expect(groups[3].items.map((i) => i.label)).toEqual(
-      ["Hadoop YARN", "Hive Metastore", "AWS Glue", "Flink", "Spark"]);
+      ["Hadoop YARN", "Hive Metastore", "Kafka", "AWS Glue", "Flink", "Spark"]);
     expect(groups[4].items.map((i) => i.label)).toEqual(["Zeppelin"]);
   });
 
-  it("enables HDFS, YARN, Spark and Zeppelin", () => {
+  it("enables each connection type that has a view", () => {
     const enabled = groups.flatMap((g) => g.items).filter((i) => i.enabled).map((i) => i.id);
-    expect(enabled).toEqual(["hdfs", "yarn", "spark-history", "zeppelin"]);
+    expect(enabled).toEqual(["hdfs", "s3", "yarn", "hive", "kafka", "spark-history", "zeppelin"]);
   });
 });

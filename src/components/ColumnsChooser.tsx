@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Table } from "@tanstack/solid-table";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 
@@ -12,28 +12,54 @@ export function unregisterTable(key: string): void {
   tables.delete(key);
 }
 
-export function ColumnsChooser(props: { tableKey: string }) {
-  const [open, setOpen] = createSignal(false);
-  const table = () => tables.get(props.tableKey);
+function ColumnsPopup(props: { table: Table<unknown>; class?: string; onClose: () => void }) {
+  let el: HTMLDivElement | undefined;
+  const onMouseDown = (e: MouseEvent) => {
+    // The parent also has the button, and the button closes the popup itself.
+    if (!el?.parentElement?.contains(e.target as Node)) props.onClose();
+  };
+  const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") props.onClose(); };
+  onMount(() => {
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+  });
+  onCleanup(() => {
+    window.removeEventListener("mousedown", onMouseDown);
+    window.removeEventListener("keydown", onKeyDown);
+  });
   return (
-    <div class="columns-chooser">
-      <button class="icon-btn" title="Columns" onClick={() => setOpen(!open())}>
+    <div ref={el} class={`popup ${props.class ?? ""}`}>
+      <For each={props.table.getAllLeafColumns()}>
+        {(column) => (
+          <label class="item">
+            <input type="checkbox" checked={column.getIsVisible()} onChange={() => column.toggleVisibility()} />
+            {String(column.columnDef.header)}
+          </label>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** The button that opens the list of columns, for a table that is on the page. */
+export function ColumnsButton(props: { table: () => Table<unknown> | undefined; popupClass?: string }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <button class="icon-btn" title="Columns" aria-expanded={open()} onClick={() => setOpen(!open())}>
         <ChevronDown size={14} />
       </button>
-      <Show when={open() && table()}>
-        {(t) => (
-          <div class="popup">
-            <For each={t().getAllLeafColumns()}>
-              {(column) => (
-                <div class="item" onClick={() => column.toggleVisibility()}>
-                  <input type="checkbox" checked={column.getIsVisible()} readOnly />
-                  {String(column.columnDef.header)}
-                </div>
-              )}
-            </For>
-          </div>
-        )}
+      <Show when={open() && props.table()}>
+        {(table) => <ColumnsPopup table={table()} class={props.popupClass} onClose={() => setOpen(false)} />}
       </Show>
+    </>
+  );
+}
+
+export function ColumnsChooser(props: { tableKey: string }) {
+  return (
+    <div class="columns-chooser">
+      <ColumnsButton table={() => tables.get(props.tableKey)} />
     </div>
   );
 }

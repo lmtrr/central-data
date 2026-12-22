@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, JSX } from "solid-js";
 import {
   createSolidTable,
   getCoreRowModel,
@@ -8,12 +8,11 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import ChevronDown from "lucide-solid/icons/chevron-down";
 import { formatBytes, formatDuration, formatTime, statusLabel } from "../format";
 import StatusIcon from "./StatusIcon";
 import { compareSortKeys, sortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
-import { registerTable, unregisterTable } from "./ColumnsChooser";
+import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
 import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
@@ -140,7 +139,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return v;
   };
   const [visibility, setVisibility] = createSignal<VisibilityState>(initialVisibility());
-  const [showChooser, setShowChooser] = createSignal(false);
   let wrap: HTMLDivElement | undefined;
   trackLoading(() => props.loading);
 
@@ -423,13 +421,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           }}
         >
           <thead>
-            <For each={table.getHeaderGroups()}>
+            <Index each={table.getHeaderGroups()}>
               {(hg) => (
                 <tr>
-                  <For each={hg.headers}>
+                  <For each={hg().headers}>
                     {(header, headerIndex) => {
                       const col = () => props.columns.find((c) => c.id === header.column.id);
-                      const isLast = () => headerIndex() === hg.headers.length - 1;
+                      const isLast = () => headerIndex() === hg().headers.length - 1;
                       return (
                         <th
                           class={col()?.kind === "number" ? "num" : ""}
@@ -454,26 +452,12 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                   </For>
                   <Show when={!props.hideChooser}>
                     <th class="th-chooser">
-                      <button class="icon-btn" title="Columns" onClick={() => setShowChooser(!showChooser())}>
-                        <ChevronDown />
-                      </button>
-                      <Show when={showChooser()}>
-                        <div class="popup chooser-popup">
-                          <For each={table.getAllLeafColumns()}>
-                            {(column) => (
-                              <div class="item" onClick={() => column.toggleVisibility()}>
-                                <input type="checkbox" checked={column.getIsVisible()} readOnly />
-                                {String(column.columnDef.header)}
-                              </div>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
+                      <ColumnsButton table={() => table as never} popupClass="chooser-popup" />
                     </th>
                   </Show>
                 </tr>
               )}
-            </For>
+            </Index>
           </thead>
           <tbody>
             <Show when={spaceAbove() > 0}><tr class="row-space" style={{ height: `${spaceAbove()}px` }} /></Show>

@@ -137,6 +137,16 @@ private fun parseYarnLog(body: String, requested: Long): YarnLog {
     return YarnLog(total, text)
 }
 
+/** Makes a chunk from the bytes at `start`. It does not cut a character in two parts. */
+internal fun logChunk(start: Long, bytes: ByteArray, total: Long): LogChunk {
+    fun chunk(from: Long, content: ByteArray) = LogChunk(from, from + content.size, total, String(content, Charsets.UTF_8))
+    val head = if (start == 0L) 0 else partialUtf8Head(bytes)
+    val size = bytes.size - head - incompleteUtf8Tail(bytes)
+    // An empty chunk before the end of the log would make the client ask for the same offset again.
+    if (size == 0 && start + bytes.size < total) return chunk(start, bytes)
+    return chunk(start + head, bytes.copyOfRange(head, head + size))
+}
+
 // The last bytes of a YARN log. The log can grow between two requests, so the start comes from the answer.
 private class YarnLogTail(val total: Long, val bytes: ByteArray) {
     val start: Long = maxOf(0L, total - bytes.size)
@@ -144,17 +154,8 @@ private class YarnLogTail(val total: Long, val bytes: ByteArray) {
     fun chunk(offset: Long, maxBytes: Long): LogChunk {
         val from = (offset - start).coerceIn(0L, bytes.size.toLong()).toInt()
         val slice = bytes.copyOfRange(from, minOf(bytes.size.toLong(), from + maxBytes).toInt())
-        val sliceStart = start + from
-        val atEnd = from + slice.size == bytes.size
-        val head = if (sliceStart == 0L) 0 else partialUtf8Head(slice)
-        val size = slice.size - head - incompleteUtf8Tail(slice)
-        // An empty chunk before the end of the log would make the client ask for the same offset again.
-        if (size == 0 && !atEnd) return logChunk(sliceStart, slice)
-        return logChunk(sliceStart + head, slice.copyOfRange(head, head + size))
+        return logChunk(start + from, slice, total)
     }
-
-    private fun logChunk(from: Long, content: ByteArray) =
-        LogChunk(from, from + content.size, total, String(content, Charsets.UTF_8))
 }
 
 // In ISO-8859-1 one character is one byte, so the text positions are byte positions.

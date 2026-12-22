@@ -22,12 +22,13 @@ class FlinkHandlersTest {
     private val requests = CopyOnWriteArrayList<String>()
     private val bodies = CopyOnWriteArrayList<String>()
     private var answers = mapOf<String, String>()
+    private var failure = """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}"""
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
             bodies += exchange.requestBody.readBytes().decodeToString()
             val answer = answers[exchange.requestURI.path]
-            val text = (answer ?: """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}""").toByteArray()
+            val text = (answer ?: failure).toByteArray()
             exchange.sendResponseHeaders(if (answer == null) 404 else 200, text.size.toLong())
             exchange.use { it.responseBody.write(text) }
         }
@@ -144,5 +145,33 @@ class FlinkHandlersTest {
             """{"class":"a.B","stack-trace":"a.B: x\n\tat C\nCaused by: a.Mid: y\n\tat D\nCaused by: a.Root: disk full\n\tat E"}"""))
         assertEquals("a.B: x", failure("""{"class":"a.B","stack-trace":"a.B: x\n\tat C"}"""))
         assertEquals("a.B", failure("""{"class":"a.B"}"""))
+    }
+
+    @Test
+    fun `a log gives its last bytes, an earlier part, and the new lines, and never a part of a character`() {
+        val log = "first é\nsecond\n"
+        answers = mapOf("/taskmanagers/host:1-a/logs" to """{"logs":[{"name":"tm 1.log","size":${log.toByteArray().size}}]}""",
+            "/taskmanagers/host:1-a/logs/tm 1.log" to log)
+        fun read(vararg range: Pair<String, Any>) =
+            call("flink.log", extra = mapOf("taskManagerId" to "host:1-a", "file" to "tm 1.log", *range))["result"]
+        assertEquals("""{"start":8,"end":16,"total":16,"text":"\nsecond\n"}""", read("byteLength" to 9).toString())
+        assertEquals("""{"start":0,"end":6,"total":16,"text":"first "}""", read("byteLength" to 7, "offset" to 0).toString())
+        val before = requests.size
+        assertEquals("""{"start":16,"end":16,"total":16,"text":""}""", read("byteLength" to 9, "offset" to 16).toString())
+        assertEquals(1, requests.size - before)
+    }
+
+    @Test
+    fun `the log files of the job manager need no task manager`() {
+        answers = mapOf("/jobmanager/logs" to """{"logs":[{"name":"jm.log","size":5,"mtime":1}]}""")
+        assertEquals("""[{"name":"jm.log","size":5}]""", call("flink.log.files")["result"].toString())
+    }
+
+    @Test
+    fun `an internal error of Flink shows the cause from the server`() {
+        answers = mapOf("/jobmanager/logs" to """{"logs":[]}""")
+        failure = """{"errors":["Internal server error.","<Exception on server side:\na.B: failed\n\tat C\nCaused by: d.E: no file\n\tat F\n\nEnd of exception on server side>"]}"""
+        val message = call("flink.log", extra = mapOf("file" to "x.log"))["error"]["message"].asText()
+        assertTrue(message.startsWith("d.E: no file"), message)
     }
 }

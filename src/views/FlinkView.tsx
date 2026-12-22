@@ -13,10 +13,11 @@ import { formatTime } from "../format";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import FlinkLogs from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
-const TABS = ["Jobs", "Task managers"] as const;
+const TABS = ["Jobs", "Task managers", "Logs"] as const;
 type Tab = (typeof TABS)[number];
 const DETAIL_TABS = ["Vertices", "Exceptions", "Checkpoints"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
@@ -242,7 +243,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const overview = sparkQuery<FlinkOverview>(conn, "flink.overview", () => ({}), APPS_STALE_MS);
   const jobs = sparkQuery<FlinkJob[]>(conn, "flink.jobs", () => ({}), APPS_STALE_MS);
-  const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() === "Task managers");
+  const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() !== "Jobs");
   const shownJobs = createMemo(() => (jobs.data() ?? []).filter((job) => inState(job, stateFilter())));
   const selected = createMemo(() => (jobs.data() ?? []).find((job) => job.id === selectedId()));
   useMonitorActions(props.tabKey, () => conn().id, url);
@@ -371,6 +372,12 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
           onRetry={taskManagers.reload}
           emptyText="No task managers"
         />
+      </Show>
+      <Show when={tab() === "Logs"}>
+        <Show when={taskManagers.error()}>
+          <div class="error-banner"><span class="msg">{taskManagers.error()}</span><button onClick={taskManagers.reload}>Retry</button></div>
+        </Show>
+        <FlinkLogs conn={conn} taskManagerIds={(taskManagers.data() ?? []).map((t) => t.id)} />
       </Show>
     </div>
   );

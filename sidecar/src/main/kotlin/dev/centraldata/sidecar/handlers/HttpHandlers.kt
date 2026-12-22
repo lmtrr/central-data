@@ -97,11 +97,27 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         return response
     }
 
+    /** Reads the body as a stream. The part that `read` does not use is not kept in memory. */
+    protected fun <T> readStream(baseUrl: String, path: String, credentials: BasicCredentials?, params: JsonNode?,
+                                 read: (java.io.InputStream, java.net.http.HttpHeaders) -> T): T {
+        val request = request("GET", baseUrl.trimEnd('/') + path, credentials, null, params, acceptGzip = false)
+        val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
+        return response.body().use { body ->
+            if (response.statusCode() !in 200..299) {
+                throw HttpStatusException(response.statusCode(), request.uri().toString(),
+                    failureReason(body.readBytes(), response.headers()))
+            }
+            read(body, response.headers())
+        }
+    }
+
     // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list.
-    protected fun failureReason(response: HttpResponse<ByteArray>): String? {
-        val reply = runCatching { mapper.readTree(decodeBody(response.body(), response.headers())) }.getOrNull()
+    protected fun failureReason(response: HttpResponse<ByteArray>): String? = failureReason(response.body(), response.headers())
+
+    private fun failureReason(body: ByteArray, headers: java.net.http.HttpHeaders): String? {
+        val reply = runCatching { mapper.readTree(decodeBody(body, headers)) }.getOrNull()
         return (reply?.at("/RemoteException/message")?.asText()?.ifBlank { null }
-            ?: reply?.at("/errors/0")?.asText()?.ifBlank { null } ?: reply?.get("message")?.asText())
+            ?: reply?.get("errors")?.let(::flinkErrorReason) ?: reply?.get("message")?.asText())
             ?.lineSequence()?.takeWhile { !it.startsWith(STACK_TRACE_LINE) }?.joinToString("\n")
             ?.take(MAX_REASON_LENGTH)?.ifBlank { null }
     }

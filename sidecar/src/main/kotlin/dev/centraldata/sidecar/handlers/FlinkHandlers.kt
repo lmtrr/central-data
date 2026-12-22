@@ -6,11 +6,13 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection
+import java.net.URLEncoder
 
 private val FLINK_ID = Regex("[0-9a-f]{32}")
 private const val MAX_EXCEPTIONS = 20
 private const val COMPLETED = "COMPLETED"
 private const val CAUSE_PREFIX = "Caused by:"
+private const val SERVER_EXCEPTION = "<Exception on server side:"
 
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, read: FlinkHandler.(JsonNode?) -> Any) =
@@ -27,6 +29,8 @@ internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     register("flink.job.savepoint") { params -> startSavepoint(params) }
     register("flink.job.savepoint.status") { params -> savepointStatus(get(params, savepointPath(params))) }
     register("flink.taskmanagers") { params -> get(params, "/taskmanagers").path("taskmanagers").map(::taskManager) }
+    register("flink.log.files") { params -> logFiles(params) }
+    register("flink.log") { params -> log(params) }
 }
 
 data class FlinkOverview(val version: String?, val taskManagers: Int, val slots: Int, val freeSlots: Int,
@@ -51,6 +55,8 @@ data class FlinkSavepointStatus(val completed: Boolean, val location: String?, v
 
 data class FlinkTaskManager(val id: String, val slots: Int?, val freeSlots: Int?, val cpuCores: Int?, val memory: Long?,
     val managedMemory: Long?, val lastHeartbeat: Long?)
+
+data class FlinkLogFile(val name: String, val size: Long)
 
 /** Reads the REST API of a JobManager. */
 internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler.(JsonNode?) -> Any) : HttpGetHandler(mapper) {
@@ -88,6 +94,31 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         return "${jobPath(params)}/savepoints/$requestId"
     }
 
+    // Without a task manager, the logs are those of the JobManager.
+    private fun logsPath(params: JsonNode?): String {
+        val taskManagerId = params.optionalText("taskManagerId") ?: return "/jobmanager/logs"
+        return "/taskmanagers/${encodeSegment(taskManagerId)}/logs"
+    }
+
+    fun logFiles(params: JsonNode?): List<FlinkLogFile> =
+        get(params, logsPath(params)).path("logs").map { FlinkLogFile(it.path("name").asText(), it.path("size").asLong()) }
+
+    fun log(params: JsonNode?): LogChunk {
+        val file = params.requireText("file")
+        val byteLength = params?.get("byteLength")?.asLong() ?: DEFAULT_LOG_BYTES
+        val offset = params?.get("offset")?.asLong()
+        // Flink always sends the complete file, so a file without new lines is not read again.
+        val size = logFiles(params).find { it.name == file }?.size
+        if (offset != null && size != null && offset >= size) return LogChunk(size, size, size, "")
+        return readStream(params.requireText("baseUrl"), "${logsPath(params)}/${encodeSegment(file)}",
+            basicCredentials(params), params) { body, headers ->
+            val total = headers.firstValueAsLong("Content-Length").orElse(size ?: 0)
+            val start = (offset ?: (total - byteLength)).coerceIn(0, total)
+            body.skipNBytes(start)
+            logChunk(start, body.readNBytes(byteLength.toInt()), total)
+        }
+    }
+
     fun checkpoints(params: JsonNode?): FlinkCheckpoints {
         val path = jobPath(params)
         val body = try {
@@ -103,6 +134,8 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
             body.path("history").map(::checkpoint))
     }
 }
+
+private fun encodeSegment(text: String) = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
 
 private fun JsonNode.text(name: String): String? = path(name).textValue()?.ifBlank { null }
 private fun JsonNode.int(name: String): Int? = path(name).takeIf { it.isNumber }?.asInt()
@@ -149,10 +182,19 @@ private fun savepointStatus(body: JsonNode): FlinkSavepointStatus {
     return FlinkSavepointStatus(body.path("status").text("id") == COMPLETED, operation.text("location"), failure)
 }
 
-private fun failureCause(cause: JsonNode): String {
-    val lines = cause.text("stack-trace")?.trim()?.lines().orEmpty()
-    val rootCause = lines.lastOrNull { it.startsWith(CAUSE_PREFIX) }?.removePrefix(CAUSE_PREFIX)?.trim()
-    return rootCause ?: lines.firstOrNull() ?: cause.text("class") ?: "Flink gave no cause"
+private fun failureCause(cause: JsonNode): String =
+    cause.text("stack-trace")?.let(::rootCause) ?: cause.text("class") ?: "Flink gave no cause"
+
+private fun rootCause(stackTrace: String): String {
+    val lines = stackTrace.trim().lines()
+    return lines.lastOrNull { it.startsWith(CAUSE_PREFIX) }?.removePrefix(CAUSE_PREFIX)?.trim() ?: lines.first()
+}
+
+/** The first error is often only "Internal server error.", and a later one has the stack trace of the server. */
+internal fun flinkErrorReason(errors: JsonNode): String? {
+    val messages = errors.map { it.asText() }.filter { it.isNotBlank() }
+    val trace = messages.find { it.startsWith(SERVER_EXCEPTION) } ?: return messages.firstOrNull()
+    return rootCause(trace.removePrefix(SERVER_EXCEPTION))
 }
 
 private fun taskManager(body: JsonNode): FlinkTaskManager {

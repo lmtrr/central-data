@@ -160,3 +160,17 @@ it("stops the polling when the view is removed", async () => {
   expect(calls("flink.job.savepoint.status")).toHaveLength(1);
   expect(tasks()).toEqual([]);
 });
+
+it("reads the log of the JobManager first, and the log of a task manager after a choice", async () => {
+  results["flink.taskmanagers"] = [{ id: "host:1-a" }];
+  results["flink.log.files"] = [{ name: "flink.out", size: 3 }, { name: "flink.log", size: 5 }];
+  results["flink.log"] = { start: 0, end: 5, total: 5, text: "ready" };
+  open();
+  await click("Logs");
+  await screen.findByText("ready");
+  expect(calls("flink.log")[0]).toMatchObject({ baseUrl: conn.url, file: "flink.log" });
+  expect(calls("flink.log")[0]).not.toHaveProperty("taskManagerId");
+  await screen.findByText("Task manager host:1-a");
+  fireEvent.change(screen.getByLabelText("Log source"), { target: { value: "host:1-a" } });
+  await waitFor(() => expect(calls("flink.log").at(-1)).toMatchObject({ taskManagerId: "host:1-a", file: "flink.log" }));
+});

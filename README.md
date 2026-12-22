@@ -22,7 +22,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
   For a Spark application, **Open in Spark** shows it in a Spark History connection.
-- **Flink:** See the jobs with their vertices, exceptions and checkpoints, and the task managers.
+- **Flink:** See the jobs with their vertices, exceptions and checkpoints, the task managers, and the log files of the JobManager and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
   **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement. This view is read-only.
@@ -352,6 +352,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.log.files`, `yarn.log` | List the log files of a container, and read a part of one |
 | `yarn.application.kill` | Stop a YARN application |
 | `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |
+| `flink.log.files`, `flink.log` | Log files of the JobManager or a task manager, and a part of one file |
 | `flink.job.vertices`, `flink.job.exceptions`, `flink.job.checkpoints` | Details of a Flink job |
 | `flink.job.cancel` | Cancel a Flink job without a savepoint |
 | `flink.job.savepoint` | Start a savepoint of a Flink job, and optionally stop the job |

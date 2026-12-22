@@ -99,6 +99,42 @@ fn inject_passwords(
     Value::Object(map)
 }
 
+fn has_text(params: &Value, key: &str) -> bool {
+    params.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+}
+
+// The params have a user name only when the connection has a login. Without a login, a refused
+// keychain prompt must not stop the request.
+fn needs_http_password(params: &Value) -> bool {
+    has_text(params, "username") && !has_text(params, "password")
+}
+
+fn needs_zeppelin_password(params: &Value) -> bool {
+    has_text(params, "zeppelinUser")
+        && !has_text(params, "zeppelinPassword")
+        && params.get("zeppelinAnonymous").and_then(Value::as_bool) != Some(true)
+}
+
+async fn add_stored_passwords<S: secrets::SecretStore + 'static>(
+    vault: &Arc<std::sync::Mutex<secrets::Vault<S>>>,
+    connection_id: Option<&str>,
+    params: Value,
+) -> Result<Value, String> {
+    let Some(id) = connection_id else {
+        return Ok(params);
+    };
+    let http = needs_http_password(&params).then(|| id.to_string());
+    let zeppelin = needs_zeppelin_password(&params).then(|| format!("{id}:zeppelin"));
+    let accounts: Vec<String> = [&http, &zeppelin].into_iter().flatten().cloned().collect();
+    if accounts.is_empty() {
+        return Ok(params);
+    }
+    let mut stored = keychain_passwords(vault, accounts, KEYCHAIN_WAIT).await?.into_iter();
+    let password = http.and_then(|_| stored.next().flatten());
+    let zeppelin_password = zeppelin.and_then(|_| stored.next().flatten());
+    Ok(inject_passwords(params, password, zeppelin_password))
+}
+
 const KEYCHAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 const KEYCHAIN_NO_ANSWER: &str =
     "The keychain did not answer. Allow access to the keychain in the macOS prompt, then try again.";
@@ -110,12 +146,12 @@ async fn keychain_passwords<S: secrets::SecretStore + 'static>(
     accounts: Vec<String>,
     wait: std::time::Duration,
 ) -> Result<Vec<Option<String>>, String> {
-    let known: Option<Vec<Option<String>>> = vault
+    let known: Option<Vec<Result<Option<String>, String>>> = vault
         .try_lock()
         .ok()
         .and_then(|v| accounts.iter().map(|a| v.cached(a)).collect());
     if let Some(known) = known {
-        return Ok(known);
+        return known.into_iter().collect();
     }
     let vault = vault.clone();
     let lookup = tokio::task::spawn_blocking(move || {
@@ -123,7 +159,7 @@ async fn keychain_passwords<S: secrets::SecretStore + 'static>(
         accounts.iter().map(|a| vault.password(a)).collect()
     });
     match tokio::time::timeout(wait, lookup).await {
-        Ok(Ok(passwords)) => Ok(passwords),
+        Ok(Ok(passwords)) => passwords,
         _ => Err(KEYCHAIN_NO_ANSWER.to_string()),
     }
 }
@@ -140,6 +176,10 @@ where
 {
     if !confirmed.await? {
         return Ok(None);
+    }
+    // A lock that is not free means that a keychain read is in progress.
+    if let Ok(mut vault) = vault.try_lock() {
+        vault.end_cool_down();
     }
     let mut found = keychain_passwords(vault, vec![account], KEYCHAIN_WAIT).await?;
     Ok(found.pop().flatten())
@@ -274,16 +314,7 @@ async fn call_sidecar(
             params = rewrite_url_param(params, DATA_NODE_URL_KEY, local_port);
         }
     }
-    let mut stored = match connection_id {
-        Some(id) => {
-            let accounts = vec![id.to_string(), format!("{id}:zeppelin")];
-            keychain_passwords(&state.vault, accounts, KEYCHAIN_WAIT).await?
-        }
-        None => vec![None, None],
-    };
-    let zeppelin_password = stored.pop().flatten();
-    let password = stored.pop().flatten();
-    let params = inject_passwords(params, password, zeppelin_password);
+    let params = add_stored_passwords(&state.vault, connection_id, params).await?;
     let r = state.client().await?.call(method, params).await;
     match &r {
         Ok(_) => log::debug!("[sidecar_call] {method} -> ok"),
@@ -761,6 +792,77 @@ mod tests {
         let passwords = keychain_passwords(&slow_vault(300), vec!["c1".into()], wait).await;
         let message = passwords.expect_err("the request must not go out without its password");
         assert!(message.contains("keychain"), "{message}");
+    }
+
+    struct FixedStore;
+
+    impl secrets::SecretStore for FixedStore {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            let vault = account == secrets::VAULT_ACCOUNT;
+            Ok(vault.then(|| r#"{"c1":"http","c1:zeppelin":"zp"}"#.to_string()))
+        }
+        fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    struct RefusingStore;
+
+    impl secrets::SecretStore for RefusingStore {
+        fn get(&self, _account: &str) -> Result<Option<String>, String> {
+            Err("User canceled the operation".to_string())
+        }
+        fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
+            panic!("a refused read must not lead to a write")
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_keychain_read_is_an_error_and_not_an_empty_password() {
+        let vault = Arc::new(std::sync::Mutex::new(secrets::Vault::new(RefusingStore)));
+        for _ in 0..2 {
+            let passwords = keychain_passwords(&vault, vec!["c1".into()], KEYCHAIN_WAIT).await;
+            let message = passwords.expect_err("the request must not go out without its password");
+            assert!(message.contains("keychain"), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_without_a_login_does_not_need_the_keychain() {
+        let vault = Arc::new(std::sync::Mutex::new(secrets::Vault::new(RefusingStore)));
+        for params in [
+            json!({"baseUrl": "http://x"}),
+            json!({"username": "", "zeppelinUser": ""}),
+            json!({"username": "me", "password": "typed"}),
+            json!({"zeppelinUser": "me", "zeppelinPassword": "typed"}),
+            json!({"zeppelinUser": "me", "zeppelinAnonymous": true}),
+        ] {
+            let sent = add_stored_passwords(&vault, Some("c1"), params.clone()).await;
+            assert_eq!(sent, Ok(params));
+        }
+        let login = json!({"username": "me"});
+        assert_eq!(add_stored_passwords(&vault, None, login.clone()).await, Ok(login.clone()));
+        assert!(add_stored_passwords(&vault, Some("c1"), login).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn each_login_gets_its_own_stored_password() {
+        let vault = Arc::new(std::sync::Mutex::new(secrets::Vault::new(FixedStore)));
+        let add = |params| add_stored_passwords(&vault, Some("c1"), params);
+        assert_eq!(
+            add(json!({"zeppelinUser": "z"})).await,
+            Ok(json!({"zeppelinUser": "z", "zeppelinPassword": "zp"}))
+        );
+        assert_eq!(
+            add(json!({"username": "u", "zeppelinUser": "z"})).await,
+            Ok(json!({"username": "u", "zeppelinUser": "z", "password": "http", "zeppelinPassword": "zp"}))
+        );
     }
 
     #[test]

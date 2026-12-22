@@ -1,6 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 pub const VAULT_ACCOUNT: &str = "secrets";
+
+// Views send requests in the background. Each one must not show the macOS prompt again
+// after the user refused it.
+const REFUSAL_COOL_DOWN: Duration = Duration::from_secs(60);
 
 pub trait SecretStore: Send {
     fn get(&self, account: &str) -> Result<Option<String>, String>;
@@ -41,52 +46,76 @@ impl SecretStore for Keychain {
     }
 }
 
-enum Entries {
-    NotLoaded,
-    Loaded(HashMap<String, String>),
-    Unavailable,
+struct Refusal {
+    at: Instant,
+    message: String,
 }
+
+type Lookup = Result<Option<String>, String>;
 
 // macOS asks for permission one time for each keychain item. All passwords are in one item,
 // so that the user gets one prompt.
 pub struct Vault<S> {
     store: S,
-    entries: Entries,
+    entries: Option<HashMap<String, String>>,
     missing: HashSet<String>,
+    refusal: Option<Refusal>,
+    cool_down: Duration,
 }
 
 impl<S: SecretStore> Vault<S> {
     pub fn new(store: S) -> Self {
         Self {
             store,
-            entries: Entries::NotLoaded,
+            entries: None,
             missing: HashSet::new(),
+            refusal: None,
+            cool_down: REFUSAL_COOL_DOWN,
         }
     }
 
-    // The answer, if it is known without a keychain read.
-    pub fn cached(&self, account: &str) -> Option<Option<String>> {
-        match &self.entries {
-            Entries::NotLoaded => None,
-            Entries::Unavailable => Some(None),
-            Entries::Loaded(map) => match map.get(account) {
-                Some(password) => Some(Some(password.clone())),
-                None => self.missing.contains(account).then_some(None),
-            },
+    // The answer, if it is known without a keychain read. A refused read is an answer
+    // until the cool-down ends.
+    pub fn cached(&self, account: &str) -> Option<Lookup> {
+        if let Some(password) = self.entries.as_ref().and_then(|map| map.get(account)) {
+            return Some(Ok(Some(password.clone())));
         }
+        if self.missing.contains(account) {
+            return Some(Ok(None));
+        }
+        self.refusal
+            .as_ref()
+            .filter(|refusal| refusal.at.elapsed() < self.cool_down)
+            .map(|refusal| Err(refusal.message.clone()))
     }
 
-    pub fn password(&mut self, account: &str) -> Option<String> {
+    pub fn password(&mut self, account: &str) -> Lookup {
         if let Some(known) = self.cached(account) {
             return known;
         }
-        if self.load().is_err() {
-            return None;
-        }
+        self.load()?;
         if let Some(known) = self.cached(account) {
             return known;
         }
         self.adopt_legacy_item(account)
+    }
+
+    // For an action of the user that asks for a password.
+    pub fn end_cool_down(&mut self) {
+        self.refusal = None;
+    }
+
+    fn refuse(&mut self, reason: &str) -> String {
+        let message = format!(
+            "Central Data cannot read the password from the keychain ({reason}). \
+             Wait {} seconds, try again, and allow access in the macOS prompt.",
+            self.cool_down.as_secs()
+        );
+        self.refusal = Some(Refusal {
+            at: Instant::now(),
+            message: message.clone(),
+        });
+        message
     }
 
     pub fn set(&mut self, account: &str, password: &str) -> Result<(), String> {
@@ -116,38 +145,32 @@ impl<S: SecretStore> Vault<S> {
     }
 
     pub fn copy(&mut self, from: &str, to: &str) -> Result<(), String> {
-        match self.password(from) {
+        match self.password(from)? {
             Some(password) => self.set(to, &password),
             None => Ok(()),
         }
     }
 
     fn load(&mut self) -> Result<(), String> {
-        if matches!(self.entries, Entries::Loaded(_)) {
+        if self.entries.is_some() {
             return Ok(());
         }
         let stored = self.store.get(VAULT_ACCOUNT).and_then(|json| match json {
-            Some(json) => serde_json::from_str(&json).map_err(|e| e.to_string()),
+            // The error of the parser can contain a part of the passwords.
+            Some(json) => serde_json::from_str(&json)
+                .map_err(|_| "the stored passwords are not readable".to_string()),
             None => Ok(HashMap::new()),
         });
-        match stored {
-            Ok(map) => {
-                self.entries = Entries::Loaded(map);
-                Ok(())
-            }
-            Err(e) => {
-                self.entries = Entries::Unavailable;
-                Err(e)
-            }
-        }
+        self.entries = Some(stored.map_err(|e| self.refuse(&e))?);
+        self.refusal = None;
+        Ok(())
     }
 
     fn loaded(&mut self) -> Result<&mut HashMap<String, String>, String> {
         self.load()?;
-        match &mut self.entries {
-            Entries::Loaded(map) => Ok(map),
-            _ => Err("the keychain is not available".to_string()),
-        }
+        self.entries
+            .as_mut()
+            .ok_or_else(|| "the keychain is not available".to_string())
     }
 
     fn save(&mut self) -> Result<(), String> {
@@ -156,7 +179,7 @@ impl<S: SecretStore> Vault<S> {
     }
 
     fn restore(&mut self, account: &str, previous: Option<String>) {
-        let Entries::Loaded(map) = &mut self.entries else {
+        let Some(map) = &mut self.entries else {
             return;
         };
         match previous {
@@ -166,18 +189,17 @@ impl<S: SecretStore> Vault<S> {
     }
 
     // Older versions kept one keychain item for each account.
-    fn adopt_legacy_item(&mut self, account: &str) -> Option<String> {
-        let Ok(Some(password)) = self.store.get(account) else {
+    fn adopt_legacy_item(&mut self, account: &str) -> Lookup {
+        let legacy = self.store.get(account).map_err(|e| self.refuse(&e))?;
+        let Some(password) = legacy else {
             self.missing.insert(account.to_string());
-            return None;
+            return Ok(None);
         };
-        if let Ok(map) = self.loaded() {
-            map.insert(account.to_string(), password.clone());
-        }
+        self.loaded()?.insert(account.to_string(), password.clone());
         if self.save().is_ok() {
             let _ = self.store.delete(account);
         }
-        Some(password)
+        Ok(Some(password))
     }
 }
 
@@ -190,7 +212,7 @@ mod tests {
     struct FakeStore {
         items: Arc<Mutex<HashMap<String, String>>>,
         reads: Arc<Mutex<Vec<String>>>,
-        deny_vault: bool,
+        denied: Arc<Mutex<Option<&'static str>>>,
     }
 
     impl FakeStore {
@@ -218,7 +240,7 @@ mod tests {
     impl SecretStore for FakeStore {
         fn get(&self, account: &str) -> Result<Option<String>, String> {
             self.reads.lock().unwrap().push(account.to_string());
-            if self.deny_vault && account == VAULT_ACCOUNT {
+            if *self.denied.lock().unwrap() == Some(account) {
                 return Err("User canceled the operation".to_string());
             }
             Ok(self.item(account))
@@ -247,8 +269,8 @@ mod tests {
 
         let mut next_start = Vault::new(store.clone());
         store.reads.lock().unwrap().clear();
-        assert_eq!(next_start.password("spark").as_deref(), Some("pw-spark"));
-        assert_eq!(next_start.password("zeppelin").as_deref(), Some("pw-zeppelin"));
+        assert_eq!(next_start.password("spark"), Ok(Some("pw-spark".to_string())));
+        assert_eq!(next_start.password("zeppelin"), Ok(Some("pw-zeppelin".to_string())));
         let read_items: Vec<String> = store
             .reads()
             .into_iter()
@@ -261,12 +283,12 @@ mod tests {
     fn a_password_from_an_older_version_moves_into_the_one_item() {
         let store = FakeStore::with(&[("spark", "legacy-pw")]);
         let mut vault = Vault::new(store.clone());
-        assert_eq!(vault.password("spark").as_deref(), Some("legacy-pw"));
+        assert_eq!(vault.password("spark"), Ok(Some("legacy-pw".to_string())));
         assert_eq!(store.item("spark"), None);
 
         let mut next_start = Vault::new(store.clone());
         store.reads.lock().unwrap().clear();
-        assert_eq!(next_start.password("spark").as_deref(), Some("legacy-pw"));
+        assert_eq!(next_start.password("spark"), Ok(Some("legacy-pw".to_string())));
         assert_eq!(store.reads(), vec![VAULT_ACCOUNT]);
     }
 
@@ -274,8 +296,8 @@ mod tests {
     fn an_account_without_a_password_is_looked_up_one_time() {
         let store = FakeStore::default();
         let mut vault = Vault::new(store.clone());
-        assert_eq!(vault.password("c1:zeppelin"), None);
-        assert_eq!(vault.password("c1:zeppelin"), None);
+        assert_eq!(vault.password("c1:zeppelin"), Ok(None));
+        assert_eq!(vault.password("c1:zeppelin"), Ok(None));
         assert_eq!(store.reads(), vec![VAULT_ACCOUNT, "c1:zeppelin"]);
     }
 
@@ -288,9 +310,9 @@ mod tests {
         vault.copy("no-password", "c3").unwrap();
 
         let mut next_start = Vault::new(store);
-        assert_eq!(next_start.password("c2").as_deref(), Some("http"));
-        assert_eq!(next_start.password("c1").as_deref(), Some("http"));
-        assert_eq!(next_start.password("c3"), None);
+        assert_eq!(next_start.password("c2"), Ok(Some("http".to_string())));
+        assert_eq!(next_start.password("c1"), Ok(Some("http".to_string())));
+        assert_eq!(next_start.password("c3"), Ok(None));
     }
 
     #[test]
@@ -303,18 +325,74 @@ mod tests {
         vault.delete("never-stored").unwrap();
 
         let mut next_start = Vault::new(store);
-        assert_eq!(next_start.password("c1"), None);
-        assert_eq!(next_start.password("c1:zeppelin").as_deref(), Some("login"));
+        assert_eq!(next_start.password("c1"), Ok(None));
+        assert_eq!(next_start.password("c1:zeppelin"), Ok(Some("login".to_string())));
     }
+
+    fn refusing(account: &'static str, items: &[(&str, &str)]) -> FakeStore {
+        let store = FakeStore::with(items);
+        *store.denied.lock().unwrap() = Some(account);
+        store
+    }
+
+    const STORED: &str = r#"{"spark":"pw"}"#;
 
     #[test]
     fn a_refused_keychain_read_does_not_replace_the_stored_passwords() {
-        let mut store = FakeStore::with(&[(VAULT_ACCOUNT, r#"{"spark":"pw"}"#)]);
-        store.deny_vault = true;
+        let store = refusing(VAULT_ACCOUNT, &[(VAULT_ACCOUNT, STORED)]);
         let mut vault = Vault::new(store.clone());
-        assert_eq!(vault.password("spark"), None);
+        assert!(vault.password("spark").is_err());
         assert!(vault.set("other", "x").is_err());
-        assert_eq!(store.item(VAULT_ACCOUNT).as_deref(), Some(r#"{"spark":"pw"}"#));
-        assert_eq!(store.reads().iter().filter(|a| *a == VAULT_ACCOUNT).count(), 2);
+        assert!(vault.delete("spark").is_err());
+        assert!(vault.copy("spark", "other").is_err());
+        assert_eq!(store.item(VAULT_ACCOUNT).as_deref(), Some(STORED));
+    }
+
+    #[test]
+    fn a_refused_keychain_read_gives_one_prompt_until_the_cool_down_ends() {
+        let store = refusing(VAULT_ACCOUNT, &[(VAULT_ACCOUNT, STORED)]);
+        let mut vault = Vault::new(store.clone());
+        for account in ["spark", "spark", "zeppelin"] {
+            let message = vault.password(account).unwrap_err();
+            assert!(message.contains("keychain"), "{message}");
+        }
+        assert_eq!(store.reads(), vec![VAULT_ACCOUNT]);
+
+        *store.denied.lock().unwrap() = None;
+        assert!(vault.password("spark").is_err());
+        assert_eq!(store.reads().len(), 1);
+        vault.cool_down = Duration::ZERO;
+        assert_eq!(vault.password("spark"), Ok(Some("pw".to_string())));
+    }
+
+    #[test]
+    fn a_refused_save_also_stops_the_prompts_of_requests() {
+        let store = refusing(VAULT_ACCOUNT, &[(VAULT_ACCOUNT, STORED)]);
+        let mut vault = Vault::new(store.clone());
+        assert!(vault.set("spark", "new").is_err());
+        assert!(vault.password("spark").is_err());
+        assert_eq!(store.reads(), vec![VAULT_ACCOUNT]);
+    }
+
+    #[test]
+    fn a_refused_read_of_an_older_item_is_not_a_missing_password() {
+        let store = refusing("old", &[(VAULT_ACCOUNT, STORED), ("old", "legacy-pw")]);
+        let mut vault = Vault::new(store.clone());
+        assert!(vault.password("old").is_err());
+        assert_eq!(vault.password("spark"), Ok(Some("pw".to_string())));
+
+        *store.denied.lock().unwrap() = None;
+        vault.end_cool_down();
+        assert_eq!(vault.password("old"), Ok(Some("legacy-pw".to_string())));
+    }
+
+    #[test]
+    fn unreadable_passwords_stay_in_the_keychain_and_out_of_the_error() {
+        let store = FakeStore::with(&[(VAULT_ACCOUNT, r#""private""#)]);
+        let mut vault = Vault::new(store.clone());
+        let message = vault.password("spark").unwrap_err();
+        assert!(!message.contains("private"), "{message}");
+        assert!(vault.set("spark", "x").is_err());
+        assert_eq!(store.item(VAULT_ACCOUNT).as_deref(), Some(r#""private""#));
     }
 }

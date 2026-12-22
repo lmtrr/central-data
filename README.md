@@ -27,6 +27,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Kerberos, TLS and HTTP transport are not supported.
 - **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
+  Glue and S3 connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag. This view is read-only.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
@@ -38,6 +39,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
 
+Use Command+K to find connections, tabs and commands, and the notes and Spark applications that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.

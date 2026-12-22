@@ -45,6 +45,7 @@ private fun <T> withGlue(params: JsonNode, action: (GlueClient) -> T): T {
         val builder = GlueClient.builder().region(aws.region).credentialsProvider(aws.credentials)
             .overrideConfiguration { it.apiCallTimeout(limit) }
         aws.endpoint?.let { builder.endpointOverride(it) }
+        aws.proxyHttpClient()?.let { builder.httpClientBuilder(it) }
         builder.build().use(action)
     }
 }

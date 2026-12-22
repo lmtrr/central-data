@@ -153,3 +153,16 @@ it("saves an AWS Glue connection with its region and profile", async () => {
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].glue).toEqual({ region: "eu-west-1", profile: "etl" });
 });
+
+it("saves the proxy of an S3 connection and requires its host and port", async () => {
+  const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
+  fireEvent.change(screen.getByLabelText("Proxy"), { target: { value: "http" } });
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("Proxy host is required");
+  await screen.findByText("Port must be a number");
+  type(/^Proxy host/, "proxy.local");
+  type(/^Port/, "3128");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].proxy).toEqual({ mode: "http", host: "proxy.local", port: 3128 });
+});

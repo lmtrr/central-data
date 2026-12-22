@@ -14,7 +14,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val SECRET = "very-secret-value"
@@ -29,7 +34,7 @@ class S3HandlersTest {
     private var server: HttpServer? = null
 
     private data class Request(val method: String, val path: String, val query: String, val range: String?, val auth: String?,
-        val sessionToken: String?, val contentType: String?, val body: String)
+        val sessionToken: String?, val contentType: String?, val body: String, val uri: String)
 
     @AfterEach
     fun stop() {
@@ -46,7 +51,7 @@ class S3HandlersTest {
                 requests += Request(exchange.requestMethod, exchange.requestURI.path, exchange.requestURI.query.orEmpty(),
                     exchange.requestHeaders.getFirst("Range"), exchange.requestHeaders.getFirst("Authorization"),
                     exchange.requestHeaders.getFirst("X-Amz-Security-Token"), exchange.requestHeaders.getFirst("Content-Type"),
-                    exchange.requestBody.readBytes().decodeToString())
+                    exchange.requestBody.readBytes().decodeToString(), exchange.requestURI.toString())
                 exchange.use(answer)
             }
             start()
@@ -191,6 +196,54 @@ class S3HandlersTest {
         assertTrue(refused.startsWith("The S3 request failed: ") && refused.contains("refused"), refused)
         serve { Thread.sleep(3000) }
         assertEquals("S3 did not answer in 1 s", failure("s3.list", "timeoutSec" to 1))
+    }
+
+    private fun httpProxy() = "proxy" to mapOf("mode" to "http", "host" to "127.0.0.1", "port" to server!!.address.port)
+
+    @Test
+    fun `a request goes to the HTTP proxy of the connection`() {
+        serve { it.reply(200, listing("<Contents><Key>a.txt</Key><Size>3</Size></Contents>")) }
+        val page = result("s3.list", "endpoint" to "http://s3.invalid", httpProxy())
+        assertTrue(requests.single().uri.startsWith("http://s3.invalid/my-bucket?"), requests.single().uri)
+        assertEquals("a.txt", page["objects"][0]["name"].asText())
+    }
+
+    @Test
+    fun `a disabled proxy sends the request directly to the server`() {
+        serve { it.reply(200, listing("")) }
+        result("s3.list", "proxy" to mapOf("mode" to "none", "host" to "127.0.0.1", "port" to 1))
+        assertTrue(requests.single().uri.startsWith("/my-bucket?"), requests.single().uri)
+    }
+
+    @Test
+    fun `the system setting uses the first HTTP proxy for the AWS host, and a failure names the proxy`() {
+        val asked = CopyOnWriteArrayList<URI>()
+        val previous = ProxySelector.getDefault()
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> {
+                // Java also asks for a proxy for each plain socket.
+                if (uri.scheme == "socket") return listOf(Proxy.NO_PROXY)
+                asked += uri
+                return listOf(Proxy.NO_PROXY, Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 2)),
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 1)))
+            }
+
+            override fun connectFailed(uri: URI, address: SocketAddress, e: IOException) = Unit
+        })
+        try {
+            val message = failure("s3.list", "region" to "eu-west-1", "endpoint" to "", "proxy" to mapOf("mode" to "system"))
+            assertTrue(message.startsWith("The S3 request failed: ") && message.contains("127.0.0.1:1 "), message)
+            assertEquals(listOf(URI("https://s3.eu-west-1.amazonaws.com")), asked)
+        } finally {
+            ProxySelector.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `a proxy that does not answer is a part of the timeout message`() {
+        serve { Thread.sleep(3000) }
+        assertEquals("S3 did not answer in 1 s through the proxy 127.0.0.1:${server!!.address.port}",
+            failure("s3.list", "endpoint" to "http://s3.invalid", "timeoutSec" to 1, httpProxy()))
     }
 
     @Test

@@ -11,10 +11,12 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 
 class GlueHandlersTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private val uris = CopyOnWriteArrayList<String>()
     private var server: HttpServer? = null
 
     @AfterEach
@@ -25,6 +27,7 @@ class GlueHandlersTest {
     private fun serve(answer: (action: String, body: JsonNode) -> Pair<Int, String>) {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
+                uris += exchange.requestURI.toString()
                 val action = exchange.requestHeaders.getFirst("X-Amz-Target").substringAfter('.')
                 val (status, text) = answer(action, mapper.readTree(exchange.requestBody))
                 exchange.sendResponseHeaders(status, text.toByteArray().size.toLong())
@@ -80,5 +83,21 @@ class GlueHandlersTest {
         val answer = call("glue.databases")
         assertEquals("AccessDeniedException: No access to glue:GetDatabases", answer["error"]["message"].asText())
         assertFalse(answer.toString().contains("very-secret-value"))
+    }
+
+    @Test
+    fun `a request goes to the HTTP proxy of the connection`() {
+        serve { _, _ -> 200 to """{"DatabaseList":[{"Name":"shop"}]}""" }
+        val proxy = mapOf("mode" to "http", "host" to "127.0.0.1", "port" to server!!.address.port)
+        val answer = call("glue.databases", "endpoint" to "http://glue.invalid", "proxy" to proxy)
+        assertEquals("""["shop"]""", answer["result"].toString())
+        assertEquals(listOf("http://glue.invalid/"), uris)
+    }
+
+    @Test
+    fun `a disabled proxy sends the request directly to the server`() {
+        serve { _, _ -> 200 to """{"DatabaseList":[]}""" }
+        call("glue.databases", "proxy" to mapOf("mode" to "none", "host" to "127.0.0.1", "port" to 1))
+        assertEquals(listOf("/"), uris)
     }
 }

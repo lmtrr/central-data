@@ -558,6 +558,7 @@ export default function ConnectionDialog(props: Props) {
               <span class="cf-hint cf-hint-wrap">A profile of ~/.aws/config or ~/.aws/credentials, SSO profiles included. Without a name, the app uses the default AWS login of this Mac.</span>
             </Field>
           </Show>
+          <ProxyFields />
         </Show>
         <Show when={isHttpService()}>
           <TunnelFields />

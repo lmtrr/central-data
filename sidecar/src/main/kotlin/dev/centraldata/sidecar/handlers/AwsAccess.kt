@@ -12,24 +12,41 @@ import software.amazon.awssdk.awscore.exception.AwsServiceException
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException
 import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.exception.SdkException
+import software.amazon.awssdk.http.apache.ApacheHttpClient
+import software.amazon.awssdk.http.apache.ProxyConfiguration
 import software.amazon.awssdk.regions.Region
+import software.amazon.awssdk.regions.ServiceMetadata
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URI
 import java.time.Duration
 
 private val ENDPOINT_SCHEMES = setOf("http", "https")
 private const val NO_CREDENTIALS = "Unable to load credentials"
 
-internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider)
+internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider, val proxy: URI?) {
+    /** Gives null without a proxy, and then the service client uses its default HTTP client. */
+    fun proxyHttpClient(): ApacheHttpClient.Builder? {
+        if (proxy == null) return null
+        // The setting of the connection is complete, so the JVM properties and the environment must not change it.
+        val configuration = ProxyConfiguration.builder().endpoint(proxy)
+            .useSystemPropertyValues(false).useEnvironmentVariableValues(false).build()
+        return ApacheHttpClient.builder().proxyConfiguration(configuration)
+    }
+}
 
 /** Reads the region, the endpoint and the login of a connection, and gives a short message for a failure of [service]. */
 internal fun <T> withAws(params: JsonNode, service: String, limit: Duration?, action: (AwsAccess) -> T): T {
-    val access = AwsAccess(Region.of(params.requireText("region")), endpoint(params), credentials(params))
+    val region = Region.of(params.requireText("region"))
+    val endpoint = endpoint(params)
+    val proxy = proxy(params, endpoint ?: defaultEndpoint(service, region))
+    val access = AwsAccess(region, endpoint, credentials(params), proxy)
     try {
         return action(access)
     } catch (e: SdkException) {
-        throw RuntimeException(failureMessage(e, service, limit), e)
+        throw RuntimeException(failureMessage(e, service, limit, proxy), e)
     } finally {
         // An AWS client does not close a provider that it did not create.
         (access.credentials as? AutoCloseable)?.close()
@@ -43,6 +60,16 @@ private fun endpoint(params: JsonNode): URI? {
     val text = optionalText(params, "endpoint")?.trim() ?: return null
     return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
+}
+
+private fun defaultEndpoint(service: String, region: Region): URI =
+    URI("https://${ServiceMetadata.of(service.lowercase()).endpointFor(region)}")
+
+private fun proxy(params: JsonNode, target: URI): URI? {
+    val selector = HttpGetHandler.proxySelector(params) ?: return null
+    val address = selector.select(target).firstOrNull { it.type() == Proxy.Type.HTTP }?.address() as? InetSocketAddress
+        ?: return null
+    return URI("http", null, address.hostString, address.port, null, null, null)
 }
 
 private fun credentials(params: JsonNode): AwsCredentialsProvider {
@@ -69,9 +96,10 @@ private fun profileCredentials(name: String): AwsCredentialsProvider {
     }
 }
 
-private fun failureMessage(e: SdkException, service: String, limit: Duration?): String = when (e) {
+private fun failureMessage(e: SdkException, service: String, limit: Duration?, proxy: URI?): String = when (e) {
     is AwsServiceException -> serviceMessage(e, service)
-    is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s"
+    is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
+        proxy?.let { " through the proxy ${it.authority}" }.orEmpty()
     is SdkClientException -> clientMessage(e, service)
     else -> e.message ?: e.javaClass.simpleName
 }

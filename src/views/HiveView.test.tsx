@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import HiveView from "./HiveView";
+import { queryClient } from "./spark/query";
+
+const { call, copy } = vi.hoisted(() => ({ call: vi.fn(), copy: vi.fn(async (_text: string) => {}) }));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("../contextmenu", () => ({ copyText: copy, openContextMenu: vi.fn() }));
+
+const conn = {
+  id: "c", name: "c", type: "hive", url: "", authType: "none", hive: { uri: "thrift://localhost:9083" },
+} as Connection;
+
+const orders = {
+  name: "orders", database: "sales", type: "MANAGED_TABLE", owner: "ann", createdAt: 1_700_000_000_000,
+  location: "hdfs://nn/sales/orders", format: "Parquet", inputFormat: "in", outputFormat: "out", serde: "serde",
+  columns: [{ name: "id", type: "bigint", comment: "order key" }],
+  partitionKeys: [{ name: "day", type: "date", comment: null }],
+  bucketColumns: [], sortColumns: [], parameters: [{ name: "numFiles", value: "7" }], viewText: null,
+};
+const odd = { ...orders, name: "odd`name", location: null, partitionKeys: [] };
+const recent = { ...orders, name: "recent", type: "VIRTUAL_VIEW", partitionKeys: [], viewText: "SELECT id FROM orders" };
+const details = [orders, odd, recent];
+let partitions = { names: ["day=1", "day=2"], hasMore: false };
+
+beforeEach(() => {
+  partitions = { names: ["day=1", "day=2"], hasMore: false };
+  call.mockImplementation(async (method: string, params: { database: string; table: string }) => {
+    switch (method) {
+      case "hive.databases": return ["sales", "staging"];
+      case "hive.tables": return params.database === "sales" ? details.map((t) => t.name) : ["raw_events"];
+      case "hive.table": return details.find((t) => t.name === params.table);
+      case "hive.partitions": return partitions;
+    }
+  });
+});
+afterEach(() => { cleanup(); queryClient.clear(); call.mockReset(); copy.mockClear(); });
+
+const methods = () => call.mock.calls.map(([method]) => method);
+const click = async (text: string) => fireEvent.click(await screen.findByText(text));
+const rowOf = (text: string) => screen.getByText(text).closest("tr")!;
+
+async function openTable(name: string) {
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  await click(name);
+  await screen.findByText("Copy SELECT");
+}
+
+it("filters the databases and the tables, and shows the number of tables", async () => {
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  await screen.findByText("orders");
+  expect(screen.getByText(/tables in/).textContent).toBe("3 tables in sales");
+  fireEvent.input(screen.getByLabelText("Filter tables"), { target: { value: "ord" } });
+  await waitFor(() => expect(screen.queryByText("recent")).toBeNull());
+  expect(screen.getByText("orders")).toBeTruthy();
+  fireEvent.input(screen.getByLabelText("Filter databases"), { target: { value: "stag" } });
+  await waitFor(() => expect(screen.queryByText("sales")).toBeNull());
+  expect(screen.getByText("staging")).toBeTruthy();
+});
+
+it("shows the columns and marks the partition keys", async () => {
+  await openTable("orders");
+  expect(rowOf("id").textContent).toContain("bigint");
+  expect(rowOf("id").textContent).toContain("order key");
+  expect(rowOf("id").textContent).not.toContain("Partition key");
+  expect(rowOf("day").textContent).toContain("Partition key");
+});
+
+it("reads the partitions only when their tab is open", async () => {
+  await openTable("orders");
+  expect(methods()).not.toContain("hive.partitions");
+  await click("Partitions");
+  await screen.findByText("day=2");
+  expect(call).toHaveBeenLastCalledWith("hive.partitions",
+    expect.objectContaining({ uri: "thrift://localhost:9083", database: "sales", table: "orders", limit: 1000 }), "c");
+  expect(screen.queryByText(/Only the first/)).toBeNull();
+});
+
+it("tells the user when the partition list is partial", async () => {
+  partitions = { names: ["day=1", "day=2"], hasMore: true };
+  await openTable("orders");
+  await click("Partitions");
+  expect((await screen.findByText(/Only the first/)).textContent).toBe("Only the first 2 partitions are shown.");
+});
+
+it("does not read partitions of a table without partition keys", async () => {
+  await openTable("odd`name");
+  await click("Partitions");
+  expect(await screen.findByText("This table has no partition keys.")).toBeTruthy();
+  expect(methods()).not.toContain("hive.partitions");
+});
+
+it("shows the storage details and the table parameters", async () => {
+  await openTable("orders");
+  await click("Properties");
+  expect(rowOf("Location").textContent).toContain("hdfs://nn/sales/orders");
+  expect(rowOf("numFiles").textContent).toContain("7");
+});
+
+it("shows the View SQL tab only for a view", async () => {
+  await openTable("orders");
+  expect(screen.queryByText("View SQL")).toBeNull();
+  await click("recent");
+  await click("View SQL");
+  expect(screen.getByText("SELECT id FROM orders")).toBeTruthy();
+  await click("orders");
+  await waitFor(() => expect(screen.queryByText("View SQL")).toBeNull());
+  expect(rowOf("day").textContent).toContain("Partition key");
+});
+
+it("copies the name, a quoted SELECT statement and the location", async () => {
+  await openTable("orders");
+  await click("Copy name");
+  await click("Copy SELECT");
+  await click("Copy location");
+  await click("odd`name");
+  await waitFor(() => expect(screen.getByText("Copy location").closest("button")!.disabled).toBe(true));
+  await click("Copy SELECT");
+  expect(copy.mock.calls.map(([text]) => text)).toEqual([
+    "sales.orders",
+    "SELECT * FROM `sales`.`orders` LIMIT 100",
+    "hdfs://nn/sales/orders",
+    "SELECT * FROM `sales`.`odd``name` LIMIT 100",
+  ]);
+});
+
+it("clears the selected table when the user changes the database", async () => {
+  await openTable("orders");
+  await click("staging");
+  await screen.findByText("raw_events");
+  expect(screen.queryByText("Copy SELECT")).toBeNull();
+  await click("sales");
+  await screen.findByText("orders");
+  expect(screen.queryByText("Copy SELECT")).toBeNull();
+});
+
+it("shows the error of a table and reads it again on Retry", async () => {
+  const answer = call.getMockImplementation()!;
+  let broken = true;
+  call.mockImplementation(async (method: string, params: unknown) => {
+    if (method === "hive.table" && broken) throw "table not found";
+    return answer(method, params);
+  });
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  await click("orders");
+  await screen.findByText("table not found", {}, { timeout: 3000 });
+  broken = false;
+  await click("Retry");
+  await screen.findByText("Copy SELECT");
+});

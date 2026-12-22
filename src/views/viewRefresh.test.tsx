@@ -28,7 +28,7 @@ it.each<[string, Component<{ conn: Connection; tabKey: string }>]>([
   ["s3.list", S3View],
   ["zeppelin.notes", ZeppelinNotesView],
 ])("reads %s again when the user refreshes the tab", async (method, View) => {
-  call.mockResolvedValue([]);
+  call.mockResolvedValue(method === "s3.list" ? { folders: [], objects: [], nextToken: null } : []);
   render(() => <View conn={conn} tabKey="conn:c" />);
   await waitFor(() => expect(methods()).toContain(method));
   await new Promise(resolve => setTimeout(resolve, 0));

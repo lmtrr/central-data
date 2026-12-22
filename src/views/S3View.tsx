@@ -1,48 +1,276 @@
-import { createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createInfiniteQuery } from "@tanstack/solid-query";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
+import ArrowUp from "lucide-solid/icons/arrow-up";
+import Copy from "lucide-solid/icons/copy";
+import Download from "lucide-solid/icons/download";
+import FolderOpen from "lucide-solid/icons/folder-open";
 import DataTable, { type Col } from "../components/DataTable";
+import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
+import SplitPane from "../components/SplitPane";
 import type { Connection } from "../connections/types";
+import { connExtras } from "../connections/params";
+import { callSidecar } from "../sidecar";
+import { copyText } from "../contextmenu";
+import { formatBytes } from "../format";
 import { onRefreshRequest } from "../refresh";
-import { sparkQuery } from "./spark/query";
+import { registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import { reportError, reportSuccess, runTask, trackLoading } from "../status";
+import { queryClient, sparkQuery } from "./spark/query";
 
-interface S3Object { key?: string; Key?: string; size?: number; Size?: number; lastModified?: string; LastModified?: string }
+const ROOT = "";
+const STALE_MS = 10_000;
+const TEXT_PREVIEW_BYTES = 65536;
+const TABLE_PREVIEW_ROWS = 200;
+const TABLE_FORMATS = new Set(["parquet", "orc", "avro", "csv"]);
+// The arrow keys change the selection fast. The preview waits until the selection stays the same.
+const PREVIEW_DELAY_MS = 250;
 
-const COLUMNS: Col<S3Object>[] = [
-  { id: "key", header: "Key", accessor: (o) => o.key ?? o.Key, width: 420 },
-  { id: "size", header: "Size", kind: "bytes", accessor: (o) => o.size ?? o.Size, width: 110 },
-  { id: "lastModified", header: "Last Modified", kind: "date", accessor: (o) => o.lastModified ?? o.LastModified, width: 180 },
+interface S3Folder { name: string; path: string }
+interface S3Object { name: string; key: string; size: number; lastModified: string | null; storageClass: string | null }
+interface S3Page { folders: S3Folder[]; objects: S3Object[]; nextToken: string | null }
+interface S3Chunk { bytes: number; binary: boolean; text: string }
+
+interface S3Entry {
+  name: string;
+  key: string;
+  folder: boolean;
+  size?: number;
+  lastModified?: string | null;
+  storageClass?: string | null;
+}
+
+const COLUMNS: Col<S3Entry>[] = [
+  { id: "name", header: "Name", accessor: (e) => e.name, width: 360 },
+  { id: "kind", header: "Kind", accessor: (e) => (e.folder ? "Folder" : "File"), width: 80 },
+  { id: "size", header: "Size", kind: "bytes", accessor: (e) => e.size, width: 100 },
+  { id: "lastModified", header: "Modified", kind: "date", accessor: (e) => e.lastModified, width: 170 },
+  { id: "storageClass", header: "Storage Class", accessor: (e) => e.storageClass, width: 130 },
 ];
+
+// Accepts a prefix or an S3 URI of the bucket. A folder prefix ends with a slash.
+export function normalizePrefix(raw: string, bucket: string): string {
+  const text = raw.trim();
+  const root = `s3://${bucket}`;
+  const inBucket = text === root || text.startsWith(`${root}/`);
+  const path = (inBucket ? text.slice(root.length) : text).replace(/^\/+/, "");
+  return path === ROOT || path.endsWith("/") ? path : `${path}/`;
+}
+
+export function parentPrefix(prefix: string): string {
+  return prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
+}
+
+function toEntries(page: S3Page): S3Entry[] {
+  return [
+    ...page.folders.map((f) => ({ name: f.name, key: f.path, folder: true })),
+    ...page.objects.map((o) => ({ ...o, folder: false })),
+  ];
+}
+
+const isTable = (e: S3Entry) => TABLE_FORMATS.has(e.name.slice(e.name.lastIndexOf(".") + 1).toLowerCase());
+
+function TablePreview(props: { conn: () => Connection; entry: S3Entry }) {
+  const preview = sparkQuery<PreviewResult>(
+    props.conn, "s3.preview", () => ({ key: props.entry.key, limit: TABLE_PREVIEW_ROWS }), STALE_MS);
+  return (
+    <PreviewTable
+      tableKey={`s3-preview:${props.conn().id}`}
+      preview={preview.data()}
+      loading={preview.loading()}
+      error={preview.error()}
+      onRetry={preview.reload}
+    />
+  );
+}
+
+function TextPreview(props: { conn: () => Connection; entry: S3Entry }) {
+  const chunk = sparkQuery<S3Chunk>(
+    props.conn, "s3.read", () => ({ key: props.entry.key, length: TEXT_PREVIEW_BYTES }), STALE_MS);
+  const partial = () => (props.entry.size ?? 0) > (chunk.data()?.bytes ?? 0);
+  trackLoading(chunk.loading);
+  return (
+    <>
+      <Show when={chunk.error()}>
+        <div class="error-banner"><span class="msg">{chunk.error()}</span><button onClick={chunk.reload}>Retry</button></div>
+      </Show>
+      <Show when={chunk.data()}>
+        {(c) => (
+          <Show when={!c().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
+            <Show when={partial()}>
+              <div class="console-note">
+                The first {formatBytes(c().bytes)} of {formatBytes(props.entry.size)} are shown.
+              </div>
+            </Show>
+            <div class="console-text nowrap"><pre class="hdfs-text">{c().text}</pre></div>
+          </Show>
+        )}
+      </Show>
+    </>
+  );
+}
+
+function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
+  const [settled, setSettled] = createSignal(false);
+  const timer = setTimeout(() => setSettled(true), PREVIEW_DELAY_MS);
+  onCleanup(() => clearTimeout(timer));
+  return (
+    <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
+      <Show when={settled()}>
+        <Show when={isTable(props.entry)} fallback={<TextPreview conn={props.conn} entry={props.entry} />}>
+          <TablePreview conn={props.conn} entry={props.entry} />
+        </Show>
+      </Show>
+    </Show>
+  );
+}
 
 export default function S3View(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
-  const [prefix, setPrefix] = createSignal("");
-  const objects = sparkQuery<S3Object[]>(conn, "s3.list", () => ({
-    bucket: conn().s3?.bucket,
-    region: conn().s3?.region,
-    endpoint: conn().s3?.endpoint,
-    prefix: prefix(),
-  }));
+  const bucket = () => conn().s3?.bucket ?? "";
+  const [prefix, setPrefix] = createSignal(ROOT);
+  const [draft, setDraft] = createSignal(ROOT);
+  const [filter, setFilter] = createSignal("");
+  const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
 
-  function refresh() {
-    objects.reload();
+  // The prefix is a part of the query key, so a late answer for a different folder does not show.
+  const listing = createInfiniteQuery(() => {
+    const folder = prefix();
+    return {
+      queryKey: [conn().id, "s3.list", conn().s3, folder] as const,
+      queryFn: ({ pageParam }: { pageParam: string | null }) => callSidecar<S3Page>(
+        "s3.list",
+        { ...connExtras(conn()), prefix: folder, ...(pageParam ? { continuationToken: pageParam } : {}) },
+        conn().id,
+      ),
+      initialPageParam: null as string | null,
+      getNextPageParam: (last: S3Page) => last.nextToken,
+      staleTime: STALE_MS,
+    };
+  }, () => queryClient);
+  const entries = createMemo(() => (listing.data?.pages ?? []).flatMap(toEntries));
+  const selected = createMemo(() => entries().find((e) => e.key === selectedKey()) ?? null);
+  const loading = () => listing.isLoading || listing.isFetchingNextPage;
+
+  const s3Uri = (key: string) => `s3://${bucket()}/${key}`;
+  const refresh = () => void listing.refetch();
+  const loadMore = () => void listing.fetchNextPage();
+  const retry = () => (listing.isFetchNextPageError ? loadMore() : refresh());
+  const copy = (text: string) => void copyText(text).catch(reportError);
+
+  function go(next: string) {
+    setPrefix(next);
+    setDraft(next);
+    setSelectedKey(null);
+    setFilter("");
   }
+
+  function submitPath() {
+    if (draft() === prefix()) return refresh();
+    go(normalizePrefix(draft(), bucket()));
+  }
+
+  function openRow(target: EventTarget | null) {
+    const id = (target as HTMLElement).closest("tr.row")?.getAttribute("data-row");
+    const entry = entries().find((e) => e.key === id);
+    if (entry?.folder) go(entry.key);
+  }
+
+  async function download(entry: S3Entry) {
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const dest = await save({ defaultPath: entry.name });
+      if (!dest) return;
+      const result = await runTask(`Downloading "${entry.name}"…`, () => callSidecar<{ bytes: number }>(
+        "s3.download", { ...connExtras(conn()), key: entry.key, dest }, conn().id));
+      reportSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   onCleanup(onRefreshRequest(props.tabKey, refresh));
+  createEffect(() => registerBreadcrumb(props.tabKey, [bucket(), ...prefix().split("/").filter(Boolean)]));
+  createEffect(() => {
+    registerHeaderActions(props.tabKey,
+      <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>);
+  });
+  onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   return (
     <div class="editor">
       <div class="toolbar">
-        <label>Prefix <input value={prefix()} onInput={(e) => setPrefix(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") refresh(); }} /></label>
-        <button class="icon-btn" title="Refresh" onClick={refresh}><RefreshCw /></button>
+        <button class="icon-btn" title="Up" disabled={prefix() === ROOT} onClick={() => go(parentPrefix(prefix()))}><ArrowUp /></button>
+        <input
+          class="hdfs-path"
+          aria-label="Path"
+          placeholder={s3Uri(ROOT)}
+          value={draft()}
+          spellcheck={false}
+          onInput={(e) => setDraft(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") submitPath(); }}
+        />
+        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
       </div>
-      <DataTable
-        tableKey={`s3-objects:${conn().id}`}
-        data={objects.data() ?? []}
-        columns={COLUMNS}
-        rowKey={(o) => o.key ?? o.Key ?? ""}
-        loading={objects.loading()}
-        error={objects.error()}
-        onRetry={refresh}
-        emptyText="No objects"
+      <Show when={listing.hasNextPage}>
+        <div class="console-note info">
+          <span>This list is partial. {entries().length} items are loaded. The filter and the sort use only these items.</span>
+          <button disabled={listing.isFetching} onClick={loadMore}>Load more</button>
+        </div>
+      </Show>
+      <SplitPane
+        direction="vertical"
+        persistKey={`s3:${conn().id}`}
+        defaultRatio={0.55}
+        first={
+          <div class="table-host" onDblClick={(e) => openRow(e.target)}>
+            <DataTable
+              tableKey={`s3-objects:${conn().id}`}
+              data={entries()}
+              columns={COLUMNS}
+              rowKey={(e) => e.key}
+              loading={loading()}
+              error={listing.error ? String(listing.error) : null}
+              onRetry={retry}
+              emptyText={filter().trim() && entries().length ? "No loaded items match the filter" : "This folder is empty"}
+              filter={filter()}
+              selectedKey={selectedKey()}
+              onSelect={(e) => setSelectedKey(e.key)}
+              rowMenu={(e) => [
+                e.folder ? { label: "Open", onClick: () => go(e.key) } : { label: "Download…", onClick: () => void download(e) },
+                { label: "Copy S3 URI", onClick: () => copy(s3Uri(e.key)) },
+                { label: "Copy Key", onClick: () => copy(e.key) },
+              ]}
+            />
+          </div>
+        }
+        second={
+          <Show when={selectedKey()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
+            {(_key) => (
+              <Show when={selected()}>
+                {(entry) => (
+                  <div class="pane">
+                    <div class="detail-header">
+                      <span class="app-name">{entry().name}</span>
+                      <span class="app-id">{s3Uri(entry().key)}</span>
+                      <span class="detail-actions">
+                        <button onClick={() => copy(s3Uri(entry().key))}><Copy size={13} /> Copy S3 URI</button>
+                        <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
+                        <Show
+                          when={!entry().folder}
+                          fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}
+                        >
+                          <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
+                        </Show>
+                      </span>
+                    </div>
+                    <Show when={!entry().folder}><ObjectPreview conn={conn} entry={entry()} /></Show>
+                  </div>
+                )}
+              </Show>
+            )}
+          </Show>
+        }
       />
     </div>
   );

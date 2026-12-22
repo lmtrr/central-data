@@ -509,7 +509,7 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
 .tree-item .tree-chev:hover { color: var(--text); background: var(--pressed); }
 .tree-item.muted { color: var(--muted); }
 .tree-item.error { color: var(--error); }
-.tree-item .link { color: var(--accent); margin-left: auto; }
+.tree-item .link-button { margin-left: auto; }
 .tree-muted { color: var(--faint); font-size: 11px; margin-left: auto; padding-left: var(--s-2); font-variant-numeric: tabular-nums; }
 .tree-item:hover { background: var(--hover); }
 /* As in Finder: the selection is blue when the list has the keyboard, and gray when it does not. */
@@ -1378,6 +1378,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   overflow: hidden;
   animation: modal-in var(--dur-sheet) var(--ease-snap);
 }
+.modal:focus { outline: none; }
 .modal-overlay.top { z-index: 95; }
 .modal.dialog { width: 380px; }
 .modal.dialog.rename-review { width: min(900px, 92vw); }

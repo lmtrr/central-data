@@ -27,6 +27,7 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
+import { s3Defaults } from "../connections/s3Providers";
 import { accountsToDelete } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
@@ -108,10 +109,12 @@ export default function ToolWindow() {
   const [tunnelInfo, setTunnelInfo] = createSignal<Record<string, string>>({});
 
   let addBtn: HTMLButtonElement | undefined;
-  const openDialog = () => {
-    const r = addBtn?.getBoundingClientRect();
+  // A click from the keyboard has no mouse position.
+  function openAddMenuBelow(button?: HTMLElement) {
+    const r = button?.getBoundingClientRect();
     openAddMenu(r ? r.left : 40, r ? r.bottom + 6 : 40);
-  };
+  }
+  const openDialog = () => openAddMenuBelow(addBtn);
   onMount(() => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
   onCleanup(() => window.removeEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
 
@@ -150,16 +153,16 @@ export default function ToolWindow() {
     }
   }
 
-  function openDialogFor(type: ConnectionType) {
+  function openDialogFor(menuId: string) {
+    const defaults = s3Defaults(menuId);
     setDialogIsNew(true);
     setDialog({
       id: crypto.randomUUID(),
       name: "",
-      type,
-      authType: "none",
+      ...defaults,
       enabled: true,
       ...(addIntoGroup ? { groupId: addIntoGroup } : {}),
-      ...(type === "zeppelin" ? { zeppelinAnonymous: true, zeppelinNotify: true, zeppelinNotifySec: 60 } : {}),
+      ...(defaults.type === "zeppelin" ? { zeppelinAnonymous: true, zeppelinNotify: true, zeppelinNotifySec: 60 } : {}),
     });
   }
 
@@ -461,7 +464,7 @@ export default function ToolWindow() {
 
   function onTreeKeyDown(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
-    if (target.tagName === "INPUT") return;
+    if (target.closest("input, button")) return;
     const row = target.closest<HTMLElement>(".tree-item");
     if (row && rowAction(e, row)) e.preventDefault();
   }
@@ -669,7 +672,7 @@ export default function ToolWindow() {
           <div class="tree-item error" style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}>
             <span class="tree-chev" /><span class="tree-ic" />
             <span class="name">Failed to load applications</span>
-            <span class="link" onClick={(e) => { e.stopPropagation(); apps.reload(); }}>Retry</span>
+            <button class="link-button" onClick={(e) => { e.stopPropagation(); apps.reload(); }}>Retry</button>
           </div>
         </Show>
         <For each={top()}>
@@ -866,7 +869,7 @@ export default function ToolWindow() {
     <>
       <div class="explorer-header">
         <span class="explorer-title">Connections</span>
-        <button class="icon-btn" title="Add connection" ref={addBtn} onClick={(e) => openAddMenu(e.clientX - 4, e.clientY + 10)}><Plus /></button>
+        <button class="icon-btn" title="Add connection" ref={addBtn} onClick={openDialog}><Plus /></button>
         <button class="icon-btn" title="New group (⇧⌘N)" onClick={() => newGroup(null)}><FolderPlus /></button>
         <button class="icon-btn" title="Open file" onClick={() => void openLocalFile()}><FolderOpen /></button>
       </div>
@@ -882,7 +885,7 @@ export default function ToolWindow() {
         <Show when={state.connections.length === 0 && state.groups.length === 0}>
           <div class="tree-empty">
             No connections yet<br />
-            <span class="link" onClick={(e) => openAddMenu(e.clientX, e.clientY + 8)}>Add connection</span>
+            <button class="link-button" onClick={(e) => openAddMenuBelow(e.currentTarget)}>Add connection</button>
           </div>
         </Show>
         <TreeLevel groupId={null} depth={0} />

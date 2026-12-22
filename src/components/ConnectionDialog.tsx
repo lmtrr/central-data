@@ -4,10 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
+import { s3Provider } from "../connections/s3Providers";
 import { testConnection } from "../connections/test";
 import { urlHostPort } from "../connections/params";
 import { setSecretsLeft, upsertConnection } from "../store";
 import { reportError } from "../status";
+import Modal from "./Modal";
 import PasswordField from "./PasswordField";
 
 interface Props {
@@ -119,6 +121,8 @@ export default function ConnectionDialog(props: Props) {
   const isHadoop = () => type() === "yarn" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
   const isHttpService = () => isSpark() || isHadoop();
+  const provider = () => s3Provider(props.conn.s3?.provider);
+  const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} Connection`;
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
   const [storedPasswords, setStoredPasswords] = createSignal({ http: false, zeppelin: false });
@@ -174,6 +178,7 @@ export default function ConnectionDialog(props: Props) {
         region: f.region.trim(),
         bucket: f.bucket.trim(),
         endpoint: f.endpoint.trim() || undefined,
+        provider: props.conn.s3?.provider,
         profile: f.basicAuth ? undefined : f.awsProfile.trim() || undefined,
       } : undefined,
     };
@@ -187,6 +192,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
+    if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if (f.tunneling && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
     if (f.proxyMode === "http" && !f.proxyHost.trim()) errs.proxyHost = "Proxy host is required";
@@ -271,14 +277,6 @@ export default function ConnectionDialog(props: Props) {
     }
     props.onSaved?.(conn);
     props.onClose();
-  }
-
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") props.onClose();
-    if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") {
-      e.preventDefault();
-      void onOk();
-    }
   }
 
   function Field(props: { label: string; error?: string; children: unknown }) {
@@ -394,191 +392,189 @@ export default function ConnectionDialog(props: Props) {
   }
 
   return (
-    <div class="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div class="modal conn-form" onKeyDown={onKeyDown}>
-        <div class="modal-title">
-          {props.isNew ? `New ${CONNECTION_TYPE_LABELS[type()]} Connection` : `Edit ${CONNECTION_TYPE_LABELS[type()]} Connection`}
+    <Modal class="conn-form" label={title()} onClose={props.onClose} onEnter={() => void onOk()}>
+      <div class="modal-title">
+        {title()}
+      </div>
+      <div class="modal-body">
+        <datalist id="ssh-hosts">
+          <For each={sshHosts()}>{(h) => <option value={h} />}</For>
+        </datalist>
+        <div class="cf-row">
+          <span class="cf-label" />
+          <span class="cf-field">
+            <label class="cf-check">
+              <input type="checkbox" checked={form().enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+              Enable connection
+            </label>
+          </span>
         </div>
-        <div class="modal-body">
-          <datalist id="ssh-hosts">
-            <For each={sshHosts()}>{(h) => <option value={h} />}</For>
-          </datalist>
+        <Field label="Name" error={errors().name}>
+          <input autofocus value={form().name} onInput={(e) => patch({ name: e.currentTarget.value })} />
+        </Field>
+        <Show when={["spark-history", "zeppelin", "yarn", "hdfs"].includes(type())}>
+          <Field label="URL" error={errors().url}>
+            <input
+              value={form().url}
+              placeholder={urlPlaceholder()}
+              onInput={(e) => patch({ url: e.currentTarget.value })}
+            />
+          </Field>
+        </Show>
+        <Show when={isHdfs()}>
+          <Field label="HDFS user">
+            <input value={form().hdfsUser} placeholder="optional" onInput={(e) => patch({ hdfsUser: e.currentTarget.value })} />
+            <span class="cf-hint">The user name for file permissions. Empty uses the default web user.</span>
+          </Field>
+        </Show>
+        <Show when={isZeppelin()}>
+          <Field label="User name" error={errors().zeppelinUser}>
+            <div class="cf-inline">
+              <input
+                disabled={form().zeppelinAnonymous}
+                value={form().zeppelinUser}
+                onInput={(e) => patch({ zeppelinUser: e.currentTarget.value })}
+              />
+              <label class="cf-check">
+                <input
+                  type="checkbox"
+                  checked={form().zeppelinAnonymous}
+                  onChange={(e) => patch({ zeppelinAnonymous: e.currentTarget.checked })}
+                />
+                Log in as anonymous
+              </label>
+            </div>
+          </Field>
+          <Field label="Password">
+            <PasswordField
+              value={form().zeppelinPassword}
+              onInput={(zeppelinPassword) => patch({ zeppelinPassword })}
+              stored={storedPasswords().zeppelin && !form().zeppelinAnonymous}
+              account={zeppelinAccount(props.conn.id)}
+              owner={props.conn.name}
+              disabled={form().zeppelinAnonymous}
+            />
+          </Field>
+        </Show>
+        <Show when={type() === "hive"}>
+          <Field label="Metastore URI" error={errors().hiveUri}>
+            <input value={form().hiveUri} placeholder="thrift://localhost:9083"
+              onInput={(e) => patch({ hiveUri: e.currentTarget.value })} />
+          </Field>
+        </Show>
+        <Show when={type() === "kafka"}>
+          <Field label="Bootstrap servers" error={errors().bootstrapServers}>
+            <input value={form().bootstrapServers} placeholder="localhost:9092"
+              onInput={(e) => patch({ bootstrapServers: e.currentTarget.value })} />
+          </Field>
           <div class="cf-row">
             <span class="cf-label" />
             <span class="cf-field">
               <label class="cf-check">
-                <input type="checkbox" checked={form().enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
-                Enable connection
+                <input type="checkbox" checked={form().kafkaTls} onChange={(e) => patch({ kafkaTls: e.currentTarget.checked })} />
+                Use TLS
               </label>
             </span>
           </div>
-          <Field label="Name" error={errors().name}>
-            <input value={form().name} onInput={(e) => patch({ name: e.currentTarget.value })} />
+          <BasicAuthFields />
+          <Show when={form().basicAuth}>
+            <Field label="SASL mechanism">
+              <select value={form().saslMechanism} onChange={(e) => patch({ saslMechanism: e.currentTarget.value as SaslMechanism })}>
+                <For each={SASL_MECHANISMS}>{(m) => <option value={m}>{m}</option>}</For>
+              </select>
+            </Field>
+          </Show>
+        </Show>
+        <Show when={type() === "s3"}>
+          <Field label="Region" error={errors().region}>
+            <input value={form().region} placeholder="us-east-1" onInput={(e) => patch({ region: e.currentTarget.value })} />
           </Field>
-          <Show when={["spark-history", "zeppelin", "yarn", "hdfs"].includes(type())}>
-            <Field label="URL" error={errors().url}>
-              <input
-                value={form().url}
-                placeholder={urlPlaceholder()}
-                onInput={(e) => patch({ url: e.currentTarget.value })}
-              />
+          <Field label="Bucket">
+            <input value={form().bucket} onInput={(e) => patch({ bucket: e.currentTarget.value })} />
+          </Field>
+          <Field label={provider() ? "Endpoint" : "Endpoint (optional)"} error={errors().endpoint}>
+            <input value={form().endpoint} placeholder={provider()?.endpointExample ?? "http://localhost:9000"} onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
+            <span class="cf-hint">{provider()?.hint ?? "The address of an S3-compatible server, for example Ceph."}</span>
+          </Field>
+          <BasicAuthFields />
+          <Show when={!form().basicAuth && !provider()}>
+            <Field label="AWS profile (optional)">
+              <input value={form().awsProfile} placeholder="default" onInput={(e) => patch({ awsProfile: e.currentTarget.value })} />
+              <span class="cf-hint cf-hint-wrap">A profile of ~/.aws/config or ~/.aws/credentials, SSO profiles included. Without a name, the app uses the default AWS login of this Mac.</span>
             </Field>
           </Show>
-          <Show when={isHdfs()}>
-            <Field label="HDFS user">
-              <input value={form().hdfsUser} placeholder="optional" onInput={(e) => patch({ hdfsUser: e.currentTarget.value })} />
-              <span class="cf-hint">The user name for file permissions. Empty uses the default web user.</span>
+        </Show>
+        <Show when={isHttpService()}>
+          <TunnelFields />
+          <BasicAuthFields />
+          <ProxyFields />
+        </Show>
+        <Show when={isHadoop()}>
+          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+            <TimeoutField />
+            <Show when={isHdfs()}>
+              <Field label="DataNode URL">
+                <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
+                  onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
+                <span class="cf-hint cf-hint-wrap">File content comes from a DataNode. Set this URL when the DataNode address of the cluster is not reachable from this Mac, for example with an SSH tunnel or a reverse proxy.</span>
+              </Field>
+            </Show>
+          </Section>
+        </Show>
+        <Show when={isSpark()}>
+          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+            <TimeoutField />
+            <Field label="Spark Master UI URL">
+              <input value={form().masterUrl} placeholder="http://localhost:8080"
+                onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
             </Field>
-          </Show>
-          <Show when={isZeppelin()}>
-            <Field label="User name" error={errors().zeppelinUser}>
-              <div class="cf-inline">
-                <input
-                  disabled={form().zeppelinAnonymous}
-                  value={form().zeppelinUser}
-                  onInput={(e) => patch({ zeppelinUser: e.currentTarget.value })}
-                />
-                <label class="cf-check">
-                  <input
-                    type="checkbox"
-                    checked={form().zeppelinAnonymous}
-                    onChange={(e) => patch({ zeppelinAnonymous: e.currentTarget.checked })}
-                  />
-                  Log in as anonymous
-                </label>
-              </div>
+            <Field label="YARN NodeManager URL">
+              <input value={form().nodeManagerUrl} placeholder="http://localhost:8042"
+                onInput={(e) => patch({ nodeManagerUrl: e.currentTarget.value })} />
             </Field>
-            <Field label="Password">
-              <PasswordField
-                value={form().zeppelinPassword}
-                onInput={(zeppelinPassword) => patch({ zeppelinPassword })}
-                stored={storedPasswords().zeppelin && !form().zeppelinAnonymous}
-                account={zeppelinAccount(props.conn.id)}
-                owner={props.conn.name}
-                disabled={form().zeppelinAnonymous}
-              />
+            <Field label="YARN JobHistory URL">
+              <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
+                onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
             </Field>
-          </Show>
-          <Show when={type() === "hive"}>
-            <Field label="Metastore URI" error={errors().hiveUri}>
-              <input value={form().hiveUri} placeholder="thrift://localhost:9083"
-                onInput={(e) => patch({ hiveUri: e.currentTarget.value })} />
+          </Section>
+        </Show>
+        <Show when={isZeppelin()}>
+          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+            <Field label="Zeppelin version">
+              <input value={form().zeppelinVersion || "<Detect automatically>"} readOnly class="cf-readonly" />
             </Field>
-          </Show>
-          <Show when={type() === "kafka"}>
-            <Field label="Bootstrap servers" error={errors().bootstrapServers}>
-              <input value={form().bootstrapServers} placeholder="localhost:9092"
-                onInput={(e) => patch({ bootstrapServers: e.currentTarget.value })} />
-            </Field>
+            <BasicAuthFields />
+            <ProxyFields />
+            <TunnelFields />
+            <TimeoutField />
+          </Section>
+          <Section title="Notifications" open={notifications()} onToggle={() => setNotifications(!notifications())}>
             <div class="cf-row">
               <span class="cf-label" />
               <span class="cf-field">
                 <label class="cf-check">
-                  <input type="checkbox" checked={form().kafkaTls} onChange={(e) => patch({ kafkaTls: e.currentTarget.checked })} />
-                  Use TLS
+                  <input type="checkbox" checked={form().notifyExec} onChange={(e) => patch({ notifyExec: e.currentTarget.checked })} />
+                  Enable paragraph execution notification
                 </label>
               </span>
             </div>
-            <BasicAuthFields />
-            <Show when={form().basicAuth}>
-              <Field label="SASL mechanism">
-                <select value={form().saslMechanism} onChange={(e) => patch({ saslMechanism: e.currentTarget.value as SaslMechanism })}>
-                  <For each={SASL_MECHANISMS}>{(m) => <option value={m}>{m}</option>}</For>
-                </select>
-              </Field>
-            </Show>
-          </Show>
-          <Show when={type() === "s3"}>
-            <Field label="Region" error={errors().region}>
-              <input value={form().region} placeholder="us-east-1" onInput={(e) => patch({ region: e.currentTarget.value })} />
+            <Field label="Notify if the execution time exceeds (s)" error={errors().notifySec}>
+              <input value={form().notifySec} onInput={(e) => patch({ notifySec: e.currentTarget.value })} />
             </Field>
-            <Field label="Bucket">
-              <input value={form().bucket} onInput={(e) => patch({ bucket: e.currentTarget.value })} />
-            </Field>
-            <Field label="Endpoint (optional)">
-              <input value={form().endpoint} placeholder="http://localhost:9000" onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
-              <span class="cf-hint">The address of an S3-compatible server, for example MinIO.</span>
-            </Field>
-            <BasicAuthFields />
-            <Show when={!form().basicAuth}>
-              <Field label="AWS profile (optional)">
-                <input value={form().awsProfile} placeholder="default" onInput={(e) => patch({ awsProfile: e.currentTarget.value })} />
-                <span class="cf-hint cf-hint-wrap">A profile of ~/.aws/config or ~/.aws/credentials, SSO profiles included. Without a name, the app uses the default AWS login of this Mac.</span>
-              </Field>
-            </Show>
-          </Show>
-          <Show when={isHttpService()}>
-            <TunnelFields />
-            <BasicAuthFields />
-            <ProxyFields />
-          </Show>
-          <Show when={isHadoop()}>
-            <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
-              <TimeoutField />
-              <Show when={isHdfs()}>
-                <Field label="DataNode URL">
-                  <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
-                    onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
-                  <span class="cf-hint cf-hint-wrap">File content comes from a DataNode. Set this URL when the DataNode address of the cluster is not reachable from this Mac, for example with an SSH tunnel or a reverse proxy.</span>
-                </Field>
-              </Show>
-            </Section>
-          </Show>
-          <Show when={isSpark()}>
-            <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
-              <TimeoutField />
-              <Field label="Spark Master UI URL">
-                <input value={form().masterUrl} placeholder="http://localhost:8080"
-                  onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
-              </Field>
-              <Field label="YARN NodeManager URL">
-                <input value={form().nodeManagerUrl} placeholder="http://localhost:8042"
-                  onInput={(e) => patch({ nodeManagerUrl: e.currentTarget.value })} />
-              </Field>
-              <Field label="YARN JobHistory URL">
-                <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
-                  onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
-              </Field>
-            </Section>
-          </Show>
-          <Show when={isZeppelin()}>
-            <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
-              <Field label="Zeppelin version">
-                <input value={form().zeppelinVersion || "<Detect automatically>"} readOnly class="cf-readonly" />
-              </Field>
-              <BasicAuthFields />
-              <ProxyFields />
-              <TunnelFields />
-              <TimeoutField />
-            </Section>
-            <Section title="Notifications" open={notifications()} onToggle={() => setNotifications(!notifications())}>
-              <div class="cf-row">
-                <span class="cf-label" />
-                <span class="cf-field">
-                  <label class="cf-check">
-                    <input type="checkbox" checked={form().notifyExec} onChange={(e) => patch({ notifyExec: e.currentTarget.checked })} />
-                    Enable paragraph execution notification
-                  </label>
-                </span>
-              </div>
-              <Field label="Notify if the execution time exceeds (s)" error={errors().notifySec}>
-                <input value={form().notifySec} onInput={(e) => patch({ notifySec: e.currentTarget.value })} />
-              </Field>
-            </Section>
-          </Show>
-          <Show when={testResult()}>
-            {(r) => <div class={`test-result ${r().ok ? "ok" : "err"}`}>{r().text}</div>}
-          </Show>
-        </div>
-        <div class="modal-footer">
-          <button class="test-btn" onClick={onTest} disabled={testing()}>
-            {testing() ? "Testing…" : "Test connection"}
-          </button>
-          <span class="modal-footer-gap" />
-          <button onClick={() => props.onClose()}>Cancel</button>
-          <button class="primary" onClick={() => void onOk()}>OK</button>
-        </div>
+          </Section>
+        </Show>
+        <Show when={testResult()}>
+          {(r) => <div class={`test-result ${r().ok ? "ok" : "err"}`}>{r().text}</div>}
+        </Show>
       </div>
-    </div>
+      <div class="modal-footer">
+        <button class="test-btn" onClick={onTest} disabled={testing()}>
+          {testing() ? "Testing…" : "Test connection"}
+        </button>
+        <span class="modal-footer-gap" />
+        <button onClick={() => props.onClose()}>Cancel</button>
+        <button class="primary" onClick={() => void onOk()}>OK</button>
+      </div>
+    </Modal>
   );
 }

@@ -168,3 +168,29 @@ it("keeps a rename that comes while the keychain deletes the password", async ()
   await waitFor(() => expect(state.connections[0].secretsLeft).toBeFalsy());
   expect(state.connections[0].name).toBe("new name");
 });
+
+it("opens the connection menu below the button that a key press starts", () => {
+  render(() => <ToolWindow />);
+  const button = screen.getByText("Add connection", { selector: "button" });
+  button.getBoundingClientRect = () => new DOMRect(120, 200, 80, 16);
+  fireEvent.click(button);
+  expect(document.querySelector<HTMLElement>(".add-conn-menu")!.style.left).toBe("120px");
+});
+
+it("loads the applications again with the keyboard", async () => {
+  call.mockRejectedValue(new Error("server is down"));
+  setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://h", authType: "none", enabled: true }]);
+  setSetting("treeExpanded", { s: true });
+  render(() => <ToolWindow />);
+  const retry = await screen.findByRole("button", { name: "Retry" }, { timeout: 4000 });
+  expect(fireEvent.keyDown(retry, { key: "Enter" })).toBe(true);
+});
+
+it("fills the known settings of an S3 provider that the user picks in the menu", () => {
+  render(() => <ToolWindow />);
+  fireEvent.click(screen.getByText("Add connection", { selector: "button" }));
+  fireEvent.click(screen.getByText("Google Cloud Storage", { selector: ".add-conn-label" }));
+  screen.getByText("New Google Cloud Storage Connection");
+  expect(field("Endpoint").value).toBe("https://storage.googleapis.com");
+  expect(field("Region").value).toBe("auto");
+});

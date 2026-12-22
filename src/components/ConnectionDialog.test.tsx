@@ -83,3 +83,22 @@ it("changes the keychain only when a connection stops its login", async () => {
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(deleted()).toEqual(["c1"]);
 });
+
+it("requires the endpoint of an S3 provider and keeps the provider", async () => {
+  const onSaved = open({ authType: "basic", s3: { provider: "r2", region: "auto", bucket: "" } });
+  screen.getByText("New Cloudflare R2 Connection");
+  type("Bucket", "lake");
+  type("Access key ID", "key");
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("Endpoint is required");
+  expect(onSaved).not.toHaveBeenCalled();
+
+  fireEvent.input(screen.getByPlaceholderText("https://<account ID>.r2.cloudflarestorage.com"), {
+    target: { value: "https://account.r2.cloudflarestorage.com" },
+  });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].s3).toMatchObject({
+    provider: "r2", region: "auto", bucket: "lake", endpoint: "https://account.r2.cloudflarestorage.com",
+  });
+});

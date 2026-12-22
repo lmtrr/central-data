@@ -3,6 +3,8 @@ export type ConnectionType = "spark-history" | "yarn" | "hdfs" | "hive" | "kafka
 export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
 export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
 
+export type S3ProviderId = "r2" | "spaces" | "gcs" | "linode" | "minio" | "yandex";
+
 export interface Connection {
   id: string;
   name: string;
@@ -32,7 +34,7 @@ export interface Connection {
   // The SASL user name is in username, and the SASL password is in the keychain.
   kafka?: { bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism };
   // The access key ID is in username, and the secret access key is in the keychain.
-  s3?: { region: string; bucket: string; endpoint?: string; profile?: string };
+  s3?: { region: string; bucket: string; endpoint?: string; profile?: string; provider?: S3ProviderId };
 }
 
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {

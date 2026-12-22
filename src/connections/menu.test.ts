@@ -26,8 +26,8 @@ describe("connectionMenu", () => {
     expect(groups[4].items.map((i) => i.label)).toEqual(["Zeppelin"]);
   });
 
-  it("enables each connection type that has a view", () => {
+  it("enables each connection type and S3 provider that the app supports", () => {
     const enabled = groups.flatMap((g) => g.items).filter((i) => i.enabled).map((i) => i.id);
-    expect(enabled).toEqual(["hdfs", "s3", "yarn", "hive", "kafka", "spark-history", "zeppelin"]);
+    expect(enabled).toEqual(["hdfs", "s3", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "spark-history", "zeppelin"]);
   });
 });

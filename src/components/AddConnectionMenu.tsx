@@ -2,7 +2,6 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
 import { themeName } from "../appearance";
-import type { ConnectionType } from "../connections/types";
 import Home from "lucide-solid/icons/house";
 import Cloud from "lucide-solid/icons/cloud";
 import FolderLock from "lucide-solid/icons/folder-lock";
@@ -69,7 +68,7 @@ function MenuIcon(props: { icon: string }) {
 interface Props {
   x: number;
   y: number;
-  onPick: (type: ConnectionType) => void;
+  onPick: (id: string) => void;
   onClose: () => void;
 }
 
@@ -100,7 +99,7 @@ export default function AddConnectionMenu(props: Props) {
 
   function pick(item: ConnectionMenuItem) {
     if (!item.enabled) return;
-    props.onPick(item.id as ConnectionType);
+    props.onPick(item.id);
     props.onClose();
   }
 

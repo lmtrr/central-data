@@ -41,6 +41,8 @@ application {
 tasks.test {
     useJUnitPlatform()
     systemProperty("golden.update", System.getProperty("golden.update") ?: "false")
+    // The CI log is the only place that shows why a test fails there.
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }
 
 val fatJar = tasks.register<Jar>("fatJar") {

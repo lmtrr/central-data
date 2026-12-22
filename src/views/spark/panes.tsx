@@ -340,9 +340,9 @@ export function EnvironmentPane(props: PaneProps) {
         <For each={ENV_SECTIONS}>
           {([key, label]) => (
             <div class="kv-section">
-              <div class={`head ${collapsed()[key] ? "" : "open"}`} onClick={() => setCollapsed({ ...collapsed(), [key]: !collapsed()[key] })}>
+              <button class={`head ${collapsed()[key] ? "" : "open"}`} aria-expanded={!collapsed()[key]} onClick={() => setCollapsed({ ...collapsed(), [key]: !collapsed()[key] })}>
                 <ChevronRight size={13} class="disclosure" /> {label}
-              </div>
+              </button>
               <Show when={!collapsed()[key]}>
                 <div class="kv-grid">
                   <table>

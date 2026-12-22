@@ -794,6 +794,8 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
+.popup button.item, .kv-section button.head, button.zs-item { width: 100%; background: none; border: 0; font-weight: inherit; }
+.popup button.item { justify-content: flex-start; }
 .popup .item:hover, .popup .item.hl { background: var(--pressed); }
 .popup .item .mi-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--muted); }
 .popup .item:hover .mi-icon, .popup .item.hl .mi-icon { color: var(--text); }
@@ -815,6 +817,7 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .popup .item input::after { background: var(--accent-hover); }
 .custom-range { display: flex; flex-direction: column; gap: var(--s-1h); padding: var(--s-2); }
 .custom-range input { font-size: 12px; width: 100%; }
+.custom-range .error { color: var(--error-text); font-size: 12px; }
 
 /* splitters */
 .splitter { flex: none; z-index: 3; transition: background var(--dur-snap) var(--ease-out); }
@@ -969,6 +972,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   border-bottom: 1px solid var(--hairline);
   transition: color var(--dur-snap) var(--ease-out);
 }
+.kv-section button.head { justify-content: flex-start; border-bottom: 1px solid var(--hairline); border-radius: 0; font-weight: 600; }
 .kv-section .head:hover { color: var(--text); }
 .disclosure { flex: none; transition: transform var(--dur-base) var(--ease-snap); }
 .open > .disclosure, .disclosure.open { transform: rotate(90deg); }

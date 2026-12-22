@@ -400,10 +400,10 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 <div class="zs-list">
                   <For each={filteredSettings()}>
                     {(s) => (
-                      <div class={`zs-item ${s.id === selectedId() ? "active" : ""}`} onClick={() => setSelectedId(s.id)}>
+                      <button class={`zs-item ${s.id === selectedId() ? "active" : ""}`} aria-current={s.id === selectedId()} onClick={() => setSelectedId(s.id)}>
                         {s.name}
                         <span class="zs-group">{s.group}</span>
-                      </div>
+                      </button>
                     )}
                   </For>
                 </div>
@@ -539,9 +539,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 <div class="zs-list">
                   <For each={filteredRepos()}>
                     {(r) => (
-                      <div class={`zs-item ${r.id === selectedRepoId() ? "active" : ""}`} onClick={() => setSelectedRepoId(r.id)}>
+                      <button class={`zs-item ${r.id === selectedRepoId() ? "active" : ""}`} aria-current={r.id === selectedRepoId()} onClick={() => setSelectedRepoId(r.id)}>
                         {r.id}
-                      </div>
+                      </button>
                     )}
                   </For>
                 </div>

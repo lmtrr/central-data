@@ -19,6 +19,7 @@ import { useMonitorActions } from "../../components/MonitorActions";
 import { registerBreadcrumb } from "../../breadcrumb";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
 import type { TabCount } from "./common";
+import InsightsPane from "./InsightsPane";
 
 const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "status", header: LABELS.app.status, kind: "status", accessor: appStatus, width: 110 },
@@ -41,7 +42,7 @@ const LIMITS = [
 ] as const;
 
 const STATE_CHOICES = ["RUNNING", "COMPLETED"] as const;
-const DETAIL_TABS = ["Console", "Info", "Jobs", "Stages", "Executors", "Environment", "Storage", "SQL"] as const;
+const DETAIL_TABS = ["Console", "Info", "Insights", "Jobs", "Stages", "Executors", "Environment", "Storage", "SQL"] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number];
 
@@ -336,6 +337,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                     <>
                 <Show when={detailTab() === "Console"}><ConsolePane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "Info"}><InfoPane conn={conn} app={app()} /></Show>
+                <Show when={detailTab() === "Insights"}><InsightsPane conn={conn} app={app()} onStageClick={jumpToStage} /></Show>
                 <Show when={detailTab() === "Jobs"}>
                   <JobsPane
                     conn={conn}

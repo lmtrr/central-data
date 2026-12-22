@@ -41,6 +41,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
   Without both, the app uses the default AWS credentials of the Mac.
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
+  The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
 
 Use Command+K to find connections, tabs and commands, and the notes, Spark applications and YARN applications that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.

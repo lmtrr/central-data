@@ -960,6 +960,12 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .task-distribution td.k { width: auto; }
 .task-distribution td.skewed { color: var(--error-text); font-weight: 600; }
 .hint-line { margin: 0; padding: var(--s-2) var(--page-inset); color: var(--muted); font-size: 12px; }
+.insights { flex: 1; min-height: 0; overflow: auto; }
+.insight { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3) var(--page-inset); border-bottom: 1px solid var(--hairline); }
+.insight > svg { flex: none; margin-top: 2px; color: var(--warning); }
+.insight.error > svg { color: var(--error-text); }
+.insight-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: var(--s-1); user-select: text; }
+.insight-text span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .sql-operators { flex: 1; min-height: 0; overflow: auto; }
 .sql-plan { flex: 1; min-height: 0; margin: 0; padding: var(--s-2) var(--page-inset); overflow: auto; font-size: 12px; user-select: text; }
 .kv-section .head {

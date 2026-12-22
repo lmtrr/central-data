@@ -225,3 +225,18 @@ it("keeps the application that the user selects during the search for a requeste
   await new Promise((resolve) => setTimeout(resolve));
   expect(openApp()).toBe("app-9");
 });
+
+it("opens the stage of an insight", async () => {
+  const slow = { id: 4, attemptId: 0, name: "join", status: "FAILED", failureReason: "Out of disk", numTasks: 1, numCompleteTasks: 0 };
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [listed];
+    return method === "spark.stages" ? [slow] : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("listed job"));
+  fireEvent.click(screen.getByText("Insights"));
+  expect(await screen.findByText("Out of disk")).toBeTruthy();
+  fireEvent.click(screen.getByText("Stage 4"));
+  await waitFor(() => expect(document.querySelector(".subtab.active")?.textContent).toMatch(/^Stages/));
+  expect([...document.querySelectorAll("tr[data-row].selected")].at(-1)?.textContent).toContain("join");
+});

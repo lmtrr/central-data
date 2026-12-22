@@ -226,6 +226,22 @@ export function moveConnection(id: string, groupId: string | null): void {
   upsertConnection({ ...conn, groupId: groupId ?? undefined });
 }
 
+/** Adds the connections and groups that are not in the app. The result is the number of new connections. */
+export function addImported(file: { connections: Connection[]; groups: ConnectionGroup[] }): number {
+  const isNew = (known: { id: string }[]) => {
+    const ids = new Set(known.map((k) => k.id));
+    // The check also skips a second item with the same ID in the file.
+    return ({ id }: { id: string }) => !ids.has(id) && ids.add(id);
+  };
+  const connections = file.connections.filter(isNew(state.connections)).map(migrateConnection);
+  setState({
+    connections: [...state.connections, ...connections],
+    groups: [...state.groups, ...file.groups.filter(isNew(state.groups))],
+  });
+  saveState();
+  return connections.length;
+}
+
 /** Makes a copy next to the connection. The passwords are not part of the state; the caller copies them. */
 export function duplicateConnection(id: string): Connection | undefined {
   const conn = connectionById(id);

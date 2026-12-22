@@ -1,5 +1,8 @@
 import { createMemo, createSignal, For, onMount, type JSX } from "solid-js";
-import { setSetting, setting } from "../store";
+import { invoke } from "@tauri-apps/api/core";
+import { setSetting, setting, state } from "../store";
+import { exportConnections, importConnections } from "../connections/transfer";
+import { reportError, reportInfo, reportSuccess } from "../status";
 import {
   appearance, CODE_FONT_SIZES, CODE_FONTS, isFontInstalled, resetAppearance, THEME_CHOICES, UI_FONTS, UI_SCALES,
 } from "../appearance";
@@ -13,6 +16,27 @@ const TIME_MODES = [
 const SYSTEM_FONT = "";
 const CODE_SAMPLE = `SELECT bucket, count(*) AS n
 FROM nums WHERE id % 7 = 0  -- sample`;
+
+const counted = (n: number) => `${n} connection${n === 1 ? "" : "s"}`;
+
+async function runExport() {
+  try {
+    if (await exportConnections()) reportSuccess(`Exported ${counted(state.connections.length)}`);
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+async function runImport() {
+  try {
+    const added = await importConnections();
+    if (added === null) return;
+    if (added === 0) reportInfo("The file has no new connections.");
+    else reportSuccess(`Imported ${counted(added)}. Enter the passwords in the connection settings.`);
+  } catch (e) {
+    reportError(e);
+  }
+}
 
 interface Choice { value: string; label: string }
 
@@ -119,6 +143,21 @@ export default function SettingsView() {
             value={setting<SortMode>("connectionSort", "added")}
             onPick={(v) => setSetting("connectionSort", v)}
           />
+        </Row>
+      </Section>
+
+      <Section title="Connections">
+        <Row label="Export connections" hint="Writes a JSON file without passwords and secret keys">
+          <button disabled={state.connections.length === 0} onClick={() => void runExport()}>Export…</button>
+        </Row>
+        <Row label="Import connections" hint="Adds the connections of a file. It does not change the connections that you have">
+          <button onClick={() => void runImport()}>Import…</button>
+        </Row>
+      </Section>
+
+      <Section title="Diagnostics">
+        <Row label="Log files" hint="Errors of the app and its services. Add them to a problem report">
+          <button onClick={() => void invoke("reveal_logs").catch(reportError)}>Show in Finder</button>
         </Row>
       </Section>
 

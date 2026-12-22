@@ -1,4 +1,5 @@
 #[cfg(target_os = "macos")]
+mod connection_files;
 mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
@@ -607,6 +608,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sidecar_call,
             export_result_csv,
+            connection_files::save_json,
+            connection_files::open_json,
             result_files::start_csv,
             result_files::append_csv,
             result_files::finish_csv,

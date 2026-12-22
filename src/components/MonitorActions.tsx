@@ -7,7 +7,7 @@ import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { openLink } from "../links";
 import { onRefreshRequest } from "../refresh";
 import {
-  AUTO_REFRESH_CHOICES, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds, startAutoRefresh,
+  AUTO_REFRESH_CHOICES, autoRefreshConnection, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds, startAutoRefresh,
 } from "../views/spark/query";
 import PopupMenu from "./PopupMenu";
 
@@ -15,7 +15,7 @@ function MonitorActions(props: { connId: string; openPage?: () => void }) {
   const [seconds, setSeconds] = createSignal(autoRefreshSeconds(props.connId));
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   const refresh = () => void invalidateConnection(props.connId);
-  startAutoRefresh(seconds, refresh);
+  startAutoRefresh(seconds, () => autoRefreshConnection(props.connId));
 
   function openMenu(button: HTMLElement) {
     const { left, bottom } = button.getBoundingClientRect();

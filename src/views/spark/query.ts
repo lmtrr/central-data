@@ -83,6 +83,11 @@ export function invalidateConnection(connId: string): void {
   void queryClient.invalidateQueries({ queryKey: [connId] });
 }
 
+/** Lets a running request finish. A server that is slower than the interval must also get to answer. */
+export function autoRefreshConnection(connId: string): void {
+  void queryClient.invalidateQueries({ queryKey: [connId] }, { cancelRefetch: false });
+}
+
 export function appParams(app: SparkApplication): Record<string, unknown> {
   const attemptId = latestAttempt(app)?.attemptId;
   return { appId: app.id, ...(attemptId ? { attemptId } : {}) };

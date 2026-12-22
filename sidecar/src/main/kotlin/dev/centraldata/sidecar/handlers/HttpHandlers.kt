@@ -20,8 +20,13 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLParameters
 
-class HttpStatusException(val status: Int, uri: String) : RuntimeException(
-    if (status == 401) "HTTP 401 from $uri: authentication failed" else "HTTP $status from $uri")
+class HttpStatusException(val status: Int, uri: String, reason: String? = null) : RuntimeException(when {
+    status == 401 -> "HTTP 401 from $uri: authentication failed"
+    reason != null -> "$reason (HTTP $status)"
+    else -> "HTTP $status from $uri"
+})
+
+private const val MAX_REASON_LENGTH = 1000
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()
@@ -86,9 +91,16 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         val request = request(method, baseUrl.trimEnd('/') + path, credentials, body, params)
         val response = exchange(request, params, cookieKey, HttpResponse.BodyHandlers.ofByteArray())
         if (response.statusCode() !in 200..299) {
-            throw HttpStatusException(response.statusCode(), request.uri().toString())
+            throw HttpStatusException(response.statusCode(), request.uri().toString(), failureReason(response))
         }
         return response
+    }
+
+    // Zeppelin puts the reason of a failure in "message". Hadoop puts it in a RemoteException object.
+    protected fun failureReason(response: HttpResponse<ByteArray>): String? {
+        val reply = runCatching { mapper.readTree(decodeBody(response.body(), response.headers())) }.getOrNull()
+        return (reply?.at("/RemoteException/message")?.asText()?.ifBlank { null } ?: reply?.get("message")?.asText())
+            ?.take(MAX_REASON_LENGTH)?.ifBlank { null }
     }
 
     protected fun getText(baseUrl: String, path: String, credentials: BasicCredentials? = null,

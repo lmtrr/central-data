@@ -52,6 +52,28 @@ class ZeppelinLoginTest {
     }
 
     @Test
+    fun `a rename sends the name field and shows the reason of a refusal`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/notebook/n/rename") { exchange ->
+            // Zeppelin 0.12.1 answers with HTTP 500 when the name is missing.
+            val name = mapper.readTree(exchange.requestBody).path("name").asText("")
+            val (status, reply) = when (name) {
+                "" -> 500 to """{"status":"error","message":"Internal server error"}"""
+                "/taken" -> 409 to """{"status":"CONFLICT","message":"Note '/taken' existed"}"""
+                else -> 200 to """{"status":"OK","message":""}"""
+            }
+            exchange.sendResponseHeaders(status, reply.length.toLong())
+            exchange.responseBody.use { it.write(reply.toByteArray()) }
+        }
+        server.start()
+        servers.add(server)
+        fun rename(path: String) = call(Methods.ZEPPELIN_NOTE_RENAME, mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "path" to path))
+        assertEquals(null, rename("/free").get("error"))
+        assertEquals("Note '/taken' existed (HTTP 409)", rename("/taken").at("/error/message").asText())
+    }
+
+    @Test
     fun `proxy params map to a ProxySelector`() {
         val none = mapper.readTree("""{"proxy":{"mode":"none"}}""")
         assertEquals(null, HttpGetHandler.proxySelector(none))

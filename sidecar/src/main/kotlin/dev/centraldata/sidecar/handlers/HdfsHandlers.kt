@@ -41,15 +41,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         exchange(request(method, url, basicCredentials(params), null, params, file, acceptGzip), params, null,
             HttpResponse.BodyHandlers.ofByteArray())
 
-    // WebHDFS puts the reason of a failure in a RemoteException object.
-    protected fun failure(response: HttpResponse<ByteArray>): RuntimeException {
-        val message = runCatching {
-            mapper.readTree(decodeBody(response.body(), response.headers()))
-                .get("RemoteException")?.get("message")?.asText()
-        }.getOrNull()
-        return if (message.isNullOrEmpty()) HttpStatusException(response.statusCode(), response.uri().toString())
-        else RuntimeException(message)
-    }
+    protected fun failure(response: HttpResponse<ByteArray>): RuntimeException =
+        failureReason(response)?.let { RuntimeException(it) }
+            ?: HttpStatusException(response.statusCode(), response.uri().toString())
 
     // The NameNode does not serve file data. It gives the address of a DataNode.
     protected fun dataUrl(params: JsonNode, range: String = "", op: String = "OPEN", method: String = "GET"): String {

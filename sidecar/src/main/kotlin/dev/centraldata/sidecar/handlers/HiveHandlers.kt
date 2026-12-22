@@ -32,7 +32,8 @@ import org.apache.thrift.transport.TTransportException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-private const val MAX_PARTITIONS = 1000
+private const val MAX_PARTITIONS = 10_000
+private const val NO_LIMIT: Short = -1
 private const val MAX_TIMEOUT_SECONDS = 24 * 60 * 60L
 private const val MILLIS_PER_SECOND = 1000L
 private const val MIN_CONNECT_TIMEOUT_MS = 1000
@@ -52,7 +53,7 @@ internal fun registerHive(dispatcher: Dispatcher, mapper: ObjectMapper) {
     }
 }
 
-data class HivePartitions(val names: List<String>, val hasMore: Boolean)
+data class HivePartitions(val names: List<String>, val total: Int)
 
 data class HiveColumn(val name: String, val type: String?, val comment: String?)
 
@@ -81,9 +82,10 @@ private fun partitionLimit(params: JsonNode?): Int =
     params?.get("limit")?.takeIf { it.isNumber }?.asInt()?.coerceIn(1, MAX_PARTITIONS) ?: MAX_PARTITIONS
 
 private fun readPartitions(metastore: HiveMetastore, database: String, table: String, limit: Int): HivePartitions {
-    if (metastore.table(database, table).partitionKeys.isNullOrEmpty()) return HivePartitions(emptyList(), false)
-    val names = metastore.partitionNames(database, table, limit + 1)
-    return HivePartitions(names.take(limit), names.size > limit)
+    if (metastore.table(database, table).partitionKeys.isNullOrEmpty()) return HivePartitions(emptyList(), 0)
+    // A limit in the request gives the oldest names, for example the first days. The newest names are more useful.
+    val names = metastore.partitionNames(database, table)
+    return HivePartitions(names.sortedDescending().take(limit), names.size)
 }
 
 // ---------- connection ----------
@@ -176,8 +178,8 @@ private class HiveMetastore(private val protocol: TProtocol) {
 
     fun tables(database: String): List<String> = client.get_all_tables(database).sorted()
 
-    fun partitionNames(database: String, table: String, max: Int): List<String> =
-        client.get_partition_names(database, table, max.toShort())
+    fun partitionNames(database: String, table: String): List<String> =
+        client.get_partition_names(database, table, NO_LIMIT)
 
     fun table(database: String, table: String): Table {
         val request = GetTableRequest(database, table)

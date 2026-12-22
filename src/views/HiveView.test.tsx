@@ -24,10 +24,10 @@ const orders = {
 const odd = { ...orders, name: "odd`name", location: null, partitionKeys: [] };
 const recent = { ...orders, name: "recent", type: "VIRTUAL_VIEW", partitionKeys: [], viewText: "SELECT id FROM orders" };
 const details = [orders, odd, recent];
-let partitions = { names: ["day=1", "day=2"], hasMore: false };
+let partitions = { names: ["day=2", "day=1"], total: 2 };
 
 beforeEach(() => {
-  partitions = { names: ["day=1", "day=2"], hasMore: false };
+  partitions = { names: ["day=2", "day=1"], total: 2 };
   call.mockImplementation(async (method: string, params: { database: string; table: string }) => {
     switch (method) {
       case "hive.databases": return ["sales", "staging"];
@@ -77,15 +77,24 @@ it("reads the partitions only when their tab is open", async () => {
   await click("Partitions");
   await screen.findByText("day=2");
   expect(call).toHaveBeenLastCalledWith("hive.partitions",
-    expect.objectContaining({ uri: "thrift://localhost:9083", database: "sales", table: "orders", limit: 1000 }), "c");
-  expect(screen.queryByText(/Only the first/)).toBeNull();
+    expect.objectContaining({ uri: "thrift://localhost:9083", database: "sales", table: "orders", limit: 10000 }), "c");
+  expect(screen.queryByText(/newest partitions/)).toBeNull();
 });
 
 it("tells the user when the partition list is partial", async () => {
-  partitions = { names: ["day=1", "day=2"], hasMore: true };
+  partitions = { names: ["day=2", "day=1"], total: 12000 };
   await openTable("orders");
   await click("Partitions");
-  expect((await screen.findByText(/Only the first/)).textContent).toBe("Only the first 2 partitions are shown.");
+  expect((await screen.findByText(/newest partitions/)).textContent).toBe("The list has the 2 newest partitions of 12,000.");
+});
+
+it("filters the partitions by name", async () => {
+  await openTable("orders");
+  await click("Partitions");
+  await screen.findByText("day=1");
+  fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value: "=2" } });
+  await waitFor(() => expect(screen.queryByText("day=1")).toBeNull());
+  expect(screen.getByText("day=2")).toBeTruthy();
 });
 
 it("does not read partitions of a table without partition keys", async () => {

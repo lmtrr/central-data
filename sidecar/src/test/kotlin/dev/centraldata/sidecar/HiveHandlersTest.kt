@@ -89,7 +89,7 @@ class HiveHandlersTest {
             GetTableResult(tables.find { it.dbName == request.dbName && it.tableName == request.tblName }
                 ?: throw NoSuchObjectException("${request.dbName}.${request.tblName} table not found"))
         },
-        "get_partition_names" to { args -> partitions.take((args[2] as Short).toInt()) }))
+        "get_partition_names" to { args -> (args[2] as Short).toInt().let { if (it < 0) partitions else partitions.take(it) } }))
 
     private fun table(
         name: String, columns: List<FieldSchema>, input: String = TEXT_FORMAT, serde: String = LAZY_SERDE,
@@ -201,24 +201,20 @@ class HiveHandlersTest {
     }
 
     @Test
-    fun `limits the partition names and tells if there are more`() {
+    fun `gives the newest partition names first and the number of all partitions`() {
         val orders = table("orders", listOf(id), partitionKeys = listOf(day))
-        val uri = metastoreWith(orders, partitions = (1..1500).map { "day=$it" })
+        val uri = metastoreWith(orders, partitions = (1..12000).map { "day=%05d".format(it) })
         val read = { limit: Int -> result("hive.partitions", uri, "database" to "sales", "table" to "orders", "limit" to limit) }
 
-        assertEquals(listOf("day=1", "day=2"), texts(read(2).get("names")))
-        assertTrue(read(2).get("hasMore").asBoolean())
-        assertEquals(1000, read(5000).get("names").size())
-        val small = metastoreWith(orders, partitions = listOf("day=1", "day=2"))
-        val all = result("hive.partitions", small, "database" to "sales", "table" to "orders", "limit" to 2)
-        assertEquals("""{"names":["day=1","day=2"],"hasMore":false}""", all.toString())
+        assertEquals("""{"names":["day=12000","day=11999"],"total":12000}""", read(2).toString())
+        assertEquals(10000, read(50000).get("names").size())
     }
 
     @Test
     fun `gives no partitions for a table without partition keys`() {
         val uri = metastoreWith(table("flat", listOf(id)))
         val partitions = result("hive.partitions", uri, "database" to "sales", "table" to "flat")
-        assertEquals("""{"names":[],"hasMore":false}""", partitions.toString())
+        assertEquals("""{"names":[],"total":0}""", partitions.toString())
         assertTrue("get_partition_names" !in calls, calls.toString())
     }
 

@@ -35,15 +35,15 @@ interface HiveTable {
   viewText: string | null;
 }
 
-interface HivePartitions { names: string[]; hasMore: boolean }
+interface HivePartitions { names: string[]; total: number }
 
 interface Named { name: string }
 type ColumnRow = HiveColumn & { position: number; partitionKey: boolean };
 type DetailTab = "Columns" | "Partitions" | "Properties" | "View SQL";
 
-const PARTITION_LIMIT = 1000;
+const PARTITION_LIMIT = 10_000;
 const SAMPLE_ROWS = 100;
-const TABLES_PAGE_SIZE = 500;
+const LIST_PAGE_SIZE = 500;
 
 const DB_COLUMNS: Col<Named>[] = [
   { id: "name", header: "Database", accessor: (d) => d.name, width: 200 },
@@ -173,7 +173,7 @@ function TablesPane(props: {
         data={rows()}
         columns={TABLE_COLUMNS}
         rowKey={(t) => t.name}
-        pageSize={TABLES_PAGE_SIZE}
+        pageSize={LIST_PAGE_SIZE}
         loading={tables.loading()}
         error={tables.error()}
         onRetry={tables.reload}
@@ -251,6 +251,7 @@ function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
 }
 
 function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
+  const [filter, setFilter] = createSignal("");
   const partitioned = () => props.table.partitionKeys.length > 0;
   const partitions = sparkQuery<HivePartitions>(props.conn, "hive.partitions", () => ({
     uri: props.conn().hive?.uri,
@@ -261,8 +262,13 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
   const rows = createMemo(() => (partitions.data()?.names ?? []).map(toRow));
   return (
     <Show when={partitioned()} fallback={<div class="nothing">This table has no partition keys.</div>}>
-      <Show when={partitions.data()?.hasMore}>
-        <div class="console-note">Only the first {rows().length} partitions are shown.</div>
+      <div class="toolbar">
+        <input placeholder="Filter" aria-label="Filter partitions" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+      </div>
+      <Show when={(partitions.data()?.total ?? 0) > rows().length}>
+        <div class="console-note">
+          {`The list has the ${rows().length.toLocaleString()} newest partitions of ${partitions.data()!.total.toLocaleString()}.`}
+        </div>
       </Show>
       <DataTable
         tableKey={`hive-partitions:${props.conn().id}`}
@@ -273,6 +279,8 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         error={partitions.error()}
         onRetry={partitions.reload}
         emptyText="The metastore has no partitions for this table"
+        pageSize={LIST_PAGE_SIZE}
+        filter={filter()}
         hideChooser
       />
     </Show>

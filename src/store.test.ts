@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { activateTab, closeTab, navBack, navForward, openTab, removeConnection, reopenTab, setState, state } from "./store";
+import { activateTab, closeTab, navBack, navForward, openTab, removeConnection, reopenTab, setSetting, setState, setting, state } from "./store";
 
 beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [] }));
 
@@ -41,4 +41,10 @@ it("opens the closed tabs again, the last one first, without the tabs of a remov
   expect(state.tabs.map((t) => t.key)).toEqual(["file:/a.csv"]);
   reopenTab();
   expect(state.tabs.filter((t) => t.key.includes("c1"))).toEqual([]);
+});
+
+it("replaces a saved setting, so that a removed field does not come back", () => {
+  setSetting("widths", { a: 1, b: 2 });
+  setSetting("widths", { b: 3 });
+  expect(setting("widths", {})).toEqual({ b: 3 });
 });

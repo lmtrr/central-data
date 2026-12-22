@@ -192,7 +192,8 @@ export function setting<T>(key: string, fallback: T): T {
 }
 
 export function setSetting(key: string, value: unknown): void {
-  setState("settings", key, value);
+  // A path to the key would merge an object with the old one.
+  setState("settings", { [key]: value });
   saveState();
 }
 

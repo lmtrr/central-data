@@ -115,6 +115,9 @@ function items(mode: "search" | "new", query: string): PaletteItem[] {
   return list;
 }
 
+const LIST_ID = "palette-results";
+const optionId = (index: number) => `${LIST_ID}-${index}`;
+
 export default function CommandPalette() {
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
@@ -127,8 +130,14 @@ export default function CommandPalette() {
     return rankItems(items(mode, query()), query()).slice(0, MAX_RESULTS);
   });
 
+  let previous: Element | null = null;
   createEffect(() => {
-    if (!paletteOpen()) return;
+    if (!paletteOpen()) {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      previous = null;
+      return;
+    }
+    previous ??= document.activeElement;
     setQuery("");
     setIndex(0);
     input?.focus();
@@ -140,6 +149,7 @@ export default function CommandPalette() {
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (e.isComposing) return;
     if (e.key === "Escape") { setPaletteOpen(false); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); highlight(Math.min(index() + 1, filtered().length - 1)); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); highlight(Math.max(index() - 1, 0)); return; }
@@ -157,16 +167,24 @@ export default function CommandPalette() {
             <Search size={14} />
             <input
               ref={input}
+              role="combobox"
+              aria-label="Search"
+              aria-expanded="true"
+              aria-controls={LIST_ID}
+              aria-activedescendant={filtered().length > 0 ? optionId(index()) : undefined}
               placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); }}
               onKeyDown={onKeyDown}
             />
           </div>
-          <div class="palette-list" ref={list}>
+          <div class="palette-list" ref={list} id={LIST_ID} role="listbox" aria-label="Results">
             <For each={filtered()}>
               {(item, i) => (
                 <div
+                  id={optionId(i())}
+                  role="option"
+                  aria-selected={i() === index()}
                   class={`palette-item ${i() === index() ? "active" : ""}`}
                   onMouseEnter={() => setIndex(i())}
                   onClick={() => { setPaletteOpen(false); item.run(); }}

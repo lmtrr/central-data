@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { render, fireEvent, cleanup } from "@solidjs/testing-library";
+import { createSignal, Show } from "solid-js";
+import { render, fireEvent, cleanup, screen } from "@solidjs/testing-library";
 import PopupMenu, { type MenuItem } from "./PopupMenu";
 
 beforeEach(() => cleanup());
@@ -57,4 +58,24 @@ describe("submenus", () => {
     expect(moved).toEqual(["Production"]);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it("tells a screen reader the highlighted item, and returns the focus when it closes", () => {
+  const button = document.body.appendChild(document.createElement("button"));
+  button.focus();
+  const [open, setOpen] = createSignal(true);
+  render(() => (
+    <Show when={open()}>
+      <PopupMenu x={0} y={0} onClose={() => setOpen(false)}
+        items={[{ label: "Wrap", checked: true, onClick: () => {} }, { label: "Delete", disabled: true }]} />
+    </Show>
+  ));
+  const menu = screen.getByRole("menu");
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  const wrap = screen.getByRole("menuitemcheckbox", { checked: true });
+  expect(menu.getAttribute("aria-activedescendant")).toBe(wrap.id);
+  expect(screen.getByRole("menuitem").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(document.activeElement).toBe(button);
+  button.remove();
 });

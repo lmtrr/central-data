@@ -34,7 +34,7 @@ function openPalette() {
 }
 
 function search(text: string) {
-  fireEvent.input(screen.getByRole("textbox"), { target: { value: text } });
+  fireEvent.input(screen.getByRole("combobox"), { target: { value: text } });
 }
 
 it("puts the start of a name before the start of a word, a part of a word and loose letters", () => {
@@ -114,4 +114,25 @@ it("shows at most 50 results", () => {
   openPalette();
   search("report");
   expect(labels()).toHaveLength(50);
+});
+
+it("tells a screen reader the highlighted result, and returns the focus when it closes", () => {
+  const button = document.body.appendChild(document.createElement("button"));
+  button.focus();
+  openPalette();
+  const input = screen.getByRole("combobox");
+  expect(document.activeElement).toBe(input);
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  const highlighted = screen.getByRole("option", { selected: true });
+  expect(highlighted.textContent).toContain("history");
+  expect(input.getAttribute("aria-activedescendant")).toBe(highlighted.id);
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(document.activeElement).toBe(button);
+  button.remove();
+});
+
+it("does not run a result when Enter completes the text of an input method", () => {
+  openPalette();
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", isComposing: true });
+  expect(screen.getByRole("combobox")).toBeTruthy();
 });

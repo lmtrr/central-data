@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
+import { createSignal, createUniqueId, For, onCleanup, onMount, Show, type Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -50,6 +50,9 @@ export function formatAccelerator(accel: string): string {
 
 export default function PopupMenu(props: Props) {
   let el: HTMLDivElement | undefined;
+  const previous = document.activeElement;
+  const menuId = createUniqueId();
+  const itemId = (index: number) => `${menuId}-${index}`;
   const rows: (HTMLDivElement | undefined)[] = [];
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
   const [hl, setHl] = createSignal(-1);
@@ -127,12 +130,15 @@ export default function PopupMenu(props: Props) {
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("blur", close);
     window.removeEventListener("scroll", close, true);
+    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
   });
 
   return (
     <>
       <div
         class="popup"
+        role="menu"
+        aria-activedescendant={hl() >= 0 ? itemId(hl()) : undefined}
         ref={el}
         tabIndex={-1}
         style={{ position: "fixed", left: `${pos().x}px`, top: `${pos().y}px` }}
@@ -141,10 +147,16 @@ export default function PopupMenu(props: Props) {
           {(item, i) => (
             <Show
               when={!item.separator}
-              fallback={<div class="sep" />}
+              fallback={<div class="sep" role="separator" />}
             >
               <div
                 ref={(row) => { rows[i()] = row; }}
+                id={itemId(i())}
+                role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={item.checked}
+                aria-disabled={item.disabled}
+                aria-haspopup={item.submenu ? "menu" : undefined}
+                aria-expanded={item.submenu ? submenu()?.index === i() : undefined}
                 class={`item ${item.disabled ? "disabled" : ""} ${item.danger ? "danger" : ""} ${hl() === i() || submenu()?.index === i() ? "hl" : ""}`}
                 onClick={() => activate(i())}
                 onMouseEnter={() => {
@@ -159,7 +171,7 @@ export default function PopupMenu(props: Props) {
                     when={item.checked !== undefined}
                     fallback={item.icon && <Dynamic component={item.icon} size={ICON_SIZE} />}
                   >
-                    <input type="checkbox" checked={item.checked} readOnly />
+                    <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} aria-hidden="true" />
                   </Show>
                 </span>
                 {item.label}

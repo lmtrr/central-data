@@ -1825,6 +1825,7 @@ img.menu-icon { object-fit: contain; }
 .zs-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
 .zs-table th { height: 28px; text-align: left; color: var(--muted); font-weight: 500; padding: 0 var(--s-2); border-bottom: 1px solid var(--border); }
 .zs-table td { padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--hairline); vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zs-table td:has(> .icon-btn) { padding-inline: 0; text-overflow: clip; }
 .zs-table input, .zs-table textarea, .zs-table select { width: 100%; height: var(--control-h-sm); font-size: 12px; }
 .zs-table textarea { height: auto; }
 .zs-table input[type="checkbox"] { width: 14px; height: 14px; }

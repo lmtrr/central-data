@@ -67,6 +67,12 @@ interface Props {
   paragraphId: string;
 }
 
+type ChartMode = (typeof CHART_MODES)[number];
+interface ChartColumn { index: number; header: string }
+interface ChartChoice { mode: ChartMode; x: ChartColumn; y: ChartColumn }
+// Each run makes a new grid. The chart of the cell must stay as the user set it.
+const chartChoices = new Map<string, ChartChoice>();
+
 const PAGE_SIZE = 100;
 const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
@@ -220,9 +226,8 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     try { await exportCsv(rows, columns, controller.signal); }
     finally { setExporting(undefined); }
   }
-  const [mode, setMode] = createSignal<(typeof CHART_MODES)[number]>("Table");
-  const [xCol, setXCol] = createSignal(0);
-  const [yCol, setYCol] = createSignal(1);
+  const choice = chartChoices.get(props.tableKey);
+  const [mode, setMode] = createSignal<ChartMode>(choice?.mode ?? "Table");
   const [fallback, setFallback] = createSignal(false);
   const [index, setIndex] = createSignal<Uint32Array>();
   const large = () => props.data.length >= WORKER_THRESHOLD && typeof Worker !== "undefined" && !fallback();
@@ -231,6 +236,14 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     if (!large()) return parseTsv(data);
     const end = data.indexOf("\n");
     return parseTsv(end < 0 ? data : data.slice(0, end + 1));
+  });
+  const keptColumn = (column: ChartColumn | undefined, initial: number) =>
+    column && table().headers[column.index] === column.header ? column.index : initial;
+  const [xCol, setXCol] = createSignal(keptColumn(choice?.x, 0));
+  const [yCol, setYCol] = createSignal(keptColumn(choice?.y, 1));
+  createEffect(() => {
+    const column = (index: number) => ({ index, header: table().headers[index] });
+    chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()), y: column(yCol()) });
   });
   const [query, setQuery] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(-1);

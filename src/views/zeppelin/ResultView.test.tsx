@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
@@ -12,8 +13,12 @@ vi.mock("./charts", () => ({ init: () => chart }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 afterEach(cleanup);
 
+// The view keeps the chart of each cell, so each test needs its own cell.
+let cells = 0;
+
 function mount(data: string) {
-  return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId="p" />);
+  const id = `p${cells++}`;
+  return render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId={id} />);
 }
 
 it("reveals long logs in steps without splitting a surrogate pair", () => {
@@ -421,4 +426,20 @@ it("stops fitting an HTML output that grows with its frame", () => {
     for (let i = 0; i < 5 && observing; i++) resize([{ contentRect: { width: 400 } }]);
     expect(frame.style.height).toBe("182px");
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("keeps the chart and its columns when a new run replaces the result", () => {
+  const table = (data: string) => ({ code: "SUCCESS", msg: [{ type: "TABLE", data }] });
+  const [results, setResults] = createSignal(table("day\tcount\ttotal\nMon\t1\t5"));
+  const app = render(() => <ResultView results={results()} noteKey="chart-note" paragraphId="p1" />);
+  fireEvent.click(app.getByText("Line"));
+  fireEvent.change(app.getByDisplayValue("Y: count"), { target: { value: "2" } });
+
+  setResults(table("day\tcount\ttotal\nTue\t2\t6"));
+  expect(app.getByText("Line").classList).toContain("active");
+  expect(app.getByDisplayValue("Y: total")).toBeTruthy();
+
+  setResults(table("city\tcount\nHue\t2"));
+  expect(app.getByDisplayValue("X: city")).toBeTruthy();
+  expect(app.getByDisplayValue("Y: count")).toBeTruthy();
 });

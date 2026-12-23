@@ -60,6 +60,21 @@ function zeppelinServer() {
   });
 }
 
+it("changes the title of an open note tab after a rename, and closes the tab after a delete", async () => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  fireEvent.click(await row("first"));
+  expect(state.tabs.map((tab) => tab.title)).toEqual(["first"]);
+  await choose("first", "Rename or Move…");
+  await answer("/report", "Rename");
+  await waitFor(() => expect(state.tabs.map((tab) => tab.title)).toEqual(["report"]));
+  await choose("report", "Delete…");
+  await answer("", "Delete");
+  await waitFor(() => expect(state.tabs).toEqual([]));
+});
+
 it("shows a note change at once after create, rename and delete", async () => {
   zeppelinServer();
   setState("connections", [zeppelin("lab")]);

@@ -39,7 +39,7 @@ import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
+  addGroup, closeTab, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
 } from "../store";
 import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../pinnedFolders";
@@ -55,7 +55,7 @@ import { callSidecar } from "../sidecar";
 import { connExtras, tunnelTarget } from "../connections/params";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
 import { filterNotesTree, notesTree, type NoteNode } from "../zeppelin/helpers";
-import { noteListQuery, openNote } from "../zeppelin/noteList";
+import { noteListQuery, noteTabKey, openNote, updateNoteTabs } from "../zeppelin/noteList";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../format";
 import { treeIndent } from "../tree";
 import ConnectionDialog from "./ConnectionDialog";
@@ -72,7 +72,6 @@ const GROUP_KEY_PREFIX = "group:";
 const groupKey = (id: string) => `${GROUP_KEY_PREFIX}${id}`;
 const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}`;
 const notebooksKey = (connId: string) => `notebooks:${connId}`;
-const noteKey = (connId: string, noteId: string) => `note:${connId}:${noteId}`;
 const indentStyle = (depth: number) =>
   (depth === 0 ? undefined : { "padding-left": `calc(${treeIndent(depth)}px + var(--s-2))` });
 
@@ -554,6 +553,7 @@ export default function ToolWindow() {
       const list = await queryClient.fetchQuery(noteListQuery(conn));
       setNotes((n) => ({ ...n, [conn.id]: notesTree(list) }));
       setNoteLoad(conn.id, "loaded");
+      updateNoteTabs(conn.id, list);
     } catch (e) {
       if (e instanceof CancelledError) return;
       setNoteLoad(conn.id, "failed");
@@ -608,6 +608,7 @@ export default function ToolWindow() {
     try {
       await callSidecar("zeppelin.note.delete",
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id }, conn.id);
+      closeTab(noteTabKey(conn.id, node.note!.id));
       void refreshNotes(conn);
     } catch (e) {
       reportError(e);
@@ -678,9 +679,9 @@ export default function ToolWindow() {
   }
 
   const noteRowKey = (conn: Connection, node: NoteNode) =>
-    (node.note ? noteKey(conn.id, node.note.id) : noteFolderKey(conn.id, node.path));
+    (node.note ? noteTabKey(conn.id, node.note.id) : noteFolderKey(conn.id, node.path));
   const isActiveNote = (conn: Connection, node: NoteNode) =>
-    node.note !== undefined && state.activeTab === noteKey(conn.id, node.note.id);
+    node.note !== undefined && state.activeTab === noteTabKey(conn.id, node.note.id);
 
   function openNoteRow(conn: Connection, node: NoteNode) {
     if (node.note) openNote(conn, node.note);

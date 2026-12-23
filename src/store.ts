@@ -513,6 +513,12 @@ export function reopenTab(): void {
   else openTab(tab);
 }
 
+export function setTabTitle(key: string, title: string): void {
+  if (!state.tabs.some((tab) => tab.key === key && tab.title !== title)) return;
+  setState("tabs", (tab) => tab.key === key, "title", title);
+  saveState();
+}
+
 export function closeTab(key: string): void {
   const index = state.tabs.findIndex((t) => t.key === key);
   if (index < 0) return;

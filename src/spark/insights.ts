@@ -7,6 +7,7 @@ export interface Insight {
   title: string;
   advice: string;
   stageId?: number;
+  attemptId?: number;
 }
 
 const MB = 1024 * 1024;
@@ -20,9 +21,9 @@ const SMALL_TASK_MS = 100;
 // Spark also gives a reason when it removes an executor that has no work.
 const LOST_EXECUTOR = /exited|lost|memory|heartbeat|failed|preempted/i;
 
-function stageInsights(stage: StageData): Insight[] {
+function stageInsights(stage: StageData, stages: StageData[]): Insight[] {
   const found: Insight[] = [];
-  const add = (level: Insight["level"], title: string, advice: string) => found.push({ level, title, advice, stageId: stage.id });
+  const add = (level: Insight["level"], title: string, advice: string) => found.push({ level, title, advice, stageId: stage.id, attemptId: stage.attemptId });
   const failedTasks = stage.numFailedTasks ?? 0;
   const spill = stage.diskBytesSpilled ?? 0;
   const gcShare = stage.executorRunTime >= MIN_RUN_TIME_MS ? (stage.jvmGcTime ?? 0) / stage.executorRunTime : 0;
@@ -30,7 +31,10 @@ function stageInsights(stage: StageData): Insight[] {
   const timePerTask = stage.numCompleteTasks > 0 ? stage.executorRunTime / stage.numCompleteTasks : Infinity;
 
   if (stage.status === "FAILED") {
-    add("error", "The stage failed", stage.failureReason ? errorSummary(stage.failureReason) : "Spark gives no reason.");
+    const reason = stage.failureReason ? errorSummary(stage.failureReason) : "Spark gives no reason.";
+    const hasCompleted = stages.some((s) => s.id === stage.id && s.attemptId > stage.attemptId && s.status === "COMPLETE");
+    if (hasCompleted) add("warn", "An attempt of the stage failed, and a later one completed", reason);
+    else add("error", "The stage failed", reason);
   } else if (failedTasks > 0) {
     add("warn", `${failedTasks} failed ${failedTasks === 1 ? "task" : "tasks"}`,
       "Spark ran them again. Look at the errors in the Tasks tab of the stage.");
@@ -66,6 +70,6 @@ function lostExecutors(executors: ExecutorSummary[]): Insight[] {
 
 /** Finds common problems of an application. The errors come first. */
 export function findInsights(stages: StageData[], executors: ExecutorSummary[]): Insight[] {
-  const all = [...lostExecutors(executors), ...stages.flatMap(stageInsights)];
+  const all = [...lostExecutors(executors), ...stages.flatMap((stage) => stageInsights(stage, stages))];
   return [...all.filter((i) => i.level === "error"), ...all.filter((i) => i.level === "warn")];
 }

@@ -22,6 +22,10 @@ vi.mock("../../contextmenu", () => ({
   openContextMenu: (_event: Event, items: MenuItem[]) => { menus.items = items; },
 }));
 
+vi.mock("@viz-js/viz", () => ({ instance: async () => ({ renderSVGElement: (dot: string) => new DOMParser().parseFromString(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="cluster"><title>${/cluster_stage_\d+/.exec(dot)?.[0]}</title></g></svg>`,
+  "image/svg+xml").documentElement }) }));
+
 const conn: Connection = { id: "s", name: "s", type: "spark-history", url: "http://s", authType: "none" };
 const app: SparkApplication = { id: "app-1", name: "job", attempts: [{ attemptId: "2", completed: false }] };
 
@@ -344,4 +348,37 @@ it("ignores a late search answer of the old server after an edit of the URL", as
   search.resolve(app);
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(appIdShown()).toBeUndefined();
+});
+
+it.each(["error", "loading"])("does not show the graph of a job for the next one: %s", async (mode) => {
+  call.mockImplementation(async (method: string, p: { jobId?: string }) => {
+    if (method === "spark.jobs") return [1, 2].map((id) => ({ id, name: `job-${id}`, status: "SUCCEEDED", stageIds: [id], numTasks: 1, numCompletedTasks: 1 }));
+    if (method !== "spark.dag.job") return [];
+    if (p.jobId === "2") { if (mode === "error") throw new Error("HTTP 500"); return new Promise(() => {}); }
+    return { stages: [{ stageId: 1, skipped: false, dot: "digraph G { subgraph graph_stage_1 { } }" }], edges: [] };
+  });
+  const { container } = render(() => <JobsPane conn={() => conn as never} app={app} />);
+  fireEvent.click(await screen.findByText("job-1"));
+  fireEvent.click(await screen.findByText("DAG"));
+  await waitFor(() => expect(container.querySelector("svg title")?.textContent).toBe("cluster_stage_1"));
+  fireEvent.click(screen.getByText("job-2"));
+  if (mode === "error") await waitFor(() => expect(container.querySelector(".error-banner")).toBeTruthy(), { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 200));
+  expect(container.querySelector("g.cluster title")).toBeNull();
+}, 10000);
+
+it("opens the failed attempt of a stage from its insight", async () => {
+  const stage = { id: 5, name: "scan", numTasks: 4, numFailedTasks: 0, executorRunTime: 0, shuffleReadBytes: 0 };
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [app];
+    return method === "spark.stages" ? [
+      { ...stage, attemptId: 1, status: "COMPLETE", numCompleteTasks: 4 },
+      { ...stage, attemptId: 0, status: "FAILED", numCompleteTasks: 1, failureReason: "FetchFailed" },
+    ] : [];
+  });
+  const { container } = render(() => <SparkConnectionView conn={conn} tabKey="conn:s" />);
+  fireEvent.click(await screen.findByText("app-1"));
+  fireEvent.click(await screen.findByText("Insights"));
+  fireEvent.click(await screen.findByText("Stage 5, attempt 0"));
+  await waitFor(() => expect(container.querySelector('tr[data-row="5:0"]')?.classList).toContain("selected"));
 });

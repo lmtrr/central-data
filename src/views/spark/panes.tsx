@@ -209,7 +209,8 @@ export function StagesPane(props: PaneProps) {
   createEffect(() => {
     const id = props.jumpTo?.();
     if (id == null) return;
-    const stage = (stages.data() ?? []).find((s) => s.id === id);
+    const attempt = props.jumpAttempt?.();
+    const stage = (stages.data() ?? []).find((s) => s.id === id && (attempt === undefined || s.attemptId === attempt));
     if (stage) { setSelectedKey(stageKey(stage)); props.onJumped?.(); }
   });
   return (

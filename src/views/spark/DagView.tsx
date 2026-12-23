@@ -32,12 +32,16 @@ export default function DagView(props: Props) {
 
   createEffect(() => {
     const dag = props.dag;
-    if (!dag) return;
+    if (!dag) {
+      setSvgEl(null);
+      return;
+    }
     setRenderError(null);
     void (async () => {
       try {
         const { instance } = await import("@viz-js/viz");
         const viz = await instance();
+        if (props.dag !== dag) return;
         const el = viz.renderSVGElement(mergeDag(dag));
         for (const p of Array.from(el.querySelectorAll("polygon"))) {
           const fill = (p.getAttribute("fill") ?? "").toLowerCase();

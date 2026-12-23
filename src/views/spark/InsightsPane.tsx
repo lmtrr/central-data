@@ -1,7 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import CircleX from "lucide-solid/icons/circle-x";
 import TriangleAlert from "lucide-solid/icons/triangle-exclamation-point";
-import { findInsights } from "../../spark/insights";
+import { findInsights, type Insight } from "../../spark/insights";
 import type { ExecutorSummary, StageData } from "../../spark/types";
 import type { PaneProps } from "./common";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
@@ -15,6 +15,10 @@ export default function InsightsPane(props: PaneProps) {
   const executors = read<ExecutorSummary[]>("spark.executors");
   const error = () => stages.error() ?? executors.error();
   const insights = createMemo(() => findInsights(stages.data() ?? [], executors.data() ?? []));
+
+  const hasAttempts = (stageId?: number) => (stages.data() ?? []).filter((s) => s.id === stageId).length > 1;
+  const stageLabel = ({ stageId, attemptId }: Insight) =>
+    `Stage ${stageId}${hasAttempts(stageId) ? `, attempt ${attemptId}` : ""}`;
 
   return (
     <div class="insights">
@@ -34,7 +38,7 @@ export default function InsightsPane(props: PaneProps) {
                 <span>{insight.advice}</span>
               </div>
               <Show when={insight.stageId !== undefined}>
-                <button class="link-button" onClick={() => props.onStageClick?.(insight.stageId!)}>Stage {insight.stageId}</button>
+                <button class="link-button" onClick={() => props.onStageClick?.(insight.stageId!, insight.attemptId)}>{stageLabel(insight)}</button>
               </Show>
             </div>
           )}

@@ -27,6 +27,13 @@ describe("findInsights", () => {
     ]);
   });
 
+  it("tells that a later attempt of a failed stage completed", () => {
+    const failed = stage({ status: "FAILED", failureReason: "FetchFailed" });
+    expect(findInsights([stage({ attemptId: 1 }), failed], [])).toEqual([
+      expect.objectContaining({ level: "warn", attemptId: 0, title: "An attempt of the stage failed, and a later one completed" }),
+    ]);
+  });
+
   it("puts failed stages and lost executors before the other findings", () => {
     const found = findInsights(
       [stage({ numFailedTasks: 2 }), stage({ id: 4, status: "FAILED", failureReason: "Job aborted\nat x" })],

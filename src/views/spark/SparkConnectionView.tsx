@@ -68,6 +68,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
   const [selected, setSelected] = createServerSignal<SparkApplication | null>(conn, null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Info");
   const [jumpStage, setJumpStage] = createSignal<number | null>(null);
+  const [jumpAttempt, setJumpAttempt] = createSignal<number>();
   const [jumpJob, setJumpJob] = createSignal<number | null>(null);
   const [openMenu, setOpenMenu] = createSignal<"states" | "limit" | null>(null);
   const [menuPos, setMenuPos] = createSignal({ x: 0, y: 0 });
@@ -221,8 +222,9 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     registerBreadcrumb(props.tabKey, app ? [{ label: app.id }] : []);
   });
 
-  function jumpToStage(stageId: number) {
+  function jumpToStage(stageId: number, attemptId?: number) {
     setDetailTab("Stages");
+    setJumpAttempt(attemptId);
     setJumpStage(stageId);
   }
 
@@ -359,6 +361,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                     conn={conn}
                     app={app()}
                     jumpTo={jumpStage}
+                    jumpAttempt={jumpAttempt}
                     onJumped={() => setJumpStage(null)}
                     onCounts={(u) => setCounts((c) => ({ ...c, ...u }))}
                   />

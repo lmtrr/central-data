@@ -6,9 +6,11 @@ export interface PaneProps {
   conn: () => Connection;
   app: SparkApplication;
   onCounts?: (update: Record<string, TabCount | undefined>) => void;
-  onStageClick?: (stageId: number) => void;
+  onStageClick?: (stageId: number, attemptId?: number) => void;
   onJobClick?: (jobId: number) => void;
   jumpTo?: () => number | null;
+  /** No value selects the first attempt in the list. */
+  jumpAttempt?: () => number | undefined;
   onJumped?: () => void;
 }
 

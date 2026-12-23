@@ -22,6 +22,10 @@ const GROUPS: { title: string; shortcuts: [keys: string, action: string][] }[] =
     ["⇧⌘T", "Open the closed tab again"],
     ["⌥⇧← ⌥⇧→", "Move the tab with the focus"],
   ] },
+  { title: "Tables", shortcuts: [
+    ["⌘C", "Copy the selected rows"],
+    ["⌘A", "Select all files"],
+  ] },
   { title: "Connections", shortcuts: [
     ["⌘O", "Open the connection"],
     ["↩", "Rename"],

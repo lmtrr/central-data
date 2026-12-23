@@ -367,6 +367,20 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
   }
 
+  const copy = (text: string) => void copyText(text).catch(reportError);
+  const tsv = (rows: T[]) => rows
+    .map((row) => tsvLine(visibleCols().map((c) => exactText(c.kind ?? "text", c.accessor(row)))))
+    .join("\n");
+
+  function copySelected(e: KeyboardEvent) {
+    // The webview copies the text that the user selected.
+    if (window.getSelection()?.isCollapsed === false) return;
+    const rows = flatRows().filter((row) => isSelected(row.id)).map((row) => row.original);
+    if (rows.length === 0) return;
+    e.preventDefault();
+    copy(tsv(rows));
+  }
+
   /** The row from which the arrow keys move. */
   const currentKey = () => (selection.isOn() ? selection.last() : props.selectedKey);
   const isSelected = (id: string) => (selection.isOn() ? selection.has(id) : props.selectedKey === id);
@@ -387,6 +401,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       return;
     }
     if (e.target === e.currentTarget && selection.handleKey(e)) return;
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") return copySelected(e);
     const rows = flatRows();
     if (e.key === "Enter" && e.target === e.currentTarget) {
       const key = selection.isOn() ? selection.only() : props.selectedKey;
@@ -475,7 +490,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return displayed().slice(b.top, b.bottom + 1).map(r => cols.map(c => String(c.accessor(r.original) ?? "")));
   });
   function copyRange() {
-    void copyText(cells().map(tsvLine).join("\n")).catch(reportError);
+    copy(cells().map(tsvLine).join("\n"));
   }
   function selectCell(e: MouseEvent, extend: boolean) {
     const td = (e.target as HTMLElement).closest("td");
@@ -560,22 +575,19 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const td = (e.target as HTMLElement).closest("td");
     const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
     const cols = visibleCols();
-    const tsv = (r: T) => tsvLine(cols.map((c) => exactText(c.kind ?? "text", c.accessor(r))));
     const items: MenuItem[] = [];
     if (cellIndex >= 0 && cellIndex < cols.length) {
       const col = cols[cellIndex];
       items.push({
         label: `Copy "${col.header}"`,
-        onClick: () => void copyText(exactText(col.kind ?? "text", col.accessor(row))),
+        onClick: () => copy(exactText(col.kind ?? "text", col.accessor(row))),
       });
     }
     items.push(
-      { label: "Copy Row", onClick: () => void copyText(tsv(row)) },
+      { label: "Copy Row", accelerator: props.selectionSummary ? undefined : "CmdOrCtrl+C", onClick: () => copy(tsv([row])) },
       {
         label: "Copy All Rows",
-        onClick: () => void copyText(
-          tsvLine(cols.map((c) => c.header)) + "\n" +
-          exportRows().map(tsv).join("\n")),
+        onClick: () => copy(`${tsvLine(cols.map((c) => c.header))}\n${tsv(exportRows())}`),
       },
       { label: "Export All Rows as CSV…", onClick: () => exportAll(cols) },
     );

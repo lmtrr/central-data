@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fallbackMenu } from "../contextmenu";
 import { formatBytes } from "../format";
+import { clearMessages, messages } from "../status";
 import { setSetting } from "../store";
 import DataTable, { usageColumn, type Col } from "./DataTable";
 
@@ -25,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); copyText.mockClear(); clearMessages(); });
 
 const shown = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
 
@@ -264,6 +265,26 @@ it("keeps a selection of more than one row on a right-click in it, and selects a
   expect(selected()).toEqual([2]);
   expect(labels()).toContain("One row-2");
   expect(labels()).toContain("Copy Row");
+});
+
+it("copies the selected rows with Command+C in the displayed order, and leaves selected text to the webview", () => {
+  const { click, press } = showSelection();
+  click(3);
+  click(1, { metaKey: true });
+  expect(press("c", { metaKey: true })).toBe(false);
+  expect(copyText).toHaveBeenLastCalledWith("row-1\nrow-3");
+  vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false } as Selection);
+  expect(press("c", { metaKey: true })).toBe(true);
+  expect(copyText).toHaveBeenCalledOnce();
+});
+
+it("copies the selected row of a table with one selected row, and reports a refused clipboard", async () => {
+  render(() => <DataTable tableKey="copy-one" data={ROWS.slice(0, 3)} columns={COLUMNS} rowKey={(r) => r.id}
+    selectedKey="row-2" onSelect={() => {}} />);
+  copyText.mockRejectedValueOnce(new Error("Clipboard refused"));
+  fireEvent.keyDown(document.querySelector("table")!, { key: "c", metaKey: true });
+  expect(copyText).toHaveBeenLastCalledWith("row-2");
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Error: Clipboard refused"]));
 });
 
 it("removes the rows that are not displayed from the selection", () => {

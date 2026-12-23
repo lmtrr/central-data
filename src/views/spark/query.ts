@@ -108,18 +108,15 @@ export const DETAIL_PREFETCH_METHODS = [
   "spark.sql",
 ] as const;
 
-export const PREFETCH_CAP = 30;
-
-export function prefetchPlan(
-  apps: SparkApplication[],
-  selectedId: string | null,
-  cachedIds: ReadonlySet<string>,
-  cap: number = PREFETCH_CAP,
-): string[] {
-  return apps
-    .filter((a) => a.id !== selectedId && appStatus(a) === "COMPLETED" && !cachedIds.has(a.id))
-    .slice(0, cap)
-    .map((a) => a.id);
+/**
+ * The neighbors of the selected application, so that the arrow keys show their details at once.
+ * A Spark History Server reads the full event log of each application, so more of them would slow it down for all users.
+ */
+export function prefetchPlan(apps: SparkApplication[], selectedId: string, cachedIds: ReadonlySet<string>): SparkApplication[] {
+  const index = apps.findIndex((a) => a.id === selectedId);
+  if (index < 0) return [];
+  return [apps[index + 1], apps[index - 1]]
+    .filter((a) => a && appStatus(a) === "COMPLETED" && !cachedIds.has(a.id));
 }
 
 export function prefetchAppDetail(conn: Connection, app: SparkApplication, method: string): Promise<unknown> {

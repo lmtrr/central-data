@@ -14,7 +14,7 @@ import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { createServerSignal, serverAddress } from "../serverSignal";
-import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, queryFrom, sparkUiUrl } from "./query";
+import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, prefetchAppDetail, prefetchPlan, queryClient, queryFrom, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { reportError } from "../../status";
 import { useMonitorActions } from "../../components/MonitorActions";
@@ -222,20 +222,13 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
       recount();
       const list = filtered();
       const cached = new Set(list.filter((a) => appDetailCached(c.id, a)).map((a) => a.id));
-      const plan = prefetchPlan(list, app.id, cached, PREFETCH_CAP);
-      const cursor = { i: 0 };
-      const worker = async () => {
-        while (alive() && cursor.i < plan.length) {
-          const id = plan[cursor.i++];
-          const other = list.find((a) => a.id === id);
-          if (!other) continue;
-          for (const m of DETAIL_PREFETCH_METHODS) {
-            if (!alive()) return;
-            await prefetchAppDetail(c, other, m).catch(() => undefined);
-          }
+      const plan = prefetchPlan(list, app.id, cached);
+      for (const other of plan) {
+        for (const m of DETAIL_PREFETCH_METHODS) {
+          if (!alive()) return;
+          await prefetchAppDetail(c, other, m).catch(() => undefined);
         }
-      };
-      await Promise.all([worker(), worker()]);
+      }
     })();
   });
   onCleanup(() => { prefetchGen++; });

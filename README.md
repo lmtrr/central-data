@@ -39,7 +39,7 @@ The app forwards the host and port of the server through the `ssh` program, with
 
 The address of an HDFS, YARN, Spark, Flink, Zeppelin, Kafka, schema registry or Hive Metastore server does not need a scheme or a port, for example `namenode:9870` or `namenode`.
 The app adds the usual port of the service. It also adds `thrift://` for a Hive Metastore and `http://` for the other services, but no scheme for Kafka. For https, start the address with `https://`. The usual TLS ports of HDFS and YARN use https without it.
-You can also paste the address of a web page of the service, for example `http://namenode:9870/dfshealth.html#tab-overview`. The app removes the page.
+You can also paste the address of a web page of the service, for example `http://namenode:9870/dfshealth.html#tab-overview`. The app removes the page if it is clearly a page of the service. It keeps the path of a proxy, for example `https://gateway/yarn/cluster`.
 Do not put a login in the address. The app saves addresses without encryption.
 The app does not add a port to an address that starts with `http://` or `https://`. The endpoint of an S3, Glue, EMR or Azure connection must start with `http://` or `https://`.
 

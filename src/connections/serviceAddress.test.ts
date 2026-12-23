@@ -97,20 +97,33 @@ it.each<[ServiceName, string, string]>([
   ["zeppelin", "http://zeppelin:8080/#/notebook/2A94M5J1Z", "http://zeppelin:8080"],
   ["zeppelin", "https://gateway/zeppelin/#/", "https://gateway/zeppelin"],
   ["resourceManager", "http://rm:8088/cluster/apps/RUNNING", "http://rm:8088"],
-  ["resourceManager", "https://gateway/yarn/cluster", "https://gateway/yarn"],
+  ["resourceManager", "http://rm:8088/cluster", "http://rm:8088"],
+  ["resourceManager", "http://rm:8088/cluster/cluster", "http://rm:8088"],
+  ["resourceManager", "http://rm:8088/ui2/#/cluster-overview", "http://rm:8088"],
+  ["resourceManager", "https://gateway/yarn/cluster/apps?user=ann", "https://gateway/yarn"],
+  ["nodeManager", "http://nm:8042/node/node", "http://nm:8042"],
   ["nodeManager", "http://nm:8042/node/allApplications", "http://nm:8042"],
   ["jobHistory", "http://jh:19888/jobhistory/app", "http://jh:19888"],
   ["sparkHistory", "http://spark:18080/?showIncomplete=false", "http://spark:18080"],
   ["sparkHistory", "http://spark:18080/history/application_1_1/jobs/", "http://spark:18080"],
+  ["sparkHistory", "https://gateway/history/history/application_1_1/jobs/", "https://gateway/history"],
   ["sparkMaster", "http://master:8080/app/?appId=app-1", "http://master:8080"],
   ["flink", "http://flink:8081/#/job/running", "http://flink:8081"],
 ])("reads the %s page address %s from the browser as %s", (service, text, url) => {
   expect(parseAddress(text, service)).toEqual({ url });
 });
 
-it("does not cut a path of a proxy that only starts as the name of a page", () => {
-  expect(parseAddress("https://gateway/cluster-a/yarn", "resourceManager")).toEqual({ url: "https://gateway/cluster-a/yarn" });
-  expect(parseAddress("https://gateway/history-prod", "sparkHistory")).toEqual({ url: "https://gateway/history-prod" });
+it.each<[ServiceName, string]>([
+  ["resourceManager", "https://gateway/cluster-a/yarn"],
+  ["resourceManager", "https://knox:8443/gateway/cluster/yarn"],
+  ["resourceManager", "https://gateway/yarn/cluster"],
+  ["nodeManager", "https://gateway/yarn/node"],
+  ["jobHistory", "https://knox:8443/gateway/sandbox/jobhistory"],
+  ["sparkHistory", "https://gateway/history-prod"],
+  ["sparkHistory", "https://gateway/history"],
+  ["sparkMaster", "https://gateway/app/spark"],
+])("does not cut the path of a proxy from the %s address %s", (service, url) => {
+  expect(parseAddress(url, service)).toEqual({ url });
 });
 
 it.each(["http://ann:secret@namenode:9870", "ann:secret@namenode:9870", "http://ann@namenode:9870"])(

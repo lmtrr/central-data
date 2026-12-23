@@ -12,8 +12,9 @@ interface WebService {
   tlsPorts?: number[];
   schemes?: Record<string, WebScheme>;
   rpcScheme?: string;
-  // The first path segment of each web page of the service.
-  pages?: string[];
+  // The path of a web page of the service, from the "/" before the page to the end.
+  // A proxy path can have the same names, so the expression must match only a clear page.
+  page?: RegExp;
 }
 
 interface ServerList { example: string; port: number; listScheme: "thrift" | null }
@@ -21,14 +22,23 @@ interface ServerList { example: string; port: number; listScheme: "thrift" | nul
 const WEBHDFS = { schemes: { webhdfs: "http", swebhdfs: "https" }, rpcScheme: "hdfs" } as const;
 
 const SERVICES = {
-  nameNode: { label: "NameNode", example: "namenode:9870", port: 9870, tlsPorts: [9871, 50470], pages: ["dfshealth.html", "explorer.html", "index.html"], ...WEBHDFS },
-  dataNode: { label: "DataNode", example: "datanode:9864", port: 9864, tlsPorts: [9865, 50475], pages: ["datanode.html", "index.html"], ...WEBHDFS },
-  sparkHistory: { label: "Spark History server", example: "spark:18080", port: 18080, pages: ["history"] },
-  sparkMaster: { label: "Spark master", example: "master:8080", port: 8080, rpcScheme: "spark", pages: ["app"] },
+  nameNode: { label: "NameNode", example: "namenode:9870", port: 9870, tlsPorts: [9871, 50470], page: /\/(dfshealth|explorer|index)\.html(\?.*)?$/, ...WEBHDFS },
+  dataNode: { label: "DataNode", example: "datanode:9864", port: 9864, tlsPorts: [9865, 50475], page: /\/(datanode|index)\.html(\?.*)?$/, ...WEBHDFS },
+  sparkHistory: { label: "Spark History server", example: "spark:18080", port: 18080, page: /\/history\/(application_|app-|local-|spark-).*$/ },
+  sparkMaster: { label: "Spark master", example: "master:8080", port: 8080, rpcScheme: "spark", page: /\/app\/?\?(.*&)?appId=.*$/ },
   zeppelin: { label: "Zeppelin server", example: "zeppelin:8080", port: 8080 },
-  resourceManager: { label: "ResourceManager", example: "resourcemanager:8088", port: 8088, tlsPorts: [8090], pages: ["cluster"] },
-  nodeManager: { label: "NodeManager", example: "nodemanager:8042", port: 8042, tlsPorts: [8044], pages: ["node"] },
-  jobHistory: { label: "JobHistory server", example: "jobhistory:19888", port: 19888, tlsPorts: [19890], pages: ["jobhistory"] },
+  resourceManager: {
+    label: "ResourceManager", example: "resourcemanager:8088", port: 8088, tlsPorts: [8090],
+    page: /(^\/cluster\/?(\?.*)?|\/cluster\/(about|app|appattempt|apps|cluster|container|nodelabels|nodes|scheduler)([/?].*)?|\/ui2([/?].*)?)$/,
+  },
+  nodeManager: {
+    label: "NodeManager", example: "nodemanager:8042", port: 8042, tlsPorts: [8044],
+    page: /(^\/node\/?(\?.*)?|\/node\/(node|allApplications|allContainers|application|container|containerlogs)([/?].*)?)$/,
+  },
+  jobHistory: {
+    label: "JobHistory server", example: "jobhistory:19888", port: 19888, tlsPorts: [19890],
+    page: /(^\/jobhistory\/?(\?.*)?|\/jobhistory\/(about|app|attempts|conf|job|jobcounters|logs|singletaskcounter|task|taskcounters|tasks)([/?].*)?)$/,
+  },
   flink: { label: "JobManager", example: "jobmanager:8081", port: 8081 },
   schemaRegistry: { label: "schema registry", example: "registry:8081", port: 8081 },
   kafkaBroker: { example: "broker:9092", port: 9092, listScheme: null },
@@ -50,7 +60,7 @@ const ADDRESS_FIELDS: Partial<Record<ConnectionType, Partial<Record<AddressField
 
 const FULL_URL = /^https?:\/\/[^/]/i;
 const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
-const SCHEME_AND_HOST = /^(?:[a-z][a-z0-9+.-]*:\/\/)?[^/]*/i;
+const SCHEME_AND_HOST = /^(?:[a-z][a-z0-9+.-]*:\/\/)?[^/?]*/i;
 const HOST_PORT_PATH = /^(\[[^\]\s]+\]|[^\s:/?#@[\]]+)(?::(\d+))?(\/\S*)?$/;
 
 // URL.canParse needs Safari 17, and the web view of macOS 12 can be older.
@@ -78,19 +88,18 @@ function splitAddress(text: string): { host: string; port?: number; path: string
 
 const hasLogin = (text: string) => /^[^/?#]*@/.test(text.replace(SCHEME, ""));
 
-function withoutPage(text: string, pages: string[] = []): string {
-  const [address] = text.split(/[?#]/);
+function withoutPage(text: string, page?: RegExp): string {
+  const [address] = text.split("#");
   const server = SCHEME_AND_HOST.exec(address)?.[0] ?? "";
-  const segments = address.slice(server.length).split("/");
-  // The first match, because YARN has the pages /cluster/cluster and /node/node.
-  const page = segments.findIndex((segment) => pages.includes(segment));
-  const base = page < 0 ? address : server + segments.slice(0, page).join("/");
+  const path = address.slice(server.length);
+  const [basePath] = (page ? path.replace(page, "") : path).split("?");
+  const base = server + basePath;
   return base === text ? text : base.replace(/\/+$/, "");
 }
 
 function fullUrl(input: string, service: WebService): string | undefined {
   if (hasLogin(input)) return undefined;
-  const text = withoutPage(input, service.pages);
+  const text = withoutPage(input, service.page);
   if (FULL_URL.test(text)) return isUrl(text) ? text : undefined;
   const scheme = schemeOf(text);
   const givenScheme = scheme && service.schemes?.[scheme];
@@ -146,8 +155,11 @@ function parseAddresses(type: ConnectionType, values: AddressValues) {
   });
 }
 
-export function withFullAddresses<T extends AddressValues>(type: ConnectionType, values: T): T {
-  return { ...values, ...Object.fromEntries(parseAddresses(type, values).map(({ field, url }) => [field, url])) };
+/** A full URL that is the same as in `saved` keeps its text, because a second parse could cut its path. */
+export function withFullAddresses<T extends AddressValues>(type: ConnectionType, values: T, saved: AddressValues = {}): T {
+  const isKept = (field: AddressField) => values[field] === saved[field] && FULL_URL.test(values[field] ?? "");
+  const parsed = parseAddresses(type, values).filter(({ field }) => !isKept(field));
+  return { ...values, ...Object.fromEntries(parsed.map(({ field, url }) => [field, url])) };
 }
 
 export function addressErrors(type: ConnectionType, values: AddressValues): AddressValues {

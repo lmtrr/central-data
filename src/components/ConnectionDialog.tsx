@@ -142,7 +142,8 @@ const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort
 const MAX_PORT = 65535;
 
 export default function ConnectionDialog(props: Props) {
-  const [form, setForm] = createSignal<FormState>(formFrom(props.conn));
+  const savedForm = formFrom(props.conn);
+  const [form, setForm] = createSignal<FormState>(savedForm);
   // A test fills in the version. That is not a change of the user.
   const typedForm = () => JSON.stringify({ ...form(), zeppelinVersion: "" });
   const formAtStart = typedForm();
@@ -209,7 +210,7 @@ export default function ConnectionDialog(props: Props) {
   }
 
   function buildConnection(): Connection {
-    const f = withFullAddresses(type(), form());
+    const f = withFullAddresses(type(), form(), savedForm);
     if (isSftp()) return { ...connectionWithoutLogin(f), sftp: { sshHost: f.sshHost.trim() } };
     if (isLocal()) {
       const folder = f.startFolder.trim();

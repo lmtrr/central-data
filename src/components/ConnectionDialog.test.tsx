@@ -254,6 +254,17 @@ it("saves the address of a page from the browser without the page", async () => 
   expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
 
+it("keeps a saved full address that the user does not change, in a test and after a change of the name", async () => {
+  const url = "https://gateway/cluster";
+  const onSaved = open({ type: "yarn", url }, false);
+  type(/^Name/, "New name");
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("sidecar_call")).toMatchObject([{ params: { baseUrl: url } }]));
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toMatchObject({ name: "New name", url });
+});
+
 it.each<[Partial<Connection>, object, object]>([
   [
     { type: "spark-history", url: "spark", masterUrl: "master", nodeManagerUrl: "nm:8044", jobHistoryUrl: "jh" },

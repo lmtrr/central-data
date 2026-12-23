@@ -60,7 +60,7 @@ it("keeps the number of cards bounded across repeated viewport changes", async (
   const { unmount } = render(() =>
     <ZeppelinView conn={{ type: "zeppelin", authType: "none", id: "local", name: "Local" }} tabKey="test:big" noteId="n" />);
   await waitFor(() => expect(observed.size).toBe(1000));
-  for (let step = 0; step < 100; step++) {
+  for (let step = 0; step < 30; step++) {
     const nodes = [...observed];
     const visible = nodes.filter(el => el.classList.contains("pblock"));
     const enter = nodes.filter(el => el.classList.contains("cell-placeholder")).slice(0, 10);

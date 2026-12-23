@@ -44,7 +44,8 @@ class ZeppelinLiveTest {
     private val received = LinkedBlockingQueue<JsonNode>()
     private val server = Server()
     private val connector = ServerConnector(server).apply { host = "127.0.0.1" }
-    @Volatile private var serverSession: Session? = null
+    // The client can finish its handshake before the server opens its session.
+    private val openedSession = CompletableFuture<Session>()
     @Volatile private var loginRequired = false
     @Volatile private var refusesOrigin = false
     @Volatile private var answersPings = true
@@ -54,7 +55,7 @@ class ZeppelinLiveTest {
     inner class ZeppelinSocket : Session.Listener.AbstractAutoDemanding() {
         override fun onWebSocketOpen(session: Session) {
             super.onWebSocketOpen(session)
-            serverSession = session
+            openedSession.complete(session)
             if (refusesOrigin) session.close()
         }
 
@@ -118,7 +119,9 @@ class ZeppelinLiveTest {
         return response.get("result")?.get("sessionId")?.asText() ?: error("open failed: $response")
     }
 
-    private fun push(message: String) = serverSession!!.sendText(message, WebSocketCallback.NOOP)
+    private fun serverSession(): Session = openedSession.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+    private fun push(message: String) = serverSession().sendText(message, WebSocketCallback.NOOP)
 
     private fun session(sessionId: String): ZeppelinLiveSession =
         ZeppelinLiveSessions.get(mapper.createObjectNode().put("sessionId", sessionId))
@@ -259,7 +262,7 @@ class ZeppelinLiveTest {
     fun `a connection that the server closes ends with a CLOSED event`() {
         val sessionId = open()
         received.poll(WAIT_SECONDS, TimeUnit.SECONDS)
-        serverSession!!.close()
+        serverSession().close()
         assertEquals(sessionId, nextEvent("CLOSED").get("sessionId").asText())
         val response = call("zeppelin.live.complete", mapOf(
             "sessionId" to sessionId, "paragraphId" to "p1", "buf" to "x", "cursor" to 1))
@@ -283,7 +286,7 @@ class ZeppelinLiveTest {
         open()
         push("""{"op":"NOTE_RUNNING_STATUS","data":{"status":false}}""")
         nextEvent("NOTE_RUNNING_STATUS")
-        serverSession!!.close()
+        serverSession().close()
         assertEquals(false, nextEvent("CLOSED").get("data").has("refusedOrigin"))
     }
 

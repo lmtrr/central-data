@@ -32,6 +32,7 @@ import java.nio.channels.UnresolvedAddressException
 import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val SAS_SIGNATURE = "sig="
 private const val HIDDEN = "***"
@@ -96,10 +97,17 @@ internal class AzureLogin(params: JsonNode) {
 private fun required(params: JsonNode, name: String, label: String): String =
     optionalText(params, name)?.trim() ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
 
-/** Keeps the ID of the last copy that the server started. The SDK does not give the answer to the start of a copy. */
-internal class CopyIdPolicy : HttpPipelineSyncPolicy() {
+/** Keeps facts that the SDK does not give: the ID of the last copy that the server started, and the number of requests. */
+internal class RequestLog : HttpPipelineSyncPolicy() {
     @Volatile var copyId: String? = null
         private set
+    private val sent = AtomicInteger()
+    val count: Int get() = sent.get()
+
+    // The SDK calls this for each try.
+    override fun beforeSendingRequest(context: HttpPipelineCallContext) {
+        sent.incrementAndGet()
+    }
 
     override fun afterReceivedResponse(context: HttpPipelineCallContext, response: HttpResponse): HttpResponse {
         if (context.httpRequest.httpMethod == HttpMethod.PUT && response.statusCode == HttpURLConnection.HTTP_ACCEPTED) {
@@ -116,10 +124,13 @@ internal class AzureAccess(
     private val endpoint: URI,
     private val proxy: URI?,
     private val limit: Duration?,
-    private val copies: CopyIdPolicy,
+    private val log: RequestLog,
 ) {
     /** The ID of the last copy that this connection started. */
-    val startedCopyId: String? get() = copies.copyId
+    val startedCopyId: String? get() = log.copyId
+
+    /** The number of requests of this connection. Each retry is one more request. */
+    val requestCount: Int get() = log.count
 
     fun blob(key: String): BlobClient = container.getBlobClient(key)
 
@@ -178,7 +189,7 @@ internal fun <T> withAzure(params: JsonNode, limit: Duration?, retry: RequestRet
     val container = required(params, "container", "container")
     val login = AzureLogin(params)
     val endpoint = azureEndpoint(params, login.account)
-    val copies = CopyIdPolicy()
+    val log = RequestLog()
     val builder = BlobContainerClientBuilder()
         .endpoint(endpoint.toString()).containerName(container)
         .serviceVersion(AZURE_SERVICE_VERSION)
@@ -186,10 +197,10 @@ internal fun <T> withAzure(params: JsonNode, limit: Duration?, retry: RequestRet
         .configuration(Configuration.NONE)
         .httpClient(httpClient(params))
         .retryOptions(retry)
-        .addPolicy(copies)
+        .addPolicy(log)
     login.key?.let { builder.credential(it) }
     login.sas?.let { builder.sasToken(it) }
-    return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit, copies))
+    return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit, log))
 }
 
 private val httpClients = ConcurrentHashMap<String, HttpClient>()

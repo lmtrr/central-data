@@ -22,9 +22,6 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Duration
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -434,6 +431,21 @@ class AzureHandlersTest {
     }
 
     @Test
+    fun `a new folder with a lost answer is complete only when the blob is empty`() {
+        var head: HttpExchange.() -> Unit = { replyHead(0) }
+        serve { if (it.method == "HEAD") head() else loseAnswer(isSecond = requests.size > 1) }
+        result("azure.mkdir", "key" to "data/new/")
+        assertEquals(listOf("PUT", "PUT", "HEAD"), requests.map { it.method })
+        requests.clear()
+        head = { replyHead(3) }
+        assertEquals("data/new/ already exists.", failure("azure.mkdir", "key" to "data/new/"))
+        requests.clear()
+        head = { refuse(403, "AuthorizationPermissionMismatch") }
+        assertEquals("data/new/ already exists. The app cannot read it, so it is possible that it comes from this request.",
+            failure("azure.mkdir", "key" to "data/new/"))
+    }
+
+    @Test
     fun `delete removes one blob, but not a blob with snapshots`() {
         serve {
             when {
@@ -491,16 +503,19 @@ class AzureHandlersTest {
     }
 
     @Test
-    fun `a folder delete without read permission is complete`() {
+    fun `a folder delete without read permission finds the marker of the folder in a list`() {
         serve {
-            when (it.method) {
-                "HEAD" -> refuse(403, "AuthorizationPermissionMismatch")
-                "DELETE" -> reply(202)
-                else -> replyList(blob("data/a"))
+            when {
+                it.method == "HEAD" -> refuse(403, "AuthorizationPermissionMismatch")
+                it.method == "DELETE" -> reply(202)
+                it.query["prefix"] == "data/raw/" -> replyList(blob("data/raw/a"))
+                it.query["marker"] == null -> replyList("", "page-2")
+                else -> replyList(blob("data/raw", extra = MARKER) + blob("data/raw-2", extra = MARKER) + blob("data/raw/a"), "page-3")
             }
         }
-        assertEquals(1L, result("azure.deleteFolder", "prefix" to "data/")["deleted"].asLong())
-        assertEquals("HEAD data", operations().first())
+        assertEquals(1L, result("azure.deleteFolder", "prefix" to "data/raw/")["deleted"].asLong())
+        assertEquals(listOf("DELETE a", "DELETE raw"), operations().filter { it.startsWith("DELETE") })
+        assertTrue(requests.none { it.query["marker"] == "page-3" })
     }
 
     @Test
@@ -606,45 +621,29 @@ class AzureHandlersTest {
         assertTrue(requests.none { it.method == "DELETE" })
     }
 
-    private fun httpTime(time: ZonedDateTime): String = DateTimeFormatter.RFC_1123_DATE_TIME.format(time.withZoneSameInstant(ZoneOffset.UTC))
-
-    /** The server makes the copy, but its answer is lost. */
-    private fun serveLostCopy(source: String, createdAgo: Duration = Duration.ZERO, sourceAge: Duration = Duration.ofDays(1)) = serve {
-        val now = ZonedDateTime.now()
+    /** The server makes the copy, but its answer is lost. The times fit to a copy that this rename made. */
+    private fun serveLostCopy(source: String) = serve {
         when {
             it.method == "PUT" -> loseAnswer(isSecond = requests.count { sent -> sent.method == "PUT" } > 1)
             it.method == "DELETE" -> reply(202)
             it.name == "new.csv" -> replyHead(3, "\"v9\"", "x-ms-copy-id" to "1", "x-ms-copy-status" to "success",
                 "x-ms-copy-source" to "http://127.0.0.1:${server!!.address.port}/$ACCOUNT/box/$source",
-                "x-ms-creation-time" to httpTime(now - createdAgo))
-            else -> replyHead(3, headers = arrayOf("Last-Modified" to httpTime(now - sourceAge)))
+                "x-ms-creation-time" to "Tue, 01 Jan 2030 00:00:00 GMT")
+            else -> replyHead(3, headers = arrayOf("Last-Modified" to "Mon, 01 Jan 2024 00:00:00 GMT"))
         }
     }
 
     @Test
-    fun `a rename continues when only the answer to the copy was lost`() {
-        serveLostCopy("data%2Fold%20%C3%A9.csv?sv=1")
-        result("azure.rename", *rename)
-        assertEquals("DELETE old é.csv", operations().last())
-        assertEquals("\"v1\"", requests.last().header("If-Match"))
-    }
-
-    @Test
-    fun `a rename keeps the old blob when it cannot prove that the copy is its own`() {
+    fun `a rename keeps the old blob after a conflict, also when the target is a copy of it`() {
         val doubt = "data/new.csv already exists. It is possible that it comes from this rename. The old object data/old é.csv is unchanged."
         val old = "data%2Fold%20%C3%A9.csv"
-        val cases = listOf<Pair<String, () -> Unit>>(
-            doubt to { serveLostCopy(old, createdAgo = Duration.ofDays(1), sourceAge = Duration.ofDays(2)) },
-            // The copy can have the version before this change.
-            doubt to { serveLostCopy(old, sourceAge = Duration.ofSeconds(-5)) },
-            "data/new.csv already exists." to { serveLostCopy("data%2Fother.csv") },
-        )
-        for ((message, start) in cases) {
-            start()
+        val cases = listOf(old to doubt, "$old?snapshot=2024-01-01T00:00:00.0000000Z" to doubt,
+            "data%2Fother.csv" to "data/new.csv already exists.")
+        for ((source, message) in cases) {
+            serveLostCopy(source)
             assertEquals(message, failure("azure.rename", *rename))
             server?.stop(0)
-            assertTrue(requests.none { it.method == "DELETE" })
-            requests.clear()
         }
+        assertTrue(requests.none { it.method == "DELETE" })
     }
 }

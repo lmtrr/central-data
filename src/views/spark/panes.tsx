@@ -328,25 +328,26 @@ const ENV_SECTIONS: [keyof EnvironmentInfo | "runtime", string][] = [
   ["classpathEntries", "Classpath Entries"],
 ];
 
+type EnvironmentRow = [string, string | null | undefined];
+
+function environmentRows(env: EnvironmentInfo, key: string): EnvironmentRow[] {
+  if (key !== "runtime") return (env as unknown as Record<string, EnvironmentRow[]>)[key] ?? [];
+  const { javaVersion, javaHome, scalaVersion } = env.runtime;
+  return [["Java Version", javaVersion], ["Java Home", javaHome], ["Scala Version", scalaVersion]];
+}
+
 export function EnvironmentPane(props: PaneProps) {
   const env = sparkQuery<EnvironmentInfo>(props.conn, "spark.environment", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const [filter, setFilter] = createSignal("");
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({});
 
-  const matches = (text: string) => text.toLowerCase().includes(filter().toLowerCase());
-  const rowsFor = (key: string): [string, string][] => {
+  const rows = createMemo(() => {
     const data = env.data();
-    if (!data) return [];
-    if (key === "runtime") {
-      return [
-        ["Java Version", data.runtime.javaVersion],
-        ["Java Home", data.runtime.javaHome],
-        ["Scala Version", data.runtime.scalaVersion],
-      ];
-    }
-    return ((data as unknown as Record<string, [string, string][]>)[key] ?? [])
-      .filter(([k, v]) => matches(k) || matches(v));
-  };
+    const text = filter().trim().toLowerCase();
+    return new Map(ENV_SECTIONS.map(([key]) => [key, data ? environmentRows(data, key).filter((row) =>
+      row.some((cell) => cell?.toLowerCase().includes(text))) : []]));
+  });
+  const sections = createMemo(() => ENV_SECTIONS.filter(([key]) => rows().get(key)!.length > 0));
 
   return (
     <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0 }}>
@@ -357,24 +358,26 @@ export function EnvironmentPane(props: PaneProps) {
         <Show when={env.error()}>
           <div class="error-banner"><span class="msg">{env.error()}</span><button onClick={env.reload}>Retry</button></div>
         </Show>
-        <For each={ENV_SECTIONS}>
-          {([key, label]) => (
-            <div class="kv-section">
-              <button class={`head ${collapsed()[key] ? "" : "open"}`} aria-expanded={!collapsed()[key]} onClick={() => setCollapsed({ ...collapsed(), [key]: !collapsed()[key] })}>
-                <ChevronRight size={13} class="disclosure" /> {label}
-              </button>
-              <Show when={!collapsed()[key]}>
-                <div class="kv-grid">
-                  <table>
-                    <For each={rowsFor(key)}>
-                      {([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}
-                    </For>
-                  </table>
-                </div>
-              </Show>
-            </div>
-          )}
-        </For>
+        <Show when={env.data()} fallback={<Show when={env.loading()}><div class="nothing">Loading…</div></Show>}>
+          <For each={sections()} fallback={<div class="nothing">No property matches the filter</div>}>
+            {([key, label]) => (
+              <div class="kv-section">
+                <button class={`head ${collapsed()[key] ? "" : "open"}`} aria-expanded={!collapsed()[key]} onClick={() => setCollapsed({ ...collapsed(), [key]: !collapsed()[key] })}>
+                  <ChevronRight size={13} class="disclosure" /> {label} <span class="subtab-count">{rows().get(key)!.length}</span>
+                </button>
+                <Show when={!collapsed()[key]}>
+                  <div class="kv-grid">
+                    <table>
+                      <For each={rows().get(key)}>
+                        {([k, v]) => <tr><td class="k" title={k}>{k}</td><td title={v ?? undefined}>{v ?? "—"}</td></tr>}
+                      </For>
+                    </table>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </For>
+        </Show>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
+import { createStore } from "solid-js/store";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { headerActions } from "../breadcrumb";
 import type { Connection } from "../connections/types";
@@ -646,4 +647,248 @@ it("ignores a late answer for the topic that was open before", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByText("key-41")).toBeNull();
   expect(screen.getByText("Load")).toBeTruthy();
+});
+
+const FOLLOW_INTERVAL_MS = 2000;
+const messageCalls = () => callsOf("kafka.messages").length;
+const button = (label: string) => screen.getByText<HTMLButtonElement>(label, { selector: ".toolbar button" });
+const tableWrap = () => screen.getByText("Offset", { selector: "th" }).closest<HTMLElement>(".table-wrap")!;
+const showMessages = (...offsets: number[]) => {
+  overrides["kafka.messages"] = { messages: offsets.map((offset) => message(offset, `value-${offset}`)), complete: true };
+};
+const nextPoll = () => vi.advanceTimersByTimeAsync(FOLLOW_INTERVAL_MS);
+
+async function startFollowing() {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "follow" } });
+  fireEvent.click(button("Load"));
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+function activateTab() {
+  setState("activeTab", "conn:k");
+  onTestFinished(() => setState("activeTab", null));
+}
+
+async function followMessages() {
+  activateTab();
+  const view = await openMessages();
+  await startFollowing();
+  return view;
+}
+
+function setDocumentVisibility(value: DocumentVisibilityState) {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(value);
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+it("follows new messages with a request 2 seconds after each answer, without a loading state", async () => {
+  await followMessages();
+  expect([...screen.getByLabelText<HTMLSelectElement>("Start position").options].map((o) => o.label).slice(0, 2))
+    .toEqual(["Latest", "Follow new"]);
+  expect(callsOf("kafka.messages")).toEqual([{ ...connectionParams, topic: "orders", from: "latest", limit: 50 }]);
+  expect(screen.getByText("key-41")).toBeTruthy();
+
+  const poll = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = poll.promise;
+  await vi.advanceTimersByTimeAsync(FOLLOW_INTERVAL_MS - 1);
+  expect(messageCalls()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(messageCalls()).toBe(2);
+  expect(button("Stop").disabled).toBe(false);
+  expect(tableWrap().getAttribute("aria-busy")).toBeNull();
+  await nextPoll();
+  expect(messageCalls()).toBe(2);
+
+  poll.resolve({ messages: [message(42, "new")], complete: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(screen.getByText("key-42")).toBeTruthy();
+  await nextPoll();
+  expect(messageCalls()).toBe(3);
+});
+
+it("shows Stop during the first request, and Stop ignores its answer", async () => {
+  const first = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = first.promise;
+  await followMessages();
+  fireEvent.click(button("Stop"));
+  expect(button("Load").disabled).toBe(false);
+  first.resolve({ messages: [message(41, "old")], complete: true });
+  await nextPoll();
+  expect(screen.queryByText("key-41")).toBeNull();
+  expect(messageCalls()).toBe(1);
+});
+
+it("keeps the selected message open while it follows, also when the message leaves the list", async () => {
+  await followMessages();
+  fireEvent.click(screen.getByText("key-41"));
+  const detail = screen.getByText("Partition 0, offset 41");
+  showMessages(42, 41);
+  await nextPoll();
+  expect(screen.getByText("Partition 0, offset 41")).toBe(detail);
+  expect(screen.getByText("key-41", { selector: "tr[data-row] td" }).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+  showMessages(43, 42);
+  await nextPoll();
+  expect(screen.queryByText("key-41", { selector: "tr[data-row] td" })).toBeNull();
+  expect(screen.getByText("Partition 0, offset 41")).toBe(detail);
+  fireEvent.click(screen.getByText("key-43"));
+  expect(screen.getByText("Partition 0, offset 43")).toBeTruthy();
+  showMessages(44);
+  await nextPoll();
+  fireEvent.click(screen.getByTitle("Close details"));
+  expect(screen.queryByText("Partition 0, offset 43")).toBeNull();
+});
+
+it("keeps the scroll position of a long list while it follows", async () => {
+  const count = 500;
+  const rowHeight = 26;
+  const { scrollTo } = HTMLElement.prototype;
+  HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
+    this.scrollTop = (to as ScrollToOptions).top ?? 0;
+    fireEvent.scroll(this);
+  } as typeof HTMLElement.prototype.scrollTo;
+  const spies = [
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320),
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(rowHeight * count),
+  ];
+  onTestFinished(() => { HTMLElement.prototype.scrollTo = scrollTo; spies.forEach((spy) => spy.mockRestore()); });
+  const newest = (end: number) => Array.from({ length: count }, (_, i) => end - i);
+  showMessages(...newest(1000));
+  await followMessages();
+  await vi.advanceTimersByTimeAsync(100);
+  const top = rowHeight * 200;
+  tableWrap().scrollTop = top;
+  fireEvent.scroll(tableWrap());
+  expect(screen.getByText("key-800")).toBeTruthy();
+  showMessages(...newest(1001));
+  await nextPoll();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(messageCalls()).toBe(2);
+  expect(tableWrap().scrollTop).toBe(top);
+  expect(screen.getByText("key-801")).toBeTruthy();
+  expect(screen.queryByText("key-1001")).toBeNull();
+});
+
+it("keeps the notes in the page between polls", async () => {
+  overrides["kafka.messages"] = { messages: [message(41, "a")], complete: false, registryError: "Cannot connect" };
+  await followMessages();
+  const notes = [screen.getByText(/Some messages are missing/), screen.getByText(/The schema registry failed/)];
+  overrides["kafka.messages"] = { messages: [message(42, "b")], complete: false, registryError: "Cannot connect" };
+  await vi.advanceTimersByTimeAsync(FOLLOW_INTERVAL_MS - 1);
+  expect(notes.every((note) => note.isConnected)).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(screen.getByText("key-42")).toBeTruthy();
+  expect(notes.every((note) => note.isConnected)).toBe(true);
+});
+
+it.each<[string, () => void]>([
+  ["Stop", () => fireEvent.click(button("Stop"))],
+  ["a new partition", () => fireEvent.change(screen.getByLabelText("Partition"), { target: { value: "1" } })],
+  ["a new start", () => fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "latest" } })],
+  ["a new text", () => fill("Contains", "a")],
+  ["a new limit", () => fireEvent.change(screen.getByLabelText("Limit"), { target: { value: "100" } })],
+])("stops to follow after %s, and ignores a late answer", async (_case, stop) => {
+  await followMessages();
+  const late = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = late.promise;
+  await nextPoll();
+  stop();
+  expect(button("Load").disabled).toBe(false);
+  late.resolve({ messages: [message(42, "late")], complete: true });
+  await nextPoll();
+  expect(screen.getByText("key-41")).toBeTruthy();
+  expect(screen.queryByText("key-42")).toBeNull();
+  expect(messageCalls()).toBe(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("does not let a late answer of a stopped poll replace the messages of a new load", async () => {
+  await followMessages();
+  const late = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = late.promise;
+  await nextPoll();
+  fireEvent.click(button("Stop"));
+  fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "earliest" } });
+  const load = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = load.promise;
+  fireEvent.click(button("Load"));
+  late.reject("late error");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(button("Loading...").disabled).toBe(true);
+  expect(screen.queryByText(/late error/)).toBeNull();
+  load.resolve({ messages: [message(5, "first")], complete: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(screen.getByText("key-5")).toBeTruthy();
+});
+
+it("stops to follow after an error and shows it, and Retry follows again", async () => {
+  await followMessages();
+  overrides["kafka.messages"] = new Error("The broker is down");
+  await nextPoll();
+  expect(screen.getByText(/The broker is down/)).toBeTruthy();
+  expect(button("Load")).toBeTruthy();
+  await nextPoll();
+  expect(messageCalls()).toBe(2);
+  showMessages(42);
+  fireEvent.click(screen.getByText("Retry"));
+  await nextPoll();
+  expect(button("Stop")).toBeTruthy();
+  expect(messageCalls()).toBe(4);
+});
+
+it("stops to follow after an edit of the connection, but not after a rename", async () => {
+  activateTab();
+  // The store of the app changes a connection in place.
+  const [edited, setEdited] = createStore<Connection>({ ...conn });
+  render(() => <KafkaView conn={edited} tabKey="conn:k" />);
+  fireEvent.click(await screen.findByText("orders"));
+  fireEvent.click(await screen.findByText("Messages", { selector: ".subtab-label" }));
+  await screen.findByText("Partition 1");
+  await startFollowing();
+  setEdited({ name: "new name" });
+  await nextPoll();
+  expect(messageCalls()).toBe(2);
+  setEdited({ kafka: { ...conn.kafka!, tls: false } });
+  await nextPoll();
+  expect(button("Load")).toBeTruthy();
+  expect(messageCalls()).toBe(2);
+});
+
+const openSubtab = (name: string) => fireEvent.click(screen.getByText(name, { selector: ".subtab-label" }));
+
+it.each<[string, () => void, () => void]>([
+  ["another topic tab is open", () => openSubtab("Config"), () => openSubtab("Messages")],
+  ["another tab of the app is active", () => setState("activeTab", "conn:other"), () => setState("activeTab", "conn:k")],
+  ["the window is hidden", () => setDocumentVisibility("hidden"), () => setDocumentVisibility("visible")],
+])("sends no request while %s, and then continues", async (_case, hide, show) => {
+  onTestFinished(() => { vi.restoreAllMocks(); });
+  await followMessages();
+  hide();
+  await vi.advanceTimersByTimeAsync(5 * FOLLOW_INTERVAL_MS);
+  expect(messageCalls()).toBe(1);
+  showMessages(42);
+  show();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(messageCalls()).toBe(2);
+  expect(screen.getByText("key-42")).toBeTruthy();
+  hide();
+  show();
+  await vi.advanceTimersByTimeAsync(FOLLOW_INTERVAL_MS - 1);
+  expect(messageCalls()).toBe(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(messageCalls()).toBe(3);
+});
+
+it.each(["between two polls", "during a poll"])("sends no request after the removal of the view %s", async (moment) => {
+  const { unmount } = await followMessages();
+  const poll = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = poll.promise;
+  if (moment === "during a poll") await nextPoll();
+  expect(button("Stop")).toBeTruthy();
+  const sent = messageCalls();
+  unmount();
+  poll.resolve({ messages: [], complete: true });
+  await vi.advanceTimersByTimeAsync(5 * FOLLOW_INTERVAL_MS);
+  expect(messageCalls()).toBe(sent);
 });

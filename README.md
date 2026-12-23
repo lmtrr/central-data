@@ -80,6 +80,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   **Send message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
   **Reset offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
+  **Follow new** in the start list of the **Messages** tab reads the newest messages again every 2 seconds, while the tab is visible, until you click **Stop**.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
 - **S3:** Browse, preview and download objects and folders. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.

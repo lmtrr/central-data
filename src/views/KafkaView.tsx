@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PaneHeader from "../components/PaneHeader";
@@ -13,6 +13,7 @@ import { confirmDialog } from "../dialogs";
 import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import { state } from "../store";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
@@ -25,12 +26,14 @@ type TopicTab = (typeof TOPIC_TABS)[number];
 
 const START_POSITIONS = [
   { value: "latest", label: "Latest" },
+  { value: "follow", label: "Follow new" },
   { value: "earliest", label: "Earliest" },
   { value: "offset", label: "From offset" },
   { value: "time", label: "From time" },
 ] as const;
 type StartPosition = (typeof START_POSITIONS)[number]["value"];
 
+const FOLLOW_INTERVAL_MS = 2000;
 const LIMITS = [50, 100, 200, 500];
 const ALL_PARTITIONS = "";
 const CELL_PREVIEW_CHARS = 200;
@@ -219,14 +222,14 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   return (
     <div class="editor">
       <Tabs tabs={tabs()} active={active()} onSelect={setTab} />
-      <Show when={active() === "Topics"}><TopicsTab conn={conn} onOpenGroup={openGroup} /></Show>
+      <Show when={active() === "Topics"}><TopicsTab conn={conn} appTabActive={state.activeTab === props.tabKey} onOpenGroup={openGroup} /></Show>
       <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
     </div>
   );
 }
 
-function TopicsTab(props: { conn: () => Connection; onOpenGroup: (groupId: string) => void }) {
+function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpenGroup: (groupId: string) => void }) {
   const [filter, setFilter] = createSignal("");
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -306,7 +309,7 @@ function TopicsTab(props: { conn: () => Connection; onOpenGroup: (groupId: strin
         }
         second={
           <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
-            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} onOpenGroup={props.onOpenGroup} />}
+            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} appTabActive={props.appTabActive} onOpenGroup={props.onOpenGroup} />}
           </Show>
         }
       />
@@ -318,6 +321,7 @@ interface TopicDetailProps {
   conn: () => Connection;
   topic: string;
   internal: boolean;
+  appTabActive: boolean;
   onOpenGroup: (groupId: string) => void;
 }
 
@@ -356,7 +360,12 @@ function TopicDetail(props: TopicDetailProps) {
       </Show>
       {/* This pane stays mounted, so the loaded messages stay when the user opens another tab. */}
       <div class="table-host" style={{ display: tab() === "Messages" ? undefined : "none" }}>
-        <MessagesPane conn={props.conn} topic={props.topic} partitions={partitionIds()} />
+        <MessagesPane
+          conn={props.conn}
+          topic={props.topic}
+          partitions={partitionIds()}
+          visible={props.appTabActive && tab() === "Messages"}
+        />
       </div>
       <Show when={tab() === "Consumers"}>
         <TopicConsumers conn={props.conn} topic={props.topic} onOpenGroup={props.onOpenGroup} />
@@ -422,7 +431,16 @@ function copyMessages(messages: KafkaMessage[]) {
   void copyText(messages.map((m) => JSON.stringify(m)).join("\n")).catch(reportError);
 }
 
-function MessagesPane(props: { conn: () => Connection; topic: string; partitions: number[] }) {
+function createDocumentVisible(): () => boolean {
+  const isVisible = () => document.visibilityState !== "hidden";
+  const [visible, setVisible] = createSignal(isVisible());
+  const update = () => setVisible(isVisible());
+  document.addEventListener("visibilitychange", update);
+  onCleanup(() => document.removeEventListener("visibilitychange", update));
+  return visible;
+}
+
+function MessagesPane(props: { conn: () => Connection; topic: string; partitions: number[]; visible: boolean }) {
   const [partition, setPartition] = createSignal(ALL_PARTITIONS);
   const [from, setFrom] = createSignal<StartPosition>("latest");
   const [offset, setOffset] = createSignal("0");
@@ -433,9 +451,18 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
   const [page, setPage] = createSignal<KafkaMessagePage | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
+  // This is the message and not its key, because its detail stays open when newer messages push it out of the list.
+  const [selected, setSelected] = createSignal<KafkaMessage | null>(null);
+  const [following, setFollowing] = createSignal(false);
+  const [pollDue, setPollDue] = createSignal(false);
+  const documentVisible = createDocumentVisible();
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let latestRequest = 0;
   const messages = () => page()?.messages ?? [];
-  const selected = createMemo(() => messages().find((m) => messageKey(m) === selectedKey()));
+  const selectedKey = () => {
+    const message = selected();
+    return message && messageKey(message);
+  };
   const startValid = () => {
     if (from() === "offset") return /^\d+$/.test(offset().trim());
     return from() !== "time" || parseDateTimeInput(time()) !== null;
@@ -449,34 +476,76 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
     return loaded.complete ? read : `${read} The search is not complete. ${reason}`;
   };
 
-  async function load() {
+  function requestMessages(text: string) {
+    return callSidecar<KafkaMessagePage>("kafka.messages", {
+      ...connExtras(props.conn()),
+      topic: props.topic,
+      ...(partition() === ALL_PARTITIONS ? {} : { partition: Number(partition()) }),
+      from: from() === "follow" ? "latest" : from(),
+      ...(from() === "offset" ? { offset: Number(offset()) } : {}),
+      ...(from() === "time" ? { time: parseDateTimeInput(time()) } : {}),
+      ...(text ? { contains: text } : {}),
+      limit: limit(),
+    }, props.conn().id);
+  }
+
+  function showPage(next: KafkaMessagePage | null) {
+    setPage(next);
+    if (following()) return;
+    const key = selectedKey();
+    setSelected(messages().find((m) => messageKey(m) === key) ?? null);
+  }
+
+  async function readMessages() {
+    const request = ++latestRequest;
+    const isOld = () => request !== latestRequest;
     const text = contains().trim();
+    try {
+      const answer = await requestMessages(text);
+      if (isOld()) return;
+      showPage(answer);
+      setSearched(text);
+      if (following()) pollTimer = setTimeout(() => setPollDue(true), FOLLOW_INTERVAL_MS);
+    } catch (e) {
+      if (isOld()) return;
+      showPage(null);
+      setError(String(e));
+      stopFollowing();
+    }
+    setLoading(false);
+  }
+
+  function load() {
     setLoading(true);
     setError(null);
-    setSelectedKey(null);
-    try {
-      setPage(await callSidecar<KafkaMessagePage>("kafka.messages", {
-        ...connExtras(props.conn()),
-        topic: props.topic,
-        ...(partition() === ALL_PARTITIONS ? {} : { partition: Number(partition()) }),
-        from: from(),
-        ...(from() === "offset" ? { offset: Number(offset()) } : {}),
-        ...(from() === "time" ? { time: parseDateTimeInput(time()) } : {}),
-        ...(text ? { contains: text } : {}),
-        limit: limit(),
-      }, props.conn().id));
-      setSearched(text);
-    } catch (e) {
-      setPage(null);
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
+    setSelected(null);
+    setFollowing(from() === "follow");
+    void readMessages();
   }
+
+  function stopFollowing() {
+    if (!following()) return;
+    clearTimeout(pollTimer);
+    latestRequest++;
+    setPollDue(false);
+    setFollowing(false);
+    setLoading(false);
+  }
+
+  createEffect(on(() => pollDue() && props.visible && documentVisible(), (ready) => {
+    if (!ready) return;
+    setPollDue(false);
+    void readMessages();
+  }));
+
+  // The store changes a connection in place, so only its content shows an edit. A rename does not change the requests.
+  const connectionContent = createMemo(() => JSON.stringify(connExtras(props.conn())));
+  createEffect(on([partition, from, offset, time, contains, limit, connectionContent], stopFollowing, { defer: true }));
+  onCleanup(stopFollowing);
 
   return (
     <>
-      <form class="toolbar" onSubmit={(e) => { e.preventDefault(); void load(); }}>
+      <form class="toolbar" onSubmit={(e) => { e.preventDefault(); if (following()) stopFollowing(); else load(); }}>
         <select aria-label="Partition" value={partition()} onChange={(e) => setPartition(e.currentTarget.value)}>
           <option value={ALL_PARTITIONS}>All partitions</option>
           <For each={props.partitions}>{(p) => <option value={String(p)}>Partition {p}</option>}</For>
@@ -495,8 +564,8 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>
-        <button class="primary" type="submit" disabled={loading() || !startValid()}>
-          {loading() ? "Loading..." : "Load"}
+        <button class="primary" type="submit" disabled={!following() && (loading() || !startValid())}>
+          {following() ? "Stop" : loading() ? "Loading..." : "Load"}
         </button>
       </form>
       <Show when={note()}>
@@ -510,7 +579,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         persistKey={`kafka-messages:${props.conn().id}`}
         defaultRatio={0.55}
         open={!!selected()}
-        onClose={() => setSelectedKey(null)}
+        onClose={() => setSelected(null)}
         first={
           <DataTable
             tableKey={`kafka-messages:${props.conn().id}`}
@@ -519,10 +588,10 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
             rowKey={messageKey}
             loading={loading()}
             error={error()}
-            onRetry={() => void load()}
+            onRetry={load}
             emptyText={page() ? (searched() ? "No message has this text" : "No messages") : "Click Load to read messages"}
             selectedKey={selectedKey()}
-            onSelect={(m) => setSelectedKey(messageKey(m))}
+            onSelect={setSelected}
             rowMenu={(m) => [
               { label: "Copy Message as JSON", onClick: () => copyMessages([m]) },
               { label: "Copy All Messages as JSON Lines", onClick: () => copyMessages(messages()) },

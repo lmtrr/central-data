@@ -43,9 +43,10 @@ interface Props {
   close: () => void;
 }
 
-type SearchOptions = { matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
+interface Position { index: number; from: number }
+type SearchOptions = { start?: Position; matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
 function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection" | "defaultInterpreter">,
-  mode: Mode, query: string, { matchCase, whole, across, filter }: SearchOptions = {}) {
+  mode: Mode, query: string, { start: first, matchCase, whole, across, filter }: SearchOptions = {}) {
   const results: Hit[] = [];
   if (mode === "Open notes" || across) {
     for (const source of sources()) {
@@ -95,6 +96,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
       let start = 0;
       for (const m of text.matchAll(literal)) {
         const from = m.index;
+        if (first && (index < first.index || (index === first.index && from < first.from))) continue;
         if (filter && !filter.accepts(p, text, props.defaultInterpreter, from)) continue;
         for (; start < from; start++) if (text[start] === "\n") number++;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
@@ -119,29 +121,39 @@ export default function NotebookNavigator(props: Props) {
   const [syntax] = createResource(() => kind() || false, async name =>
     (await import("../../editor/usageFilter")).usageFilter(name));
   const [selected, setSelected] = createSignal(0);
+  const [start, setStart] = createSignal<Position>();
   let input!: HTMLInputElement;
   onMount(() => input.focus());
   const hits = createMemo(() => {
     void props.revision;
     const filtered = mode() === "Usages" && kind();
     if (filtered && (syntax.loading || syntax.error || syntax()?.kind !== filtered)) return [];
-    return matches(props, mode(), query(), { matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),
+    return matches(props, mode(), query(), { start: start(), matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),
       across: mode() === "Usages" && across(), filter: filtered ? syntax() : undefined });
   });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
+  function searchAgain() {
+    setStart(undefined);
+    setSelected(0);
+  }
   function visit(hit: Hit) {
     if (!hit.open) return void props.navigate(hit);
     props.close();
     hit.open();
   }
-  // The new text can contain the search text, so the next match starts after it.
   async function replaceActive() {
     const hit = active();
     const text = replacement();
+    const focused = document.activeElement;
     if (!hit || !await props.navigate(hit, text)) return;
-    const next = visible().findIndex(h => h.index > hit.index || (h.index === hit.index && h.from >= hit.from + text.length));
-    setSelected(Math.max(next, 0));
+    // The editor takes the focus and selects the new text, so the next key would overwrite it.
+    if (focused instanceof HTMLElement) focused.focus();
+    const end = hit.from + text.length;
+    // The new text can contain the search text. The search continues after it, so it is not replaced again.
+    if (!hits().some(h => h.index === hit.index && h.from >= hit.from && h.from < end)) return;
+    setStart({ index: hit.index, from: end });
+    setSelected(0);
   }
   function go(replace = false) {
     if (replace) return void replaceActive();
@@ -164,16 +176,16 @@ export default function NotebookNavigator(props: Props) {
         <div class="segmented"><For each={modes}>{m =>
           <button classList={{ active: mode() === m }} onClick={() => {
             if (m !== "Symbols" && m !== "Open notes" && m !== "Usages") setQuery("");
-            setMode(m); setSelected(0); input.focus();
+            setMode(m); searchAgain(); input.focus();
           }}>{m}</button>
         }</For></div>
         <span class="panel-note">{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+` : hits().length} results</span>
       </PanelHeader>
       <div class="note-nav-controls">
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}
-          value={query()} onInput={e => { setQuery(e.currentTarget.value); setSelected(0); }} />
+          value={query()} onInput={e => { setQuery(e.currentTarget.value); searchAgain(); }} />
         <Show when={mode() === "Usages"}>
-          <select aria-label="Usage language" value={kind()} onChange={e => { setKind(e.currentTarget.value); setSelected(0); }}>
+          <select aria-label="Usage language" value={kind()} onChange={e => { setKind(e.currentTarget.value); searchAgain(); }}>
             <option value="">All text</option>
             <option value="python">Python code</option>
             <option value="scala">Scala code</option>
@@ -181,11 +193,11 @@ export default function NotebookNavigator(props: Props) {
           </select>
           <Show when={kind() && syntax.loading}>Loading parser...</Show>
           <Show when={kind() && syntax.error}>Cannot load the parser. Select All text.</Show>
-          <label><input type="checkbox" checked={across()} onChange={e => { setAcross(e.currentTarget.checked); setSelected(0); }} />All open notes</label>
+          <label><input type="checkbox" checked={across()} onChange={e => { setAcross(e.currentTarget.checked); searchAgain(); }} />All open notes</label>
         </Show>
         <Show when={mode() === "Find" && query()}>
-          <label><input type="checkbox" checked={matchCase()} onChange={e => { setMatchCase(e.currentTarget.checked); setSelected(0); }} />Match case</label>
-          <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); setSelected(0); }} />Whole word</label>
+          <label><input type="checkbox" checked={matchCase()} onChange={e => { setMatchCase(e.currentTarget.checked); searchAgain(); }} />Match case</label>
+          <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); searchAgain(); }} />Whole word</label>
           <input aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
         </Show>

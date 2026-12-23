@@ -1045,7 +1045,7 @@ export default function ZeppelinView(props: Props) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
     const requested = handles.get(pid)?.text() ?? p.text ?? "";
-    if (!hasCode(requested)) return reportInfo("The cell is empty.");
+    if (!hasCode(requested, p.config)) return reportInfo("The cell is empty.");
     const beforeStop = stopRevision;
     submitting.add(pid);
     const started = Date.now();
@@ -1087,6 +1087,8 @@ export default function ZeppelinView(props: Props) {
   async function cancelParagraph(pid: string) {
     if (cancelling.has(pid) || stoppingAll) return;
     cancelling.add(pid);
+    // The end of the run can arrive before the reply, and then the queue is gone.
+    const stopsQueue = batch()?.id === pid;
     try {
       const post = cellPosts.get(pid);
       if (post) await post.catch(() => undefined);
@@ -1098,7 +1100,7 @@ export default function ZeppelinView(props: Props) {
         if (stoppingAll) return;
       }
       await api("zeppelin.paragraph.cancel", { noteId: props.noteId, paragraphId: pid });
-      if (batch()?.id === pid) checkpoint();
+      if (stopsQueue) checkpoint();
       void load();
     } catch (e) {
       if (handleParagraphError(pid, e)) return;
@@ -1390,8 +1392,8 @@ export default function ZeppelinView(props: Props) {
   async function runCells(cells: ZeppelinParagraph[]) {
     if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
     const plan = cells.filter(p => p.config?.enabled !== false).map(p => ({
-      id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "",
-    })).filter(p => hasCode(p.text));
+      id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", config: p.config,
+    })).filter(p => hasCode(p.text, p.config));
     if (!plan.length) return reportInfo("No enabled cells with code to run.");
     if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
     const layout = ids();
@@ -1570,12 +1572,13 @@ export default function ZeppelinView(props: Props) {
     if (stoppingAll) return;
     stoppingAll = true;
     stopRevision++;
-    if (batch()) stopping = true;
+    const stopsQueue = batch() !== undefined;
+    if (stopsQueue) stopping = true;
     try {
       if (submission) await submission.catch(() => undefined);
       if (cellPosts.size) await Promise.allSettled(cellPosts.values());
       await api("zeppelin.note.stopAll", { noteId: props.noteId });
-      if (batch()) checkpoint();
+      if (stopsQueue) checkpoint();
       void syncTick();
       void load();
     } catch (e) {
@@ -1998,7 +2001,7 @@ export default function ZeppelinView(props: Props) {
                               onInput={(e) => editTitle(pid, e.currentTarget.value)}
                               onBlur={() => void flushTitle(pid)}
                               onFocus={() => setSelected(pid)}
-                              onClick={(e) => e.stopPropagation()}
+                              onClick={(e) => { e.stopPropagation(); setSelected(pid); }}
                             />
                             <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>
                               <span class="cell-grip" title="Drag to move cell" draggable={true}

@@ -71,9 +71,10 @@ it("goes to the next match after a replacement that contains the search text", a
   fireEvent.input(ui.getByLabelText("Replacement"), { target: { value: "df2" } });
   fireEvent.click(ui.getByText("Replace selected"));
   await waitFor(() => expect(editor.state.doc.toString()).toBe("df2 df"));
-  await waitFor(() => expect(ui.container.querySelectorAll(".note-hit")[1].classList).toContain("active"));
+  await waitFor(() => expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(1));
   fireEvent.click(ui.getByText("Replace selected"));
   await waitFor(() => expect(editor.state.doc.toString()).toBe("df2 df2"));
+  await waitFor(() => expect(ui.getByText<HTMLButtonElement>("Replace selected").disabled).toBe(true));
 });
 
 it("does not send a cell without code, because the server does not report its end", async () => {
@@ -87,14 +88,21 @@ it("does not send a cell without code, because the server does not report its en
   await waitFor(() => expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual(["a"]));
 });
 
-it("does not warn about a lost queue after the user stopped it", async () => {
-  const { ui, calls } = await open(abc());
+it.each(["Stop queue", "Stop all"])("does not warn about a lost queue after %s, also if the event comes before the reply", async label => {
+  const { ui, calls, event } = await open(abc());
+  const normal = api.getMockImplementation()!;
+  const reply = Promise.withResolvers<null>();
+  api.mockImplementation((method, params) =>
+    method === "zeppelin.paragraph.cancel" || method === "zeppelin.note.stopAll" ? reply.promise : normal(method, params));
   fireEvent.click(ui.getByLabelText("Select cell 1 for execution"));
   fireEvent.click(ui.getByText("Run selected (1)"));
   await waitFor(() => expect(calls("zeppelin.paragraph.run")).toHaveLength(1));
-  fireEvent.click(ui.getByText("Stop queue"));
-  await waitFor(() => expect(calls("zeppelin.paragraph.cancel")).toHaveLength(1));
+  event("PARAGRAPH", { paragraph: { id: "a", text: "a", status: "RUNNING", dateStarted: "Dec 23, 2026, 2:03:50 PM" } });
+  fireEvent.click(ui.queryByText(label) ?? ui.getByTitle(label));
+  event("PARAGRAPH", { paragraph: { id: "a", text: "a", status: "ABORT", dateStarted: "Dec 23, 2026, 2:03:50 PM", dateFinished: "Dec 23, 2026, 2:03:51 PM" } });
   await waitFor(() => expect(ui.queryByText("Stop queue")).toBeNull());
+  reply.resolve(null);
+  await sleep(20);
   ui.unmount(); queryClient.clear();
   const again = await open(abc());
   expect(again.ui.queryByText("Review last submission")).toBeNull();
@@ -117,3 +125,39 @@ it("shows the clock of the server in the footer when the setting is UTC", async 
   const { ui } = await open([{ id: "a", text: "a", status: "FINISHED", dateStarted: "Dec 23, 2026, 2:03:50 PM", dateFinished: "Dec 23, 2026, 2:03:54 PM" }]);
   expect(ui.container.querySelector(".pfooter")?.textContent).toContain("2026-12-23 14:03:54");
 });
+
+it("keeps the keyboard in the replacement field after a replacement", async () => {
+  const { ui } = await open([{ id: "a", text: "df df" }]);
+  fireEvent.click(ui.getByTitle("Find in notebook"));
+  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
+  const field = ui.getByLabelText("Replacement");
+  fireEvent.input(field, { target: { value: "x" } });
+  field.focus();
+  fireEvent.keyDown(field, { key: "Enter" });
+  const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;
+  await waitFor(() => expect(editor.state.doc.toString()).toBe("x df"));
+  await waitFor(() => expect(document.activeElement).toBe(field));
+});
+
+it("runs the cell of a title that already had the focus", async () => {
+  const { ui, calls } = await open(abc());
+  const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[1];
+  title.focus();
+  fireEvent.keyDown(title, { key: "ArrowDown", altKey: true });
+  fireEvent.click(title);
+  fireEvent.keyDown(title, { key: "Enter", shiftKey: true });
+  await waitFor(() => expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual(["b"]));
+});
+
+it("replaces each match one time when the note has more matches than the list", async () => {
+  const count = 205;
+  const { ui } = await open([{ id: "a", text: Array(count).fill("df").join("\n") }]);
+  const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;
+  fireEvent.click(ui.getByTitle("Find in notebook"));
+  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.input(ui.getByLabelText("Replacement"), { target: { value: "df2" } });
+  const button = ui.getByText<HTMLButtonElement>("Replace selected");
+  for (let i = 0; i < count; i++) { fireEvent.click(button); await sleep(0); }
+  expect(editor.state.doc.toString()).toBe(Array(count).fill("df2").join("\n"));
+  expect(button.disabled).toBe(true);
+}, 20000);

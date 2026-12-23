@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnWidth, glyphIcons, isCollapsed, isExecuting, isTerminal, noteStatus, joinParagraphText, reconcileNote, takeServerText, languageFor, notesTree, outputHeight, parseInterpreter, parseTsv, parseZeppelinDate, withOutputHeight } from "./helpers";
+import { columnWidth, glyphIcons, hasCode, isCollapsed, isExecuting, isTerminal, noteStatus, joinParagraphText, reconcileNote, takeServerText, languageFor, notesTree, outputHeight, parseInterpreter, parseTsv, parseZeppelinDate, withOutputHeight } from "./helpers";
 import type { ZeppelinNoteInfo } from "./types";
 
 const n = (id: string, path: string): ZeppelinNoteInfo => ({ id, name: path, path });
@@ -174,6 +174,15 @@ describe("parseZeppelinDate", () => {
 it("reads an interpreter name with a hyphen", () => {
   expect(parseInterpreter("%spark-prod.pyspark\nx")).toBe("spark-prod.pyspark");
   expect(["%spark-prod", "%spark-prod.pyspark"].map((text) => languageFor(parseInterpreter(text)))).toEqual(["scala", "python"]);
+});
+
+it.each([
+  ["", false], ["  \n", false], ["%md", false], ["%spark.sql()\n ", false],
+  ["%md text", true], ["%sh(a=\"x\") ls", true], ["1 + 1", true], ["%r.shiny(type=run)", true],
+])("tells if Zeppelin runs the cell %j: %s", (text, runs) => expect(hasCode(text)).toBe(runs));
+
+it("runs an empty cell of an interpreter that accepts one", () => {
+  expect(hasCode("", { checkEmpty: false })).toBe(true);
 });
 
 describe("joinParagraphText", () => {

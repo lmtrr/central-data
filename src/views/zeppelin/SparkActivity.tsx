@@ -114,7 +114,7 @@ function Applications(props: { server: Connection; active: boolean; notebook: No
   return <>
     <select aria-label="Running application" value={id()} onChange={e => setId(e.currentTarget.value)}>
       <option value="">{apps.loading() ? "Loading..." : apps.data()?.length ? "Choose a running application" : "No running applications"}</option>
-      <For each={apps.data()}>{app => <option value={app.id}>{app.name} ({app.id})</option>}</For>
+      <For each={apps.data()}>{app => <option value={app.id} selected={app.id === id()}>{app.name} ({app.id})</option>}</For>
     </select>
     <Show when={apps.error()}><span class="error-banner">{apps.error()}</span></Show>
     <Show when={selected()?.id} keyed>{_id => <Application server={props.server} app={selected()!} active={props.active} notebook={props.notebook} />}</Show>

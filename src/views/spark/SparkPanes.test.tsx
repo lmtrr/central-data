@@ -11,6 +11,7 @@ import { pendingAppSelection, requestAppSelection } from "../../store";
 import { queryClient } from "./query";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
+import { metricParts } from "./SqlPane";
 
 const call = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn());
@@ -108,6 +109,7 @@ const FAILED_STAGE = {
   id: 7, attemptId: 0, name: "scan", status: "FAILED", numTasks: 900, numCompleteTasks: 3,
   failureReason: "Job aborted: java.io.IOException: disk is full\n\tat a.B",
 };
+const SECOND_ATTEMPT = { ...FAILED_STAGE, attemptId: 1, name: "second scan" };
 
 it("shows why a stage failed, in the stage and in its job", async () => {
   call.mockImplementation(async (method: string) => {
@@ -152,6 +154,30 @@ it("marks a metric when the largest task is far from the median", async () => {
   await screen.findByText(/Shuffle read of the largest task is 10.0 times the median/);
   expect([...container.querySelectorAll(".skewed")].map((cell) => cell.textContent)).toEqual(["10.0 KiB"]);
   expect(screen.queryByText("Disk spill")).toBeNull();
+});
+
+it.each([
+  ["(min, med, max (stageId: taskId)):\n(1, 1.5, 2 (stage 3.0: task 4))", "1, 1.5, 2", "min, median, max: 1, 1.5, 2 (stage 3.0: task 4)"],
+  ["\n(1, 1.5, 2)", "1, 1.5, 2", "min, median, max: 1, 1.5, 2"],
+  ["total (min, med, max (stageId: taskId))\n5.0 KiB (1.0 KiB, 2.0 KiB, 2.0 KiB (stage 3.0: task 4))", "5.0 KiB",
+    "min, median, max: 1.0 KiB, 2.0 KiB, 2.0 KiB (stage 3.0: task 4)"],
+  ["1,000", "1,000", undefined],
+])("splits the metric %j into its value and its spread", (value, total, spread) => {
+  expect(metricParts({ name: "m", value })).toEqual({ total, spread });
+});
+
+it("opens the shown attempt from the graph of a stage", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.stages") return [FAILED_STAGE, SECOND_ATTEMPT];
+    return method === "spark.dag.stage" ? { stages: [{ stageId: 7, skipped: false, dot: "digraph G { subgraph cluster_stage_7 { } }" }], edges: [] } : [];
+  });
+  const onStageClick = vi.fn();
+  render(() => <StagesPane conn={() => conn} app={app} onStageClick={onStageClick} />);
+  fireEvent.click(await screen.findByText("second scan"));
+  fireEvent.click(screen.getByText("DAG"));
+  await waitFor(() => expect(document.querySelector("g.cluster")).not.toBeNull());
+  fireEvent.click(document.querySelector("g.cluster")!);
+  expect(onStageClick).toHaveBeenCalledWith(7, 1);
 });
 
 it("shows the operators and the plan of a query, and goes to its job", async () => {
@@ -285,18 +311,18 @@ it("finds a query by its text and a setting by its value", async () => {
   screen.getByText("spark.master");
 });
 
-it("opens a stage from the list of its job", async () => {
+it("opens the clicked attempt of a stage from the list of its job", async () => {
   call.mockImplementation(async (method: string) => {
-    if (method === "spark.stages") return [FAILED_STAGE];
+    if (method === "spark.stages") return [FAILED_STAGE, SECOND_ATTEMPT];
     return method === "spark.jobs" ? [{ id: 3, name: "count", status: "FAILED", stageIds: [7], numTasks: 1, numCompletedTasks: 0 }] : [];
   });
   const onStageClick = vi.fn();
   render(() => <JobsPane conn={() => conn} app={app} onStageClick={onStageClick} />);
   fireEvent.click(await screen.findByText("count"));
-  fireEvent.dblClick(await screen.findByText("scan"));
-  fireEvent.contextMenu(screen.getByText("scan"));
+  fireEvent.dblClick(await screen.findByText("second scan"));
+  fireEvent.contextMenu(screen.getByText("second scan"));
   menus.items.find((item) => item.label === "Open Stage")!.onClick!();
-  expect(onStageClick.mock.calls).toEqual([[7], [7]]);
+  expect(onStageClick.mock.calls).toEqual([[7, 1], [7, 1]]);
 });
 
 it("does not use a jump to a missing job in the next application", async () => {

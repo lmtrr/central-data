@@ -121,7 +121,9 @@ function Compare(props: { workspace: SparkWorkspace }) {
         <select aria-label={label} value={label === "Base schema" ? base() : target()}
           onChange={e => (label === "Base schema" ? setBase : setTarget)(e.currentTarget.value)}>
           <option value="">{label}</option>
-          <For each={schemas()}>{t => <option value={t.path}>{t.path}</option>}</For>
+          <For each={schemas()}>{t =>
+            <option value={t.path} selected={t.path === (label === "Base schema" ? base() : target())}>{t.path}</option>
+          }</For>
         </select>
       }</For>
     </div>
@@ -271,12 +273,12 @@ export default function DataExplorer(props: Props) {
         {load(() => catalogQuery)}
         <select aria-label="Catalog" value={catalog()} onChange={e => { setCatalog(e.currentTarget.value); setDatabase(""); resetTable(); }}>
           <option value="">Current catalog</option>
-          <For each={result()(catalogQuery)?.rows}>{row => <option value={row[0]}>{row[0]}</option>}</For>
+          <For each={result()(catalogQuery)?.rows}>{row => <option value={row[0]} selected={row[0] === catalog()}>{row[0]}</option>}</For>
         </select>
         {load(dbQuery)}
         <select aria-label="Database" value={database()} onChange={e => { setDatabase(e.currentTarget.value); resetTable(); }}>
           <option value="">{catalog() ? "Choose a database" : "Current database"}</option>
-          <For each={result()(dbQuery())?.rows}>{row => <option value={row[0]}>{row[0]}</option>}</For>
+          <For each={result()(dbQuery())?.rows}>{row => <option value={row[0]} selected={row[0] === database()}>{row[0]}</option>}</For>
         </select>
         <Show when={!catalog() || database()}>{load(tableQuery)}</Show>
         <input type="search" aria-label="Filter tables" placeholder="Filter tables" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
@@ -285,7 +287,7 @@ export default function DataExplorer(props: Props) {
         <div class="note-nav-controls">
           <select aria-label="Table" value={table()} onChange={e => setTable(e.currentTarget.value)}>
             <option value="">{visible().length} tables</option>
-            <For each={visible()}>{t => <option value={t.path}>{t.label}</option>}</For>
+            <For each={visible()}>{t => <option value={t.path} selected={t.path === table()}>{t.label}</option>}</For>
           </select>
           <Show when={selected()}>
             <div class="segmented"><For each={["Schema", "Partitions", "Preview", "Definition", "Plan"]}>{mode =>

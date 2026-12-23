@@ -108,7 +108,7 @@ const WORKER_COLUMNS: Col<MasterWorker>[] = [
   { id: "host", header: "Host", accessor: (w) => [w.host, w.port].filter((part) => part != null).join(":"), width: 180 },
   { id: "state", header: "State", kind: "status", accessor: (w) => w.state, width: 140 },
   { id: "cores", header: "Cores used", accessor: coresOf, width: 100 },
-  { id: "memory", header: "Memory used", accessor: memoryOf, width: 170 },
+  { id: "memory", header: "Memory used", accessor: memoryOf, sortValue: (w) => w.memoryUsedMB, width: 170 },
   { id: "heartbeat", header: "Last heartbeat", kind: "date", accessor: (w) => w.lastHeartbeat, width: 170 },
   { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), href: (w) => w.webUiAddress, width: 110 },
 ];

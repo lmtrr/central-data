@@ -10,6 +10,7 @@ import { LABELS } from "../../spark/labels";
 import type { StageData, TaskData, TaskSummary } from "../../spark/types";
 import DagView from "./DagView";
 import { errorSummary } from "./failure";
+import type { PaneProps } from "./common";
 import FailureReason from "./FailureReason";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
@@ -184,7 +185,7 @@ export default function StageDetail(props: {
   conn: () => Connection;
   app: SparkApplication;
   stage: StageData;
-  onStageClick?: (stageId: number) => void;
+  onStageClick?: PaneProps["onStageClick"];
 }) {
   const [tab, setTab] = createSignal("Metrics");
   const stageParams = () => ({
@@ -229,7 +230,7 @@ export default function StageDetail(props: {
           loading={dag.loading()}
           error={dag.error()}
           onRetry={dag.reload}
-          onStageClick={props.onStageClick}
+          onStageClick={() => props.onStageClick?.(props.stage.id, props.stage.attemptId)}
         />
       </Show>
     </div>

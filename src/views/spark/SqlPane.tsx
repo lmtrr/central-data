@@ -63,9 +63,14 @@ export default function SqlPane(props: PaneProps) {
   );
 }
 
-/** Spark gives "total (min, med, max (stageId: taskId))\n62 ms (14 ms, 16 ms, 16 ms (stage 0.0: task 3))". */
+/**
+ * Spark gives "total (min, med, max (stageId: taskId))\n62 ms (14 ms, 16 ms, 16 ms (stage 0.0: task 3))".
+ * An average has no total: "(min, med, max (stageId: taskId)):\n(1, 1.5, 2 (stage 3.0: task 4))".
+ */
 export function metricParts({ value }: SqlMetric): { total: string; spread?: string } {
   const text = value.slice(value.indexOf("\n") + 1);
+  const [, average, values] = /^\((([^()]*).*)\)$/.exec(text) ?? [];
+  if (average !== undefined) return { total: values.trim(), spread: `min, median, max: ${average}` };
   const [, total, spread] = /^(.*?) \((.*)\)$/.exec(text) ?? [];
   return total === undefined ? { total: text } : { total, spread: `min, median, max: ${spread}` };
 }

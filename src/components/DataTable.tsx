@@ -37,6 +37,8 @@ export interface Col<T> {
   id: string;
   header: string;
   accessor: (row: T) => unknown;
+  /** The value for the sort when the text of the accessor has a different order. */
+  sortValue?: (row: T) => unknown;
   kind?: CellKind;
   progressTotal?: (row: T) => number;
   /** The address that a click on the text of a link cell opens in the browser. */
@@ -98,6 +100,8 @@ function cellText(kind: CellKind, raw: unknown): string {
     default: return String(raw);
   }
 }
+
+const cellSortKey = <T,>(col: Col<T>, row: T) => sortKey(String((col.sortValue ?? col.accessor)(row) ?? ""));
 
 // A spreadsheet reads a quoted cell as one cell, also with a line break in it.
 const tsvLine = (cells: string[]) =>
@@ -175,7 +179,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       const keyOf = (row: Row<T>) => {
         const known = keys.get(row);
         if (known) return known;
-        const key = sortKey(String(c.accessor(row.original) ?? ""));
+        const key = cellSortKey(c, row.original);
         keys.set(row, key);
         return key;
       };
@@ -211,9 +215,9 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     if (!props.pageSize || !sorting().length) return rows;
     const keys = sorting().flatMap(sort => {
       const col = props.columns.find(c => c.id === sort.id);
-      return col ? [{ get: col.accessor, direction: sort.desc ? -1 : 1 }] : [];
+      return col ? [{ col, direction: sort.desc ? -1 : 1 }] : [];
     });
-    const keyed = rows.map(row => ({ row, values: keys.map(({ get }) => sortKey(String(get(row) ?? ""))) }));
+    const keyed = rows.map(row => ({ row, values: keys.map(({ col }) => cellSortKey(col, row)) }));
     keyed.sort((a, b) => {
       for (const [i, { direction }] of keys.entries()) {
         const compared = compareSortKeys(a.values[i], b.values[i]);
@@ -623,7 +627,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 onChange={e => setFreeze(Number(e.currentTarget.value))}>
                 <option value="0">Freeze columns</option>
                 <For each={visibleCols().slice(0, -1)}>{(col, index) =>
-                  <option value={index() + 1} disabled={index() >= limit()}>Through {col.header}</option>
+                  <option value={index() + 1} selected={index() + 1 === Math.min(freeze(), limit())} disabled={index() >= limit()}>Through {col.header}</option>
                 }</For>
               </select>
             </Show>

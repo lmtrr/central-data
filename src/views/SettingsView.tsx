@@ -53,7 +53,7 @@ function Segmented(props: { choices: Choice[]; value: string; onPick: (value: st
 function Select(props: { choices: Choice[]; value: string; onPick: (value: string) => void }) {
   return (
     <select value={props.value} onChange={(e) => props.onPick(e.currentTarget.value)}>
-      <For each={props.choices}>{(c) => <option value={c.value}>{c.label}</option>}</For>
+      <For each={props.choices}>{(c) => <option value={c.value} selected={c.value === props.value}>{c.label}</option>}</For>
     </select>
   );
 }

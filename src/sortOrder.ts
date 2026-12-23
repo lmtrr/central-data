@@ -1,8 +1,10 @@
 const EMPTY = 0;
 const NUMBER = 1;
 const TEXT = 2;
-const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const NUMERIC = /^[+-]?(?:Infinity|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$/;
 const INTEGER = /^[+-]?\d+$/;
+const TIME = /^((?:\d{4}-\d{2}-\d{2}[T ])?\d{2}:\d{2}:\d{2})(?:\.(\d+))?/;
+const FRACTION_DIGITS = 12;
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
 export interface SortKey { kind: number; value: number; text: string }
@@ -11,9 +13,17 @@ export interface SortKey { kind: number; value: number; text: string }
 export function sortKey(raw: string): SortKey {
   if (raw === "") return { kind: EMPTY, value: 0, text: raw };
   const text = raw.trim();
-  const value = DECIMAL.test(text) ? Number(text) : NaN;
-  if (Number.isFinite(value)) return { kind: NUMBER, value, text };
-  return { kind: TEXT, value: 0, text: raw };
+  const value = NUMERIC.test(text) ? Number(text) : NaN;
+  if (!Number.isNaN(value)) return { kind: NUMBER, value, text };
+  return { kind: TEXT, value: 0, text: withFullFraction(raw) };
+}
+
+/** The collator reads the digits of a fraction as an integer, so all fractions must have the same length. */
+function withFullFraction(text: string): string {
+  const match = TIME.exec(text);
+  if (!match) return text;
+  const [found, time, fraction = ""] = match;
+  return `${time}.${fraction.padEnd(FRACTION_DIGITS, "0")}${text.slice(found.length)}`;
 }
 
 /** Sorts empty text first, then numbers by value, then other text. */

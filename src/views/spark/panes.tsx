@@ -177,8 +177,8 @@ export function JobsPane(props: PaneProps) {
                     error={stages.error()}
                     onRetry={stages.reload}
                     emptyText="No stages"
-                    onOpen={(s) => props.onStageClick?.(s.id)}
-                    rowMenu={(s) => [{ label: "Open Stage", onClick: () => props.onStageClick?.(s.id) }]}
+                    onOpen={(s) => props.onStageClick?.(s.id, s.attemptId)}
+                    rowMenu={(s) => [{ label: "Open Stage", onClick: () => props.onStageClick?.(s.id, s.attemptId) }]}
                     hideChooser
                   />
                 )}

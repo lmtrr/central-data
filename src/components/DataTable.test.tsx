@@ -300,3 +300,20 @@ it("selects a range over rows of a long table that are not in the page", async (
   press("a", { metaKey: true });
   expect(selected()).toHaveLength(5000);
 });
+
+it.each([undefined, 10])("sorts by the sort value of a column and shows its text with the page size %s", (pageSize) => {
+  const columns: Col<number>[] = [{ id: "size", header: "Size", accessor: (n) => `${formatBytes(n)} used`, sortValue: (n) => n }];
+  render(() => <DataTable tableKey="sort-value" data={[2048, 900, 1024]} columns={columns} rowKey={String} pageSize={pageSize} />);
+  fireEvent.click(document.querySelector("th")!);
+  expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["900 B used", "1.0 KiB used", "2.0 KiB used"]);
+});
+
+it("keeps the shown number of frozen columns when the columns change", () => {
+  const columns = (): Col<Row>[] => ["a", "b", "c"].map((id) => ({ id, header: id, accessor: (r) => r.id }));
+  const [current, setCurrent] = createSignal(columns());
+  render(() => <DataTable tableKey="freeze" data={ROWS.slice(0, 5)} columns={current()} rowKey={(r) => r.id} pageSize={10} onExport={() => {}} />);
+  const list = document.querySelector<HTMLSelectElement>('[aria-label="Freeze columns"]')!;
+  fireEvent.change(list, { target: { value: "2" } });
+  setCurrent(columns());
+  expect(list.value).toBe("2");
+});

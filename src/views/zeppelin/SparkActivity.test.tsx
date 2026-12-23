@@ -41,6 +41,23 @@ it("ranks workers without the driver and distinguishes removed executors from fa
   expect(container.querySelectorAll(".stage-analysis")).toHaveLength(1);
 });
 
+it("keeps the selected application in the list after a poll changes it", async () => {
+  vi.useFakeTimers();
+  setState("connections", [{ id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" }]);
+  let name = "Before";
+  call.mockImplementation(async method => method === "spark.applications" ? [{ id: "a", name, attempts: [] }] : []);
+  const { getByLabelText, getByText } = render(() =>
+    <SparkActivity noteId="n" ids={[]} select={vi.fn()} active close={vi.fn()} />);
+  fireEvent.change(getByLabelText("Spark History server"), { target: { value: "s" } });
+  await vi.advanceTimersByTimeAsync(50);
+  const list = getByLabelText("Running application") as HTMLSelectElement;
+  fireEvent.change(list, { target: { value: "a" } });
+  name = "After";
+  await vi.advanceTimersByTimeAsync(11000);
+  expect(getByText("After (a)")).toBeTruthy();
+  expect(list.value).toBe("a");
+});
+
 it("keeps a slow stage refresh in flight across the next poll", async () => {
   vi.useFakeTimers();
   const slow = Promise.withResolvers<unknown>();

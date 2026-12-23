@@ -67,6 +67,19 @@ it("shows the summary, the drivers and the workers with one request", async () =
   expect(calls("sparkMaster.state")).toHaveLength(1);
 });
 
+it("sorts the workers by the used memory", async () => {
+  const [worker] = master.workers;
+  results["sparkMaster.state"] = { ...master, workers: [
+    { ...worker, id: "large", memoryUsedMB: 2048 }, { ...worker, id: "small", memoryUsedMB: 900 }, { ...worker, id: "medium", memoryUsedMB: 1024 },
+  ] };
+  show();
+  await screen.findByText("name of run");
+  await openTab("Workers");
+  await click("Memory used");
+  expect(rows()).toEqual(["small", "medium", "large"]);
+  expect(row("small").textContent).toContain("900.0 MiB / 4.0 GiB");
+});
+
 it("filters the applications by state", async () => {
   show();
   await screen.findByText("name of run");

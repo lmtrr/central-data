@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 import Maximize from "lucide-solid/icons/maximize";
 import ZoomIn from "lucide-solid/icons/zoom-in";
 import ZoomOut from "lucide-solid/icons/zoom-out";
@@ -30,19 +30,25 @@ export default function DagView(props: Props) {
   let dragged = false;
   let last = { x: 0, y: 0 };
 
+  const dot = createMemo(() => props.dag && mergeDag(props.dag), undefined, {
+    // A retry after a failed render gives the same text.
+    equals: (a, b) => a === b && !untrack(renderError),
+  });
+
   createEffect(() => {
-    const dag = props.dag;
-    if (!dag) {
+    const text = dot();
+    setRenderError(null);
+    if (!text) {
       setSvgEl(null);
+      setFitted(false);
       return;
     }
-    setRenderError(null);
     void (async () => {
       try {
         const { instance } = await import("@viz-js/viz");
         const viz = await instance();
-        if (props.dag !== dag) return;
-        const el = viz.renderSVGElement(mergeDag(dag));
+        if (dot() !== text) return;
+        const el = viz.renderSVGElement(text);
         for (const p of Array.from(el.querySelectorAll("polygon"))) {
           const fill = (p.getAttribute("fill") ?? "").toLowerCase();
           if (fill === "white" || fill === "#fff" || fill === "#ffffff") p.remove();
@@ -62,7 +68,7 @@ export default function DagView(props: Props) {
         setSvgEl(el);
         requestAnimationFrame(fit);
       } catch (e) {
-        setRenderError(String(e));
+        if (dot() === text) setRenderError(String(e));
       }
     })();
   });

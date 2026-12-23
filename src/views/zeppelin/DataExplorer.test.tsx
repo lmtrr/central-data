@@ -282,3 +282,20 @@ it.each([
   fireEvent.input(getByLabelText("DataFrame name"), { target: { value: "orders.count()" } });
   expect(queryByText("Add and run")).toBeNull();
 });
+
+it("keeps the selected items in the lists after another cell runs", () => {
+  const [cells, setCells] = createSignal<ZeppelinParagraph[]>(paragraphs);
+  const app = render(() => {
+    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells() }} workspace={workspace} run={vi.fn()} busy={false} close={vi.fn()} />;
+  });
+  const list = (label: string) => app.getByLabelText(label) as HTMLSelectElement;
+  const choices = { Catalog: "spark_catalog", Database: "default", Table: "`spark_catalog`.`default`.`orders`" };
+  for (const [label, value] of Object.entries(choices)) fireEvent.change(list(label), { target: { value } });
+  setCells([...paragraphs, result("DESCRIBE TABLE db.a", "col_name\tdata_type\nid\tint")]);
+  expect(Object.keys(choices).map((label) => list(label).value)).toEqual(Object.values(choices));
+  fireEvent.click(app.getByText("Compare"));
+  fireEvent.change(list("Base schema"), { target: { value: "db.a" } });
+  setCells([...cells(), result("DESCRIBE TABLE db.b", "col_name\tdata_type\nid\tint")]);
+  expect(list("Base schema").value).toBe("db.a");
+});

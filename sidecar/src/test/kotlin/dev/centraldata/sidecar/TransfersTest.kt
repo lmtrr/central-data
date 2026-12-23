@@ -298,7 +298,8 @@ class TransfersTest {
             onRename(from, to)
             val replaces = overwrite && supportsOverwrite
             val isPossible = from in files && allowRename(from, to) && (replaces || to !in files)
-            if (isPossible) files[to] = files.remove(from)!!
+            val target = if (to in folders) "$to/${from.substringAfterLast('/')}" else to
+            if (isPossible) files[target] = files.remove(from)!!
             // The NameNode gives no body for a rename with options.
             if (replaces) exchange.reply(if (isPossible) 200 else 403) else exchange.replyBoolean(isPossible)
         }
@@ -396,6 +397,14 @@ class TransfersTest {
         val failed = hdfsUpload(hdfs, overwrite = false).error()
         val temp = hdfs.files.keys.single { it != "/remote" }
         assertEquals("/remote already exists.\nThe app could not remove the temporary file $temp.", failed)
+    }
+
+    @Test
+    fun `an HDFS upload fails when a folder appears at its path during the replace`() {
+        val hdfs = FakeHdfs(supportsOverwrite = false, "/remote" to "old")
+        hdfs.onRename = { from, _ -> if (from != "/remote") hdfs.folders += "/remote" }
+        val backup = hdfsUpload(hdfs, overwrite = true).error().substringAfter("look for it in ").removeSuffix(".")
+        assertEquals(mapOf(backup to "old"), hdfs.files)
     }
 
     @Test

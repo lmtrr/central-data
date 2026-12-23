@@ -270,7 +270,15 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
     private fun renameUrl(params: JsonNode, from: String, to: String, options: String = ""): String =
         opUrl(params, "RENAME", "&destination=${encode(to)}$options", from)
 
-    private fun rename(params: JsonNode, from: String, to: String): Boolean =
+    private fun rename(params: JsonNode, from: String, to: String): Boolean {
+        if (!sendRename(params, from, to)) return false
+        if (status(params, to)?.path("type")?.asText() != DIRECTORY) return true
+        // A different program created a folder at the target after the check, so HDFS moved the file into this folder.
+        sendRename(params, "$to/${from.substringAfterLast('/')}", from)
+        return false
+    }
+
+    private fun sendRename(params: JsonNode, from: String, to: String): Boolean =
         json(params, renameUrl(params, from, to), "PUT").path("boolean").asBoolean()
 
     private fun renameFailure(from: String, to: String) = RuntimeException("HDFS did not rename $from to $to.")

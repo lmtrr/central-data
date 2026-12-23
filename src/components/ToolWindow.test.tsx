@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
-import { addImported, pendingAppSelection, renameConnection, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
+import { pinnedFolders, togglePin } from "../pinnedFolders";
+import { addImported, onFolderRequest, pendingAppSelection, renameConnection, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
@@ -33,6 +34,7 @@ beforeEach(() => {
   call.mockReset();
   setState({ connections: [], groups: [], tabs: [], activeTab: null });
   setSetting("treeExpanded", {});
+  setSetting("pinnedFolders", {});
 });
 
 const row = async (name: string) => (await screen.findByText(name, { selector: ".name" })).closest(".tree-item")!;
@@ -619,4 +621,54 @@ it("removes the failure sign of a connection when a view gets an answer from its
   expect(document.querySelector(".status-dot.err")).toBeTruthy();
   await queryClient.fetchQuery({ queryKey: ["lab", "zeppelin.jobs"], queryFn: async () => [] });
   await waitFor(() => expect(document.querySelector(".status-dot.err")).toBeNull());
+});
+
+const pinnedStore = (enabled = true): Connection => ({
+  id: "store", name: "store", type: "s3", authType: "none", enabled, tunnel: { sshHost: "jump" },
+  s3: { region: "us-east-1", bucket: "logs", endpoint: "http://minio:9000" },
+});
+
+it("shows a pinned folder below its connection, opens it through the tunnel and unpins it", async () => {
+  setState("connections", [pinnedStore()]);
+  const opened: string[] = [];
+  render(() => { onFolderRequest("store", (folder) => opened.push(folder)); return <ToolWindow />; });
+  expect((await row("store")).hasAttribute("aria-expanded")).toBe(false);
+
+  togglePin("store", "data/2024/");
+  const pin = await row("2024");
+  expect(pin.getAttribute("title")).toBe("data/2024/");
+  expect(dropTargetOf(pin)).toBeNull();
+  expect((await row("store")).getAttribute("aria-expanded")).toBe("true");
+
+  fireEvent.click(pin);
+  expect(opened).toEqual(["data/2024/"]);
+  expect(state.activeTab).toBe("conn:store");
+  expect(invoke).toHaveBeenCalledWith("tunnel_open", { connectionId: "store", sshHost: "jump", remoteHost: "minio", remotePort: 9000 });
+
+  await choose("2024", "Unpin Folder");
+  expect(pinnedFolders("store")).toEqual([]);
+  expect(screen.queryByText("2024", { selector: ".name" })).toBeNull();
+  expect((await row("store")).hasAttribute("aria-expanded")).toBe(false);
+});
+
+it("moves with the arrow keys between a connection and its pinned folder", async () => {
+  setState("connections", [pinnedStore()]);
+  togglePin("store", "data/");
+  render(() => <ToolWindow />);
+  const store = await row("store") as HTMLElement;
+  store.focus();
+  fireEvent.keyDown(store, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(await row("data"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(store);
+  fireEvent.keyDown(store, { key: "ArrowLeft" });
+  expect(screen.queryByText("data", { selector: ".name" })).toBeNull();
+});
+
+it("does not show the pinned folders of a disabled connection", async () => {
+  setState("connections", [pinnedStore(false)]);
+  togglePin("store", "data/");
+  render(() => <ToolWindow />);
+  await row("store");
+  expect(screen.queryByText("data", { selector: ".name" })).toBeNull();
 });

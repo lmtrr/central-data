@@ -260,6 +260,22 @@ function removeRecentConnection(id: string): void {
   setSetting(RECENT_CONNECTIONS_KEY, ids.filter((other) => other !== id));
 }
 
+export const TREE_EXPANDED_KEY = "treeExpanded";
+const PINNED_FOLDERS_KEY = "pinnedFolders";
+
+/** The saved value for each connection. The caller must check it, because saved data can be damaged. */
+export function savedPins(): Record<string, unknown> {
+  const saved = setting<unknown>(PINNED_FOLDERS_KEY, {});
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
+}
+
+export function setPins(connId: string, folders: string[]): void {
+  const pins = { ...savedPins() };
+  if (folders.length > 0) pins[connId] = folders;
+  else delete pins[connId];
+  setSetting(PINNED_FOLDERS_KEY, pins);
+}
+
 export function upsertConnection(conn: Connection): void {
   const index = state.connections.findIndex((c) => c.id === conn.id);
   const old = state.connections[index];
@@ -364,6 +380,7 @@ export function removeConnection(id: string): void {
   batch(() => {
     setState("connections", state.connections.filter((c) => c.id !== id));
     removeRecentConnection(id);
+    if (id in savedPins()) setPins(id, []);
     const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
     for (const t of owned) closeTab(t.key);
     saveState();

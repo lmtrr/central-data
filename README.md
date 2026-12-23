@@ -29,6 +29,9 @@ To download or delete several items together, select them with Cmd+click, Shift+
 To upload a folder of this Mac, select **Upload > Folder…** in an open HDFS, SFTP, S3 or Azure folder, or drop the folder there. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.
 The rules for failures, stops and links are the same as for a download. S3 and Azure do not get empty folders. The limit is 10,000 files for each folder, and the app leaves out `.DS_Store` files.
 
+To keep a folder of an HDFS, SFTP, local, S3 or Azure connection near, open it and click the pin next to its path, or select **Pin Folder** in its menu.
+The sidebar shows the pinned folders below their connection. The search (Cmd+K) also finds them.
+
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 

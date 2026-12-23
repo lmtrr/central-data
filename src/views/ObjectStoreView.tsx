@@ -7,6 +7,7 @@ import Download from "lucide-solid/icons/download";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import DataTable, { type Col } from "../components/DataTable";
+import PinButton from "../components/PinButton";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
 import { createHeldPane } from "../components/heldPane";
@@ -23,6 +24,7 @@ import { deleteItems } from "../deleteItems";
 import { downloadObjectFolder, downloadObjects } from "../folderDownload";
 import { deleteFolder, downloadFile, type TransferCall } from "../transfer";
 import { counted } from "../format";
+import { pinMenuItem } from "../pinnedFolders";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
@@ -273,6 +275,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
           onInput={(e) => setDraft(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Enter") submitPath(); }}
         />
+        <PinButton connId={conn().id} folder={prefix() === ROOT ? null : prefix()} />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         <UploadButton target={{ kind: service, connId: conn().id, path: prefix() }} />
         <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
@@ -316,7 +319,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (e.folder) go(e.key); }}
               rowMenu={(e) => [
-                ...(e.folder ? [{ label: "Open", onClick: () => go(e.key) }] : []),
+                ...(e.folder ? [{ label: "Open", onClick: () => go(e.key) }, pinMenuItem(conn().id, e.key)] : []),
                 { label: "Download…", onClick: () => void download(e) },
                 { label: store.uriLabel, onClick: () => copy(uri(e.key)) },
                 { label: "Copy Key", onClick: () => copy(e.key) },

@@ -12,6 +12,7 @@ import { dropTargetOf } from "../dragdrop";
 import { formatTime } from "../format";
 import { dispatchSidecarNotification } from "../sidecarEvents";
 import { clearMessages, messages, stopTask, tasks } from "../status";
+import { pinnedFolders } from "../pinnedFolders";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
@@ -60,7 +61,7 @@ beforeEach(() => {
   };
   call.mockImplementation(async (method: string, params: Params) => answers[method](params));
 });
-afterEach(() => { cleanup(); clearMessages(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); clearMessages(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); setState({ settings: {} }); });
 
 it("opens a folder above the current one from the header", async () => {
   setState({ activeTab: "conn:c" });
@@ -658,4 +659,16 @@ it("opens the pane of a clicked folder only after the time of a double-click", a
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("pins the prefix of the open folder and of a folder in the list", async () => {
+  showWithMenus();
+  fireEvent.contextMenu(await screen.findByText("data"));
+  fireEvent.click(screen.getByText("Pin Folder"));
+  expect(pinnedFolders("c")).toEqual(["data/"]);
+  expect((screen.getByTitle("Pin this folder") as HTMLButtonElement).disabled).toBe(true);
+
+  openFolder(conn, "data/2024/");
+  fireEvent.click(await screen.findByTitle("Pin this folder"));
+  expect(pinnedFolders("c")).toEqual(["data/", "data/2024/"]);
 });

@@ -4,6 +4,9 @@ import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { DOUBLE_CLICK_MS } from "../components/heldPane";
 import type { Connection } from "../connections/types";
+import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { pinnedFolders } from "../pinnedFolders";
+import { setState } from "../store";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 
@@ -19,7 +22,7 @@ const answers: Record<string, unknown> = {
 };
 const pathsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params.path);
 
-afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); setFallbackMenu(null); setState({ settings: {} }); });
 
 it("opens a JSON file as text and reads its rows only after the switch", async () => {
   call.mockImplementation(async (method: string) => answers[method]);
@@ -124,4 +127,43 @@ it("opens the pane of a clicked folder only after the time of a double-click", a
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("pins and unpins the open folder, not the typed path", async () => {
+  call.mockResolvedValue([]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const path = screen.getByLabelText("Path");
+  expect((screen.getByTitle("Pin this folder") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.input(path, { target: { value: "/data/raw/" } });
+  fireEvent.keyDown(path, { key: "Enter" });
+  fireEvent.input(path, { target: { value: "/other" } });
+
+  fireEvent.click(screen.getByTitle("Pin this folder"));
+  expect(pinnedFolders("h")).toEqual(["/data/raw"]);
+  const unpin = screen.getByTitle("Unpin this folder");
+  expect(unpin.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(unpin);
+  expect(pinnedFolders("h")).toEqual([]);
+});
+
+it("does not pin a folder before the server tells the home folder", () => {
+  call.mockReturnValue(new Promise(() => {}));
+  const sftp = { id: "s", name: "s", type: "sftp", authType: "none", sftp: { sshHost: "host" } } as Connection;
+  render(() => <FileSystemView conn={sftp} service="sftp" tabKey="conn:s" />);
+  expect((screen.getByTitle("Pin this folder") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("pins and unpins a folder from its menu, and has no pin item for a file", async () => {
+  call.mockResolvedValue([{ ...file("raw"), type: "DIRECTORY" }, file("a.json")]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const menuItem = async (name: string, label: string) => {
+    fireEvent.contextMenu(await screen.findByText(name, { selector: "td" }));
+    return fallbackMenu()!.items.find((item) => item.label === label);
+  };
+  (await menuItem("raw", "Pin Folder"))!.onClick!();
+  expect(pinnedFolders("h")).toEqual(["/raw"]);
+  (await menuItem("raw", "Unpin Folder"))!.onClick!();
+  expect(pinnedFolders("h")).toEqual([]);
+  expect(await menuItem("a.json", "Pin Folder")).toBeUndefined();
 });

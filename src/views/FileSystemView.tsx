@@ -9,6 +9,7 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
+import PinButton from "../components/PinButton";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
 import { createHeldPane } from "../components/heldPane";
@@ -19,6 +20,7 @@ import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
+import { pinMenuItem } from "../pinnedFolders";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError } from "../status";
@@ -171,11 +173,13 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
         <button class="icon-btn" title="Up" disabled={path() === null || path() === ROOT} onClick={() => go(parentPath(path() ?? ROOT))}><ArrowUp /></button>
         <input
           class="hdfs-path"
+          aria-label="Path"
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void submitPath(); }}
         />
+        <PinButton connId={conn().id} folder={path() === ROOT ? null : path()} />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         <Show when={changes}>
           {(can) => (
@@ -209,7 +213,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               onRowDragStart={changes?.dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
-                ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : []),
+                ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }, pinMenuItem(conn().id, e.path)] : []),
                 ...(changes?.downloadItems(e) ?? []),
                 { label: "Copy Path", onClick: () => void copyText(e.path) },
                 ...(fs().reveal ? [{ label: REVEAL_LABEL, onClick: () => void fs().reveal?.(e.path) }] : []),

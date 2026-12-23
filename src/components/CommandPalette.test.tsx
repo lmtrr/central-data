@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
-import { pendingAppSelection, setState, state } from "../store";
+import { togglePin } from "../pinnedFolders";
+import { onFolderRequest, pendingAppSelection, setState, state } from "../store";
 import { queryClient } from "../views/spark/query";
 import CommandPalette, { rankItems, setPaletteOpen } from "./CommandPalette";
 
@@ -247,4 +248,20 @@ it("shows the first result after a new query", () => {
   list.scrollTop = 100;
   search("e");
   expect(list.scrollTop).toBe(0);
+});
+
+it("finds a pinned folder by its path and opens it, but not of a disabled connection", () => {
+  const hdfs: Connection = { id: "h", name: "lake", type: "hdfs", url: "http://h", authType: "none" };
+  setState("connections", [hdfs, { ...hdfs, id: "off", name: "old lake", enabled: false }]);
+  togglePin("h", "/warehouse/sales");
+  togglePin("off", "/warehouse/sales");
+  const opened: string[] = [];
+  render(() => { onFolderRequest("h", (folder) => opened.push(folder)); return null; });
+  openPalette();
+  search("warehouse");
+  expect(labels()).toEqual(["sales"]);
+  expect(screen.getByText("Pinned folder · /warehouse/sales · lake")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(state.activeTab).toBe("conn:h");
+  expect(opened).toEqual(["/warehouse/sales"]);
 });

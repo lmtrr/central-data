@@ -17,6 +17,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Trash from "lucide-solid/icons/trash";
 import SearchIcon from "lucide-solid/icons/search";
 import FilePlus from "lucide-solid/icons/file-plus";
+import PinOff from "lucide-solid/icons/pin-off";
 import Hash from "lucide-solid/icons/hash";
 import Upload from "lucide-solid/icons/upload";
 import Download from "lucide-solid/icons/download";
@@ -38,9 +39,10 @@ import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
-  renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
+  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
+  renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
 } from "../store";
+import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../pinnedFolders";
 import {
   childConnections, childGroups, containerOf, groupPath, isInsideGroup, numberedName, SORT_MODES,
   type ConnectionGroup, type SortMode,
@@ -93,7 +95,8 @@ export function refreshConnectionStatus(id: string): void {
 // The tree does not know the home folder of an SFTP server, so a file has no destination there.
 const dropKindInTree = (type: ConnectionType) => (isDropKind(type) && type !== "sftp" ? type : undefined);
 
-const hasChildren = (conn: Connection) => conn.type === "zeppelin" || conn.type === "spark-history";
+const hasChildren = (conn: Connection) =>
+  conn.type === "zeppelin" || conn.type === "spark-history" || pinnedFolders(conn.id).length > 0;
 
 // A URL can hold a login before the host, and a token in the query.
 const publicUrl = (url: string) => url.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/]*@/i, "$1").replace(/[?#].*$/, "");
@@ -111,9 +114,9 @@ export default function ToolWindow() {
   const [notes, setNotes] = createSignal<Record<string, NoteNode[]>>({});
   const [noteLoads, setNoteLoads] = createSignal<Record<string, NoteLoad>>({});
   const setNoteLoad = (connId: string, load: NoteLoad) => setNoteLoads((loads) => ({ ...loads, [connId]: load }));
-  const expanded = () => setting<Record<string, boolean>>("treeExpanded", {});
+  const expanded = () => setting<Record<string, boolean>>(TREE_EXPANDED_KEY, {});
   const setExpandedEntry = (key: string, v: boolean) =>
-    setSetting("treeExpanded", { ...expanded(), [key]: v });
+    setSetting(TREE_EXPANDED_KEY, { ...expanded(), [key]: v });
   const [selected, setSelected] = createSignal<string | null>(null);
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const sortMode = () => setting<SortMode>("connectionSort", "added");
@@ -222,6 +225,11 @@ export default function ToolWindow() {
     openConnectionTab(conn);
   }
 
+  function openPinnedFolder(conn: Connection, folder: string) {
+    ensureTunnel(conn);
+    openFolder(conn, folder);
+  }
+
   const testAll = () => state.connections.forEach((c) => refreshConnectionStatus(c.id));
 
   async function confirmRemove(conn: Connection) {
@@ -321,7 +329,7 @@ export default function ToolWindow() {
     const groups = Object.fromEntries(state.groups.map((g) => [groupKey(g.id), open]));
     // An open connection loads its content, so "Expand All" opens only the groups.
     const connections = open ? {} : Object.fromEntries(state.connections.map((c) => [c.id, false]));
-    setSetting("treeExpanded", { ...expanded(), ...groups, ...connections });
+    setSetting(TREE_EXPANDED_KEY, { ...expanded(), ...groups, ...connections });
   }
 
   function isValidDropTarget(item: DragItem, target: string | null): boolean {
@@ -512,6 +520,15 @@ export default function ToolWindow() {
       { label: "Copy Application ID", icon: Hash, onClick: () => void copyText(app.id) },
       SEPARATOR,
       ...commonItems(conn),
+    ];
+  }
+
+  function pinnedFolderMenuItems(conn: Connection, folder: string): MenuItem[] {
+    return [
+      { label: "Open", icon: FolderOpen, onClick: () => openPinnedFolder(conn, folder) },
+      { label: "Copy Path", icon: CopyIcon, onClick: () => void copyText(folder) },
+      SEPARATOR,
+      { label: UNPIN_LABEL, icon: PinOff, onClick: () => togglePin(conn.id, folder) },
     ];
   }
 
@@ -777,6 +794,33 @@ export default function ToolWindow() {
     );
   }
 
+  function PinnedFolders(props: { conn: Connection; depth: number }) {
+    const pinKey = (folder: string) => `pin:${props.conn.id}:${folder}`;
+    return (
+      <For each={pinnedFolders(props.conn.id)}>
+        {(folder) => (
+          <div
+            class={rowClass(pinKey(folder))}
+            role="treeitem"
+            aria-selected={selected() === pinKey(folder)}
+            title={folder}
+            style={indentStyle(props.depth)}
+            data-kind="pin"
+            data-depth={props.depth}
+            onFocus={() => setSelected(pinKey(folder))}
+            onClick={(e) => onRowClick(e, pinKey(folder), () => openPinnedFolder(props.conn, folder))}
+            onContextMenu={(e) => { setSelected(pinKey(folder)); openContextMenu(e, pinnedFolderMenuItems(props.conn, folder)); }}
+            tabIndex={0}
+          >
+            <span class="tree-chev" />
+            <span class="tree-ic"><Folder size={16} class="tree-icon" /></span>
+            <span class="name">{folderLabel(folder)}</span>
+          </div>
+        )}
+      </For>
+    );
+  }
+
   function ConnChildren(props: { conn: Connection; depth: number }) {
     return (
       <>
@@ -786,6 +830,7 @@ export default function ToolWindow() {
         <Show when={props.conn.type === "spark-history"}>
           <SparkAppsTree conn={props.conn} depth={props.depth} />
         </Show>
+        <PinnedFolders conn={props.conn} depth={props.depth} />
       </>
     );
   }

@@ -3,6 +3,7 @@ import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { InfiniteData } from "@tanstack/solid-query";
+import Folder from "lucide-solid/icons/folder";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
 import PanelLeft from "lucide-solid/icons/panel-left";
@@ -14,10 +15,11 @@ import SettingsIcon from "lucide-solid/icons/settings";
 import Upload from "lucide-solid/icons/upload";
 import X from "lucide-solid/icons/x";
 import {
-  activateTab, closeTab, connectionTabKey, openConnectionTab, openSettingsTab, recentConnections, reopenTab,
+  activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, recentConnections, reopenTab,
   requestAppSelection, state, toggleSidebar, type OpenTab,
 } from "../store";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
+import { folderLabel, pinnedFolders } from "../pinnedFolders";
 import { queryClient } from "../views/spark/query";
 import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
@@ -122,6 +124,16 @@ function cachedItems(conn: Connection): PaletteItem[] {
   return [];
 }
 
+function pinnedFolderItems(conn: Connection): PaletteItem[] {
+  if (conn.enabled === false) return [];
+  return pinnedFolders(conn.id).map((folder) => ({
+    label: folderLabel(folder),
+    hint: `Pinned folder · ${folder} · ${conn.name}`,
+    icon: () => <Folder size={ICON_SIZE} />,
+    run: () => openFolder(conn, folder),
+  }));
+}
+
 function connectionItem(conn: Connection): PaletteItem {
   return {
     label: conn.name,
@@ -174,6 +186,7 @@ function searchResults(query: string): PaletteItem[] {
     ...state.connections.map(connectionItem),
     ...state.tabs.map(tabItem),
     ...COMMANDS,
+    ...state.connections.flatMap(pinnedFolderItems),
     ...state.connections.flatMap(cachedItems),
   ];
   return rankItems(all, query).slice(0, MAX_RESULTS);
@@ -268,7 +281,7 @@ export default function CommandPalette() {
               aria-expanded="true"
               aria-controls={LIST_ID}
               aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
-              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications, clusters"}
+              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, folders, tabs, commands, notes, applications, clusters"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); if (list) list.scrollTop = 0; }}
               onKeyDown={onKeyDown}

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
+import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
 import { activateTab, closeTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
 
 beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [], settings: {} }));
@@ -78,4 +79,32 @@ it("ignores a damaged list of recent connections", () => {
   expect(recentConnections()).toEqual([]);
   openConnectionTab(state.connections[0]);
   expect(recentConnections().map((c) => c.id)).toEqual(["a"]);
+});
+
+it("removes the pinned folders of a removed connection only", () => {
+  setState("connections", ["a", "b"].map((id) => ({ id, name: id, type: "hdfs", authType: "none" })));
+  togglePin("a", "/raw");
+  togglePin("b", "/logs");
+  removeConnection("a");
+  expect(setting("pinnedFolders", {})).toEqual({ b: ["/logs"] });
+});
+
+it.each([null, "a", ["/raw"], { a: "/raw" }, { a: null }, { a: [1, null] }])("ignores the damaged pinned folders %j", (saved) => {
+  setSetting("pinnedFolders", saved);
+  expect(pinnedFolders("a")).toEqual([]);
+  togglePin("a", "/logs");
+  expect(isPinned("a", "/logs")).toBe(true);
+});
+
+it("opens the tree entry of a connection only for its first pinned folder", () => {
+  togglePin("a", "/raw");
+  expect(setting("treeExpanded", {})).toEqual({ a: true });
+  setSetting("treeExpanded", { a: false });
+  togglePin("a", "/logs");
+  expect(setting("treeExpanded", {})).toEqual({ a: false });
+  expect(pinnedFolders("a")).toEqual(["/raw", "/logs"]);
+});
+
+it.each([["/a/b", "b"], ["a/b/", "b"], ["/", "/"]])("labels the folder %s as %s", (folder, label) => {
+  expect(folderLabel(folder)).toBe(label);
 });

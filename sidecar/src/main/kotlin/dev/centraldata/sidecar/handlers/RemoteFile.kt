@@ -87,10 +87,6 @@ class LocalDestination(
 
     private fun replace(temp: Path) {
         copyPermission(path, temp)
-        moveToPath(temp)
-    }
-
-    private fun moveToPath(temp: Path) {
         Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
@@ -102,23 +98,18 @@ class LocalDestination(
             throw alreadyExists(path, e)
         } catch (_: IOException) {
             // Some file systems, for example exFAT, have no hard links.
-            reserveAndMove(temp)
+            copyNew(temp)
         } catch (_: UnsupportedOperationException) {
-            reserveAndMove(temp)
+            copyNew(temp)
         }
     }
 
-    private fun reserveAndMove(temp: Path) {
+    // The copy creates the file exclusively, so it never replaces a file.
+    private fun copyNew(temp: Path) {
         try {
-            Files.createFile(path)
+            Files.copy(temp, path)
         } catch (e: FileAlreadyExistsException) {
             throw alreadyExists(path, e)
-        }
-        try {
-            moveToPath(temp)
-        } catch (e: IOException) {
-            Files.deleteIfExists(path)
-            throw e
         }
     }
 }

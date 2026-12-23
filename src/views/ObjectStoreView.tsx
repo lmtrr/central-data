@@ -8,6 +8,7 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import DataTable, { type Col } from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
+import SelectedItems from "../components/SelectedItems";
 import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
@@ -15,8 +16,9 @@ import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { dragOut, type DraggableFile } from "../dragout";
-import { downloadObjectFolder } from "../folderDownload";
-import { deleteFolder, downloadFile } from "../transfer";
+import { deleteItems } from "../deleteItems";
+import { downloadObjectFolder, downloadObjects } from "../folderDownload";
+import { deleteFolder, downloadFile, type TransferCall } from "../transfer";
 import { counted } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -29,6 +31,7 @@ import { objectStore, objectUri, type ObjectPage } from "./objectStores";
 
 const ROOT = "";
 const STALE_MS = 10_000;
+const FOLDER_DELETE_NOTE = " The delete of a folder deletes all objects whose key starts with its path.";
 
 interface ObjectEntry {
   name: string;
@@ -97,7 +100,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const [filter, setFilter] = createSignal("");
   // The server finds the names that start with this text. The filter finds a text in the loaded items only.
   const [startsWith, setStartsWith] = createSignal("");
-  const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
+  const [selectedKeys, setSelectedKeys] = createSignal<ReadonlySet<string>>(new Set());
 
   // The prefix is a part of the query key, so a late answer for a different folder does not show.
   const listing = createInfiniteQuery(() => {
@@ -116,7 +119,10 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     };
   }, () => queryClient);
   const entries = createMemo(() => uniqueKeys((listing.data?.pages ?? []).flatMap(toEntries)));
-  const selected = createMemo(() => entries().find((e) => e.key === selectedKey()) ?? null);
+  const chosen = createMemo(() => entries().filter((e) => selectedKeys().has(e.key)));
+  const selected = () => (chosen().length === 1 ? chosen()[0] : null);
+  // The pane of an item keeps its state when the list loads again.
+  const selectedKey = createMemo(() => selected()?.key ?? null);
   const loading = () => listing.isLoading || listing.isFetchingNextPage;
 
   const uri = (key: string) => objectUri(conn(), key);
@@ -128,7 +134,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   function go(next: string) {
     setPrefix(next);
     setDraft(next);
-    setSelectedKey(null);
+    setSelectedKeys(new Set<string>());
     setFilter("");
     setStartsWith("");
   }
@@ -146,6 +152,11 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     ? downloadObjectFolder(service, conn(), { name: entry.name, path: entry.key })
     : downloadFile(entry.name, downloadOf(entry)));
 
+  function downloadSeveral(rows: ObjectEntry[]) {
+    const items = (folder: boolean) => rows.filter((e) => e.folder === folder).map(({ name, key }) => ({ name, path: key }));
+    return downloadObjects(service, conn(), { folders: items(true), files: items(false) });
+  }
+
   const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, listMethod] });
 
   async function change(method: string, params: Record<string, unknown>, label: string, done: string) {
@@ -158,9 +169,15 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     reload();
   }
 
-  async function removeFolder({ name, key }: ObjectEntry) {
-    const call = { method: `${service}.deleteFolder`, params: { ...connExtras(conn()), prefix: key }, connectionId: conn().id };
-    await deleteFolder<{ deleted: number }>(name, "object", call, ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`);
+  const deleteCall = ({ key, folder }: ObjectEntry): TransferCall => ({
+    method: `${service}.${folder ? "deleteFolder" : "delete"}`,
+    params: { ...connExtras(conn()), ...(folder ? { prefix: key } : { key }) },
+    connectionId: conn().id,
+  });
+
+  async function removeFolder(entry: ObjectEntry) {
+    const { name } = entry;
+    await deleteFolder<{ deleted: number }>(name, "object", deleteCall(entry), ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`);
     reload();
   }
 
@@ -196,6 +213,16 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     if (!confirmed) return;
     if (entry.folder) { await removeFolder(entry); return; }
     await change(`${service}.delete`, { key: entry.key }, `Deleting "${entry.name}"…`, `Deleted "${entry.name}"`);
+  }
+
+  function removeSeveral(rows: ObjectEntry[]) {
+    const folderNote = rows.some((e) => e.folder) ? FOLDER_DELETE_NOTE : "";
+    return deleteItems({
+      items: rows.map((e) => ({ name: e.name, call: deleteCall(e) })),
+      note: `${store.deleteNote(root())}${folderNote}`,
+      connectionId: conn().id,
+      listMethod,
+    });
   }
 
   async function copyLink(entry: ObjectEntry) {
@@ -271,8 +298,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               onRetry={retry}
               emptyText={filter().trim() && entries().length ? "No loaded items match the filter" : "This folder is empty"}
               filter={filter()}
-              selectedKey={selectedKey()}
-              onSelect={(e) => setSelectedKey(e.key)}
+              selectedKeys={selectedKeys()}
+              onSelectKeys={setSelectedKeys}
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (e.folder) go(e.key); }}
               rowMenu={(e) => [
@@ -285,36 +312,47 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
                 ...(e.folder ? [] : [{ label: "Rename…", onClick: () => void rename(e) }]),
                 { label: "Delete…", onClick: () => void remove(e) },
               ]}
+              rowsMenu={(rows) => [
+                { label: `Download ${rows.length} Items…`, onClick: () => void downloadSeveral(rows) },
+                { label: store.uriLabel, onClick: () => copy(rows.map((e) => uri(e.key)).join("\n")) },
+                { label: "Copy Key", onClick: () => copy(rows.map((e) => e.key).join("\n")) },
+                { label: "", separator: true },
+                { label: `Delete ${rows.length} Items…`, onClick: () => void removeSeveral(rows) },
+              ]}
             />
           </div>
         }
         second={
-          <Show when={selectedKey()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
-            {(_key) => (
-              <Show when={selected()}>
-                {(entry) => (
-                  <div class="pane">
-                    <div class="detail-header">
-                      <span class="app-name">{entry().name}</span>
-                      <span class="app-id">{uri(entry().key)}</span>
-                      <span class="detail-actions">
-                        <button onClick={() => copy(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
-                        <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
-                        <Show
-                          when={!entry().folder}
-                          fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}
-                        >
-                          <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
-                        </Show>
-                      </span>
+          <Show when={chosen().length > 1} fallback={
+            <Show when={selectedKey()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
+              {(_key) => (
+                <Show when={selected()}>
+                  {(entry) => (
+                    <div class="pane">
+                      <div class="detail-header">
+                        <span class="app-name">{entry().name}</span>
+                        <span class="app-id">{uri(entry().key)}</span>
+                        <span class="detail-actions">
+                          <button onClick={() => copy(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
+                          <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
+                          <Show
+                            when={!entry().folder}
+                            fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}
+                          >
+                            <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
+                          </Show>
+                        </span>
+                      </div>
+                      <Show when={!entry().folder} fallback={<ObjectFolderSize conn={conn} prefix={entry().key} />}>
+                        <ObjectPreview conn={conn} entry={entry()} />
+                      </Show>
                     </div>
-                    <Show when={!entry().folder} fallback={<ObjectFolderSize conn={conn} prefix={entry().key} />}>
-                      <ObjectPreview conn={conn} entry={entry()} />
-                    </Show>
-                  </div>
-                )}
-              </Show>
-            )}
+                  )}
+                </Show>
+              )}
+            </Show>
+          }>
+            <SelectedItems count={chosen().length} fileSizes={chosen().filter((e) => !e.folder).map((e) => e.size ?? 0)} />
           </Show>
         }
       />

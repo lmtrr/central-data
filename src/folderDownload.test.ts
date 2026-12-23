@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
-import { downloadFileSystemFolder, downloadObjectFolder } from "./folderDownload";
+import { downloadFileSystemFolder, downloadFileSystemItems, downloadObjectFolder, downloadObjects } from "./folderDownload";
 import { dispatchSidecarNotification } from "./sidecarEvents";
 import { clearMessages, endTask, messages, stopTask, tasks } from "./status";
 
@@ -163,5 +163,61 @@ it("continues after a failed file and reports the first reason one time", async 
   expect(reported()).toEqual([
     ["success", "Saved 1 file (5 B) to /local/out"],
     ["error", 'Could not download 2 of 3 files from "out". The first failure is a: -32000: no out/a'],
+  ]);
+});
+
+const downloadSeveral = () => downloadObjects("s3", s3, {
+  files: [{ name: "f", path: "f" }], folders: [{ name: "out", path: "out/" }, { name: "x", path: "x/" }],
+});
+
+it("downloads files and folders as one transfer to the chosen folder", async () => {
+  answers["s3.list"] = ({ prefix }) => (prefix === "out/" ? page(["out/y/"], ["out/a"]) : page([], [`${String(prefix)}b`]));
+  const labels = new Set<string>();
+  answers["s3.download"] = () => { labels.add(tasks().map((t) => t.label).join()); return { bytes: 512 }; };
+  await downloadSeveral();
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(callsOf("transfer.createFolder")).toEqual([{ folders: ["/local/out", "/local/x"] }]);
+  expect(callsOf("s3.download").map((p) => [p.key, p.folder, p.relativePath])).toEqual([
+    ["f", "/local", ["f"]],
+    ["out/a", "/local", ["out", "a"]],
+    ["x/b", "/local", ["x", "b"]],
+    ["out/y/b", "/local", ["out", "y", "b"]],
+  ]);
+  expect([...labels]).toEqual(["Downloading 4 files from 3 items… 0 complete"]);
+  expect(reported()).toEqual([["success", "Saved 4 files (2.0 KiB) to /local"]]);
+  expect(tasks()).toEqual([]);
+});
+
+it("downloads none of the items when the local folder of one of them exists", async () => {
+  answers["transfer.createFolder"] = () => { throw "-32000: /local/x already exists."; };
+  await downloadSeveral();
+  expect(downloaded()).toEqual([]);
+  expect(reported()).toEqual([["error", "-32000: /local/x already exists."]]);
+});
+
+it("creates no folder for files only, and counts the links to folders and special items", async () => {
+  await downloadFileSystemItems("sftp", sftp, [
+    entry("/a", "FILE"), entry("/b", "FILE", true), entry("/loop", "DIRECTORY", true), entry("/socket", "OTHER"),
+  ]);
+  expect(callsOf("sftp.list")).toEqual([]);
+  expect(callsOf("transfer.createFolder")).toEqual([]);
+  expect(callsOf("sftp.download").map((p) => [p.path, p.folder, p.relativePath])).toEqual([["/a", "/local", ["a"]], ["/b", "/local", ["b"]]]);
+  expect(reported()).toEqual([["success", "Saved 2 files (10 B) to /local. The app did not save 2 links or special items."]]);
+});
+
+it("tells that the selected items have no files", async () => {
+  await downloadFileSystemItems("sftp", sftp, [entry("/loop", "DIRECTORY", true), entry("/socket", "OTHER")]);
+  expect(reported()).toEqual([
+    ["info", "The 2 items have no files, so the app saved nothing. The app did not save 2 links or special items."],
+  ]);
+});
+
+it("names the folder of the first failure in a download of several items", async () => {
+  answers["s3.list"] = ({ prefix }) => page([], [`${String(prefix)}a`]);
+  answers["s3.download"] = ({ key }) => { if (key === "out/a") throw "no"; return { bytes: 5 }; };
+  await downloadSeveral();
+  expect(reported()).toEqual([
+    ["success", "Saved 2 files (10 B) to /local"],
+    ["error", "Could not download 1 of 3 files from 3 items. The first failure is out/a: no"],
   ]);
 });

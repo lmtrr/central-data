@@ -14,7 +14,9 @@ import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
 const invoke = vi.hoisted(() => vi.fn(async () => null));
+const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async ({ directory }: { directory?: boolean }) => (directory ? "/tmp" : null) }));
@@ -216,4 +218,63 @@ it("does not offer a change of the permission for a link", async () => {
   fireEvent.contextMenu(await cell("current"));
   await screen.findByText("Rename…");
   expect(screen.queryByText("Change Permission…")).toBeNull();
+});
+
+async function chooseForSeveral(names: string[], action: string) {
+  for (const [i, name] of names.entries()) fireEvent.click(await cell(name), { metaKey: i > 0 });
+  await choose(names[0], action);
+}
+
+it("shows the number and the size of several selected items, and reads none of them", async () => {
+  answers["sftp.list"] = () => [item("data", "DIRECTORY"), item("logs", "DIRECTORY"), item("a.log", "FILE"), item("b.log", "FILE")];
+  show();
+  fireEvent.click(await cell("a.log"));
+  fireEvent.click(await cell("b.log"), { metaKey: true });
+  fireEvent.click(await cell("data"), { metaKey: true });
+  await screen.findByText("3 items selected");
+  expect(screen.getByText("2 files, 10 B")).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(callsOf("sftp.read")).toEqual([]);
+  fireEvent.click(await cell("data"));
+  fireEvent.click(await cell("logs"), { metaKey: true });
+  await screen.findByText("2 items selected");
+  expect(screen.queryByText(/files?, /)).toBeNull();
+});
+
+it("offers only the actions for several items, and copies their paths", async () => {
+  show();
+  await chooseForSeveral(["data", "a:b.log"], "Copy Paths");
+  fireEvent.contextMenu(await cell("data"));
+  await screen.findByText("Copy Paths");
+  expect([...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent))
+    .toEqual(["Download 2 Items…", "Copy Paths", "Delete 2 Items…"]);
+  expect(copyText).toHaveBeenCalledWith(`${HOME}/data\n${HOME}/a:b.log`);
+});
+
+it("downloads several items to one folder", async () => {
+  show();
+  answers["sftp.download"] = () => ({ bytes: 5 });
+  await chooseForSeveral(["current", "a:b.log"], "Download 2 Items…");
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(
+    ["Saved 1 file (5 B) to /tmp. The app did not save 1 link or special item."]));
+  expect(callsOf("sftp.download")).toEqual([expect.objectContaining({ folder: "/tmp", relativePath: ["a:b.log"] })]);
+});
+
+it("deletes the confirmed items one after the other, and a link without its target", async () => {
+  show();
+  await chooseForSeveral(["data", "current", "a:b.log"], "Delete 3 Items…");
+  await screen.findByText("Delete 3 items?");
+  expect(document.querySelector(".dialog-message")!.textContent).toBe(
+    "data\ncurrent\na:b.log\n\nThe app deletes this selection from the server. You cannot undo this. "
+    + "The delete of a folder also deletes all its content. The delete of a link does not delete its target.");
+  expect(callsOf("sftp.delete")).toEqual([]);
+  // A list that changes during the confirmation must not change what the app deletes.
+  answers["sftp.list"] = () => [item("other", "FILE")];
+  await queryClient.invalidateQueries();
+  await cell("other");
+  fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Deleted 3 items"]));
+  expect(callsOf("sftp.delete").map((p) => [p.path, p.recursive]))
+    .toEqual([[`${HOME}/data`, true], [`${HOME}/current`, false], [`${HOME}/a:b.log`, false]]);
+  await waitFor(() => expect(listed()).toHaveLength(3));
 });

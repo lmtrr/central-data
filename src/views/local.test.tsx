@@ -115,3 +115,12 @@ it("opens a typed path that starts with ~ in the home folder, also with a differ
   fireEvent.keyDown(path, { key: "Enter" });
   await waitFor(() => expect(call).toHaveBeenCalledWith("local.list", expect.objectContaining({ path: `${HOME}/Downloads` }), "l"));
 });
+
+it("offers only the copy of the paths for several items", async () => {
+  show();
+  fireEvent.click(await cell("a.csv"));
+  fireEvent.click(await cell("app.bin"), { metaKey: true });
+  fireEvent.contextMenu(await cell("app.bin"));
+  await screen.findByText("Copy Paths");
+  expect([...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent)).toEqual(["Copy Paths"]);
+});

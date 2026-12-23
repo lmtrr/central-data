@@ -1,13 +1,14 @@
 import { connExtras } from "../connections/params";
 import type { Connection, WritableFileSystemType } from "../connections/types";
 import type { MenuItem } from "../components/PopupMenu";
+import { deleteItems } from "../deleteItems";
 import { confirmDialog, promptDialog } from "../dialogs";
 import type { DropTarget } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
-import { downloadFileSystemFolder } from "../folderDownload";
+import { downloadFileSystemFolder, downloadFileSystemItems } from "../folderDownload";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { deleteFolder, downloadFile } from "../transfer";
+import { deleteFolder, downloadFile, type TransferCall } from "../transfer";
 import { FILE_SYSTEMS, isFile, isFolder, isRealFolder, type FileEntry } from "./fileSystems";
 import { queryClient } from "./spark/query";
 
@@ -16,6 +17,9 @@ const ROOT = "/";
 export function parentPath(path: string): string {
   return path.slice(0, path.lastIndexOf("/")) || ROOT;
 }
+
+const FOLDER_DELETE_NOTE = " The delete of a folder also deletes all its content.";
+const LINK_DELETE_NOTE = " The delete of a link does not delete its target.";
 
 const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
 
@@ -86,6 +90,12 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
       `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
   }
 
+  const deleteCall = (entry: FileEntry): TransferCall => ({
+    method: `${service}.delete`,
+    params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, recursive: isRealFolder(entry) },
+    connectionId: conn().id,
+  });
+
   async function remove(entry: FileEntry) {
     const confirmed = await confirmDialog({
       title: `Delete "${entry.pathSuffix}"?`,
@@ -95,13 +105,22 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     });
     if (!confirmed) return;
     const name = entry.pathSuffix;
-    const target = { path: entry.path, recursive: isFolder(entry) && !entry.link };
     const done = `Deleted "${name}"`;
     // Only SFTP deletes the items of a folder one by one. The other services need only one request.
-    if (service !== "sftp" || !target.recursive) { await change("delete", target, `Deleting "${name}"…`, done); return; }
-    const params = { baseUrl: conn().url, ...connExtras(conn()), ...target };
-    await deleteFolder(name, "item", { method: "sftp.delete", params, connectionId: conn().id }, () => done);
+    if (service !== "sftp" || !isRealFolder(entry)) { await change("delete", deleteCall(entry).params, `Deleting "${name}"…`, done); return; }
+    await deleteFolder(name, "item", deleteCall(entry), () => done);
     reload();
+  }
+
+  function removeSeveral(entries: FileEntry[]) {
+    const folderNote = entries.some(isRealFolder) ? FOLDER_DELETE_NOTE : "";
+    const linkNote = entries.some((entry) => entry.link) ? LINK_DELETE_NOTE : "";
+    return deleteItems({
+      items: entries.map((entry) => ({ name: entry.pathSuffix, call: deleteCall(entry) })),
+      note: `${rules.deleteNote}${folderNote}${linkNote}`,
+      connectionId: conn().id,
+      listMethod: `${service}.list`,
+    });
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.
@@ -122,5 +141,7 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     { label: "Delete…", onClick: () => void remove(entry) },
   ];
 
-  return { download, uploadTarget, createFolder, dragEntry, downloadItems, changeItems };
+  const downloadSeveral = (entries: FileEntry[]) => downloadFileSystemItems(service, conn(), entries);
+
+  return { download, uploadTarget, createFolder, dragEntry, downloadItems, changeItems, downloadSeveral, removeSeveral };
 }

@@ -5,12 +5,14 @@ import {
   getSortedRowModel,
   type ColumnDef,
   type ColumnSizingState,
+  type Row,
   type SortingState,
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
 import { formatBytes, formatDuration, formatTime, statusLabel, type StatusTone } from "../format";
 import StatusIcon from "./StatusIcon";
+import { createRowSelection, type RowSelectionProps } from "./rowSelection";
 import { compareSortKeys, sortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
@@ -49,7 +51,7 @@ export interface Col<T> {
 
 export type RowSource<T> = { length: number; slice(start?: number, end?: number): T[] };
 
-interface DataTableProps<T> {
+interface DataTableProps<T> extends RowSelectionProps {
   tableKey: string;
   data: T[];
   columns: Col<T>[];
@@ -70,6 +72,8 @@ interface DataTableProps<T> {
   /** Runs on a double-click, and on Enter for the selected row. */
   onOpen?: (row: T) => void;
   rowMenu?: (row: T) => MenuItem[];
+  /** The menu of a selection with more than one row. The rows are in the displayed order. */
+  rowsMenu?: (rows: T[]) => MenuItem[];
   onRowDragStart?: (row: T, event: DragEvent) => void;
   filter?: string;
   hideChooser?: boolean;
@@ -241,6 +245,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   onCleanup(() => unregisterTable(props.tableKey));
 
   const flatRows = () => table.getRowModel().rows;
+  const selection = createRowSelection(props, () => flatRows().map((r) => r.id));
   const pages = () => props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1;
   const isLong = createMemo(() => !props.pageSize && flatRows().length > VIRTUAL_MIN_ROWS);
   const virtualizer = createMemo(() => isLong() ? createVirtualizer<HTMLDivElement, HTMLTableRowElement>({
@@ -273,25 +278,37 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
   }
 
+  /** The row from which the arrow keys move. */
+  const currentKey = () => (selection.isOn() ? selection.last() : props.selectedKey);
+  const isSelected = (id: string) => (selection.isOn() ? selection.has(id) : props.selectedKey === id);
+
+  function selectRow(row: Row<T>) {
+    if (selection.isOn()) selection.selectOne(row.id);
+    else props.onSelect?.(row.original);
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     if (props.selectionSummary) {
       if (e.target === e.currentTarget) rangeKey(e);
       return;
     }
+    if (e.target === e.currentTarget && selection.handleKey(e)) return;
     const rows = flatRows();
     if (e.key === "Enter" && e.target === e.currentTarget) {
-      const row = rows.find((r) => r.id === props.selectedKey);
+      const key = selection.isOn() ? selection.only() : props.selectedKey;
+      const row = rows.find((r) => r.id === key);
       if (row) props.onOpen?.(row.original);
       return;
     }
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     if (rows.length === 0) return;
     e.preventDefault();
-    const index = rows.findIndex((r) => r.id === props.selectedKey);
+    const index = rows.findIndex((r) => r.id === currentKey());
     const next = e.key === "ArrowDown"
       ? Math.min(index + 1, rows.length - 1)
       : Math.max(index - 1, 0);
-    props.onSelect?.(rows[next].original);
+    if (selection.isOn() && e.shiftKey) return selection.extendTo(rows[next].id);
+    selectRow(rows[next]);
   }
 
   function showRow(index: number, id: string) {
@@ -303,7 +320,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   let shownKey: string | null | undefined;
   createEffect(() => {
-    const key = props.selectedKey;
+    const key = currentKey();
     if (key === shownKey) return;
     const index = key == null ? -1 : flatRows().findIndex((r) => r.id === key);
     // The row of a link can come later. A refresh must not scroll back to a row that the user saw.
@@ -413,8 +430,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     })));
   }
 
-  function rowContextMenu(e: MouseEvent, row: T) {
-    props.onSelect?.(row);
+  function rowContextMenu(e: MouseEvent, tableRow: Row<T>) {
+    if (props.rowsMenu && selection.isSeveral() && selection.has(tableRow.id)) {
+      const rows = flatRows().filter((r) => selection.has(r.id)).map((r) => r.original);
+      return openContextMenu(e, props.rowsMenu(rows));
+    }
+    selectRow(tableRow);
+    const row = tableRow.original;
     const td = (e.target as HTMLElement).closest("td");
     const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
     const cols = visibleCols();
@@ -454,8 +476,16 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         <table
           class="data"
           tabIndex={0}
+          role={selection.isOn() ? "grid" : undefined}
+          aria-multiselectable={selection.isOn() ? true : undefined}
           onKeyDown={onKeyDown}
           onMouseDown={e => {
+            if (selection.isOn() && e.shiftKey && e.button === 0 && (e.target as HTMLElement).closest("td")) {
+              // The browser would select the text between the two clicks.
+              e.preventDefault();
+              e.currentTarget.focus({ preventScroll: true });
+              return;
+            }
             if (!props.selectionSummary || e.button !== 0 || !(e.target as HTMLElement).closest("td")) return;
             e.preventDefault();
             e.currentTarget.focus({ preventScroll: true });
@@ -526,11 +556,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
               {(row, rowIndex) => (
                 <tr
                   data-row={row.id}
-                  aria-selected={props.onSelect ? props.selectedKey === row.id : undefined}
-                  class={`row ${props.selectedKey === row.id ? "selected" : ""}`}
-                  onClick={() => props.onSelect?.(row.original)}
+                  aria-selected={props.onSelect || selection.isOn() ? isSelected(row.id) : undefined}
+                  class={`row ${isSelected(row.id) ? "selected" : ""}`}
+                  onClick={(e) => (selection.isOn() ? selection.click(e, row.id) : props.onSelect?.(row.original))}
                   onDblClick={() => props.onOpen?.(row.original)}
-                  onContextMenu={(e) => rowContextMenu(e, row.original)}
+                  onContextMenu={(e) => rowContextMenu(e, row)}
                   draggable={props.onRowDragStart !== undefined}
                   onDragStart={(e) => props.onRowDragStart?.(row.original, e)}
                 >

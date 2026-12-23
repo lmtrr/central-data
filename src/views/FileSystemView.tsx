@@ -9,6 +9,7 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
+import SelectedItems from "../components/SelectedItems";
 import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, FileSystemType } from "../connections/types";
@@ -77,18 +78,21 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const [path, setPath] = createSignal<string | null>(fs().startsInHome ? null : ROOT);
   const [draft, setDraft] = createSignal(path() ?? "");
   const [filter, setFilter] = createSignal("");
-  const [selectedPath, setSelectedPath] = createSignal<string | null>(null);
+  const [selectedPaths, setSelectedPaths] = createSignal<ReadonlySet<string>>(new Set());
   // The settings of the connection are in the parameters, so a change of them does not use the old answer.
   const home = sparkQuery<{ path: string }>(conn, method("home"), () => connExtras(conn()), LIST_STALE_MS, () => path() === null);
   const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
   const shown = () => (path() === null ? home : entries);
-  const selected = createMemo(() => (entries.data() ?? []).find((e) => e.path === selectedPath()) ?? null);
+  const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
+  const selected = () => (chosen().length === 1 ? chosen()[0] : null);
+  // The pane of an item keeps its state when the list loads again.
+  const selectedPath = createMemo(() => selected()?.path ?? null);
 
   function go(next: string) {
     const clean = normalizePath(next);
     setPath(clean);
     setDraft(clean);
-    setSelectedPath(null);
+    setSelectedPaths(new Set<string>());
     setFilter("");
   }
 
@@ -183,8 +187,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               onRetry={refresh}
               emptyText="This folder is empty"
               filter={filter()}
-              selectedKey={selectedPath()}
-              onSelect={(e) => setSelectedPath(e.path)}
+              selectedKeys={selectedPaths()}
+              onSelectKeys={setSelectedPaths}
               onRowDragStart={changes?.dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
@@ -194,39 +198,51 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
                 ...(fs().reveal ? [{ label: REVEAL_LABEL, onClick: () => void fs().reveal?.(e.path) }] : []),
                 ...(changes?.changeItems(e) ?? []),
               ]}
+              rowsMenu={(rows) => [
+                ...(changes ? [{ label: `Download ${rows.length} Items…`, onClick: () => void changes.downloadSeveral(rows) }] : []),
+                { label: "Copy Paths", onClick: () => void copyText(rows.map((e) => e.path).join("\n")) },
+                ...(changes ? [
+                  { label: "", separator: true },
+                  { label: `Delete ${rows.length} Items…`, onClick: () => void changes.removeSeveral(rows) },
+                ] : []),
+              ]}
             />
           </div>
         }
         second={
-          <Show when={selectedPath()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
-            {(_path) => (
-              <Show when={selected()}>
-                {(entry) => (
-                  <div class="pane">
-                    <div class="detail-header">
-                      <span class="app-name">{entry().pathSuffix}</span>
-                      <span class="app-id">{entry().path}</span>
-                      <span class="detail-actions">
-                        <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
-                        <Show when={fs().reveal}>
-                          {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
-                        </Show>
-                        <Show when={isFile(entry()) && changes}>
-                          {(can) => <button onClick={() => void can().download(entry())}><Download size={13} /> Download</button>}
-                        </Show>
-                      </span>
+          <Show when={chosen().length > 1} fallback={
+            <Show when={selectedPath()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
+              {(_path) => (
+                <Show when={selected()}>
+                  {(entry) => (
+                    <div class="pane">
+                      <div class="detail-header">
+                        <span class="app-name">{entry().pathSuffix}</span>
+                        <span class="app-id">{entry().path}</span>
+                        <span class="detail-actions">
+                          <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
+                          <Show when={fs().reveal}>
+                            {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
+                          </Show>
+                          <Show when={isFile(entry()) && changes}>
+                            {(can) => <button onClick={() => void can().download(entry())}><Download size={13} /> Download</button>}
+                          </Show>
+                        </span>
+                      </div>
+                      <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} hasSummary={fs().hasFolderSummary} /></Show>
+                      <Show when={isOther(entry())}>
+                        <div class="nothing">This item is not a file or a folder, so the app cannot read it.</div>
+                      </Show>
+                      <Show when={isFile(entry())}>
+                        <RemotePreview conn={conn} service={props.service} name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
+                      </Show>
                     </div>
-                    <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} hasSummary={fs().hasFolderSummary} /></Show>
-                    <Show when={isOther(entry())}>
-                      <div class="nothing">This item is not a file or a folder, so the app cannot read it.</div>
-                    </Show>
-                    <Show when={isFile(entry())}>
-                      <RemotePreview conn={conn} service={props.service} name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />
-                    </Show>
-                  </div>
-                )}
-              </Show>
-            )}
+                  )}
+                </Show>
+              )}
+            </Show>
+          }>
+            <SelectedItems count={chosen().length} fileSizes={chosen().filter(isFile).map((e) => e.length)} />
           </Show>
         }
       />

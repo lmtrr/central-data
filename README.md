@@ -24,6 +24,8 @@ The app downloads up to 4 files at the same time. A file that fails does not sto
 If the disk ignores the case of names, it cannot keep remote folders such as `Data` and `data` apart. The app then saves the files of only one of them, and reports the other files as failures.
 The app does not save links to folders, broken links and special items such as sockets. The message at the end gives their number. The app does not create empty folders.
 
+To download or delete several items together, select them with Cmd+click, Shift+click or Cmd+A, and open the menu of the selection. A download saves the files directly in the chosen folder, and each folder in a new folder. If one of these folders exists already, the app saves nothing. A delete asks one time for a confirmation.
+
 To upload a folder of this Mac, select **Upload > Folder…** in an open HDFS, SFTP, S3 or Azure folder, or drop the folder there. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.
 The rules for failures, stops and links are the same as for a download. S3 and Azure do not get empty folders. The limit is 10,000 files for each folder, and the app leaves out `.DS_Store` files.
 
@@ -384,7 +386,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `transfer.cancel` | Stop the download, upload or folder delete with the given `id`. The result tells if the sidecar stopped it |
-| `transfer.createFolder` | Create the local `folder` for the download of a remote folder. It fails when the folder exists |
+| `transfer.createFolder` | Create the local `folder`, or all local `folders`, for the download of remote folders. It fails and creates nothing when one of them exists |
 | `transfer.localFiles` | List the subfolders and files of the local folder `source` for an upload. For a file, the result has only `folder: false` |
 | `transfer.progress` | Notification with the transfer id, the bytes that are done, and the total bytes or null. For a folder delete, it has the number of deleted items and null |
 | `file.preview` | Preview parquet, avro, orc, csv, tsv, or JSON Lines files |

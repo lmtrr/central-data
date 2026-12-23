@@ -59,7 +59,7 @@ async function start(count: number) {
 }
 
 const report = (count: number, outcome: Outcome) => {
-  reportOutcome({ action: "download", name: "out", count, done: `Saved ${outcome.complete}`, note: "" }, outcome);
+  reportOutcome({ action: "download", subject: '"out"', count, done: `Saved ${outcome.complete}`, note: "" }, outcome);
   return messages().map((m) => [m.kind, m.text]);
 };
 const progress = (name: string, done: number, total: number | null) =>

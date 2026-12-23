@@ -152,3 +152,151 @@ it("exports the filtered rows and the visible columns as CSV with the text of th
     csv: `ID,Size\r\nrow-1,${formatBytes(2048)}\r\nrow-10,\r\nrow-11,\r\nrow-12,`,
   }));
 });
+
+interface SelectionTable { rows?: Row[]; onOpen?: (row: Row) => void }
+
+function showSelection({ rows = ROWS.slice(0, 6), onOpen }: SelectionTable = {}) {
+  const [data, setData] = createSignal(rows);
+  const [filter, setFilter] = createSignal("");
+  const [keys, setKeys] = createSignal<ReadonlySet<string>>(new Set());
+  render(() => (
+    <DataTable tableKey="several" data={data()} columns={COLUMNS} rowKey={(r) => r.id} filter={filter()} onOpen={onOpen}
+      selectedKeys={keys()} onSelectKeys={setKeys}
+      rowMenu={(r) => [{ label: `One ${r.id}` }]} rowsMenu={(several) => [{ label: several.map((r) => r.id).join() }]} />
+  ));
+  const table = document.querySelector("table")!;
+  return {
+    table, setData, setFilter, setKeys,
+    selected: () => [...keys()].map((key) => Number(key.slice("row-".length))),
+    cell: (n: number) => document.querySelector(`tr[data-row=row-${n}] td`)!,
+    click: (n: number, keysDown: MouseEventInit = {}) => fireEvent.click(document.querySelector(`tr[data-row=row-${n}] td`)!, keysDown),
+    press: (key: string, keysDown: KeyboardEventInit = {}) => fireEvent.keyDown(table, { key, ...keysDown }),
+  };
+}
+
+it("adds and removes a row with Cmd+click, and a click selects one row", () => {
+  const { click, selected, table } = showSelection();
+  click(1);
+  click(3, { metaKey: true });
+  expect(selected()).toEqual([1, 3]);
+  const marked = [...document.querySelectorAll("tr[aria-selected=true]")].map((r) => r.getAttribute("data-row"));
+  expect(marked).toEqual(["row-1", "row-3"]);
+  expect(table.getAttribute("aria-multiselectable")).toBe("true");
+  expect(table.getAttribute("role")).toBe("grid");
+  click(1, { metaKey: true });
+  expect(selected()).toEqual([3]);
+  click(4);
+  expect(selected()).toEqual([4]);
+});
+
+it("selects the range from the last clicked row in the displayed order", () => {
+  const { click, selected } = showSelection();
+  click(1);
+  click(3, { shiftKey: true });
+  expect(selected()).toEqual([1, 2, 3]);
+  click(0, { shiftKey: true });
+  expect(selected()).toEqual([0, 1]);
+  const header = document.querySelector("th")!;
+  fireEvent.click(header);
+  fireEvent.click(header);
+  expect(shown()[0]).toBe("row-5");
+  click(4);
+  click(2, { shiftKey: true });
+  expect(selected()).toEqual([4, 3, 2]);
+});
+
+it("does not select the text of the page with Shift+click, and the table gets the focus", () => {
+  const { cell, table } = showSelection();
+  expect(fireEvent.mouseDown(cell(1), { shiftKey: true })).toBe(false);
+  expect(document.activeElement).toBe(table);
+  expect(fireEvent.mouseDown(cell(1))).toBe(true);
+});
+
+it("extends the range with Shift+Arrow, and an arrow key selects one row again", () => {
+  const { click, press, selected } = showSelection();
+  click(2);
+  press("ArrowDown", { shiftKey: true });
+  press("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual([2, 3, 4]);
+  for (let i = 0; i < 3; i++) press("ArrowUp", { shiftKey: true });
+  expect(selected()).toEqual([1, 2]);
+  press("ArrowDown");
+  expect(selected()).toEqual([2]);
+});
+
+it("selects all displayed rows with Cmd+A only when the table has the focus, and Escape goes back", () => {
+  const { click, press, selected, setFilter } = showSelection({ rows: ROWS.slice(0, 12) });
+  setFilter("row-1");
+  click(10);
+  fireEvent.keyDown(document.querySelector("th")!, { key: "a", metaKey: true });
+  expect(selected()).toEqual([10]);
+  expect(press("a", { metaKey: true })).toBe(false);
+  expect(selected()).toEqual([1, 10, 11]);
+  press("Escape");
+  expect(selected()).toEqual([10]);
+  press("Escape");
+  expect(selected()).toEqual([]);
+});
+
+it("opens a row with Enter only when it is the only selected row", () => {
+  const onOpen = vi.fn();
+  const { click, press } = showSelection({ onOpen });
+  click(1);
+  click(2, { metaKey: true });
+  press("Enter");
+  expect(onOpen).not.toHaveBeenCalled();
+  click(2);
+  press("Enter");
+  expect(onOpen.mock.calls).toEqual([[ROWS[2]]]);
+});
+
+it("keeps a selection of more than one row on a right-click in it, and selects a different row", () => {
+  const { click, cell, selected } = showSelection();
+  const labels = () => fallbackMenu()!.items.map((item) => item.label);
+  click(3);
+  click(1, { metaKey: true });
+  fireEvent.contextMenu(cell(3));
+  expect(selected()).toEqual([3, 1]);
+  expect(labels()).toEqual(["row-1,row-3"]);
+  fireEvent.contextMenu(cell(2));
+  expect(selected()).toEqual([2]);
+  expect(labels()).toContain("One row-2");
+  expect(labels()).toContain("Copy Row");
+});
+
+it("removes the rows that are not displayed from the selection", () => {
+  const { press, selected, setFilter, setData } = showSelection({ rows: ROWS.slice(0, 12) });
+  press("a", { metaKey: true });
+  setFilter("row-1");
+  expect(selected()).toEqual([1, 10, 11]);
+  setFilter("");
+  expect(selected()).toEqual([1, 10, 11]);
+  setData(ROWS.slice(0, 11));
+  expect(selected()).toEqual([1, 10]);
+  setData([]);
+  expect(selected()).toEqual([]);
+});
+
+it("starts a new range when the last clicked row is not displayed", () => {
+  const { click, selected, setFilter } = showSelection({ rows: ROWS.slice(0, 12) });
+  click(5);
+  setFilter("row-1");
+  click(11, { shiftKey: true });
+  expect(selected()).toEqual([11]);
+});
+
+it("selects a range over rows of a long table that are not in the page", async () => {
+  const { click, press, selected } = showSelection({ rows: ROWS });
+  await waitFor(() => expect(shown()[0]).toBe("row-0"));
+  click(2);
+  const wrap = document.querySelector(".table-wrap")!;
+  wrap.scrollTop = 30 * 3000;
+  fireEvent.scroll(wrap);
+  expect(shown()).not.toContain("row-2");
+  click(3000, { shiftKey: true });
+  expect(selected()).toHaveLength(2999);
+  press("ArrowDown", { shiftKey: true });
+  expect(selected().at(-1)).toBe(3001);
+  press("a", { metaKey: true });
+  expect(selected()).toHaveLength(5000);
+});

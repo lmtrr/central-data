@@ -50,6 +50,8 @@ interface WritableFileSystem extends FileSystem {
   readOnly: false;
   name: Rule;
   permission: Rule;
+  /** The end of the warning before a delete. */
+  deleteNote: string;
   deleteMessage: (e: FileEntry) => string;
 }
 
@@ -81,7 +83,8 @@ const HDFS: WritableFileSystem = {
     pattern: /^[01]?[0-7]{3}$/,
     error: "A permission has three octal digits, for example 644. A fourth digit in front can be 0 or 1.",
   },
-  deleteMessage: (e) => `The app deletes ${deletedItem(e)} from HDFS. It does not go to the HDFS trash. You cannot undo this.`,
+  deleteNote: "from HDFS. It does not go to the HDFS trash. You cannot undo this.",
+  deleteMessage: (e) => `The app deletes ${deletedItem(e)} ${HDFS.deleteNote}`,
   browserUrl: (conn, path) => hdfsBrowserUrl(conn.url ?? "", path),
 };
 
@@ -92,9 +95,10 @@ const SFTP: WritableFileSystem = {
   columns: LINK_COLUMNS,
   name: { pattern: /^[^/]+$/, error: "A name cannot be empty and cannot contain /" },
   permission: { pattern: /^[0-7]{3,4}$/, error: "A permission has three or four octal digits, for example 644." },
+  deleteNote: "from the server. You cannot undo this.",
   deleteMessage: (e) => (e.link
     ? `The app deletes only the link ${e.path}, and not its target. You cannot undo this.`
-    : `The app deletes ${deletedItem(e)} from the server. You cannot undo this.`),
+    : `The app deletes ${deletedItem(e)} ${SFTP.deleteNote}`),
 };
 
 const LOCAL: FileSystem = {

@@ -565,3 +565,49 @@ it("makes the ABFS URI from the endpoint of a national cloud", async () => {
   fireEvent.click(await screen.findByText("a.txt"));
   await screen.findByText("abfss://box@acct.dfs.core.chinacloudapi.cn/a.txt");
 });
+
+async function chooseForAll(action: string) {
+  const row = await screen.findByText("data", { selector: "td" });
+  fireEvent.click(row);
+  fireEvent.keyDown(row.closest("table")!, { key: "a", metaKey: true });
+  fireEvent.contextMenu(row);
+  fireEvent.click(await screen.findByText(action));
+}
+
+it("offers the actions for several objects and folders, and copies their URIs and keys", async () => {
+  showWithMenus();
+  await chooseForAll("Copy S3 URI");
+  await chooseForAll("Copy Key");
+  expect(copyText.mock.calls).toEqual([
+    ["s3://b/data/\ns3://b/a.txt\ns3://b/t.csv\ns3://b/empty.txt"], ["data/\na.txt\nt.csv\nempty.txt"]]);
+  await screen.findByText("4 items selected");
+  expect(screen.getByText("3 files, 10 B")).toBeTruthy();
+  fireEvent.contextMenu(screen.getByText("data", { selector: "td" }));
+  expect([...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent))
+    .toEqual(["Download 4 Items…", "Copy S3 URI", "Copy Key", "Delete 4 Items…"]);
+});
+
+it("downloads several objects and folders to one folder", async () => {
+  open.mockResolvedValue("/tmp");
+  answers["transfer.createFolder"] = () => ({});
+  showWithMenus();
+  await chooseForAll("Download 4 Items…");
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Saved 4 files (20 B) to /tmp"]));
+  expect(callsOf("s3.download").map((p) => [p.key, p.relativePath])).toEqual([
+    ["a.txt", ["a.txt"]], ["t.csv", ["t.csv"]], ["empty.txt", ["empty.txt"]], ["data/inner.txt", ["data", "inner.txt"]]]);
+});
+
+it("deletes several objects and folders only after a confirmation", async () => {
+  answers["s3.deleteFolder"] = () => ({ deleted: 3 });
+  answers["s3.delete"] = () => ({});
+  showWithMenus();
+  await chooseForAll("Delete 4 Items…");
+  await screen.findByText("Delete 4 items?");
+  screen.getByText(/The app deletes this selection from the bucket b\. .* The delete of a folder deletes all objects whose key starts with its path\./);
+  expect(callsOf("s3.deleteFolder")).toEqual([]);
+  confirmDelete();
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Deleted 4 items"]));
+  expect(callsOf("s3.deleteFolder").map((p) => p.prefix)).toEqual(["data/"]);
+  expect(callsOf("s3.delete").map((p) => p.key)).toEqual(["a.txt", "t.csv", "empty.txt"]);
+  await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
+});

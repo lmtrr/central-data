@@ -92,7 +92,7 @@ export async function uploadFolder(
     const label = `Uploading ${counted(files.length, "file")} from "${name}"…`;
     const outcome = await transferFiles({ files, label, runner, task, callOf: target.upload });
     const done = `Uploaded ${counted(outcome.complete, "file")} to ${target.place}`;
-    reportOutcome({ action: "upload", name, count: files.length, done, note }, outcome);
+    reportOutcome({ action: "upload", subject: `"${name}"`, count: files.length, done, note }, outcome);
     return !outcome.stopped;
   } catch (e) {
     reportTransferError(`upload of "${name}"`, e);

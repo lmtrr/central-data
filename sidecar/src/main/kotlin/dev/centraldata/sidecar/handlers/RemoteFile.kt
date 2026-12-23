@@ -137,7 +137,7 @@ internal fun downloadDestination(params: JsonNode): LocalDestination {
 
 private fun newFileInFolder(params: JsonNode): Path {
     val names = relativePath(params)
-    val folder = names.dropLast(1).fold(ensureFolder(localFolder(params))) { parent, name -> ensureFolder(parent.resolve(name)) }
+    val folder = names.dropLast(1).fold(ensureFolder(localFolder(params.requireText("folder")))) { parent, name -> ensureFolder(parent.resolve(name)) }
     val dest = folder.resolve(names.last())
     // macOS ignores the case of names, so "a.csv" and "A.csv" of one remote folder are the same local file.
     if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) throw alreadyExists(dest)
@@ -156,8 +156,8 @@ private fun relativePath(params: JsonNode): List<String> {
 }
 
 /** The last name of the folder can come from a server. A name such as ".." must not select a different folder. */
-private fun localFolder(params: JsonNode): Path {
-    val folder = Path.of(params.requireText("folder"))
+private fun localFolder(path: String): Path {
+    val folder = Path.of(path)
     val parent = folder.parent
     if (!folder.isAbsolute || folder != folder.normalize() || parent == null) {
         throw InvalidParamsException("The folder is not valid: $folder")
@@ -200,10 +200,21 @@ private fun keepsName(parent: Path, name: String): Boolean {
     }
 }
 
-internal fun createLocalFolder(params: JsonNode) {
-    val folder = localFolder(params)
+/** Creates the new local `folder`, or all `folders`. When one of them fails, none of them stays. */
+internal fun createLocalFolders(params: JsonNode) {
+    val folders = params.get("folders")?.map { localFolder(it.asText()) } ?: listOf(localFolder(params.requireText("folder")))
+    val created = mutableListOf<Path>()
     try {
-        Files.createDirectory(folder)
+        folders.forEach { created.add(createNewFolder(it)) }
+    } catch (e: Exception) {
+        created.forEach { runCatching { Files.delete(it) } }
+        throw e
+    }
+}
+
+private fun createNewFolder(folder: Path): Path {
+    try {
+        return Files.createDirectory(folder)
     } catch (e: FileAlreadyExistsException) {
         throw alreadyExists(folder, e)
     }

@@ -25,7 +25,7 @@ internal fun registerTransfers(dispatcher: Dispatcher, mapper: ObjectMapper, tra
     })
     dispatcher.register(Methods.TRANSFER_CREATE_FOLDER, RpcHandler { params ->
         requireNotNull(params) { "params are required" }
-        createLocalFolder(params)
+        createLocalFolders(params)
         mapper.createObjectNode()
     })
     dispatcher.register(Methods.TRANSFER_LOCAL_FILES, RpcHandler { params ->

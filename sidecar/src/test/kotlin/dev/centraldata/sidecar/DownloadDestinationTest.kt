@@ -39,9 +39,11 @@ class DownloadDestinationTest {
     private fun files(root: Path = dir): Set<String> =
         root.toFile().walk().drop(1).map { it.relativeTo(root.toFile()).path }.toSet()
 
-    private fun createFolder(folder: String): JsonNode {
+    private fun createFolder(folder: String): JsonNode = createFolders(mapOf("folder" to folder))
+
+    private fun createFolders(params: Map<String, Any>): JsonNode {
         val dispatcher = Dispatcher(mapper).also { registerTransfers(it, mapper, Transfers(mapper)) }
-        val request = mapOf("id" to 1, "method" to "transfer.createFolder", "params" to mapOf("folder" to folder))
+        val request = mapOf("id" to 1, "method" to "transfer.createFolder", "params" to params)
         return mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(mapper.writeValueAsString(request))))
     }
 
@@ -168,5 +170,15 @@ class DownloadDestinationTest {
         assertTrue(Files.isDirectory(folder))
         assertEquals("$folder already exists.", createFolder(folder.toString()).at("/error/message").asText())
         assertEquals("The folder is not valid: $dir/..", createFolder("$dir/..").at("/error/message").asText())
+    }
+
+    @Test
+    fun `createFolder makes all folders or none of them`() {
+        val taken = Files.createDirectory(dir.resolve("taken"))
+        val answer = createFolders(mapOf("folders" to listOf("$dir/a", "$taken", "$dir/b")))
+        assertEquals("$taken already exists.", answer.at("/error/message").asText())
+        assertEquals(setOf("taken"), files())
+        assertTrue(createFolders(mapOf("folders" to listOf("$dir/a", "$dir/b"))).has("result"))
+        assertEquals(setOf("a", "b", "taken"), files())
     }
 }

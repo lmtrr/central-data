@@ -78,6 +78,14 @@ it("adds the next page of clusters", async () => {
   expect(screen.queryByText("Load more")).toBeNull();
 });
 
+it("does not tell that there are no clusters while more pages exist", async () => {
+  answers["emr.clusters"] = ({ marker }) => ({ clusters: [], marker: marker === "next" ? null : "next" });
+  show();
+  await screen.findByText("No clusters in the loaded pages");
+  await click("Load more");
+  await screen.findByText("No clusters");
+});
+
 it("reads the steps and the instances only when their tab opens", async () => {
   show();
   await click("name of j-1");

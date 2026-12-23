@@ -268,7 +268,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
             loading={list.loading()}
             error={list.error()}
             onRetry={list.retry}
-            emptyText="No clusters"
+            emptyText={list.hasMore() ? "No clusters in the loaded pages" : "No clusters"}
             filter={filter()}
             selectedKey={selectedId()}
             onSelect={(c) => setSelectedId(c.id)}

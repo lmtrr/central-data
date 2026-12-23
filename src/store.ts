@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store";
-import { createEffect, createSignal, untrack } from "solid-js";
+import { batch, createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { withHdfsUrls } from "./connections/hdfsAddress";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
@@ -299,10 +299,13 @@ export function removeGroup(id: string): void {
 
 export function removeConnection(id: string): void {
   forgetWorkspaces(id);
-  setState("connections", state.connections.filter((c) => c.id !== id));
-  const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
-  for (const t of owned) closeTab(t.key);
-  saveState();
+  // The views close at the end of the batch. An error in a cleanup then cannot stop the changes or the save.
+  batch(() => {
+    setState("connections", state.connections.filter((c) => c.id !== id));
+    const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
+    for (const t of owned) closeTab(t.key);
+    saveState();
+  });
 }
 
 const [pendingApp, setPendingApp] = createSignal<Record<string, string>>({});

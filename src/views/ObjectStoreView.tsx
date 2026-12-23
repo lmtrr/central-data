@@ -9,6 +9,8 @@ import FolderPlus from "lucide-solid/icons/folder-plus";
 import DataTable, { type Col } from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
+import { createHeldPane } from "../components/heldPane";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
@@ -125,6 +127,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
   // The pane of an item keeps its state when the list loads again.
   const selectedKey = createMemo(() => selected()?.key ?? null);
+  const pane = createHeldPane(() => chosen().length > 0);
   const loading = () => listing.isLoading || listing.isFetchingNextPage;
 
   const uri = (key: string) => objectUri(conn(), key);
@@ -139,6 +142,11 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     setSelectedKeys(new Set<string>());
     setFilter("");
     setStartsWith("");
+  }
+
+  function selectKeys(keys: ReadonlySet<string>, byClick?: boolean) {
+    const opensFolder = entries().some((e) => keys.has(e.key) && e.folder);
+    pane.select(!!byClick && opensFolder, () => setSelectedKeys(keys));
   }
 
   onFolderRequest(conn().id, go);
@@ -288,6 +296,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
         direction="vertical"
         persistKey={`${service}:${conn().id}`}
         defaultRatio={0.55}
+        open={pane.isOpen()}
+        onClose={() => setSelectedKeys(new Set<string>())}
         first={
           <div class="table-host">
             <DataTable
@@ -302,7 +312,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               noMatchText="No loaded items match the filter"
               filter={filter()}
               selectedKeys={selectedKeys()}
-              onSelectKeys={setSelectedKeys}
+              onSelectKeys={selectKeys}
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (e.folder) go(e.key); }}
               rowMenu={(e) => [
@@ -327,25 +337,21 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
         }
         second={
           <Show when={chosen().length > 1} fallback={
-            <Show when={selectedKey()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
+            <Show when={selectedKey()} keyed>
               {(_key) => (
                 <Show when={selected()}>
                   {(entry) => (
                     <div class="pane">
-                      <div class="detail-header">
-                        <span class="app-name">{entry().name}</span>
-                        <span class="app-id">{uri(entry().key)}</span>
-                        <span class="detail-actions">
-                          <button onClick={() => copy(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
-                          <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
-                          <Show
-                            when={!entry().folder}
-                            fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}
-                          >
-                            <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
-                          </Show>
-                        </span>
-                      </div>
+                      <DetailHeader name={entry().name} id={uri(entry().key)}>
+                        <button onClick={() => copy(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
+                        <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
+                        <Show
+                          when={!entry().folder}
+                          fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}
+                        >
+                          <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
+                        </Show>
+                      </DetailHeader>
                       <Show when={!entry().folder} fallback={<ObjectFolderSize conn={conn} prefix={entry().key} />}>
                         <ObjectPreview conn={conn} entry={entry()} />
                       </Show>

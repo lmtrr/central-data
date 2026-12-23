@@ -2,16 +2,18 @@ import { setting } from "./store";
 
 const HOURS_PER_DAY = 24;
 const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_MINUTE = 60;
+const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60_000;
 
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) return "—";
   if (!Number.isFinite(ms)) return "—";
   if (ms < 0) return "—";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)} s`;
-  const totalSeconds = Math.floor(seconds);
+  if (Math.round(ms) < MS_PER_SECOND) return `${Math.round(ms)} ms`;
+  const seconds = (ms / MS_PER_SECOND).toFixed(1);
+  if (Number(seconds) < SECONDS_PER_MINUTE) return `${seconds} s`;
+  const totalSeconds = Math.max(SECONDS_PER_MINUTE, Math.floor(ms / MS_PER_SECOND));
   const minutes = Math.floor(totalSeconds / 60);
   const remSeconds = totalSeconds % 60;
   if (minutes < 60) return remSeconds === 0 ? `${minutes} min` : `${minutes} min ${remSeconds} s`;
@@ -38,17 +40,18 @@ export function formatDurationNs(ns: number | null | undefined): string {
   return formatDuration(ns / 1e6);
 }
 
-const UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
+const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+const UNIT_SIZE = 1024;
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null) return "—";
   if (!Number.isFinite(bytes)) return "—";
   if (bytes < 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < UNIT_SIZE) return `${bytes} B`;
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
+  while (Number(value.toFixed(1)) >= UNIT_SIZE && unit < UNITS.length - 1) {
+    value /= UNIT_SIZE;
     unit += 1;
   }
   return `${value.toFixed(1)} ${UNITS[unit]}`;

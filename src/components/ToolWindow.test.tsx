@@ -580,6 +580,26 @@ it("creates a note from the header, and asks for the connection only when there 
   await waitFor(() => expect(call).toHaveBeenCalledWith("zeppelin.note.create", expect.objectContaining({ path: "/third" }), "prod"));
 });
 
+it("shows a new note also when a slow refresh with the old list still runs", async () => {
+  zeppelinServer();
+  openNotebooks("lab");
+  await row("first");
+  const server = call.getMockImplementation()!;
+  let sendOldList!: (notes: object[]) => void;
+  const oldList = new Promise((resolve) => { sendOldList = resolve; });
+  call.mockImplementationOnce(() => oldList);
+  fireEvent.click(screen.getByTitle("Refresh"));
+  await waitFor(() => expect(call.mock.calls.filter(([method]) => method === "zeppelin.notes")).toHaveLength(2));
+  call.mockImplementation(server);
+  fireEvent.click(screen.getByTitle("New note"));
+  await answer("second", "Create");
+  await waitFor(() => expect(call.mock.calls.some(([method]) => method === "zeppelin.note.create")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  sendOldList([{ id: "1", path: "/first" }]);
+  await row("second");
+  expect(messages()).toEqual([]);
+});
+
 it("reads the notes again with the refresh button of the header", async () => {
   call.mockResolvedValue([{ id: "1", path: "/first" }]);
   openNotebooks("lab");

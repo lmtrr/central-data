@@ -1,8 +1,9 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { PRESET_LABELS, presetRange, rangeLabel, type DatePreset, type DateRange } from "../daterange";
 import { parseDateTimeInput, showsUtc, toDateTimeInput } from "../format";
 import { setSetting, setting } from "../store";
+import { closeOnEscape } from "./escape";
 
 const PRESETS: DatePreset[] = ["any", "hour", "day", "week", "month"];
 
@@ -10,6 +11,12 @@ interface Props {
   label: "Started" | "Finished";
   settingKey: string;
   onChange: (range: DateRange) => void;
+}
+
+function FilterPopup(props: { onEscape: () => void; children: JSX.Element }) {
+  let el: HTMLDivElement | undefined;
+  closeOnEscape(() => el, () => props.onEscape());
+  return <div ref={el} class="popup" style={{ position: "absolute", top: "100%", left: 0 }}>{props.children}</div>;
 }
 
 export default function DateRangeFilter(props: Props) {
@@ -37,9 +44,7 @@ export default function DateRangeFilter(props: Props) {
     onCleanup(() => window.removeEventListener("mousedown", closeOutside));
   });
 
-  function closeOnEscape(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !open()) return;
-    e.stopPropagation();
+  function closeAndFocus() {
     setOpen(false);
     toggle.focus();
   }
@@ -52,18 +57,16 @@ export default function DateRangeFilter(props: Props) {
       setSetting(props.settingKey, { preset, from: null, to: null });
     }
     props.onChange(current());
-    if (preset === "custom") return;
-    setOpen(false);
-    toggle.focus();
+    if (preset !== "custom") closeAndFocus();
   }
 
   return (
-    <span class="date-filter" ref={root} onKeyDown={closeOnEscape}>
+    <span class="date-filter" ref={root}>
       <button ref={toggle} aria-expanded={open()} onClick={() => setOpen(!open())}>
         {props.label}: {rangeLabel(current())} <ChevronDown size={12} />
       </button>
       <Show when={open()}>
-        <div class="popup" style={{ position: "absolute", top: "100%", left: 0 }}>
+        <FilterPopup onEscape={closeAndFocus}>
           <For each={PRESETS}>
             {(p) => (
               <button class="item" aria-pressed={saved().preset === p} onClick={() => apply(p)}>
@@ -98,7 +101,7 @@ export default function DateRangeFilter(props: Props) {
               </Show>
             </div>
           </Show>
-        </div>
+        </FilterPopup>
       </Show>
     </span>
   );

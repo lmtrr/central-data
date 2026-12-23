@@ -30,16 +30,17 @@ const SCROLL_SPACE = 160;
 const VIRTUAL_MIN_ROWS = 200;
 const VIRTUAL_OVERSCAN = 15;
 // The same value as --table-row-h in styles.css.
-const ROW_HEIGHT = 30;
-const HEADER_HEIGHT = 30;
+const ROW_HEIGHT = 26;
+const HEADER_HEIGHT = ROW_HEIGHT;
 const CELL_ICON_SIZE = 14;
+const RIGHT_ALIGNED: ReadonlySet<CellKind | undefined> = new Set(["number", "count", "bytes", "duration"]);
 const PERCENT_TOTAL = 100;
 const SKELETON_ROWS = 6;
 // Different widths make the bars look like text.
 const SKELETON_WIDTHS = ["72%", "48%", "60%", "36%", "54%"];
 
 export type CellKind =
-  | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "usage" | "link";
+  | "text" | "number" | "count" | "date" | "duration" | "bytes" | "status" | "progress" | "usage" | "link";
 
 export interface Col<T> {
   id: string;
@@ -52,6 +53,8 @@ export interface Col<T> {
   progressTotal?: (row: T) => number;
   /** The numbers for the meter of a usage cell. The accessor gives the text, and a sort uses the used part. */
   usage?: (row: T) => { used?: number | null; total?: number | null };
+  /** A full meter is normal, so it has no warning color. */
+  neutral?: boolean;
   /** The address that a click on the text of a link cell opens in the browser. */
   href?: (row: T) => string | null | undefined;
   /** The tone of a status that has a special meaning in one service. */
@@ -156,7 +159,7 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean;
     return kind() === "duration" ? exactText("duration", v) : String(v);
   };
   return (
-    <td class={kind() === "number" ? "num" : ""} title={title()} colSpan={props.span}
+    <td class={RIGHT_ALIGNED.has(kind()) ? "num" : ""} title={title()} colSpan={props.span}
       classList={{ frozen: props.offset !== undefined, marked: props.marked }} style={{ left: props.offset }}>
       <Show when={props.col.icon?.(props.row)}>
         {(icon) => <span class="cell-icon"><Dynamic component={icon()} size={CELL_ICON_SIZE} /></span>}
@@ -187,7 +190,7 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
       if (used == null || !total) return <>{text}</>;
       return (
         <span class="usage-cell">
-          <Meter label={props.col.header} text={text} used={used} total={total} />
+          <Meter label={props.col.header} text={text} used={used} total={total} neutral={props.col.neutral} />
           {text}
         </span>
       );
@@ -196,6 +199,9 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
       const url = props.col.href?.(props.row);
       return <span class="link" onClick={() => { if (url) void openLink(url); }}>{cellText(kind, raw)}</span>;
     }
+    // A copy and an export keep the plain digits.
+    case "count":
+      return <>{typeof raw === "number" ? raw.toLocaleString() : cellText(kind, raw)}</>;
     default:
       return <>{cellText(kind, raw)}</>;
   }
@@ -254,6 +260,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         size: columnWidth(c),
         sortingFn: (a, b) => compareSortKeys(keyOf(a), keyOf(b)),
         sortUndefined: false,
+        sortDescFirst: c.kind === "usage" || undefined,
       };
     }),
   );
@@ -330,7 +337,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     getScrollElement: () => wrap ?? null,
     estimateSize: () => ROW_HEIGHT,
     overscan: VIRTUAL_OVERSCAN,
-    scrollPaddingStart: HEADER_HEIGHT,
+    // The rows start below the header, but the virtualizer does not know the header.
+    scrollPaddingEnd: HEADER_HEIGHT,
   }) : undefined);
   const windowed = () => virtualizer()?.getVirtualItems();
   const displayed = createMemo(() => {
@@ -394,6 +402,33 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const el = Array.from(wrap?.querySelectorAll<HTMLElement>("tr[data-row]") ?? []).find((r) => r.dataset.row === id);
     if (el) scrollVertically(wrap!, el);
   }
+
+  /** A pane that opens makes the table lower. A row that the user saw before must stay visible. */
+  function keepRowVisible(heightBefore: number) {
+    const key = currentKey();
+    const index = key == null ? -1 : flatRows().findIndex((r) => r.id === key);
+    if (key == null || index < 0) return;
+    const top = index * ROW_HEIGHT;
+    const bottom = HEADER_HEIGHT + top + ROW_HEIGHT;
+    const { scrollTop } = wrap!;
+    if (top < scrollTop || bottom > scrollTop + heightBefore) return;
+    // The virtualizer reads its new size in the same step, so the scroll must come after it.
+    requestAnimationFrame(() => showRow(index, key));
+  }
+
+  onMount(() => {
+    if (!wrap || typeof ResizeObserver === "undefined") return;
+    const element = wrap;
+    let height = element.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const before = height;
+      height = element.clientHeight;
+      // A hidden tab has no height.
+      if (height > 0 && height < before) keepRowVisible(before);
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  });
 
   let shownKey: string | null | undefined;
   createEffect(() => {
@@ -593,7 +628,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                       const toggleSort = header.column.getToggleSortingHandler();
                       return (
                         <th
-                          class={col()?.kind === "number" ? "num" : ""}
+                          class={RIGHT_ALIGNED.has(col()?.kind) ? "num" : ""}
                           aria-sort={header.column.getIsSorted() ? (header.column.getIsSorted() === "asc" ? "ascending" : "descending") : undefined}
                           classList={{ frozen: offsets().has(header.column.id) }}
                           style={{ width: isLast() ? "auto" : `${header.getSize()}px`, left: offsets().get(header.column.id) }}

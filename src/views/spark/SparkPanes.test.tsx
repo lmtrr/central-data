@@ -70,15 +70,19 @@ it("follows a log without a second request while the first one is open", async (
   expect(most).toBe(1);
 });
 
-it("shows nothing selected when the selected job is gone after a refresh", async () => {
+it("closes the pane of a job that is gone after a refresh", async () => {
   let jobs = [{ id: 3, name: "count", status: "RUNNING", stageIds: [], numTasks: 1, numCompletedTasks: 0 }];
   call.mockImplementation(async (method: string) => (method === "spark.jobs" ? jobs : []));
   render(() => <JobsPane conn={() => conn} app={app} />);
   fireEvent.click(await screen.findByText("count"));
-  await waitFor(() => expect(screen.queryByText("Select a job to see its stages and DAG")).toBeNull());
+  await screen.findByTitle("Close details");
   jobs = [];
   await queryClient.invalidateQueries({ queryKey: ["s"] });
-  await screen.findByText("Select a job to see its stages and DAG");
+  await waitFor(() => expect(screen.queryByTitle("Close details")).toBeNull());
+  jobs = [{ id: 3, name: "count", status: "RUNNING", stageIds: [], numTasks: 1, numCompletedTasks: 0 }];
+  await queryClient.invalidateQueries({ queryKey: ["s"] });
+  await screen.findByText("count");
+  expect(screen.queryByTitle("Close details")).toBeNull();
 });
 
 it("selects the stage of a jump", async () => {
@@ -342,7 +346,8 @@ it("does not use a jump to a missing job in the next application", async () => {
   await screen.findByText("No jobs");
   fireEvent.click(screen.getByText("other job"));
   await screen.findByText("count");
-  expect(screen.getByText("Select a job to see its stages and DAG")).toBeTruthy();
+  // Only the pane of the application is open.
+  expect(screen.getAllByTitle("Close details")).toHaveLength(1);
 });
 
 const appIdShown = () => document.querySelector(".detail-header .app-id")?.textContent;
@@ -360,6 +365,33 @@ it("closes the application after an edit of the URL, but not after a rename", as
   await queryClient.resetQueries({ queryKey: ["s"] });
   await screen.findByText("No applications");
   expect(call.mock.calls.filter(([, params]) => params.baseUrl === "http://new" && params.appId)).toEqual([]);
+});
+
+it("keeps an application that leaves the list, and closes it only when the server does not know it", async () => {
+  let list = [listed];
+  const ended = { ...listed, attempts: [{ attemptId: "1", completed: true }] };
+  let known: SparkApplication | null = ended;
+  answerApps(async () => list, async () => known);
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("listed job"));
+  expect(lookups()).toEqual([]);
+  list = [];
+  await queryClient.invalidateQueries({ queryKey: ["s", "spark.applications"] });
+  await screen.findByText("Completed, not in the list");
+  expect(appIdShown()).toBe("app-9");
+  known = null;
+  await queryClient.invalidateQueries({ queryKey: ["s"] });
+  await waitFor(() => expect(appIdShown()).toBeUndefined());
+});
+
+it("closes only the date filter with the first Escape in the table", async () => {
+  answerApps(async () => [listed], async () => null);
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("listed job"));
+  fireEvent.click(screen.getByText(/^Started/));
+  fireEvent.keyDown(document.querySelector("table.data")!, { key: "Escape" });
+  expect(screen.queryByText("Custom range")).toBeNull();
+  expect(appIdShown()).toBe("app-9");
 });
 
 it("ignores a late search answer of the old server after an edit of the URL", async () => {
@@ -424,7 +456,7 @@ it("does not show a dead executor as an error, because dynamic allocation remove
   expect(container.querySelector(".status-icon.error")).toBeNull();
 });
 
-it("adds the cores, the memory and the tasks of the active executors only", async () => {
+it("adds the current values of the active executors, and the failed tasks of all executors", async () => {
   const executor = { active: true, totalCores: 4, activeTasks: 3, failedTasks: 1, memoryUsed: 1024 ** 3, maxMemory: 4 * 1024 ** 3 };
   call.mockResolvedValue([{ ...executor, id: "1" }, { ...executor, id: "2" }, { ...executor, id: "3", active: false }]);
   const { container } = render(() => <ExecutorsPane conn={() => conn} app={app} />);
@@ -432,8 +464,8 @@ it("adds the cores, the memory and the tasks of the active executors only", asyn
   const metrics = [...container.querySelectorAll(".metric")]
     .map((m) => `${m.querySelector(".label")!.textContent}: ${m.querySelector(".value")!.textContent}`);
   expect(metrics).toEqual([
-    "Active: 2", "Dead: 1", "Cores: 8", "Storage memory: 2.0 / 8.0 GiB", "Tasks running: 6", "Failed tasks: 2",
+    "Active: 2", "Dead: 1", "Cores: 8", "Storage memory: 2.0 / 8.0 GiB", "Tasks running: 6", "Failed tasks: 3",
   ]);
   expect(screen.getByRole("meter", { name: "Storage memory" }).getAttribute("aria-valuenow")).toBe(String(2 * 1024 ** 3));
-  expect(screen.getByText("2", { selector: ".value:has(.error)" })).toBeTruthy();
+  expect(screen.getByText("3", { selector: ".value:has(.error)" })).toBeTruthy();
 });

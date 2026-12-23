@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Table } from "@tanstack/solid-table";
 import ChevronDown from "lucide-solid/icons/chevron-down";
+import { closeOnEscape } from "./escape";
 
 const tables = new Map<string, Table<unknown>>();
 
@@ -18,15 +19,9 @@ function ColumnsPopup(props: { table: Table<unknown>; class?: string; onClose: (
     // The parent also has the button, and the button closes the popup itself.
     if (!el?.parentElement?.contains(e.target as Node)) props.onClose();
   };
-  const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") props.onClose(); };
-  onMount(() => {
-    window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
-  });
-  onCleanup(() => {
-    window.removeEventListener("mousedown", onMouseDown);
-    window.removeEventListener("keydown", onKeyDown);
-  });
+  closeOnEscape(() => el, () => props.onClose());
+  onMount(() => window.addEventListener("mousedown", onMouseDown));
+  onCleanup(() => window.removeEventListener("mousedown", onMouseDown));
   return (
     <div ref={el} class={`popup ${props.class ?? ""}`}>
       <For each={props.table.getAllLeafColumns()}>

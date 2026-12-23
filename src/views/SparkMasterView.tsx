@@ -83,13 +83,13 @@ function inState(app: MasterApplication, filter: AppStateFilter): boolean {
 }
 
 const APP_COLUMNS: Col<MasterApplication>[] = [
-  { id: "id", header: "ID", accessor: (a) => a.id, width: 230 },
-  { id: "name", header: "Name", accessor: (a) => a.name, width: 200 },
-  { id: "user", header: "User", accessor: (a) => a.user, width: 100 },
+  { id: "id", header: "ID", accessor: (a) => a.id, width: 210 },
+  { id: "name", header: "Name", accessor: (a) => a.name, width: 155 },
+  { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 120 },
-  { id: "cores", header: "Cores", kind: "number", accessor: (a) => a.cores, width: 80 },
-  { id: "memory", header: "Memory per executor", kind: "bytes", accessor: (a) => megabytes(a.memoryPerExecutorMB), width: 160 },
-  { id: "startTime", header: "Start Time", kind: "date", accessor: (a) => a.startTime, width: 170 },
+  { id: "cores", header: "Cores", kind: "number", accessor: (a) => a.cores, width: 65 },
+  { id: "memory", header: "Memory per executor", kind: "bytes", accessor: (a) => megabytes(a.memoryPerExecutorMB), width: 140 },
+  { id: "startTime", header: "Start Time", kind: "date", accessor: (a) => a.startTime, width: 155 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (a) => a.duration, width: 110 },
 ];
 
@@ -107,8 +107,9 @@ const WORKER_COLUMNS: Col<MasterWorker>[] = [
   { id: "id", header: "ID", accessor: (w) => w.id, width: 320 },
   { id: "host", header: "Host", accessor: (w) => [w.host, w.port].filter((part) => part != null).join(":"), width: 180 },
   { id: "state", header: "State", kind: "status", accessor: (w) => w.state, width: 140 },
-  usageColumn("cores", "Cores used", 140, (w) => ({ used: w.coresUsed, total: w.cores })),
-  usageColumn("memory", "Memory used", 210, memoryUsage, formatBytes),
+  // An application takes all cores by default, so a full worker is normal.
+  { ...usageColumn<MasterWorker>("cores", "Cores used", 140, (w) => ({ used: w.coresUsed, total: w.cores })), neutral: true },
+  { ...usageColumn<MasterWorker>("memory", "Memory used", 210, memoryUsage, formatBytes), neutral: true },
   { id: "heartbeat", header: "Last heartbeat", kind: "date", accessor: (w) => w.lastHeartbeat, width: 170 },
   { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), href: (w) => w.webUiAddress, width: 110 },
 ];
@@ -169,8 +170,8 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
     const memory = memoryUsage(m);
     return [
       { label: "Workers alive", value: String(m.aliveWorkers ?? 0) },
-      { label: "Cores", value: `${m.coresUsed ?? 0} / ${m.cores ?? 0}`, used: m.coresUsed, total: m.cores },
-      { label: "Memory", value: formatUsage(memory.used, memory.total, formatBytes) ?? "—", ...memory },
+      { label: "Cores", value: `${m.coresUsed ?? 0} / ${m.cores ?? 0}`, used: m.coresUsed, total: m.cores, neutral: true },
+      { label: "Memory", value: formatUsage(memory.used, memory.total, formatBytes) ?? "—", ...memory, neutral: true },
       { label: "Running apps", value: String(m.applications.filter((a) => a.state === "RUNNING").length) },
       m.status
         ? { label: "Status", value: statusLabel(m.status), tone: statusTone(m.status) }

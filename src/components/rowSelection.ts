@@ -4,7 +4,7 @@ export interface RowSelectionProps {
   /** The selection of a table in which the user can select several rows. */
   selectedKeys?: ReadonlySet<string>;
   /** Makes the selection of several rows possible. It takes the place of onSelect. */
-  onSelectKeys?: (keys: ReadonlySet<string>) => void;
+  onSelectKeys?: (keys: ReadonlySet<string>, byClick?: boolean) => void;
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -19,14 +19,14 @@ export function createRowSelection(props: RowSelectionProps, rowIds: () => strin
   const ids = createMemo(() => (isOn() ? rowIds() : []));
   const indexes = createMemo(() => new Map(ids().map((id, index) => [id, index])));
 
-  function select(next: Iterable<string>, lastRow: string | null) {
+  function select(next: Iterable<string>, lastRow: string | null, byClick = false) {
     setLast(lastRow);
-    props.onSelectKeys?.(new Set(next));
+    props.onSelectKeys?.(new Set(next), byClick);
   }
 
-  function selectOne(id: string) {
+  function selectOne(id: string, byClick = false) {
     anchor = id;
-    select([id], id);
+    select([id], id, byClick);
   }
 
   function toggle(id: string) {
@@ -46,7 +46,7 @@ export function createRowSelection(props: RowSelectionProps, rowIds: () => strin
   function click(e: MouseEvent, id: string) {
     if (e.shiftKey) return extendTo(id);
     if (e.metaKey) return toggle(id);
-    selectOne(id);
+    selectOne(id, true);
   }
 
   function goBack() {

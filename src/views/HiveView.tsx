@@ -10,7 +10,7 @@ import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
-import { formatTime } from "../format";
+import { formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { reportError, trackLoading } from "../status";
 import { createServerSignal } from "./serverSignal";
@@ -199,7 +199,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
           <>
             <div class="detail-header">
               <span class="app-name">{table().name}</span>
-              <span class="app-id">{[table().type, table().format].filter(Boolean).join(" · ")}</span>
+              <span class="app-note">{[statusLabel(table().type ?? ""), table().format].filter(Boolean).join(" · ")}</span>
             </div>
             <div class="toolbar">
               <button onClick={() => copy(`${table().database}.${table().name}`)}><Copy size={13} /> Copy name</button>

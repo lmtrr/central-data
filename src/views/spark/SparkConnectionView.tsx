@@ -2,18 +2,19 @@ import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { openLink } from "../../links";
 import DataTable, { type Col } from "../../components/DataTable";
+import DetailHeader from "../../components/DetailHeader";
 import SplitPane from "../../components/SplitPane";
 import Tabs from "../../components/Tabs";
 import PopupMenu from "../../components/PopupMenu";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import { LABELS } from "../../spark/labels";
-import { appStatus, filterApps, latestAttempt, sortApps, type SparkApplication } from "../../format";
+import { appStatus, filterApps, latestAttempt, sortApps, statusLabel, type SparkApplication } from "../../format";
 import { liveBounds, presetRange, type DatePreset, type DateRange } from "../../daterange";
 import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { createServerSignal, serverAddress } from "../serverSignal";
-import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, sparkUiUrl } from "./query";
+import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, queryFrom, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { reportError } from "../../status";
 import { useMonitorActions } from "../../components/MonitorActions";
@@ -46,6 +47,17 @@ const STATE_CHOICES = ["RUNNING", "COMPLETED"] as const;
 const DETAIL_TABS = ["Console", "Info", "Insights", "Jobs", "Stages", "Executors", "Environment", "Storage", "SQL"] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number];
+
+/** No application means that the server does not know the ID. */
+interface FoundApplication { app: SparkApplication | null }
+
+const applicationQuery = (conn: Connection, appId: string) => ({
+  queryKey: [conn.id, "spark.application", { appId }, serverAddress(conn)],
+  queryFn: async (): Promise<FoundApplication> => ({
+    app: await callSidecar<SparkApplication | null>(
+      "spark.application", { baseUrl: conn.url, ...connExtras(conn), appId }, conn.id) ?? null,
+  }),
+});
 
 export default function SparkConnectionView(props: { conn: Connection; tabKey: string; active?: boolean }) {
   const conn = () => props.conn;
@@ -91,29 +103,47 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     return params;
   }
 
+  const appsRequest = () => ({
+    started: rangeKey(started()), finished: rangeKey(finished()), states: [...states()].sort(), limit: limit(),
+  });
+
   const apps = cachedQuery<SparkApplication[]>(
-    () => [conn().id, "spark.applications", {
-      started: rangeKey(started()), finished: rangeKey(finished()), states: [...states()].sort(), limit: limit(),
-    }],
+    () => [conn().id, "spark.applications", appsRequest()],
     () => callSidecar<SparkApplication[]>(
       "spark.applications", { baseUrl: conn().url, ...connExtras(conn()), ...appsParams() }, conn().id),
     APPS_STALE_MS,
   );
 
+  // The filters and the limit of the list can hide an application that the server still has.
+  const isUnlisted = createMemo(() => {
+    const list = apps.data();
+    const app = selected();
+    return !!list && !!app && !list.some((a) => a.id === app.id);
+  });
+  const unlisted = queryFrom<FoundApplication>(() => ({
+    ...applicationQuery(conn(), selected()?.id ?? ""),
+    staleTime: APPS_STALE_MS,
+    enabled: isUnlisted(),
+  }));
+
   createEffect(() => {
-    const list = apps.data() ?? [];
     const current = untrack(selected);
-    if (!current) return;
-    const fresh = list.find((a) => a.id === current.id);
-    if (fresh && fresh !== current) setSelected(fresh);
+    const fresh = apps.data()?.find((a) => a.id === current?.id);
+    if (fresh) setSelected(fresh);
+  });
+  createEffect(() => {
+    const found = isUnlisted() && unlisted.data();
+    if (!found) return;
+    if (found.app) setSelected(found.app);
+    else untrack(() => select(null));
   });
 
   // A new selection makes the answer of an earlier search out of date.
   let selectionGen = 0;
 
-  function select(app: SparkApplication) {
+  function select(app: SparkApplication | null) {
     selectionGen++;
-    if (app.id !== selected()?.id) {
+    if (app?.id !== selected()?.id) {
       setJumpStage(null);
       setJumpJob(null);
     }
@@ -125,8 +155,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     const server = serverAddress(conn());
     const outdated = () => gen !== selectionGen || server !== serverAddress(conn());
     try {
-      const app = await callSidecar<SparkApplication | null>(
-        "spark.application", { baseUrl: conn().url, ...connExtras(conn()), appId }, conn().id);
+      const { app } = await queryClient.fetchQuery({ ...applicationQuery(conn(), appId), staleTime: 0, retry: false });
       if (outdated()) return;
       if (app) select(app);
       else reportError(`Spark History has no application ${appId}. A new application can take some time to show.`);
@@ -301,6 +330,8 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
         direction="vertical"
         persistKey={`apps:${conn().id}`}
         defaultRatio={0.45}
+        open={!!selected()}
+        onClose={() => select(null)}
         first={
           <DataTable
             tableKey={`spark-apps:${conn().id}`}
@@ -323,13 +354,14 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
           />
         }
         second={
-          <Show when={selected()} fallback={<div class="nothing">Select an application to see its details</div>}>
+          <Show when={selected()}>
             {(app) => (
               <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
-                <div class="detail-header">
-                  <span class="app-name">{app().name}</span>
-                  <span class="app-id">{app().id}</span>
-                </div>
+                <DetailHeader
+                  name={app().name}
+                  id={app().id}
+                  note={isUnlisted() ? `${statusLabel(appStatus(app()))}, not in the list` : undefined}
+                />
                 <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} badge={(tab) => (
                   <Show when={counts()[tab]}>
                     {(c) => (

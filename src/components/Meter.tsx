@@ -7,13 +7,14 @@ function meterLevel(share: number): string {
 }
 
 /** The used part of a total above zero. More than the total shows as a full bar. */
-export default function Meter(props: { label: string; text: string; used: number; total: number }) {
+export default function Meter(props: { label: string; text: string; used: number; total: number; neutral?: boolean }) {
   const used = () => Math.min(Math.max(props.used, 0), props.total);
   const share = () => used() / props.total;
+  const level = () => (props.neutral ? "" : meterLevel(share()));
   return (
     <div class="meter" role="meter" aria-label={props.label} aria-valuetext={props.text}
       aria-valuenow={used()} aria-valuemin={0} aria-valuemax={props.total}>
-      <div class={`fill ${meterLevel(share())}`} style={{ width: `${share() * 100}%` }} />
+      <div class={`fill ${level()}`} style={{ width: `${share() * 100}%` }} />
     </div>
   );
 }

@@ -235,7 +235,9 @@ it("shows the loading, and an error with a retry, in the dialog", async () => {
   await screen.findByText(/refused/);
   expect(screen.queryByText("Loading…")).toBeNull();
   failing = "";
+  screen.getByText("Retry").focus();
   fireEvent.click(screen.getByText("Retry"));
+  expect(document.activeElement?.className).toBe("modal-title");
   await screen.findByDisplayValue("local");
   expect(screen.queryByText(/refused/)).toBeNull();
 });

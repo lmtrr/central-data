@@ -202,3 +202,28 @@ it("shows the used slots of a task manager", async () => {
   await screen.findByText("3 / 4");
   expect(screen.getByRole("meter", { name: "Used Slots" }).getAttribute("aria-valuenow")).toBe("3");
 });
+
+it("opens and closes the details of a job, and keeps the detail tab", async () => {
+  open();
+  await screen.findByText("Payments");
+  expect(screen.queryByRole("separator")).toBeNull();
+  await click("Payments");
+  await click("Exceptions");
+  fireEvent.click(screen.getByTitle("Close details"));
+  expect(screen.queryByRole("separator")).toBeNull();
+  await click("Payments");
+  await screen.findByText(/disk full/);
+});
+
+it("does not open the details again when a job comes back to the list", async () => {
+  open();
+  await click("Payments");
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["f"] });
+  results["flink.jobs"] = [job];
+  await refresh();
+  await waitFor(() => expect(screen.queryByTitle("Close details")).toBeNull());
+  results["flink.jobs"] = [job, failed];
+  await refresh();
+  await screen.findByText("Payments");
+  expect(screen.queryByTitle("Close details")).toBeNull();
+});

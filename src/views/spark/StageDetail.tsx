@@ -203,6 +203,7 @@ export default function StageDetail(props: {
   return (
     <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
       <PaneHeader
+        closable
         right={<Show when={tab() === "Tasks"}><ColumnsChooser tableKey={tasksTableKey(props.conn())} /></Show>}
       >
         <Tabs tabs={["Metrics", "Distribution", "Tasks", "DAG"]} active={tab()} onSelect={setTab} />

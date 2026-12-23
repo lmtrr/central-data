@@ -57,13 +57,13 @@ interface WritableFileSystem extends FileSystem {
 }
 
 const COMMON_COLUMNS: Col<FileEntry>[] = [
-  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, icon: (e) => itemIcon(e.pathSuffix, isFolder(e)), width: 320 },
-  { id: "kind", header: "Kind", accessor: kindLabel, width: 80 },
-  { id: "size", header: "Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.length), width: 100 },
-  { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 170 },
-  { id: "owner", header: "Owner", accessor: (e) => e.owner, width: 100 },
-  { id: "group", header: "Group", accessor: (e) => e.group, width: 110 },
-  { id: "permission", header: "Permission", accessor: (e) => e.permission, width: 100 },
+  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, icon: (e) => itemIcon(e.pathSuffix, isFolder(e)), width: 250 },
+  { id: "kind", header: "Kind", accessor: kindLabel, width: 70 },
+  { id: "size", header: "Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.length), width: 95 },
+  { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 155 },
+  { id: "owner", header: "Owner", accessor: (e) => e.owner, width: 85 },
+  { id: "group", header: "Group", accessor: (e) => e.group, width: 85 },
+  { id: "permission", header: "Permission", accessor: (e) => e.permission, width: 95 },
 ];
 
 const deletedItem = (e: FileEntry) => (isFolder(e) ? `the folder ${e.path} and all its content` : e.path);
@@ -76,7 +76,7 @@ const HDFS: WritableFileSystem = {
   hasFolderSummary: true,
   columns: [
     ...COMMON_COLUMNS,
-    { id: "replication", header: "Replication", kind: "number", accessor: (e) => (isFolder(e) ? null : e.replication), width: 100 },
+    { id: "replication", header: "Replication", kind: "number", accessor: (e) => (isFolder(e) ? null : e.replication), width: 92 },
     { id: "blockSize", header: "Block Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.blockSize), width: 110, defaultHidden: true },
   ],
   name: { pattern: /^[^/:]+$/, error: "A name cannot be empty and cannot contain / or :" },

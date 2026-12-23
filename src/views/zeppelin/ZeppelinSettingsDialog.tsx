@@ -1,11 +1,12 @@
 import { batch, createEffect, createSignal, For, Index, Match, onMount, Show, Switch } from "solid-js";
-import Plus from "lucide-solid/icons/plus";
-import Minus from "lucide-solid/icons/minus";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import RotateCw from "lucide-solid/icons/rotate-cw";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import Minus from "lucide-solid/icons/minus";
+import Plus from "lucide-solid/icons/plus";
+import Power from "lucide-solid/icons/power";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Modal from "../../components/Modal";
 import Tabs from "../../components/Tabs";
+import { statusLabel } from "../../format";
 import TypeIcon from "../../components/TypeIcon";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
@@ -105,6 +106,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
   const [loaded, setLoaded] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [loadError, setLoadError] = createSignal("");
+  let title!: HTMLDivElement;
   const [proxyOpen, setProxyOpen] = createSignal(false);
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
@@ -308,8 +310,15 @@ export default function ZeppelinSettingsDialog(props: Props) {
   const hasChanges = () => changes().length > 0;
 
   async function refresh() {
+    if (loading()) return;
     if (hasChanges() && !await confirmDiscard()) return;
     await loadAll();
+  }
+
+  function retry() {
+    // The banner with the button goes away, and the keys of the dialog work only with the focus in it.
+    title.focus();
+    void refresh();
   }
 
   async function onOk() {
@@ -335,12 +344,12 @@ export default function ZeppelinSettingsDialog(props: Props) {
     <Modal class="zep-settings" label="Zeppelin settings" onClose={props.onClose}
       busy={busy()} hasChanges={hasChanges}>
       {/* The title takes the first focus, so no tab has a focus ring before the user presses Tab. */}
-      <div class="modal-title" tabIndex={-1} autofocus>
+      <div ref={title} class="modal-title" tabIndex={-1} autofocus>
         <TypeIcon type={props.conn.type} /> Zeppelin settings <span class="zs-conn">{props.conn.name}</span>
       </div>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
       <Show when={loadError()}>
-        <div class="error-banner"><span class="msg">{loadError()}</span><button onClick={() => void refresh()}>Retry</button></div>
+        <div class="error-banner"><span class="msg">{loadError()}</span><button onClick={retry}>Retry</button></div>
       </Show>
       <div class="zs-body">
         <Show when={!loaded() && loading()}><div class="nothing">Loading…</div></Show>
@@ -360,7 +369,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     <td>
                       <button class="icon-btn" title={`Restart ${r.name} for this note`}
                         onClick={() => void restartSetting(r.id)}>
-                        <RotateCw size={13} />
+                        <Power size={13} />
                       </button>
                     </td>
                     <td><input type="checkbox" checked={r.isDefault} disabled readOnly /></td>
@@ -401,7 +410,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" disabled={busy() || loading()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const s = current();
@@ -410,7 +419,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     setSelectedId(draftSettings().find((x) => x.id !== s.id)?.id ?? null);
                   }
                 }}><Minus size={13} /></button>
-                <button class="icon-btn" title="Restart" onClick={() => { const s = current(); if (s) void restartSetting(s.id); }}><RotateCw size={13} /></button>
+                <button class="icon-btn" title="Restart" onClick={() => { const s = current(); if (s) void restartSetting(s.id); }}><Power size={13} /></button>
                 <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
               </div>
               <div class="zs-list">
@@ -432,7 +441,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       <label>Name</label>
                       <input value={s().name} onInput={(e) => patchSetting({ name: e.currentTarget.value })} />
                       <span class={`zs-chip ${s().status === "ERROR" ? "error" : s().status === "DOWNLOADING" ? "warn" : "ready"}`}>
-                        {s().status ?? "READY"}
+                        {statusLabel(s().status ?? "READY")}
                       </span>
                     </div>
                     <div class="zs-row zs-tagrow">
@@ -541,7 +550,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" disabled={busy() || loading()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const r = currentRepo();

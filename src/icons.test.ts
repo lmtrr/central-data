@@ -10,8 +10,8 @@ describe("iconColor", () => {
   });
 
   it("falls back to light gray when the brand color is too dark", () => {
-    expect(iconColor("#231F20")).toBe("#E8E8EA");
-    expect(iconColor("#101010")).toBe("#E8E8EA");
+    expect(iconColor("#231F20")).toBe("#E4E8E8");
+    expect(iconColor("#101010")).toBe("#E4E8E8");
   });
 });
 
@@ -19,7 +19,7 @@ describe("iconColor on the light theme", () => {
   it("keeps a brand color that is clear on a light background, and uses dark gray for one that is too light", () => {
     expect(iconColor("#E25A1C", "light")).toBe("#E25A1C");
     expect(iconColor("#231F20", "light")).toBe("#231F20");
-    expect(iconColor("#66CCFF", "light")).toBe("#4A4A52");
+    expect(iconColor("#66CCFF", "light")).toBe("#566465");
   });
 });
 

@@ -1,5 +1,5 @@
 import { isMac } from "./keys";
-import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
@@ -32,12 +32,13 @@ import {
 import { requestRefresh } from "./refresh";
 import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
-import { headerActions } from "./breadcrumb";
+import { breadcrumbTrail, headerActions } from "./breadcrumb";
 import BreadcrumbTrail from "./components/BreadcrumbTrail";
 import HomeView from "./views/HomeView";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
-import type { Connection } from "./connections/types";
+import { shortAddress } from "./connections/address";
+import { CONNECTION_TYPE_LABELS, type Connection } from "./connections/types";
 import { isObjectStore } from "./views/objectStores";
 
 const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
@@ -54,6 +55,8 @@ const ObjectStoreView = lazy(() => import("./views/ObjectStoreView"));
 const FileView = lazy(() => import("./views/FileView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
 const README_URL = "https://github.com/lmtrr/central-data";
+// The same value as --rail-w in styles.css.
+const RAIL_WIDTH = 44;
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;
 
@@ -201,7 +204,7 @@ export default function App() {
   function startResize(e: PointerEvent) {
     e.preventDefault();
     const move = (ev: PointerEvent) => {
-      setState("toolWindowWidth", Math.min(MAX_SIDEBAR, Math.max(MIN_SIDEBAR, ev.clientX - 48)));
+      setState("toolWindowWidth", Math.min(MAX_SIDEBAR, Math.max(MIN_SIDEBAR, ev.clientX - RAIL_WIDTH)));
     };
     const up = () => {
       saveState();
@@ -253,6 +256,17 @@ export default function App() {
   onMount(() => {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("contextmenu", onContextMenu);
+  });
+
+  let tabList: HTMLDivElement | undefined;
+  const showActiveTab = () => tabList?.querySelector('[aria-selected="true"]')
+    ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  createEffect(on(() => [state.activeTab, state.sidebarVisible, state.toolWindowWidth], showActiveTab));
+  onMount(() => {
+    if (!tabList || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(showActiveTab);
+    observer.observe(tabList);
+    onCleanup(() => observer.disconnect());
   });
   onCleanup(() => {
     window.removeEventListener("keydown", onKeyDown);
@@ -316,11 +330,18 @@ export default function App() {
     const tab = activeTab();
     return tab && tabConnection(tab);
   };
+  const showsService = () => activeTab()?.kind === "connection" && breadcrumbTrail().length === 0;
+  const serverAddress = (conn: Connection) => {
+    const address = shortAddress(conn);
+    // The trail of an object store starts with the bucket, which is also its address.
+    return address === breadcrumbTrail()[0]?.label ? "" : address;
+  };
   const hasZeppelin = () => state.connections.some((c) => (c as { type?: string }).type === "zeppelin");
 
   return (
     <div class="shell">
-      <div class={`titlebar ${fullscreen() ? "fullscreen" : ""}`} data-tauri-drag-region="deep">
+      <div class={`titlebar ${fullscreen() ? "fullscreen" : ""}`} data-tauri-drag-region="deep"
+        style={{ "--explorer-w": state.sidebarVisible ? `${state.toolWindowWidth}px` : undefined }}>
         <div class="titlebar-left">
           <button class="icon-btn" title="Sidebar (⌘B)" onClick={toggleSidebar}><PanelLeft /></button>
           <button class="icon-btn" title="Back (⌘[)" disabled={state.backStack.length === 0} onClick={navBack}>
@@ -330,7 +351,7 @@ export default function App() {
             <ChevronRightIcon />
           </button>
         </div>
-        <div class="titlebar-tabs" role="tablist" onKeyDown={onTabListKeyDown}>
+        <div ref={tabList} class="titlebar-tabs" role="tablist" onKeyDown={onTabListKeyDown}>
           <For each={state.tabs}>
             {(tab) => (
               <div
@@ -377,25 +398,31 @@ export default function App() {
           <div class="splitter v" onPointerDown={startResize} />
         </Show>
         <div class="main">
-          <div class="content-header">
-            <div class="breadcrumb">
-              <Show when={activeConn()} fallback={
-                <Show when={activeTab()} fallback={<span class="crumb muted">Central Data</span>}>
-                  {(t) => (
-                    <span class="crumb">
-                      {t().kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={t().connectionType} />} {tabTitle(t())}
-                    </span>
+          <Show when={activeTab()}>
+            <div class="content-header">
+              <div class="breadcrumb">
+                <Show when={activeConn()} fallback={
+                  <Show when={activeTab()}>
+                    {(t) => (
+                      <span class="crumb">
+                        {t().kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={t().connectionType} />} {tabTitle(t())}
+                      </span>
+                    )}
+                  </Show>
+                }>
+                  {(c) => (
+                    <>
+                      <span class="crumb"><TypeIcon type={c().type} /> {c().name}</span>
+                      <Show when={showsService()}><span class="crumb-service">{CONNECTION_TYPE_LABELS[c().type]}</span></Show>
+                      <Show when={serverAddress(c())}>{(address) => <span class="crumb-address" title={address()}>{address()}</span>}</Show>
+                    </>
                   )}
                 </Show>
-              }>
-                {(c) => (
-                  <span class="crumb"><TypeIcon type={c().type} /> {c().name}</span>
-                )}
-              </Show>
-              <BreadcrumbTrail />
+                <BreadcrumbTrail />
+              </div>
+              <div class="content-actions">{headerActions()}</div>
             </div>
-            <div class="content-actions">{headerActions()}</div>
-          </div>
+          </Show>
           <div class="editor-area">
             <For each={state.tabs}>{(tab) => <EditorPane tab={tab} />}</For>
             <Show when={state.tabs.length === 0}>

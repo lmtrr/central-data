@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { createSignal, Show } from "solid-js";
 import BreadcrumbTrail from "../components/BreadcrumbTrail";
+import { DOUBLE_CLICK_MS } from "../components/heldPane";
 import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
@@ -629,4 +630,32 @@ it("closes the folder and the selection of the old bucket after an edit, not aft
   await screen.findByText("a.txt");
   expect([pathInput().value, selectedRows()]).toEqual(["", 0]);
   expect(callsOf("s3.list").map(({ prefix }) => prefix)).toEqual([""]);
+});
+
+it("opens the pane of a clicked folder only after the time of a double-click", async () => {
+  show();
+  const row = () => screen.getByText("data", { selector: "td" }).closest("tr")!;
+  const pane = () => screen.queryByTitle("Close details");
+  await screen.findByText("data", { selector: "td" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(row());
+    expect(row().classList).toContain("selected");
+    expect(pane()).toBeNull();
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS);
+    expect(pane()).not.toBeNull();
+    fireEvent.click(pane()!);
+    expect(pane()).toBeNull();
+    fireEvent.keyDown(document.querySelector("table.data")!, { key: "ArrowDown" });
+    expect(pane()).not.toBeNull();
+    fireEvent.click(pane()!);
+    fireEvent.click(row());
+    fireEvent.click(row());
+    fireEvent.dblClick(row());
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS);
+    expect(pathInput().value).toBe("data/");
+    expect(pane()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

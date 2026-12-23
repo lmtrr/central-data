@@ -6,7 +6,8 @@ export default function BreadcrumbTrail() {
     <For each={breadcrumbTrail()}>
       {(part) => (
         <span class="crumb muted">
-          › <Show when={part.onSelect} fallback={part.label}>
+          <span>›</span>
+          <Show when={part.onSelect} fallback={part.label}>
             <button class="crumb-link" onClick={() => part.onSelect?.()}>{part.label}</button>
           </Show>
         </span>

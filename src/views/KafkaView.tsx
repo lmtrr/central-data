@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PaneHeader from "../components/PaneHeader";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
@@ -103,12 +104,12 @@ const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
 ];
 
 const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
-  { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 90 },
-  { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 80 },
-  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 120 },
-  { id: "isr", header: "In Sync", accessor: (p) => p.isr.join(", "), width: 120 },
-  { id: "begin", header: "Begin Offset", kind: "number", accessor: (p) => p.beginOffset, width: 120 },
-  { id: "end", header: "End Offset", kind: "number", accessor: (p) => p.endOffset, width: 120 },
+  { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 80 },
+  { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 70 },
+  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 90 },
+  { id: "isr", header: "In Sync", accessor: (p) => p.isr.join(", "), width: 90 },
+  { id: "begin", header: "Begin Offset", kind: "number", accessor: (p) => p.beginOffset, width: 105 },
+  { id: "end", header: "End Offset", kind: "number", accessor: (p) => p.endOffset, width: 100 },
 ];
 
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
@@ -127,18 +128,18 @@ const GROUP_TONES: Record<string, StatusTone> = {
 const groupTone = (state: string | null): StatusTone => GROUP_TONES[state ?? ""] ?? "neutral";
 
 const GROUP_COLUMNS: Col<KafkaGroup>[] = [
-  { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 240 },
+  { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 200 },
   { id: "state", header: "State", kind: "status", accessor: (g) => g.state, tone: (g) => groupTone(g.state), width: 170 },
   { id: "members", header: "Members", kind: "number", accessor: (g) => g.members, width: 90 },
-  { id: "lag", header: "Lag", kind: "number", accessor: (g) => g.lag, width: 100 },
+  { id: "lag", header: "Lag", kind: "count", accessor: (g) => g.lag, width: 100 },
 ];
 
 const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
-  { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 220 },
-  { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 90 },
-  { id: "lag", header: "Lag", kind: "number", accessor: (o) => o.lag, width: 90 },
-  { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 110 },
-  { id: "end", header: "End Offset", kind: "number", accessor: (o) => o.end, width: 110 },
+  { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 190 },
+  { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 80 },
+  { id: "lag", header: "Lag", kind: "count", accessor: (o) => o.lag, width: 80 },
+  { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 95 },
+  { id: "end", header: "End Offset", kind: "number", accessor: (o) => o.end, width: 95 },
   { id: "clientId", header: "Client", accessor: (o) => o.clientId, width: 180 },
 ];
 
@@ -508,6 +509,8 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         direction="vertical"
         persistKey={`kafka-messages:${props.conn().id}`}
         defaultRatio={0.55}
+        open={!!selected()}
+        onClose={() => setSelectedKey(null)}
         first={
           <DataTable
             tableKey={`kafka-messages:${props.conn().id}`}
@@ -527,7 +530,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
           />
         }
         second={
-          <Show when={selected()} fallback={<Nothing>Select a message to see its content</Nothing>}>
+          <Show when={selected()}>
             {(message) => <MessageDetail message={message()} hasRegistry={!!props.conn().kafka?.schemaRegistryUrl} />}
           </Show>
         }
@@ -546,7 +549,6 @@ const mayHaveSchema = (hex: string | null) => hex?.startsWith("00 ") === true;
 
 function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
   const fields = createMemo<[string, string][]>(() => [
-    ["Partition / Offset", `${props.message.partition} / ${props.message.offset}`],
     ["Time", formatTime(props.message.timestamp)],
     ["Key", binaryLabel(props.message.key, props.message.keyBinary)],
     ...(props.message.keySchema ? [["Key schema", props.message.keySchema] as [string, string]] : []),
@@ -568,6 +570,7 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
 
   return (
     <div class="pane">
+      <DetailHeader name={`Partition ${props.message.partition}, offset ${props.message.offset}`} />
       <div class="kv-grid">
         <table>
           <tbody>

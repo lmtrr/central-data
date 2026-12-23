@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
+import { headerActions } from "../../breadcrumb";
 import type { Connection } from "../../connections/types";
 import { setState, state } from "../../store";
 import { queryClient } from "../spark/query";
@@ -30,6 +31,14 @@ it("shows the name and the folder, filters by the full path, and opens the selec
   fireEvent.click(screen.getByText("daily"));
   fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
   expect(state.tabs.map((tab) => tab.noteId)).toEqual(["1"]);
+});
+
+it("reads the notes again with the button in the header", async () => {
+  await screen.findByText("check");
+  setState({ activeTab: "t" });
+  render(() => <>{headerActions()}</>);
+  fireEvent.click(screen.getByTitle("Refresh (⌘R)"));
+  await waitFor(() => expect(call.mock.calls.filter(([method]) => method !== "zeppelin.note.create")).toHaveLength(2));
 });
 
 it("shows the search of declarations only on request", async () => {

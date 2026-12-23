@@ -9,6 +9,7 @@ import X from "lucide-solid/icons/x";
 import { tabStatus } from "../breadcrumb";
 import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
+import { closeOnEscape } from "./escape";
 import {
   acknowledgeAllMessages, acknowledgeMessage, clearMessages, currentMessage, loading, messages, removeMessage, stopTask,
   taskLabel, tasks, unreadErrorCount, type MessageKind, type Task,
@@ -84,24 +85,21 @@ function NotificationPanel(props: { onClose: () => void }) {
     if (!(e.target as Element).closest(PANEL_OWNER)) props.onClose();
   }
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") props.onClose();
-  }
+  let panel: HTMLDivElement | undefined;
+  closeOnEscape(() => panel, () => props.onClose());
 
   // The user reads the messages in the panel. The status bar does not show them again.
   onMount(() => {
     acknowledgeAllMessages();
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
   });
   onCleanup(() => {
     acknowledgeAllMessages();
     window.removeEventListener("mousedown", onMouseDown);
-    window.removeEventListener("keydown", onKeyDown);
   });
 
   return (
-    <div class="status-panel" role="dialog" aria-label="Notifications">
+    <div ref={panel} class="status-panel" role="dialog" aria-label="Notifications">
       <div class="sp-header">
         <span class="sp-title">Notifications</span>
         <button class="sb-btn" disabled={messages().length === 0} onClick={clearMessages}>Clear all</button>

@@ -15,7 +15,7 @@ beforeEach(() => setState({ connections: [], groups: [], tabs: [], activeTab: nu
 afterEach(cleanup);
 
 const names = (region: string) =>
-  [...screen.getByRole("region", { name: region }).querySelectorAll(".conn-card-name")].map((e) => e.textContent);
+  [...screen.getByRole("region", { name: region }).querySelectorAll(".conn-name-text")].map((e) => e.textContent);
 
 it.each([
   ["Add connection", null],
@@ -28,12 +28,12 @@ it.each([
   expect((await request as CustomEvent).detail).toBe(menuId);
 });
 
-it("offers eight popular services and the import only without connections", () => {
+it("offers eight services and the import only without connections", () => {
   render(() => <HomeView />);
-  expect(document.querySelectorAll(".service-grid button")).toHaveLength(8);
+  expect(document.querySelectorAll(".service-list button")).toHaveLength(8);
   expect(screen.getByText("Import connections")).toBeTruthy();
   setState("connections", [connection("a")]);
-  expect(screen.queryByText("Popular services")).toBeNull();
+  expect(screen.queryByText("Services")).toBeNull();
   expect(screen.queryByText("Import connections")).toBeNull();
 });
 
@@ -68,10 +68,11 @@ it.each<[Partial<Connection>, string]>([
   [{ type: "kafka", kafka: {} } as Partial<Connection>, "Kafka"],
   [{ type: "hive", hive: {} } as Partial<Connection>, "Hive Metastore"],
   [{ type: "sftp", sftp: {} } as Partial<Connection>, "SFTP"],
-])("shows the type and a short address without a login: %o", (over, text) => {
+])("shows the service and a short address without a login: %o", (over, text) => {
   setState("connections", [connection("a", over)]);
   render(() => <HomeView />);
-  expect(document.querySelector(".conn-card-meta")!.textContent).toBe(text);
+  const cells = [".conn-service", ".conn-address"].map((cell) => document.querySelector(cell)!.textContent);
+  expect(cells.filter(Boolean).join(" · ")).toBe(text);
 });
 
 it("marks a disabled connection, and opens a connection with a click", () => {

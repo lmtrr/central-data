@@ -4,6 +4,7 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PopupMenu from "../components/PopupMenu";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
@@ -16,6 +17,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import FlinkLogs from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
+import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -67,9 +69,9 @@ function inState(job: FlinkJob, filter: JobStateFilter): boolean {
 const JOB_COLUMNS: Col<FlinkJob>[] = [
   { id: "name", header: "Name", accessor: (j) => j.name, width: 260 },
   { id: "state", header: "State", kind: "status", accessor: (j) => j.state, width: 120 },
-  { id: "tasks", header: "Running Tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 140 },
-  { id: "startTime", header: "Start Time", kind: "date", accessor: (j) => j.startTime, width: 170 },
-  { id: "endTime", header: "End Time", kind: "date", accessor: (j) => j.endTime, width: 170 },
+  { id: "tasks", header: "Running Tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 130 },
+  { id: "startTime", header: "Start Time", kind: "date", accessor: (j) => j.startTime, width: 155 },
+  { id: "endTime", header: "End Time", kind: "date", accessor: (j) => j.endTime, width: 155 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (j) => j.duration, width: 100 },
   { id: "id", header: "ID", accessor: (j) => j.id, width: 260 },
 ];
@@ -78,8 +80,8 @@ const VERTEX_COLUMNS: Col<FlinkVertex>[] = [
   { id: "name", header: "Name", accessor: (v) => v.name, width: 280 },
   { id: "status", header: "Status", kind: "status", accessor: (v) => v.status, width: 120 },
   { id: "parallelism", header: "Parallelism", kind: "number", accessor: (v) => v.parallelism, width: 100 },
-  { id: "recordsIn", header: "Records Received", kind: "number", accessor: (v) => v.recordsIn, width: 140 },
-  { id: "recordsOut", header: "Records Sent", kind: "number", accessor: (v) => v.recordsOut, width: 120 },
+  { id: "recordsIn", header: "Records Received", kind: "count", accessor: (v) => v.recordsIn, width: 140 },
+  { id: "recordsOut", header: "Records Sent", kind: "count", accessor: (v) => v.recordsOut, width: 120 },
   { id: "bytesIn", header: "Bytes Received", kind: "bytes", accessor: (v) => v.bytesIn, width: 130 },
   { id: "bytesOut", header: "Bytes Sent", kind: "bytes", accessor: (v) => v.bytesOut, width: 110 },
   { id: "startTime", header: "Start Time", kind: "date", accessor: (v) => v.startTime, width: 170 },
@@ -202,27 +204,30 @@ function SavepointButton(props: { onSavepoint: (stop: boolean) => void }) {
   );
 }
 
-function JobDetail(props: JobPaneProps & { url: string; onStop: () => void; onSavepoint: (stop: boolean) => void }) {
-  const [tab, setTab] = createSignal<DetailTab>("Vertices");
+interface JobDetailProps extends JobPaneProps {
+  url: string;
+  tab: DetailTab;
+  onTab: (tab: DetailTab) => void;
+  onStop: () => void;
+  onSavepoint: (stop: boolean) => void;
+}
+
+function JobDetail(props: JobDetailProps) {
   return (
     <div class="pane">
-      <div class="detail-header">
-        <span class="app-name">{props.job.name ?? props.job.id}</span>
-        <span class="app-id">{props.job.id}</span>
-        <span class="detail-actions">
-          <button onClick={() => void openLink(`${props.url}/#/job/${isActive(props.job) ? "running" : "completed"}/${props.job.id}/overview`)}>
-            <ExternalLink size={13} /> Open in Flink
-          </button>
-          <Show when={isActive(props.job)}>
-            <button class="danger" onClick={props.onStop}><CircleStop size={13} /> Stop job</button>
-            <SavepointButton onSavepoint={props.onSavepoint} />
-          </Show>
-        </span>
-      </div>
-      <Tabs tabs={DETAIL_TABS} active={tab()} onSelect={setTab} />
-      <Show when={tab() === "Vertices"}><Vertices conn={props.conn} job={props.job} /></Show>
-      <Show when={tab() === "Exceptions"}><Exceptions conn={props.conn} job={props.job} /></Show>
-      <Show when={tab() === "Checkpoints"}><Checkpoints conn={props.conn} job={props.job} /></Show>
+      <DetailHeader name={props.job.name ?? props.job.id} id={props.job.id}>
+        <button onClick={() => void openLink(`${props.url}/#/job/${isActive(props.job) ? "running" : "completed"}/${props.job.id}/overview`)}>
+          <ExternalLink size={13} /> Open in Flink
+        </button>
+        <Show when={isActive(props.job)}>
+          <button class="danger" onClick={props.onStop}><CircleStop size={13} /> Stop job</button>
+          <SavepointButton onSavepoint={props.onSavepoint} />
+        </Show>
+      </DetailHeader>
+      <Tabs tabs={DETAIL_TABS} active={props.tab} onSelect={props.onTab} />
+      <Show when={props.tab === "Vertices"}><Vertices conn={props.conn} job={props.job} /></Show>
+      <Show when={props.tab === "Exceptions"}><Exceptions conn={props.conn} job={props.job} /></Show>
+      <Show when={props.tab === "Checkpoints"}><Checkpoints conn={props.conn} job={props.job} /></Show>
     </div>
   );
 }
@@ -242,6 +247,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const url = () => (conn().url ?? "").replace(/\/+$/, "");
   const [tab, setTab] = createSignal<Tab>("Jobs");
+  const [detailTab, setDetailTab] = createSignal<DetailTab>("Vertices");
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<JobStateFilter>("All");
   const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
@@ -250,6 +256,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() !== "Jobs");
   const shownJobs = createMemo(() => (jobs.data() ?? []).filter((job) => inState(job, stateFilter())));
   const selected = createMemo(() => (jobs.data() ?? []).find((job) => job.id === selectedId()));
+  forgetMissingRow({ list: jobs.data, selectedId, row: selected, clear: () => setSelectedId(null) });
   useMonitorActions(props.tabKey, () => conn().id, url);
 
   const removed = new AbortController();
@@ -337,6 +344,8 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
           direction="vertical"
           persistKey={`flink-jobs:${conn().id}`}
           defaultRatio={0.5}
+          open={!!selected()}
+          onClose={() => setSelectedId(null)}
           first={
             <DataTable
               tableKey={`flink-jobs:${conn().id}`}
@@ -354,8 +363,13 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
             />
           }
           second={
-            <Show when={selected()} fallback={<div class="nothing">Select a job to see its details.</div>}>
-              {(job) => <JobDetail conn={conn} job={job()} url={url()} onStop={() => void stopJob(job())} onSavepoint={(stop) => void savepointJob(job(), stop)} />}
+            <Show when={selected()}>
+              {(job) => (
+                <JobDetail
+                  conn={conn} job={job()} url={url()} tab={detailTab()} onTab={setDetailTab}
+                  onStop={() => void stopJob(job())} onSavepoint={(stop) => void savepointJob(job(), stop)}
+                />
+              )}
             </Show>
           }
         />

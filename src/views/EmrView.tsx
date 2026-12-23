@@ -6,6 +6,7 @@ import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import DataTable, { type Col } from "../components/DataTable";
 import OpenLocation from "../components/OpenLocation";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
@@ -16,6 +17,7 @@ import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, trackLoading } from "../status";
 import { clearAppSelection, pendingAppSelection } from "../store";
+import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";
 
@@ -94,12 +96,12 @@ type Timed<T> = T & { elapsed: number | null };
 const clusterTone = (c: Pick<EmrCluster, "state">) => (c.state === "WAITING" ? "success" : undefined);
 
 const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
-  { id: "name", header: "Name", accessor: (c) => c.name, width: 260 },
-  { id: "id", header: "ID", accessor: (c) => c.id, width: 160 },
+  { id: "name", header: "Name", accessor: (c) => c.name, width: 240 },
+  { id: "id", header: "ID", accessor: (c) => c.id, width: 150 },
   { id: "state", header: "State", kind: "status", accessor: (c) => c.state, tone: clusterTone, width: 180 },
-  { id: "created", header: "Created", kind: "date", accessor: (c) => c.createdAt, width: 170 },
-  { id: "elapsed", header: "Elapsed", kind: "duration", accessor: (c) => c.elapsed, width: 110 },
-  { id: "hours", header: "Normalized hours", kind: "number", accessor: (c) => c.normalizedInstanceHours, width: 140 },
+  { id: "created", header: "Created", kind: "date", accessor: (c) => c.createdAt, width: 155 },
+  { id: "elapsed", header: "Elapsed", kind: "duration", accessor: (c) => c.elapsed, width: 85 },
+  { id: "hours", header: "Normalized hours", kind: "count", accessor: (c) => c.normalizedInstanceHours, width: 117 },
 ];
 
 const STEP_COLUMNS: Col<Timed<EmrStep>>[] = [
@@ -231,10 +233,13 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
   const list = emrPages<ClusterPage>(conn, CLUSTERS_METHOD, () => clusterParams(stateFilter()));
   const clusters = createMemo(() => (list.pages() ?? []).flatMap((page) => page.clusters)
     .map((c) => ({ ...c, elapsed: elapsed(c.createdAt, c.endedAt, list.loadedAt()) })));
-  const selected = createMemo(() => clusters().find((c) => c.id === selectedId()) ?? null);
-  createEffect(() => {
-    if (list.pages() && !selected()) setSelectedId(null);
-  });
+  const selected = createMemo<Timed<EmrCluster> | null>((last) => {
+    const listed = clusters().find((c) => c.id === selectedId());
+    if (listed) return listed;
+    // The pane stays open while the list of a new state filter loads.
+    return !list.pages() && last?.id === selectedId() ? last : null;
+  }, null);
+  forgetMissingRow({ list: list.pages, selectedId, row: selected, clear: () => setSelectedId(null) });
   createEffect(() => {
     const connId = conn().id;
     const want = pendingAppSelection(connId);
@@ -279,6 +284,8 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
         direction="vertical"
         persistKey={`emr-clusters:${conn().id}`}
         defaultRatio={0.5}
+        open={!!selected()}
+        onClose={() => setSelectedId(null)}
         first={
           <DataTable
             tableKey={`emr-clusters:${conn().id}`}
@@ -297,7 +304,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
           />
         }
         second={
-          <Show when={selected()?.id} keyed fallback={<div class="nothing">Select a cluster to see its details</div>}>
+          <Show when={selected()?.id} keyed>
             {(id) => (
               <ClusterPane conn={conn} id={id} name={selected()?.name ?? id} tab={detailTab()} onTab={setDetailTab} />
             )}
@@ -320,14 +327,10 @@ function ClusterPane(props: {
   };
   return (
     <div class="pane">
-      <div class="detail-header">
-        <span class="app-name">{props.name}</span>
-        <span class="app-id">{props.id}</span>
-        <span class="detail-actions">
-          <button onClick={() => copy(props.id)}><Copy size={13} /> Copy ID</button>
-          <OpenLocation location={logs()} label="Open logs" />
-        </span>
-      </div>
+      <DetailHeader name={props.name} id={props.id}>
+        <button onClick={() => copy(props.id)}><Copy size={13} /> Copy ID</button>
+        <OpenLocation location={logs()} label="Open logs" />
+      </DetailHeader>
       <Tabs tabs={DETAIL_TABS} active={props.tab} onSelect={props.onTab} />
       <Show when={props.tab === "Details"}><DetailsTab detail={detail} /></Show>
       <Show when={props.tab === "Steps"}><StepsTab conn={props.conn} clusterId={props.id} /></Show>
@@ -355,6 +358,7 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
   const steps = createMemo(() => (list.pages() ?? []).flatMap((page) => page.steps)
     .map((s) => ({ ...s, elapsed: elapsed(s.startedAt, s.endedAt, list.loadedAt()) })));
   const selected = createMemo(() => steps().find((s) => s.id === selectedId()) ?? null);
+  forgetMissingRow({ list: list.pages, selectedId, row: selected, clear: () => setSelectedId(null) });
   return (
     <>
       <PartialNote list={list} loaded={`${steps().length} steps`} />
@@ -362,6 +366,8 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
         direction="horizontal"
         persistKey={`emr-steps:${props.conn().id}`}
         defaultRatio={0.5}
+        open={!!selected()}
+        onClose={() => setSelectedId(null)}
         first={
           <DataTable
             tableKey={`emr-steps:${props.conn().id}`}
@@ -377,8 +383,13 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
           />
         }
         second={
-          <Show when={selected()} fallback={<div class="nothing">Select a step to see its details</div>}>
-            {(step) => <div class="pane"><DetailGrid rows={stepDetails(step())} /></div>}
+          <Show when={selected()}>
+            {(step) => (
+              <div class="pane">
+                <DetailHeader name={text(step().name)} />
+                <DetailGrid rows={stepDetails(step())} />
+              </div>
+            )}
           </Show>
         }
       />

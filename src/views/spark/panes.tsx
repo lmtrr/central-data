@@ -15,6 +15,7 @@ import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
 import { reportCount, runningCount, type PaneProps } from "./common";
+import { forgetMissingRow } from "../missingRow";
 import FailureReason from "./FailureReason";
 import StageDetail from "./StageDetail";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -71,7 +72,7 @@ const stageTone = (stage: StageData) => (stage.status === "ACTIVE" ? "running" :
 const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
   { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, tone: stageTone, width: 100 },
-  { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 280 },
+  { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 250 },
   {
     id: "duration", header: LABELS.stage.duration, kind: "duration", width: 100,
     accessor: (s) => elapsed(s.firstTaskLaunchedTime, s.completionTime, s.status === "ACTIVE"),
@@ -93,6 +94,7 @@ export function JobsPane(props: PaneProps) {
   const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => (jobs.data() ?? []).find((j) => j.id === selectedId()) ?? null);
+  forgetMissingRow({ list: jobs.data, selectedId, row: selected, clear: () => setSelectedId(null) });
   const [rightTab, setRightTab] = createSignal("Stages");
   const [jobFilter, setJobFilter] = createSignal("");
   createEffect(() => {
@@ -116,6 +118,8 @@ export function JobsPane(props: PaneProps) {
     <SplitPane
       direction="horizontal"
       persistKey={`jobs:${props.conn().id}`}
+      open={!!selected()}
+      onClose={() => setSelectedId(null)}
       defaultRatio={0.6}
       minPx={280}
       first={
@@ -148,9 +152,10 @@ export function JobsPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">Select a job to see its stages and DAG</div>}>
+        <Show when={selected()}>
           <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
             <PaneHeader
+              closable
               right={(
                 <Show when={rightTab() === "Stages"}>
                   <ColumnsChooser tableKey={`spark-job-stages:${props.conn().id}`} />
@@ -201,6 +206,7 @@ export function StagesPane(props: PaneProps) {
   const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   const selected = createMemo(() => (stages.data() ?? []).find((s) => stageKey(s) === selectedKey()) ?? null);
+  forgetMissingRow({ list: stages.data, selectedId: selectedKey, row: selected, clear: () => setSelectedKey(null) });
   const [stageFilter, setStageFilter] = createSignal("");
   reportCount(props, "Stages", () => stages.data()?.length, () => runningCount(stages.data()));
   createEffect(() => {
@@ -214,6 +220,8 @@ export function StagesPane(props: PaneProps) {
     <SplitPane
       direction="horizontal"
       persistKey={`stages:${props.conn().id}`}
+      open={!!selected()}
+      onClose={() => setSelectedKey(null)}
       defaultRatio={0.6}
       minPx={280}
       first={
@@ -246,7 +254,7 @@ export function StagesPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">Select a stage to see its tasks and metrics</div>}>
+        <Show when={selected()}>
           {(s) => <StageDetail conn={props.conn} app={props.app} stage={s()} onStageClick={props.onStageClick} />}
         </Show>
       }
@@ -261,10 +269,10 @@ const EXECUTOR_COLUMNS: Col<ExecutorSummary>[] = [
   { id: "active", header: LABELS.executor.active, kind: "status", accessor: (e) => (e.active ? "Active" : "Dead"),
     tone: (e) => (e.active ? "success" : "neutral"), width: 120 },
   usageColumn("memoryUsed", LABELS.executor.storageMemory, 210, (e) => ({ used: e.memoryUsed, total: e.maxMemory }), formatBytes),
-  { id: "activeTasks", header: LABELS.executor.activeTasks, kind: "number", accessor: (e) => e.activeTasks, width: 100 },
-  { id: "failedTasks", header: LABELS.executor.failedTasks, kind: "number", accessor: (e) => e.failedTasks, width: 100 },
-  { id: "completedTasks", header: LABELS.executor.completedTasks, kind: "number", accessor: (e) => e.completedTasks, width: 130 },
-  { id: "totalTasks", header: LABELS.executor.totalTasks, kind: "number", accessor: (e) => e.totalTasks, width: 90 },
+  { id: "activeTasks", header: LABELS.executor.activeTasks, kind: "count", accessor: (e) => e.activeTasks, width: 100 },
+  { id: "failedTasks", header: LABELS.executor.failedTasks, kind: "count", accessor: (e) => e.failedTasks, width: 100 },
+  { id: "completedTasks", header: LABELS.executor.completedTasks, kind: "count", accessor: (e) => e.completedTasks, width: 130 },
+  { id: "totalTasks", header: LABELS.executor.totalTasks, kind: "count", accessor: (e) => e.totalTasks, width: 90 },
   { id: "cores", header: LABELS.executor.cores, kind: "number", accessor: (e) => e.totalCores, width: 90 },
   { id: "diskUsed", header: LABELS.executor.diskUsed, kind: "bytes", accessor: (e) => e.diskUsed, width: 100 },
   { id: "taskTime", header: LABELS.executor.taskTime, kind: "duration", accessor: (e) => e.totalDuration, width: 100 },
@@ -282,7 +290,7 @@ export function ExecutorsPane(props: PaneProps) {
     const active = list.filter((e) => e.active);
     const sum = (value: (e: ExecutorSummary) => number | undefined) => active.reduce((total, e) => total + (value(e) ?? 0), 0);
     const dead = list.length - active.length;
-    const failedTasks = sum((e) => e.failedTasks);
+    const failedTasks = list.reduce((total, e) => total + (e.failedTasks ?? 0), 0);
     const memory = { used: sum((e) => e.memoryUsed), total: sum((e) => e.maxMemory) };
     return [
       { label: "Active", value: String(active.length) },

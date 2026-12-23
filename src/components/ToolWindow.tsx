@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import { CancelledError } from "@tanstack/solid-query";
 import Plus from "lucide-solid/icons/plus";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import ChevronDown from "lucide-solid/icons/chevron-down";
@@ -510,7 +511,10 @@ export default function ToolWindow() {
   }
 
   async function refreshNotes(conn: Connection) {
-    await queryClient.invalidateQueries({ queryKey: noteListQuery(conn).queryKey });
+    const { queryKey } = noteListQuery(conn);
+    // A request that runs already can give the list from before a change.
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
     await loadNotes(conn);
   }
 
@@ -522,6 +526,7 @@ export default function ToolWindow() {
       setNotes((n) => ({ ...n, [conn.id]: notesTree(list) }));
       setNoteLoad(conn.id, "loaded");
     } catch (e) {
+      if (e instanceof CancelledError) return;
       setNoteLoad(conn.id, "failed");
       reportError(e);
     }

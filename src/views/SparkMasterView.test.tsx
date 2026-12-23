@@ -67,6 +67,16 @@ it("shows the summary, the drivers and the workers with one request", async () =
   expect(calls("sparkMaster.state")).toHaveLength(1);
 });
 
+it("shows a full cluster in the neutral color", async () => {
+  const full = { coresUsed: 8, memoryUsedMB: 4096 };
+  results["sparkMaster.state"] = { ...master, ...full, workers: [{ ...master.workers[0], ...full }] };
+  show();
+  await screen.findByText("name of run");
+  await openTab("Workers");
+  const fills = [...document.querySelectorAll(".meter .fill")].map((fill) => fill.className.trim());
+  expect(fills).toEqual(["fill", "fill", "fill", "fill"]);
+});
+
 it("sorts the workers by the used memory", async () => {
   const [worker] = master.workers;
   results["sparkMaster.state"] = { ...master, workers: [
@@ -76,7 +86,7 @@ it("sorts the workers by the used memory", async () => {
   await screen.findByText("name of run");
   await openTab("Workers");
   await click("Memory used");
-  expect(rows()).toEqual(["small", "medium", "large"]);
+  expect(rows()).toEqual(["large", "medium", "small"]);
   expect(row("small").textContent).toContain("900.0 MiB / 4.0 GiB");
 });
 

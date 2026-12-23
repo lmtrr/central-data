@@ -6,6 +6,7 @@ import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
@@ -17,6 +18,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
+import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -119,13 +121,13 @@ const nodeCores = (n: YarnNode) => ({
 });
 
 const APP_COLUMNS: Col<YarnApp>[] = [
-  { id: "id", header: "ID", accessor: (a) => a.id, width: 230 },
-  { id: "name", header: "Name", accessor: (a) => a.name, width: 220 },
-  { id: "user", header: "User", accessor: (a) => a.user, width: 100 },
-  { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 110 },
+  { id: "id", header: "ID", accessor: (a) => a.id, width: 215 },
+  { id: "name", header: "Name", accessor: (a) => a.name, width: 170 },
+  { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
+  { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 100 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },
   { id: "finalStatus", header: "Final Status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
-  { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 130 },
+  { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 120 },
   { id: "startedTime", header: "Start Time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
   { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: (a) => a.elapsedTime, width: 100 },
   { id: "applicationType", header: "Type", accessor: (a) => a.applicationType, width: 90 },
@@ -135,29 +137,29 @@ const APP_COLUMNS: Col<YarnApp>[] = [
 const serviceTone = ({ state }: { state?: string | null }) => (state === "RUNNING" ? "success" : undefined);
 
 const NODE_COLUMNS: Col<YarnNode>[] = [
-  { id: "id", header: "Node", accessor: (n) => n.id, width: 200 },
+  { id: "id", header: "Node", accessor: (n) => n.id, width: 132 },
   { id: "state", header: "State", kind: "status", accessor: (n) => n.state, tone: serviceTone, width: 110 },
+  { id: "containers", header: "Containers", kind: "count", accessor: (n) => n.numContainers, width: 85 },
+  usageColumn("memUsed", "Memory Used", 185, nodeMemory, formatBytes),
+  usageColumn("coresUsed", "VCores Used", 125, nodeCores),
   { id: "rack", header: "Rack", accessor: (n) => n.rack, width: 130 },
   { id: "http", header: "HTTP Address", accessor: (n) => n.nodeHTTPAddress, width: 160 },
-  { id: "containers", header: "Containers", kind: "number", accessor: (n) => n.numContainers, width: 100 },
-  usageColumn("memUsed", "Memory Used", 210, nodeMemory, formatBytes),
-  usageColumn("coresUsed", "VCores Used", 140, nodeCores),
   { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
   { id: "health", header: "Last Health Update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
 ];
 
 const QUEUE_COLUMNS: Col<YarnQueue>[] = [
-  { id: "path", header: "Queue", accessor: (q) => q.path, width: 260 },
+  { id: "path", header: "Queue", accessor: (q) => q.path, width: 185 },
   { id: "state", header: "State", kind: "status", accessor: (q) => q.state, tone: serviceTone, width: 110 },
-  { id: "capacity", header: "Capacity", accessor: (q) => percent(q.capacity), width: 100 },
+  { id: "capacity", header: "Capacity", accessor: (q) => percent(q.capacity), width: 85 },
   {
     id: "used", header: "Used", kind: "usage", accessor: (q) => percent(q.usedCapacity),
-    usage: (q) => ({ used: q.usedCapacity, total: FULL_PERCENT }), width: 150,
+    usage: (q) => ({ used: q.usedCapacity, total: FULL_PERCENT }), width: 140,
   },
-  { id: "max", header: "Max Capacity", accessor: (q) => percent(q.maxCapacity), width: 120 },
-  { id: "apps", header: "Applications", kind: "number", accessor: (q) => q.numApplications, width: 110 },
-  { id: "memory", header: "Memory Used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 120 },
-  { id: "cores", header: "VCores Used", kind: "number", accessor: (q) => q.usedVCores, width: 110 },
+  { id: "max", header: "Max Capacity", accessor: (q) => percent(q.maxCapacity), width: 105 },
+  { id: "apps", header: "Applications", kind: "count", accessor: (q) => q.numApplications, width: 95 },
+  { id: "memory", header: "Memory Used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 100 },
+  { id: "cores", header: "VCores Used", kind: "number", accessor: (q) => q.usedVCores, width: 95 },
 ];
 
 function appDetails(app: YarnApp): Detail[] {
@@ -226,6 +228,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const scheduler = sparkQuery<{ queues: YarnQueue[] }>(conn, "yarn.scheduler", () => ({}), APPS_STALE_MS, () => tab() === "Queues");
   const shownApps = createMemo(() => (apps.data() ?? []).filter((a) => inState(a, stateFilter())));
   const selected = createMemo(() => (apps.data() ?? []).find((a) => a.id === selectedId()) ?? null);
+  forgetMissingRow({ list: apps.data, selectedId, row: selected, clear: () => setSelectedId(null) });
 
   followAppSelection({
     connId: () => conn().id,
@@ -307,6 +310,8 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           direction="vertical"
           persistKey={`yarn-apps:${conn().id}`}
           defaultRatio={0.55}
+          open={!!selected()}
+          onClose={() => setSelectedId(null)}
           first={
             <DataTable
               tableKey={`yarn-apps:${conn().id}`}
@@ -324,22 +329,18 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
             />
           }
           second={
-            <Show when={selected()} fallback={<div class="nothing">Select an application to see its details</div>}>
+            <Show when={selected()}>
               {(app) => (
                 <div class="pane">
-                  <div class="detail-header">
-                    <span class="app-name">{app().name ?? app().id}</span>
-                    <span class="app-id">{app().id}</span>
-                    <span class="detail-actions">
-                      <Show when={isSpark(app())}><OpenInSpark appId={app().id} /></Show>
-                      <Show when={app().trackingUrl}>
-                        {(url) => <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>}
-                      </Show>
-                      <Show when={isActive(app())}>
-                        <button class="danger" onClick={() => void stopApp(app())}><CircleStop size={13} /> Stop</button>
-                      </Show>
-                    </span>
-                  </div>
+                  <DetailHeader name={app().name ?? app().id} id={app().id}>
+                    <Show when={isSpark(app())}><OpenInSpark appId={app().id} /></Show>
+                    <Show when={app().trackingUrl}>
+                      {(url) => <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>}
+                    </Show>
+                    <Show when={isActive(app())}>
+                      <button class="danger" onClick={() => void stopApp(app())}><CircleStop size={13} /> Stop</button>
+                    </Show>
+                  </DetailHeader>
                   <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} />
                   <Show when={detailTab() === "Attempts"}><Attempts conn={conn} appId={app().id} /></Show>
                   <Show when={detailTab() === "Logs"}>

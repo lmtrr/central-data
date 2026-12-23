@@ -165,6 +165,17 @@ it("formats a JSON value and does not change its large numbers", async () => {
     .toBe('{\n  "id": 12345678901234567890,\n  "tags": []\n}');
 });
 
+it("opens the content of a message only after a selection, and closes it again", async () => {
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  const key = await screen.findByText("key-41");
+  expect(screen.queryByTitle("Close details")).toBeNull();
+  fireEvent.click(key);
+  expect(screen.getByText("Partition 0, offset 41")).toBeTruthy();
+  fireEvent.click(screen.getByTitle("Close details"));
+  expect(screen.queryByText("Partition 0, offset 41")).toBeNull();
+});
+
 it("shows deeply nested JSON as it is, because its indentation can fill the memory", async () => {
   const value = "[".repeat(3000) + "]".repeat(3000);
   overrides["kafka.messages"] = { messages: [message(41, value)], complete: true };

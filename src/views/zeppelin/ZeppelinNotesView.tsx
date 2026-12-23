@@ -16,6 +16,8 @@ import { reportError } from "../../status";
 import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
 import Notebook from "lucide-solid/icons/notebook";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
+import { registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
 import SavedTables from "./SavedTables";
 
 const notePath = (note: ZeppelinNoteInfo) => note.path ?? note.name;
@@ -121,6 +123,9 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const [codeSearch, setCodeSearch] = createSignal(false);
   const notes = queryFrom(() => noteListQuery(props.conn));
   onCleanup(onRefreshRequest(props.tabKey, notes.reload));
+  createEffect(() => registerHeaderActions(props.tabKey,
+    <button class="icon-btn" title="Refresh (⌘R)" onClick={notes.reload}><RefreshCw /></button>));
+  onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   const rows = createMemo(() =>
     [...(notes.data() ?? [])].sort((a, b) => notePath(a).localeCompare(notePath(b))),

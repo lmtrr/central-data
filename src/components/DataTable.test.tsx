@@ -35,7 +35,7 @@ it("keeps only the rows near the visible part of a long table in the page", asyn
   await waitFor(() => expect(shown()[0]).toBe("row-0"));
   expect(shown().length).toBeLessThan(60);
   const wrap = document.querySelector(".table-wrap")!;
-  wrap.scrollTop = 30 * 3000;
+  wrap.scrollTop = 26 * 3000;
   fireEvent.scroll(wrap);
   expect(shown()).toContain("row-3000");
   expect(shown()).not.toContain("row-0");
@@ -59,7 +59,7 @@ it("selects rows with the arrow keys past the rows in the page", () => {
 });
 
 it("scrolls to a row that a link selects, and not again after a refresh", async () => {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(30 * ROWS.length);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(26 * ROWS.length);
   HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
     this.scrollTop = (to as ScrollToOptions).top ?? 0;
     fireEvent.scroll(this);
@@ -292,7 +292,7 @@ it("selects a range over rows of a long table that are not in the page", async (
   await waitFor(() => expect(shown()[0]).toBe("row-0"));
   click(2);
   const wrap = document.querySelector(".table-wrap")!;
-  wrap.scrollTop = 30 * 3000;
+  wrap.scrollTop = 26 * 3000;
   fireEvent.scroll(wrap);
   expect(shown()).not.toContain("row-2");
   click(3000, { shiftKey: true });
@@ -400,9 +400,11 @@ it("shows a usage as a text with a meter, and copies only the text", () => {
   expect(copyText).toHaveBeenLastCalledWith("12.0 / 64.0 GiB");
 });
 
-it("sorts a usage by the used part", () => {
-  const rows = [{ id: "large", used: 2 * GIB, total: 4 * GIB }, { id: "small", used: 900, total: 4 * GIB }];
+it("sorts a usage by the used part, with the largest value first", () => {
+  const rows = [{ id: "small", used: 900, total: 4 * GIB }, { id: "large", used: 2 * GIB, total: 4 * GIB }];
   render(() => <DataTable tableKey="usage-sort" data={rows} columns={LOAD_COLUMNS} rowKey={(r) => r.id} />);
+  fireEvent.click(screen.getByText("Load"));
+  expect(shown()).toEqual(["large", "small"]);
   fireEvent.click(screen.getByText("Load"));
   expect(shown()).toEqual(["small", "large"]);
 });
@@ -422,4 +424,28 @@ it("keeps the saved column settings when a column is gone", () => {
   const columns: Col<Load>[] = [{ id: "id", header: "ID", accessor: (r) => r.id }, ...LOAD_COLUMNS];
   render(() => <DataTable tableKey="old" data={[{ id: "a", used: 1, total: 2 }]} columns={columns} rowKey={(r) => r.id} />);
   expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["1 / 2 B"]);
+});
+
+it("aligns numbers, sizes and durations at the right, in the head and in the cells", () => {
+  const kinds = ["text", "number", "bytes", "duration", "date"] as const;
+  const { container } = render(() => (
+    <DataTable tableKey="align" data={[1]} rowKey={String}
+      columns={kinds.map((kind) => ({ id: kind, header: kind, kind, accessor: (n: number) => n }))} />
+  ));
+  const right = (selector: string) => [...container.querySelectorAll(selector)].map((cell) => cell.classList.contains("num"));
+  expect(right("tbody td")).toEqual([false, true, true, true, false]);
+  expect(right("thead th:not(.th-chooser)")).toEqual([false, true, true, true, false]);
+});
+
+it("groups the digits of a count, but gives the plain number to a copy", () => {
+  render(() => (
+    <DataTable tableKey="count" data={[{ sent: 1234567 }]} rowKey={() => "a"} rowMenu={() => []}
+      columns={[{ id: "sent", header: "Sent", kind: "count", accessor: (row) => row.sent }]} />
+  ));
+  const cell = screen.getByTitle("1234567");
+  expect(cell.textContent).toBe((1234567).toLocaleString());
+  expect(cell.textContent).not.toBe("1234567");
+  fireEvent.contextMenu(cell);
+  fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.onClick!();
+  expect(copyText).toHaveBeenLastCalledWith("1234567");
 });

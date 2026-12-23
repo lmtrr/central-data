@@ -210,3 +210,26 @@ it("closes the cluster after an edit of the region, but not after a rename", asy
   setEdited({ ...conn, emr: { region: "eu-west-1" } });
   expect(screen.queryByText("Copy ID")).toBeNull();
 });
+
+it("opens and closes the details of a cluster", async () => {
+  show();
+  await screen.findByText("name of j-1");
+  expect(screen.queryByRole("separator")).toBeNull();
+  await click("name of j-1");
+  expect(shownCluster()).toBe("j-1");
+  fireEvent.click(screen.getByTitle("Close details"));
+  expect(screen.queryByRole("separator")).toBeNull();
+});
+
+it("keeps the cluster open while the list of a new state filter loads", async () => {
+  const all = Promise.withResolvers<unknown>();
+  answers["emr.clusters"] = (params) => (isActiveList(params) ? { clusters: [cluster("j-1")], marker: null } : all.promise);
+  show();
+  await click("name of j-1");
+  const header = document.querySelector(".detail-header");
+  await click("All");
+  expect(document.querySelector(".detail-header")).toBe(header);
+  all.resolve({ clusters: [cluster("j-1"), cluster("j-2")], marker: null });
+  await screen.findByText("name of j-2");
+  expect(document.querySelector(".detail-header")).toBe(header);
+});

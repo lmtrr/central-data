@@ -5,6 +5,7 @@ import Plus from "lucide-solid/icons/plus";
 import { requestAddConnection } from "../addConnection";
 import { MenuIcon } from "../components/AddConnectionMenu";
 import TypeIcon from "../components/TypeIcon";
+import { shortAddress } from "../connections/address";
 import { childConnections, childGroups, groupPath, type SortMode } from "../connections/groups";
 import { flatMenu } from "../connections/menu";
 import { runImport } from "../connections/transferActions";
@@ -19,29 +20,6 @@ interface Section {
   connections: Connection[];
 }
 
-function urlHost(address = ""): string {
-  try {
-    return new URL(address.includes("://") ? address : `http://${address}`).host;
-  } catch {
-    return "";
-  }
-}
-
-/** The text has no user name and no password, also when the saved address has them. */
-function shortAddress(conn: Connection): string {
-  switch (conn.type) {
-    case "kafka": return urlHost(conn.kafka?.bootstrapServers?.split(",")[0].trim());
-    case "hive": return urlHost(conn.hive?.uri?.split(",")[0].trim());
-    case "sftp": return conn.sftp?.sshHost?.split("@").pop() ?? "";
-    case "local": return conn.local?.folder ?? "";
-    case "glue": return conn.glue?.region ?? "";
-    case "emr": return conn.emr?.region ?? "";
-    case "s3": return conn.s3?.bucket ?? "";
-    case "azure": return conn.azure?.container ?? "";
-    default: return urlHost(conn.url);
-  }
-}
-
 function groupSections(parentId: string | null, sort: SortMode): Section[] {
   return childGroups(state.groups, parentId, sort).flatMap((group) => [
     { path: groupPath(state.groups, group.id), connections: childConnections(state.connections, state.groups, group.id, sort) },
@@ -49,32 +27,25 @@ function groupSections(parentId: string | null, sort: SortMode): Section[] {
   ]);
 }
 
-function ConnectionCard(props: { conn: Connection }) {
+function ConnectionRow(props: { conn: Connection }) {
   const disabled = () => props.conn.enabled === false;
-  const meta = () => [CONNECTION_TYPE_LABELS[props.conn.type], shortAddress(props.conn)].filter(Boolean).join(" · ");
+  const address = () => shortAddress(props.conn);
   return (
-    <button class={`conn-card ${disabled() ? "disabled" : ""}`} onClick={() => openConnectionTab(props.conn)}>
-      <span class="conn-card-icon" aria-hidden="true"><TypeIcon type={props.conn.type} /></span>
-      <span class="conn-card-text">
-        <span class="conn-card-name" title={props.conn.name}>{props.conn.name}</span>
-        <span class="conn-card-meta" title={meta()}>{meta()}</span>
+    <button class={`conn-row ${disabled() ? "disabled" : ""}`} onClick={() => openConnectionTab(props.conn)}>
+      <span class="conn-name">
+        <span class="conn-icon" aria-hidden="true"><TypeIcon type={props.conn.type} /></span>
+        <span class="conn-name-text" title={props.conn.name}>{props.conn.name}</span>
+        <Show when={disabled()}><span class="disabled-tag">Disabled</span></Show>
       </span>
-      <Show when={disabled()}><span class="disabled-tag">Disabled</span></Show>
+      <span class="conn-service">{CONNECTION_TYPE_LABELS[props.conn.type]}</span>
+      <span class="conn-address" title={address()}>{address()}</span>
     </button>
-  );
-}
-
-function CardGrid(props: { connections: Connection[] }) {
-  return (
-    <div class="home-grid">
-      <For each={props.connections}>{(conn) => <ConnectionCard conn={conn} />}</For>
-    </div>
   );
 }
 
 function Actions() {
   return (
-    <div class="welcome-actions">
+    <div class="home-actions">
       <button class="primary" onClick={() => requestAddConnection()}><Plus size={14} /> Add connection</button>
       <button onClick={() => void openLocalFile()}><FolderOpen size={14} /> Open file</button>
       <Show when={state.connections.length === 0}>
@@ -84,38 +55,27 @@ function Actions() {
   );
 }
 
-function ShortcutHints() {
-  return (
-    <div class="welcome-keys">
-      <span>Search<span class="kbd">⌘K</span></span>
-      <span>Sidebar<span class="kbd">⌘B</span></span>
-      <span>Refresh<span class="kbd">⌘R</span></span>
-    </div>
-  );
-}
-
 function Welcome() {
   const services = flatMenu("").filter((item) => POPULAR_SERVICES.includes(item.id))
     .sort((a, b) => POPULAR_SERVICES.indexOf(a.id) - POPULAR_SERVICES.indexOf(b.id));
   return (
     <div class="welcome">
-      <h1 class="welcome-title">Central Data</h1>
-      <div class="welcome-hint">Connect to a data service, or open a local data file.</div>
+      <h1 class="home-title">Central Data</h1>
+      <p class="welcome-hint">Connect to a data service, or open a local data file.</p>
       <Actions />
       <section class="welcome-services">
-        <h2 class="home-heading">Popular services</h2>
-        <div class="service-grid">
+        <h2>Services</h2>
+        <div class="service-list">
           <For each={services}>
             {(item) => (
               <button onClick={() => requestAddConnection(item.id)}>
-                <span class="service-icon" aria-hidden="true"><MenuIcon icon={item.icon} /></span>
+                <span class="conn-icon" aria-hidden="true"><MenuIcon icon={item.icon} /></span>
                 {item.label}
               </button>
             )}
           </For>
         </div>
       </section>
-      <ShortcutHints />
     </div>
   );
 }
@@ -126,32 +86,31 @@ function ConnectionsPage() {
     const topLevel: Section = { connections: childConnections(state.connections, state.groups, null, sort) };
     return [topLevel, ...groupSections(null, sort)].filter(({ connections }) => connections.length > 0);
   });
+  const hasRecent = () => recentConnections().length > 0;
   return (
     <div class="home">
-      <div class="home-page">
-        <div class="home-header">
-          <h1 class="welcome-title">Central Data</h1>
-          <Actions />
-        </div>
-        <Show when={recentConnections().length > 0}>
-          <section aria-label="Recent">
-            <h2 class="home-heading">Recent</h2>
-            <CardGrid connections={recentConnections()} />
-          </section>
-        </Show>
-        <section aria-label="All connections">
-          <h2 class="home-heading">All connections</h2>
-          <For each={sections()}>
-            {(section) => (
-              <>
-                <Show when={section.path}><h3 class="home-group">{section.path}</h3></Show>
-                <CardGrid connections={section.connections} />
-              </>
-            )}
-          </For>
-        </section>
-        <ShortcutHints />
+      <div class="home-header">
+        <h1 class="home-title">Connections</h1>
+        <Actions />
       </div>
+      <div class="conn-columns" aria-hidden="true"><span>Name</span><span>Service</span><span>Address</span></div>
+      <Show when={hasRecent()}>
+        <section aria-label="Recent">
+          <h2 class="conn-section">Recent</h2>
+          <For each={recentConnections()}>{(conn) => <ConnectionRow conn={conn} />}</For>
+        </section>
+      </Show>
+      <section aria-label="All connections">
+        <Show when={hasRecent()}><h2 class="conn-section">All connections</h2></Show>
+        <For each={sections()}>
+          {(section) => (
+            <>
+              <Show when={section.path}><h3 class="conn-group">{section.path}</h3></Show>
+              <For each={section.connections}>{(conn) => <ConnectionRow conn={conn} />}</For>
+            </>
+          )}
+        </For>
+      </section>
     </div>
   );
 }

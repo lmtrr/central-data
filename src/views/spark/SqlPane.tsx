@@ -7,6 +7,7 @@ import Tabs from "../../components/Tabs";
 import { LABELS } from "../../spark/labels";
 import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
 import { reportCount, runningCount, type PaneProps } from "./common";
+import { forgetMissingRow } from "../missingRow";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
 const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
@@ -24,12 +25,15 @@ export default function SqlPane(props: PaneProps) {
   const sql = sparkQuery<SqlExecutionInfo[]>(props.conn, "spark.sql", () => appParams(props.app), () => appDetailStaleMs(props.app));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => sql.data()?.find((s) => s.id === selectedId()));
+  forgetMissingRow({ list: sql.data, selectedId, row: selected, clear: () => setSelectedId(null) });
   const [filter, setFilter] = createSignal("");
   reportCount(props, "SQL", () => sql.data()?.length, () => runningCount(sql.data()));
   return (
     <SplitPane
       direction="horizontal"
       persistKey={`sql:${props.conn().id}`}
+      open={!!selected()}
+      onClose={() => setSelectedId(null)}
       defaultRatio={0.5}
       minPx={280}
       first={
@@ -55,7 +59,7 @@ export default function SqlPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">Select a query to see its details</div>}>
+        <Show when={selected()}>
           {(execution) => <SqlDetail {...props} execution={execution()} />}
         </Show>
       }
@@ -84,10 +88,12 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
   const jobIds = () => [...props.execution.runningJobIds, ...props.execution.failedJobIds, ...props.execution.successJobIds];
   return (
     <div class="pane">
-      <PaneHeader right={(
-        <For each={jobIds()}>
-          {(id) => <button class="link-button" onClick={() => props.onJobClick?.(id)}>Job {id}</button>}
-        </For>
+      <PaneHeader closable right={(
+        <span class="job-links">
+          <For each={jobIds()}>
+            {(id) => <button class="link-button" onClick={() => props.onJobClick?.(id)}>Job {id}</button>}
+          </For>
+        </span>
       )}>
         <Tabs tabs={["Operators", "Plan"]} active={tab()} onSelect={setTab} />
       </PaneHeader>

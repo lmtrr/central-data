@@ -11,11 +11,11 @@ import zeppelinPng from "../assets/brands/zeppelin.png";
 
 import { themeName, type ThemeName } from "../appearance";
 
-const FALLBACK_LIGHT = "#E8E8EA";
+const FALLBACK_LIGHT = "#E4E8E8";
 // The sidebar color of each theme, and the gray that replaces a brand color with too little contrast on it.
 const ICON_SURFACE: Record<ThemeName, { bg: string; fallback: string }> = {
-  dark: { bg: "#161617", fallback: FALLBACK_LIGHT },
-  light: { bg: "#F4F4F6", fallback: "#4A4A52" },
+  dark: { bg: "#181C1D", fallback: FALLBACK_LIGHT },
+  light: { bg: "#F1F4F4", fallback: "#566465" },
 };
 const MIN_CONTRAST = 3;
 
@@ -74,7 +74,7 @@ export default function BrandIcon(props: { type: ConnectionType; size?: number }
       ) : (
         <span
           class="brand-icon"
-          style={{ color: iconColor(def()?.hex ?? FALLBACK_LIGHT, themeName()), width: `${size()}px`, height: `${size()}px` }}
+          style={{ "--brand-color": iconColor(def()?.hex ?? FALLBACK_LIGHT, themeName()), width: `${size()}px`, height: `${size()}px` }}
           // eslint-disable-next-line solid/no-innerhtml -- the app bundles the SVG
           innerHTML={def()?.svg ?? ""}
         />

@@ -88,3 +88,15 @@ it("writes the unit of a usage one time when both values have the same unit", ()
 it("splits the words of a status in camel case", () => {
   expect(statusLabel("CompletingRebalance")).toBe("Completing rebalance");
 });
+
+it("goes to the next unit when the rounded value reaches it", () => {
+  expect(formatDuration(59_940)).toBe("59.9 s");
+  expect(formatDuration(59_960)).toBe("1 min");
+  expect(formatDuration(999.6)).toBe("1.0 s");
+  expect(formatBytes(1024 ** 2 - 10)).toBe("1.0 MiB");
+  expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KiB");
+});
+
+it("shows very large sizes in PiB", () => {
+  expect(formatBytes(5 * 1024 ** 5)).toBe("5.0 PiB");
+});

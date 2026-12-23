@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
+import { DOUBLE_CLICK_MS } from "../components/heldPane";
 import type { Connection } from "../connections/types";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
@@ -93,4 +94,34 @@ it("shows an icon for a folder and for the kind of each file", async () => {
   expect(await iconOf("tables")).toContain("lucide-folder");
   expect(await iconOf("b.parquet")).toContain("lucide-file-spreadsheet");
   expect(await iconOf("c.log")).toContain("lucide-file-text");
+});
+
+it("opens the pane of a clicked folder only after the time of a double-click", async () => {
+  call.mockImplementation(async (method: string) => (method === "hdfs.list"
+    ? [{ pathSuffix: "raw", path: "/raw", type: "DIRECTORY", length: 0 }, file("a.json")] : answers[method]));
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const row = () => screen.getByText("raw", { selector: "td" }).closest("tr")!;
+  const pane = () => screen.queryByTitle("Close details");
+  await screen.findByText("raw", { selector: "td" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(row());
+    expect(row().classList).toContain("selected");
+    expect(pane()).toBeNull();
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS);
+    expect(pane()).not.toBeNull();
+    fireEvent.click(pane()!);
+    expect(pane()).toBeNull();
+    fireEvent.keyDown(document.querySelector("table.data")!, { key: "ArrowDown" });
+    expect(pane()).not.toBeNull();
+    fireEvent.click(pane()!);
+    fireEvent.click(row());
+    fireEvent.click(row());
+    fireEvent.dblClick(row());
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS);
+    expect(document.querySelector<HTMLInputElement>(".hdfs-path")!.value).toBe("/raw");
+    expect(pane()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

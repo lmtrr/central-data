@@ -11,6 +11,8 @@ import DataTable from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
+import { createHeldPane } from "../components/heldPane";
+import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, FileSystemType } from "../connections/types";
@@ -85,8 +87,14 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const shown = () => (path() === null ? home : entries);
   const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
+  const pane = createHeldPane(() => chosen().length > 0);
   // The pane of an item keeps its state when the list loads again.
   const selectedPath = createMemo(() => selected()?.path ?? null);
+
+  function selectPaths(paths: ReadonlySet<string>, byClick?: boolean) {
+    const opensFolder = (entries.data() ?? []).some((e) => paths.has(e.path) && isFolder(e));
+    pane.select(!!byClick && opensFolder, () => setSelectedPaths(paths));
+  }
 
   async function readHome() {
     const server = serverAddress(conn());
@@ -182,6 +190,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
         direction="vertical"
         persistKey={`${props.service}:${conn().id}`}
         defaultRatio={0.55}
+        open={pane.isOpen()}
+        onClose={() => setSelectedPaths(new Set<string>())}
         first={
           <div class="table-host">
             <DataTable
@@ -195,7 +205,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               emptyText="This folder is empty"
               filter={filter()}
               selectedKeys={selectedPaths()}
-              onSelectKeys={setSelectedPaths}
+              onSelectKeys={selectPaths}
               onRowDragStart={changes?.dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
@@ -218,24 +228,20 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
         }
         second={
           <Show when={chosen().length > 1} fallback={
-            <Show when={selectedPath()} keyed fallback={<div class="nothing">Select a file to see its content. Double-click a folder to open it.</div>}>
+            <Show when={selectedPath()} keyed>
               {(_path) => (
                 <Show when={selected()}>
                   {(entry) => (
                     <div class="pane">
-                      <div class="detail-header">
-                        <span class="app-name">{entry().pathSuffix}</span>
-                        <span class="app-id">{entry().path}</span>
-                        <span class="detail-actions">
-                          <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
-                          <Show when={fs().reveal}>
-                            {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
-                          </Show>
-                          <Show when={isFile(entry()) && changes}>
-                            {(can) => <button onClick={() => void can().download(entry())}><Download size={13} /> Download</button>}
-                          </Show>
-                        </span>
-                      </div>
+                      <DetailHeader name={entry().pathSuffix} id={entry().path}>
+                        <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
+                        <Show when={fs().reveal}>
+                          {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
+                        </Show>
+                        <Show when={isFile(entry()) && changes}>
+                          {(can) => <button onClick={() => void can().download(entry())}><Download size={13} /> Download</button>}
+                        </Show>
+                      </DetailHeader>
                       <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} hasSummary={fs().hasFolderSummary} /></Show>
                       <Show when={isOther(entry())}>
                         <div class="nothing">This item is not a file or a folder, so the app cannot read it.</div>

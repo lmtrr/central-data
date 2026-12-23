@@ -300,3 +300,24 @@ it("shows a YARN queue that runs as healthy, without a spinner", async () => {
   const state = await screen.findByText("Running", { selector: "td .status-cell" });
   expect(state.querySelector(".status-icon.success")).not.toBeNull();
 });
+
+it("opens and closes the details of a YARN application, and does not open them again after a refresh", async () => {
+  const list = [app("run", "RUNNING", "UNDEFINED")];
+  answer({ "yarn.applications": list });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  const row = () => document.querySelector("tr[data-row=run]");
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["c"] });
+  await waitFor(() => expect(row()).not.toBeNull());
+  expect(screen.queryByRole("separator")).toBeNull();
+  fireEvent.click(row()!);
+  fireEvent.click(screen.getByTitle("Close details"));
+  expect(document.querySelector(".detail-header")).toBeNull();
+  fireEvent.click(row()!);
+  answer({ "yarn.applications": [] });
+  await refresh();
+  await waitFor(() => expect(document.querySelector(".detail-header")).toBeNull());
+  answer({ "yarn.applications": list });
+  await refresh();
+  await waitFor(() => expect(row()).not.toBeNull());
+  expect(document.querySelector(".detail-header")).toBeNull();
+});

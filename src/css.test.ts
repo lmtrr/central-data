@@ -35,9 +35,9 @@ describe("tree and pill icons", () => {
 });
 
 describe("rail buttons", () => {
-  it("are 18px icons in 34px hit targets", () => {
-    expect(ruleBody(".rail-btn")).toMatch(/width\s*:\s*34px/);
-    expect(ruleBody(".rail-btn")).toMatch(/height\s*:\s*34px/);
+  it("are 18px icons in 36px hit targets that fill the width of the rail", () => {
+    expect(ruleBody(".rail")).toMatch(/align-items\s*:\s*stretch/);
+    expect(ruleBody(".rail-btn")).toMatch(/height\s*:\s*36px/);
     expect(css).toMatch(/\.rail-btn\s+svg\s*\{[^}]*width\s*:\s*18px[^}]*height\s*:\s*18px/);
   });
 });
@@ -117,25 +117,35 @@ describe("toolbar and gutter alignment", () => {
   });
 });
 
-describe("seamless chrome", () => {
-  it("titlebar, rail and status bar draw no borders and no background", () => {
+describe("window frame", () => {
+  it("has no background of its own, so the vibrant window shows through it", () => {
     for (const sel of [".titlebar", ".rail", ".status-bar"]) {
-      const body = ruleBody(sel);
-      expect(body).toMatch(/background\s*:\s*transparent/);
-      expect(body).toMatch(/border\s*:\s*none/);
-      expect(body).not.toMatch(/border-(top|right|bottom|left)/);
+      expect(ruleBody(sel)).toMatch(/background\s*:\s*transparent/);
     }
+    expect(ruleBody("html.vibrant body, html.vibrant #root, html.vibrant .shell")).toMatch(/background\s*:\s*transparent/);
   });
 
-  it("main and explorer are opaque rounded panels", () => {
-    expect(ruleBody(".main")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
-    expect(ruleBody(".explorer")).toMatch(/border-radius\s*:\s*var\(--radius-lg\)/);
+  it("main and explorer are opaque panes without a box", () => {
+    expect(ruleBody(".main")).toMatch(/background\s*:\s*var\(--content\)/);
+    expect(ruleBody(".explorer")).toMatch(/background\s*:\s*var\(--sidebar\)/);
+    for (const sel of [".main", ".explorer"]) expect(ruleBody(sel)).not.toMatch(/border|margin/);
+  });
+});
+
+describe("sizes that TypeScript repeats", () => {
+  it.each([
+    ["--table-row-h", "./components/DataTable.tsx", "ROW_HEIGHT"],
+    ["--rail-w", "./App.tsx", "RAIL_WIDTH"],
+  ])("%s is equal to the constant in %s", (token, file, constant) => {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    const px = css.match(new RegExp(`${token}:\\s*(\\d+)px`))![1];
+    expect(source).toContain(`const ${constant} = ${px};`);
   });
 });
 
 describe("status bar", () => {
   it("has a fixed height and does not shrink", () => {
-    expect(css).toMatch(/--status-h:\s*24px/);
+    expect(css).toMatch(/--status-h:\s*22px/);
     expect(ruleBody(".status-bar")).toMatch(/height\s*:\s*var\(--status-h\)/);
     expect(ruleBody(".status-bar")).toMatch(/flex\s*:\s*none/);
   });

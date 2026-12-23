@@ -1,4 +1,4 @@
-import { For, type JSX } from "solid-js";
+import { createEffect, For, on, type JSX } from "solid-js";
 
 interface TabsProps<T extends string> {
   tabs: readonly T[];
@@ -10,6 +10,11 @@ interface TabsProps<T extends string> {
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
 export default function Tabs<T extends string>(props: TabsProps<T>) {
+  let list: HTMLDivElement | undefined;
+  createEffect(on(() => props.active, () => {
+    list?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, { defer: true }));
+
   function onKeyDown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const step = STEPS[event.key];
     if (!step || event.metaKey || event.altKey || event.ctrlKey) return;
@@ -20,7 +25,7 @@ export default function Tabs<T extends string>(props: TabsProps<T>) {
   }
 
   return (
-    <div class="subtabs" role="tablist" onKeyDown={onKeyDown}>
+    <div ref={list} class="subtabs" role="tablist" onKeyDown={onKeyDown}>
       <For each={props.tabs}>
         {(tab) => (
           <div
@@ -30,7 +35,7 @@ export default function Tabs<T extends string>(props: TabsProps<T>) {
             tabIndex={props.active === tab ? 0 : -1}
             onClick={() => props.onSelect(tab)}
           >
-            <span class="subtab-label">{tab}</span>
+            <span class="subtab-label" data-label={tab}>{tab}</span>
             {props.badge?.(tab)}
           </div>
         )}

@@ -23,7 +23,7 @@ function Section(props: { title: string; children: JSX.Element }) {
   return (
     <section class="settings-section">
       <h3>{props.title}</h3>
-      <div class="settings-card">{props.children}</div>
+      {props.children}
     </section>
   );
 }

@@ -8,6 +8,8 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 private val TEXT_FORMATS = mapOf(
     "csv" to CsvPreview,
@@ -17,7 +19,31 @@ private val TEXT_FORMATS = mapOf(
     "ndjson" to JsonLinesPreview,
 )
 
-internal fun previewFormat(name: String): PreviewFormat {
+// The Rust shell stops a call at 120 seconds. The wait must end before that.
+private const val PREVIEW_WAIT_SECONDS = 60L
+
+private val previewLock = ReentrantLock(true)
+
+/**
+ * Decodes one local file at a time. One large block can use 1 GB or more, and two at the same time stop the process.
+ * [previewRemote] does not take the lock. It reads through the network, and a slow server must not block other previews.
+ */
+private class QueuedPreview(private val format: PreviewFormat) : PreviewFormat by format {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+        if (!previewLock.tryLock(PREVIEW_WAIT_SECONDS, TimeUnit.SECONDS)) {
+            throw RuntimeException("Another preview is not complete. Try again when it is complete.")
+        }
+        try {
+            return format.preview(file, limit, mapper, offset)
+        } finally {
+            previewLock.unlock()
+        }
+    }
+}
+
+internal fun previewFormat(name: String): PreviewFormat = QueuedPreview(decoderOf(name))
+
+private fun decoderOf(name: String): PreviewFormat {
     val textExtension = name.lowercase().removeSuffix(GZIP_SUFFIX).substringAfterLast('.', "")
     TEXT_FORMATS[textExtension]?.let { return it }
     val extension = name.substringAfterLast('.', "")

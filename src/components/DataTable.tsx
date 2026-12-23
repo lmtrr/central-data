@@ -13,7 +13,7 @@ import { createVirtualizer } from "@tanstack/solid-virtual";
 import { formatBytes, formatDuration, formatTime, statusLabel, type StatusTone } from "../format";
 import StatusIcon from "./StatusIcon";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
-import { compareSortKeys, sortKey } from "../sortOrder";
+import { compareSortKeys, sortKey, type SortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
@@ -169,12 +169,25 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   trackLoading(() => props.loading);
 
   const columnDefs = createMemo<ColumnDef<T>[]>(
-    () => props.columns.map((c) => ({
-      id: c.id,
-      header: c.header,
-      accessorFn: c.accessor,
-      size: columnWidth(c),
-    })),
+    () => props.columns.map((c) => {
+      // A sort compares each row many times.
+      const keys = new WeakMap<Row<T>, SortKey>();
+      const keyOf = (row: Row<T>) => {
+        const known = keys.get(row);
+        if (known) return known;
+        const key = sortKey(String(c.accessor(row.original) ?? ""));
+        keys.set(row, key);
+        return key;
+      };
+      return {
+        id: c.id,
+        header: c.header,
+        accessorFn: c.accessor,
+        size: columnWidth(c),
+        sortingFn: (a, b) => compareSortKeys(keyOf(a), keyOf(b)),
+        sortUndefined: false,
+      };
+    }),
   );
 
   const visibleData = createMemo(() => {

@@ -146,6 +146,24 @@ class SftpHandlersTest {
     }
 
     @Test
+    fun `download saves the files of a folder with its subfolders and replaces no file`() {
+        Files.createDirectories(dir.resolve("remote/day=1"))
+        write("remote/_SUCCESS", "")
+        write("remote/day=1/part-0", "rows")
+        val folder = path("out")
+        fun params(vararg names: String) =
+            arrayOf("path" to path("remote/${names.joinToString("/")}"), "folder" to folder, "relativePath" to names)
+
+        assertEquals(0L, server.result("sftp.download", *params("_SUCCESS"))["bytes"].asLong())
+        assertEquals(4L, server.result("sftp.download", *params("day=1", "part-0"))["bytes"].asLong())
+
+        assertEquals("$folder/day=1/part-0 already exists.", server.failure("sftp.download", *params("day=1", "part-0")))
+        assertEquals("rows", Files.readString(dir.resolve("out/day=1/part-0")))
+        assertEquals(setOf("_SUCCESS", "day=1"), names(dir.resolve("out")))
+        assertEquals(setOf("part-0"), names(dir.resolve("out/day=1")))
+    }
+
+    @Test
     fun `upload writes a new file`() {
         val content = Random(1).nextBytes(LARGE_FILE_BYTES)
         val source = Files.write(dir.resolve("local"), content)

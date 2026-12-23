@@ -38,6 +38,14 @@ export function transferState(label: string, { done, total }: TransferProgress):
   return { label: `${label} ${formatBytes(done)} of ${formatBytes(total)}`, progress: done / total };
 }
 
+// The size of all files together is not known. Each file is thus an equal part of the progress.
+export function stateOfFiles(label: string, index: number, count: number, progress?: TransferProgress): TaskState {
+  if (!progress) return { label, progress: count > 1 ? index / count : undefined };
+  if (count === 1) return transferState(label, progress);
+  const file = transferState(`${label} File ${index + 1}:`, progress);
+  return { label: file.label, progress: (index + (file.progress ?? 0)) / count };
+}
+
 // The sidecar does not know a transfer before its request arrives. A tunnel or a keychain prompt can delay the request.
 async function cancelTransfer(id: string, isRunning: () => boolean): Promise<void> {
   while (isRunning()) {
@@ -68,6 +76,7 @@ export function followTransfer(id: string, onProgress: (progress: TransferProgre
 export interface TransferRunner {
   run: <T>(call: TransferCall, onProgress: (progress: TransferProgress) => void) => Promise<T>;
   stop: () => void;
+  checkStop: () => void;
 }
 
 /** Runs transfers one after the other. After a stop, it starts no other transfer. */
@@ -75,12 +84,16 @@ export function createTransferRunner(): TransferRunner {
   let stopRequested = false;
   let current: FollowedTransfer | undefined;
 
+  function checkStop() {
+    if (stopRequested) throw new TransferStopped();
+  }
+
   async function run<T>(call: TransferCall, onProgress: (progress: TransferProgress) => void): Promise<T> {
     const transferId = crypto.randomUUID();
     const transfer = followTransfer(transferId, onProgress);
     try {
       await transfer.ready;
-      if (stopRequested) throw new TransferStopped();
+      checkStop();
       current = transfer;
       return await callSidecar<T>(call.method, { ...call.params, transferId }, call.connectionId);
     } catch (e) {
@@ -96,7 +109,7 @@ export function createTransferRunner(): TransferRunner {
     current?.stop();
   }
 
-  return { run, stop };
+  return { run, stop, checkStop };
 }
 
 /** Runs a transfer as a task that the user can stop. */
@@ -110,7 +123,7 @@ async function runTransferTask<T>(label: string, call: TransferCall, stateOf: (p
   }
 }
 
-function reportTransferError(subject: string, reason: unknown): void {
+export function reportTransferError(subject: string, reason: unknown): void {
   const stopped = stoppedFrom(reason);
   if (stopped) reportStopped(subject, stopped);
   else reportError(reason);

@@ -380,7 +380,7 @@ class HdfsSetPermissionHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
 class HdfsDownloadHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val dest = Path.of(params.requireText("dest"))
+        val dest = downloadDestination(params)
         val bytes = transfers.run(params) { transfer -> transfer.interruptible { download(params, dest, transfer) } }
         return mapper.createObjectNode().put("bytes", bytes)
     }

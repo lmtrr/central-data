@@ -1,6 +1,7 @@
 package dev.centraldata.sidecar
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.HdfsDownloadHandler
 import java.io.File
@@ -13,7 +14,9 @@ import org.junit.jupiter.api.io.TempDir
 class HdfsDownloadTest {
     @TempDir lateinit var dir: File
 
-    private fun download(dest: File, status: Int): Long {
+    private fun download(dest: File, status: Int): Long = download(status) { it.put("dest", dest.absolutePath) }
+
+    private fun download(status: Int, setDestination: (ObjectNode) -> Unit): Long {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
         server.createContext("/") { exchange ->
@@ -25,7 +28,7 @@ class HdfsDownloadTest {
         server.start()
         try {
             val mapper = ObjectMapper()
-            val params = mapper.createObjectNode().put("baseUrl", base).put("path", "/f.csv").put("dest", dest.absolutePath)
+            val params = mapper.createObjectNode().put("baseUrl", base).put("path", "/f.csv").also(setDestination)
             return HdfsDownloadHandler(mapper).handle(params)["bytes"].asLong()
         } finally {
             server.stop(0)
@@ -48,5 +51,14 @@ class HdfsDownloadTest {
         assertEquals(3L, download(dest, 200))
         assertEquals("new", dest.readText())
         assertEquals(listOf(dest.name), dir.list()?.toList())
+    }
+
+    @Test
+    fun `a download can go to a subfolder of a new local folder`() {
+        val folder = File(dir, "out")
+        download(200) {
+            it.put("folder", folder.path).putArray("relativePath").add("day=1").add("f.csv")
+        }
+        assertEquals("new", File(folder, "day=1/f.csv").readText())
     }
 }

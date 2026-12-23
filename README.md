@@ -19,15 +19,19 @@ Downloads and uploads of HDFS, SFTP, S3 and Azure files show their progress in t
 The delete of an SFTP, S3 or Azure folder shows the number of deleted items, and the X stops it. The deleted items stay deleted.
 After a stop, an upload of more than one file starts no other file.
 
+**Download…** in the menu of an HDFS, SFTP, S3 or Azure folder saves its files and subfolders to a new folder with the same name. The app does not replace a local folder or file.
+The app downloads one file after the other. A file that fails does not stop the other files, but the download ends after 5 failures in a row. After a stop, the complete files stay.
+The app does not save links to folders, broken links and special items such as sockets. The message at the end gives their number. The app does not create empty folders.
+
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 
-- **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
+- **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
   HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
   A preview of a Parquet, ORC or Avro file stops when its rows have 32 MB of text and binary values. A note tells you when rows are missing.
-- **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path or a path that starts with `~/` to open a different folder.
+- **SFTP:** Browse, preview and download the files and folders of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path or a path that starts with `~/` to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
   **Upload**, **New folder**, **Rename**, **Change Permission** and **Delete** change the server. You can also drop files on the open folder.
   A delete asks for confirmation. The delete of a folder also deletes all its content. The delete of a link does not delete its target.
@@ -66,7 +70,7 @@ The app forwards the host and port of the server through the `ssh` program, with
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
-- **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+- **S3:** Browse, preview and download objects and folders. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   With an SSH tunnel, enter the endpoint as the SSH host sees it, for example `http://minio.internal:9000`. The connection then does not use its proxy setting.
   A temporary link has this endpoint and does not use the tunnel.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
@@ -376,6 +380,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `transfer.cancel` | Stop the download, upload or folder delete with the given `id`. The result tells if the sidecar stopped it |
+| `transfer.createFolder` | Create the local `folder` for the download of a remote folder. It fails when the folder exists |
 | `transfer.progress` | Notification with the transfer id, the bytes that are done, and the total bytes or null. For a folder delete, it has the number of deleted items and null |
 | `file.preview` | Preview parquet, avro, orc, csv, tsv, or JSON Lines files |
 | `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |
@@ -438,6 +443,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 
 The `download` and `upload` methods of `hdfs`, `sftp`, `s3` and `azure`, and `sftp.delete`, `s3.deleteFolder` and `azure.deleteFolder`, accept an optional `transferId`. With it, they send `transfer.progress`, and `transfer.cancel` can stop them.
 A stopped transfer fails with the error code -32011.
+The `download` methods save to the file `dest` and replace it. As an alternative, they accept `folder`, the absolute path of a local folder, and `relativePath`, an array of names. They then create the missing folders, and do not replace a file.
 
 ## Development setup
 

@@ -20,6 +20,8 @@ const FOLDER = "DIRECTORY";
 const OTHER = "OTHER";
 
 export const isFolder = (e: FileEntry) => e.type === FOLDER;
+/** A link to a folder can lead back to a folder above it. */
+export const isRealFolder = (e: FileEntry) => isFolder(e) && !e.link;
 /** An item without content that the app can read, for example a socket or a link without a target. */
 export const isOther = (e: FileEntry) => e.type === OTHER;
 export const isFile = (e: FileEntry) => !isFolder(e) && !isOther(e);

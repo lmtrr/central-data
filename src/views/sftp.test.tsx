@@ -17,6 +17,7 @@ const invoke = vi.hoisted(() => vi.fn(async () => null));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => "/tmp" }));
 
 const HOME = "/home/me";
 const RETRY_MS = 4000;
@@ -109,6 +110,18 @@ it("does not read, download or drag an item that is not a file or a folder", asy
   expect(invoke).toHaveBeenCalledWith("drag_file_promise", expect.objectContaining({
     method: "sftp.download", params: expect.objectContaining({ sshHost: "box", path: `${HOME}/a:b.log` }),
   }));
+});
+
+it("downloads a folder but not a link to a folder", async () => {
+  show();
+  fireEvent.contextMenu(await cell("current"));
+  await screen.findByText("Copy Path");
+  expect(screen.queryByText("Download…")).toBeNull();
+  answers["sftp.list"] = () => [item("a.log", "FILE")];
+  await choose("data", "Download…");
+  await waitFor(() => expect(callsOf("sftp.download")).toEqual([
+    expect.objectContaining({ sshHost: "box", path: `${HOME}/a.log`, folder: "/tmp/data", relativePath: ["a.log"] }),
+  ]));
 });
 
 it.each([

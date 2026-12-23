@@ -11,7 +11,9 @@ import org.apache.parquet.io.SeekableInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFileAttributeView
@@ -21,6 +23,8 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+
+private val NOT_FILE_NAMES = setOf("", ".", "..")
 
 data class PreviewLimits(
     /** A larger file is not downloaded. The preview reads ranges of it. */
@@ -83,11 +87,60 @@ private fun copyPermission(source: Path, target: Path) {
 internal fun tempSibling(path: String): String =
     path.substringBeforeLast('/') + "/.central-data-${UUID.randomUUID()}.part"
 
+/** Gives the local file `dest`, or the new file at `relativePath` in the local folder `folder`. */
 internal fun downloadDestination(params: JsonNode): Path {
+    if (params.has("folder")) return newFileInFolder(params)
     val dest = Path.of(params.requireText("dest")).toAbsolutePath()
     if (Files.isDirectory(dest)) throw InvalidParamsException("The destination is a folder: $dest")
     if (!Files.isDirectory(dest.parent)) throw InvalidParamsException("The destination folder does not exist: ${dest.parent}")
     return dest
+}
+
+private fun newFileInFolder(params: JsonNode): Path {
+    val names = relativePath(params)
+    val folder = names.dropLast(1).fold(ensureFolder(localFolder(params))) { parent, name -> ensureFolder(parent.resolve(name)) }
+    val dest = folder.resolve(names.last())
+    // macOS ignores the case of names, so "a.csv" and "A.csv" of one remote folder are the same local file.
+    if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) throw RuntimeException("$dest already exists.")
+    return dest
+}
+
+/** The names come from a server, so they must not lead out of the local folder. */
+private fun relativePath(params: JsonNode): List<String> {
+    val names = params.get("relativePath")?.takeIf { path -> path.isArray && !path.isEmpty && path.all { it.isTextual } }
+        ?: throw InvalidParamsException("Missing or invalid param: relativePath")
+    return names.map { it.asText() }.onEach { name ->
+        if (name in NOT_FILE_NAMES || name.any { it == '/' || it == '\u0000' }) {
+            throw InvalidParamsException("\"$name\" is not a valid file name on this Mac.")
+        }
+    }
+}
+
+/** The last name of the folder can come from a server. A name such as ".." must not select a different folder. */
+private fun localFolder(params: JsonNode): Path {
+    val folder = Path.of(params.requireText("folder"))
+    val parent = folder.parent
+    if (!folder.isAbsolute || folder != folder.normalize() || parent == null) {
+        throw InvalidParamsException("The folder is not valid: $folder")
+    }
+    if (!Files.isDirectory(parent)) throw InvalidParamsException("The destination folder does not exist: $parent")
+    return folder
+}
+
+/** Refuses a link, because it can lead to a different place. */
+private fun ensureFolder(folder: Path): Path {
+    if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(folder)
+    if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) throw RuntimeException("$folder is not a folder.")
+    return folder
+}
+
+internal fun createLocalFolder(params: JsonNode) {
+    val folder = localFolder(params)
+    try {
+        Files.createDirectory(folder)
+    } catch (e: FileAlreadyExistsException) {
+        throw RuntimeException("$folder already exists.", e)
+    }
 }
 
 /** Reads the first rows of [file] in ranges. One time limit applies to all reads together. */

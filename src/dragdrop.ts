@@ -5,9 +5,9 @@ import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
 import { counted } from "./format";
-import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask, type TaskState } from "./status";
+import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
 import {
-  createTransferRunner, reportStopped, stoppedFrom, transferState, TransferStopped, type TransferCall, type TransferProgress,
+  createTransferRunner, reportStopped, stateOfFiles, stoppedFrom, TransferStopped, type TransferCall, type TransferProgress,
 } from "./transfer";
 import { isObjectStore, objectUri } from "./views/objectStores";
 import { queryClient } from "./views/spark/query";
@@ -123,14 +123,6 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
       (isObjectStore(kind) ? uploadToObjectStore(kind, conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
     refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] }),
   };
-}
-
-// The size of all files together is not known. Each file is thus an equal part of the progress.
-function stateOfFiles(label: string, index: number, count: number, progress?: TransferProgress): TaskState {
-  if (!progress) return { label, progress: count > 1 ? index / count : undefined };
-  if (count === 1) return transferState(label, progress);
-  const file = transferState(`${label} File ${index + 1}:`, progress);
-  return { label: file.label, progress: (index + (file.progress ?? 0)) / count };
 }
 
 export async function uploadDroppedFiles(files: string[], target: DropTarget): Promise<void> {

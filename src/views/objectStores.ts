@@ -1,5 +1,9 @@
 import type { Connection, ObjectStoreType } from "../connections/types";
 
+interface ObjectFolder { name: string; path: string }
+interface StoredObject { name: string; key: string; size: number; lastModified: string | null; storageClass: string | null }
+export interface ObjectPage { folders: ObjectFolder[]; objects: StoredObject[]; nextToken: string | null }
+
 interface ObjectStore {
   name: string;
   /** The name of the bucket or the container. */

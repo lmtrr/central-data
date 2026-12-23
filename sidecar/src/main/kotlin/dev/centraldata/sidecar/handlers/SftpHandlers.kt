@@ -52,12 +52,14 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         })
 
     // An interrupt breaks the connection that all requests to the server share, so a stop of a transfer sets only a flag.
-    fun registerTransfer(method: String, action: String, readOnly: Boolean,
-                         call: (SftpEngine, String, JsonNode, Transfer) -> Long) =
+    fun registerTransfer(method: String, action: String, readOnly: Boolean, localFile: (JsonNode) -> Path,
+                         call: (SftpEngine, String, Path, JsonNode, Transfer) -> Long) =
         dispatcher.register(method, RpcHandler { params ->
             requireNotNull(params) { "params are required" }
+            // A download can run again after a lost connection. It must not refuse the file that its first run saved.
+            val file = localFile(params)
             val bytes = transfers.run(params) { transfer ->
-                request(params, action, readOnly, transfer) { engine, path -> call(engine, path, params, transfer) }
+                request(params, action, readOnly, transfer) { engine, path -> call(engine, path, file, params, transfer) }
             }
             mapper.createObjectNode().put("bytes", bytes)
         })
@@ -77,12 +79,12 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         engine.open(path).use { file -> readText(params) { offset, length -> readRange(file, offset, length) } }
     }
     register("sftp.preview", "read", readOnly = true) { engine, path, params -> preview(engine, path, params, mapper, limits) }
-    registerTransfer("sftp.download", "download", readOnly = true) { engine, path, params, transfer ->
-        download(engine, path, downloadDestination(params), transfer)
+    registerTransfer("sftp.download", "download", readOnly = true, ::downloadDestination) { engine, path, dest, _, transfer ->
+        download(engine, path, dest, transfer)
     }
-    registerTransfer("sftp.upload", "upload", readOnly = false) { engine, path, params, transfer ->
+    registerTransfer("sftp.upload", "upload", readOnly = false, ::uploadSource) { engine, path, source, params, transfer ->
         val overwrite = params.get("overwrite")?.asBoolean() == true
-        upload(engine, path, uploadSource(params), overwrite, transfer)
+        upload(engine, path, source, overwrite, transfer)
     }
     register("sftp.mkdir", "create", readOnly = false) { engine, path, _ ->
         refuseExisting(engine, path)

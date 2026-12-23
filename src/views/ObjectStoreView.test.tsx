@@ -215,6 +215,17 @@ it("downloads the selected object to the chosen file", async () => {
   expect(callsOf("s3.download")[0]).toMatchObject({ bucket: "b", key: "a.txt", dest: "/tmp/out.txt" });
 });
 
+it("downloads a folder from its menu to a new folder in the chosen folder", async () => {
+  open.mockResolvedValue("/tmp");
+  answers["transfer.createFolder"] = () => ({});
+  showWithMenus();
+  fireEvent.contextMenu(await screen.findByText("data"));
+  fireEvent.click(await screen.findByText("Download…"));
+  await waitFor(() => expect(callsOf("s3.download")).toEqual([
+    expect.objectContaining({ bucket: "b", key: "data/inner.txt", folder: "/tmp/data", relativePath: ["inner.txt"] }),
+  ]));
+});
+
 it("drags an object but not a folder out of the window", async () => {
   show();
   fireEvent.dragStart((await screen.findByText("data")).closest("tr")!);

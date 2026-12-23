@@ -16,6 +16,7 @@ import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
+import { downloadObjectFolder } from "../folderDownload";
 import { deleteFolder, downloadFile } from "../transfer";
 import { counted } from "../format";
 import { onRefreshRequest } from "../refresh";
@@ -25,14 +26,10 @@ import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { queryClient } from "./spark/query";
 import ObjectFolderSize from "./ObjectFolderSize";
-import { objectStore, objectUri } from "./objectStores";
+import { objectStore, objectUri, type ObjectPage } from "./objectStores";
 
 const ROOT = "";
 const STALE_MS = 10_000;
-
-interface ObjectFolder { name: string; path: string }
-interface StoredObject { name: string; key: string; size: number; lastModified: string | null; storageClass: string | null }
-interface ObjectPage { folders: ObjectFolder[]; objects: StoredObject[]; nextToken: string | null }
 
 interface ObjectEntry {
   name: string;
@@ -146,7 +143,9 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   const downloadOf = (entry: ObjectEntry): Omit<DraggableFile, "name"> =>
     ({ method: `${service}.download`, params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
-  const download = (entry: ObjectEntry) => downloadFile(entry.name, downloadOf(entry));
+  const download = (entry: ObjectEntry) => (entry.folder
+    ? downloadObjectFolder(service, conn(), { name: entry.name, path: entry.key })
+    : downloadFile(entry.name, downloadOf(entry)));
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, listMethod] });
 
@@ -280,7 +279,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (e.folder) go(e.key); }}
               rowMenu={(e) => [
-                e.folder ? { label: "Open", onClick: () => go(e.key) } : { label: "Download…", onClick: () => void download(e) },
+                ...(e.folder ? [{ label: "Open", onClick: () => go(e.key) }] : []),
+                { label: "Download…", onClick: () => void download(e) },
                 { label: store.uriLabel, onClick: () => copy(uri(e.key)) },
                 { label: "Copy Key", onClick: () => copy(e.key) },
                 ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),

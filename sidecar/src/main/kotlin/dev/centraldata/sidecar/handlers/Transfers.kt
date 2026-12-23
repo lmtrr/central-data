@@ -22,6 +22,11 @@ internal fun registerTransfers(dispatcher: Dispatcher, mapper: ObjectMapper, tra
     dispatcher.register(Methods.TRANSFER_CANCEL, RpcHandler { params ->
         mapper.createObjectNode().put("stopped", transfers.stop(params.requireText("id")))
     })
+    dispatcher.register(Methods.TRANSFER_CREATE_FOLDER, RpcHandler { params ->
+        requireNotNull(params) { "params are required" }
+        createLocalFolder(params)
+        mapper.createObjectNode()
+    })
 }
 
 internal fun transferStopped(message: String = TRANSFER_STOPPED_MESSAGE) =

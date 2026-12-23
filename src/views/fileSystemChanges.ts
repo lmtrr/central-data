@@ -4,10 +4,11 @@ import type { MenuItem } from "../components/PopupMenu";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
+import { downloadFileSystemFolder } from "../folderDownload";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { deleteFolder, downloadFile } from "../transfer";
-import { FILE_SYSTEMS, isFile, isFolder, type FileEntry } from "./fileSystems";
+import { FILE_SYSTEMS, isFile, isFolder, isRealFolder, type FileEntry } from "./fileSystems";
 import { queryClient } from "./spark/query";
 
 const ROOT = "/";
@@ -27,7 +28,9 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
     connectionId: conn().id,
   });
-  const download = (entry: FileEntry) => downloadFile(entry.pathSuffix, downloadOf(entry));
+  const download = (entry: FileEntry) => (isFolder(entry)
+    ? downloadFileSystemFolder(service, conn(), { name: entry.pathSuffix, path: entry.path })
+    : downloadFile(entry.pathSuffix, downloadOf(entry)));
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, `${service}.list`] });
 
@@ -109,7 +112,7 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
   }
 
   const downloadItems = (entry: FileEntry): MenuItem[] =>
-    (isFile(entry) ? [{ label: "Download…", onClick: () => void download(entry) }] : []);
+    (isFile(entry) || isRealFolder(entry) ? [{ label: "Download…", onClick: () => void download(entry) }] : []);
 
   const changeItems = (entry: FileEntry): MenuItem[] => [
     { label: "", separator: true },

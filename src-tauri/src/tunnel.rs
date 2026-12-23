@@ -15,6 +15,9 @@ const SERVER_ALIVE: [&str; 2] = ["ServerAliveInterval=5", "ServerAliveCountMax=3
 // Without these, the ControlMaster of the user keeps the forward, and the app cannot close it.
 const NO_SHARED_CONNECTION: [&str; 2] = ["ControlMaster=no", "ControlPath=none"];
 const MAX_SECOND_TUNNELS: usize = 8;
+/// A request can work without this tunnel, so it must not wait for the same failure each time.
+pub const STANDBY_KIND: &str = "standby";
+const STANDBY_FAILURE_MEMORY: Duration = Duration::from_secs(60);
 
 // A connection ID is a UUID, so it has no separator.
 const ID_SEPARATOR: char = ':';
@@ -67,7 +70,18 @@ impl Tunnel {
 
 struct FailedOpen {
     at: Instant,
+    ssh_host: String,
     error: String,
+}
+
+impl FailedOpen {
+    fn is_recent(&self) -> bool {
+        self.at.elapsed() < STANDBY_FAILURE_MEMORY
+    }
+}
+
+fn is_standby(tunnel_id: &str) -> bool {
+    tunnel_id.split(ID_SEPARATOR).nth(1) == Some(STANDBY_KIND)
 }
 
 /// One caller opens a tunnel, and the others wait. The value is the last failure.
@@ -144,7 +158,10 @@ impl TunnelState {
                 return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
             }
             // Each caller that waited would else wait for the same timeout again.
-            if let Some(failure) = last_failure.as_ref().filter(|f| f.at >= waits_since) {
+            let is_known = |f: &&FailedOpen| {
+                f.at >= waits_since || (is_standby(tunnel_id) && f.ssh_host == ssh_host && f.is_recent())
+            };
+            if let Some(failure) = last_failure.as_ref().filter(is_known) {
                 return Err(failure.error.clone());
             }
             self.drop_unused_gates(&map);
@@ -203,16 +220,19 @@ impl TunnelState {
         } else {
             format!("ssh tunnel to {ssh_host} did not open within 10 s")
         };
-        *last_failure = Some(FailedOpen { at: Instant::now(), error: error.clone() });
+        *last_failure = Some(FailedOpen { at: Instant::now(), ssh_host: ssh_host.to_string(), error: error.clone() });
         Err(error)
     }
 
     // A gate with more than one reference is in use by an open. New references need the lock of open_gates.
     fn drop_unused_gates(&self, map: &HashMap<String, Tunnel>) {
+        let remembers_failure = |id: &str, gate: &OpenGate| {
+            is_standby(id) && gate.try_lock().is_ok_and(|f| f.as_ref().is_some_and(FailedOpen::is_recent))
+        };
         self.open_gates
             .lock()
             .expect("tunnel gates")
-            .retain(|id, gate| map.contains_key(id) || Arc::strong_count(gate) > 1);
+            .retain(|id, gate| map.contains_key(id) || Arc::strong_count(gate) > 1 || remembers_failure(id, gate));
     }
 
     pub fn info(&self, connection_id: &str) -> Option<(String, u16)> {
@@ -712,6 +732,33 @@ mod tests {
         let retry = Instant::now();
         fail(&state).unwrap_err();
         assert!(retry.elapsed() >= Duration::from_millis(300), "a new call must try again");
+    }
+
+    #[test]
+    fn a_failed_standby_tunnel_is_not_opened_again_for_some_time() {
+        let state = TunnelState::default();
+        let standby = second_tunnel_id("conn", STANDBY_KIND, "rm2", 8088);
+        let starts = std::cell::Cell::new(0);
+        let fail = |tunnel_id: &str, ssh_host: &str| {
+            let result = state.open_with(tunnel_id, ssh_host, "rm2", 8088, |_port| {
+                starts.set(starts.get() + 1);
+                Command::new("sh").args(["-c", "echo no route >&2; exit 1"]).stderr(Stdio::piped()).spawn()
+            });
+            assert!(result.unwrap_err().contains("no route"));
+            starts.get()
+        };
+        assert_eq!(fail(&standby, "jump"), 1);
+        // The open of a different tunnel removes the gates that nobody uses.
+        assert_eq!(fail("conn", "jump"), 2);
+        assert_eq!(fail(&standby, "jump"), 2);
+        assert_eq!(fail(&standby, "other-jump"), 3);
+        state.close("conn");
+        assert_eq!(fail(&standby, "other-jump"), 4);
+
+        let gate = state.open_gates.lock().unwrap()[&standby].clone();
+        gate.lock().unwrap().as_mut().unwrap().at -= STANDBY_FAILURE_MEMORY;
+        drop(gate);
+        assert_eq!(fail(&standby, "other-jump"), 5);
     }
 
     #[test]

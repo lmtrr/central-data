@@ -13,7 +13,9 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
 const HOST_PORT_PATH = /^(\[[^\]\s]+\]|[^\s:/?#@[\]]+)(?::(\d+))?(\/\S*)?$/;
 
 // URL.canParse needs Safari 17, and the web view of macOS 12 can be older.
-function isUrl(text: string): boolean {
+export function isUrl(text: string): boolean {
+  // The URL class encodes a space in the path, but the sidecar refuses it.
+  if (/\s/.test(text)) return false;
   try {
     new URL(text);
     return true;
@@ -51,5 +53,6 @@ export function withHdfsUrls(conn: Connection): Connection {
     ...conn,
     ...(conn.url ? { url: parseHdfsAddress(conn.url, "nameNode").url } : {}),
     ...(conn.dataNodeUrl ? { dataNodeUrl: parseHdfsAddress(conn.dataNodeUrl, "dataNode").url } : {}),
+    ...(conn.standbyUrl ? { standbyUrl: parseHdfsAddress(conn.standbyUrl, "nameNode").url } : {}),
   };
 }

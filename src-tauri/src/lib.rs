@@ -208,6 +208,8 @@ async fn with_vault<T: Send + 'static>(
 }
 
 const PRIMARY_URL_KEYS: [&str; 2] = ["baseUrl", "url"];
+const STANDBY_URL_KEY: &str = "standbyUrl";
+const STANDBY_ERROR_KEY: &str = "standbyError";
 
 struct SecondHost {
     url_key: &'static str,
@@ -215,7 +217,9 @@ struct SecondHost {
 }
 
 // Some services have data on more hosts. These hosts are behind the same SSH host as the main one.
-const SECOND_HOSTS: [SecondHost; 3] = [
+const SECOND_HOSTS: [SecondHost; 4] = [
+    // The second ResourceManager or NameNode of a cluster. One of the two is in standby.
+    SecondHost { url_key: STANDBY_URL_KEY, tunnel_kind: tunnel::STANDBY_KIND },
     // HDFS file data comes from a DataNode.
     SecondHost { url_key: "dataNodeUrl", tunnel_kind: "datanode" },
     // The logs of a YARN container are on a NodeManager, and later on the JobHistory server.
@@ -266,6 +270,19 @@ fn through_tunnel(params: Value, keys: &[&str], local_port: u16) -> Value {
         params[TUNNEL_HOSTS_KEY][local_port.to_string()] = Value::String(authority);
     }
     params
+}
+
+// A request can work without the second server. Its URL must not stay, because the sidecar would connect without the tunnel.
+fn without_failed_tunnel(mut params: Value, url_key: &str, error: String) -> Result<Value, String> {
+    if url_key != STANDBY_URL_KEY {
+        return Err(error);
+    }
+    log::warn!("cannot open the tunnel to the second server: {}", loggable_error(&error));
+    if let Some(map) = params.as_object_mut() {
+        map.remove(url_key);
+        map.insert(STANDBY_ERROR_KEY.to_string(), Value::String(error));
+    }
+    Ok(params)
 }
 
 // The endpoint does not change, because the S3 signature, the Host header and the temporary links use it.
@@ -374,9 +391,13 @@ async fn call_sidecar(
             leases.push(lease);
         }
         for SecondHost { url_key, tunnel_kind } in SECOND_HOSTS {
-            if let Some(lease) = ensure_tunnel(state, conn_id, Some(tunnel_kind), &params, &[url_key])? {
-                params = through_tunnel(params, &[url_key], lease.local_port);
-                leases.push(lease);
+            match ensure_tunnel(state, conn_id, Some(tunnel_kind), &params, &[url_key]) {
+                Ok(Some(lease)) => {
+                    params = through_tunnel(params, &[url_key], lease.local_port);
+                    leases.push(lease);
+                }
+                Ok(None) => {}
+                Err(e) => params = without_failed_tunnel(params, url_key, e)?,
             }
         }
     }
@@ -1126,6 +1147,38 @@ mod tests {
             params["tunnelHosts"],
             json!({"50001": "namenode:9870", "50002": "datanode:9864"})
         );
+    }
+
+    #[test]
+    fn the_standby_url_gets_its_own_tunnel_target_and_port() {
+        let standby = SECOND_HOSTS.iter().find(|host| host.tunnel_kind == "standby").unwrap();
+        let params = json!({
+            "baseUrl": "http://rm1:8088",
+            "standbyUrl": "http://rm2:8088",
+        });
+        assert_eq!(
+            tunnel_target(&params, &[standby.url_key]).unwrap(),
+            Some(("rm2".to_string(), 8088))
+        );
+        let params = through_tunnel(params, &PRIMARY_URL_KEYS, 50001);
+        let params = through_tunnel(params, &[standby.url_key], 50002);
+        assert_eq!(params["baseUrl"], "http://127.0.0.1:50001");
+        assert_eq!(params["standbyUrl"], "http://127.0.0.1:50002");
+        assert_eq!(
+            params["tunnelHosts"],
+            json!({"50001": "rm1:8088", "50002": "rm2:8088"})
+        );
+    }
+
+    #[test]
+    fn only_a_failed_tunnel_of_the_standby_server_lets_the_request_continue() {
+        let params = json!({"baseUrl": "http://127.0.0.1:50001", "standbyUrl": "http://rm2:8088"});
+        let failed = |url_key| without_failed_tunnel(params.clone(), url_key, "no tunnel".into());
+        assert_eq!(
+            failed("standbyUrl").unwrap(),
+            json!({"baseUrl": "http://127.0.0.1:50001", "standbyError": "no tunnel"})
+        );
+        assert_eq!(failed("dataNodeUrl").unwrap_err(), "no tunnel");
     }
 
     #[test]

@@ -82,7 +82,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
         }
         if (response.statusCode() !in 200..299) {
-            throw HttpStatusException(response.statusCode(), request.uri().toString())
+            throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()))
         }
     }
 

@@ -12,13 +12,11 @@ import java.net.URLEncoder
 private val CONTAINER_ID = Regex("container_(e\\d+_)?\\d+_\\d+_\\d+_\\d+")
 private val ATTEMPT_ID = Regex("appattempt_\\d+_\\d+_\\d+")
 
-internal fun registerYarnLogs(dispatcher: Dispatcher, mapper: ObjectMapper) {
-    fun register(method: String, read: YarnLogHandler.(JsonNode?) -> Any) =
-        dispatcher.register(method, YarnLogHandler(mapper, read))
-
-    register("yarn.containers") { params -> containers(params) }
-    register("yarn.log.files") { params -> files(params) }
-    register("yarn.log") { params -> log(params) }
+internal fun registerYarnLogs(dispatcher: Dispatcher, mapper: ObjectMapper, failover: StandbyFailover) {
+    dispatcher.register("yarn.containers", failover.wrap(YarnLogHandler(mapper) { params -> containers(params) }))
+    // The logs do not come from the ResourceManager, so these methods have no base URL.
+    dispatcher.register("yarn.log.files", YarnLogHandler(mapper) { params -> files(params) })
+    dispatcher.register("yarn.log", YarnLogHandler(mapper) { params -> log(params) })
 }
 
 data class YarnContainer(val id: String, val nodeId: String?, val logUrl: String?, val startedTime: Long)
@@ -33,7 +31,7 @@ internal enum class LogSource(val urlParam: String, val path: String) {
 
 data class YarnLogFiles(val source: String, val files: List<YarnLogFile>)
 
-internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHandler.(JsonNode?) -> Any) : HttpGetHandler(mapper) {
+internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHandler.(JsonNode?) -> Any) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode = mapper.valueToTree(read(params))
 
     /** YARN gives only the containers that run now. */
@@ -41,8 +39,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         val attemptId = params.requireText("attemptId")
         if (!ATTEMPT_ID.matches(attemptId)) throw InvalidParamsException("Invalid attempt ID: $attemptId")
         val appId = "application_" + attemptId.removePrefix("appattempt_").substringBeforeLast('_')
-        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/apps/$appId/appattempts/$attemptId/containers",
-            basicCredentials(params), params)
+        val body = cluster(params, "/apps/$appId/appattempts/$attemptId/containers")
         return (body.get("containers") ?: body).path("container").map {
             YarnContainer(it.path("containerId").asText(), it.path("nodeId").textValue(), it.path("logUrl").textValue(),
                 it.path("startedTime").asLong())

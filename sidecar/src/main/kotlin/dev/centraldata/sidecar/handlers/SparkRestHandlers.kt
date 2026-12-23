@@ -124,10 +124,16 @@ class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun read(body: JsonNode) = body
 }
 
-class YarnInfoHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnInfoHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/info", basicCredentials(params), params)
-        return body.get("clusterInfo") ?: mapper.createObjectNode()
+        val info = cluster(params, "/info").get("clusterInfo") ?: return mapper.createObjectNode()
+        // A ResourceManager in standby redirects the other requests, but it answers this one.
+        if (info.path("haState").asText() == STANDBY_STATE) throw standbyServer(RESOURCE_MANAGER, params)
+        return info
+    }
+
+    private companion object {
+        const val STANDBY_STATE = "STANDBY"
     }
 }
 

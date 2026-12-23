@@ -33,6 +33,7 @@ Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 
 - **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster. The URL of a connection can be an address without a scheme, for example `namenode:9870`.
+  If the cluster has two NameNodes, set the second address in **Second NameNode URL**. The app uses the active one.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
   HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
@@ -46,6 +47,7 @@ The app forwards the host and port of the server through the `ssh` program, with
   The limits of the previews are the same as for HDFS.
   If macOS refuses the access to a folder, allow it in **System Settings > Privacy & Security > Files and Folders**.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
+  If the cluster has two ResourceManagers, set the second address in **Second ResourceManager URL**. The app uses the active one.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
   For a Spark application, **Open in Spark** shows it in a Spark History connection.

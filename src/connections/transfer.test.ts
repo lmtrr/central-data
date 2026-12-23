@@ -67,8 +67,10 @@ it("writes no secret to the file", () => {
   const azure: Connection = {
     ...spark, type: "azure", url: undefined, azure: { container: "data", endpoint: "http://me:hidden@azurite:10000/me" },
   };
-  const file = serializeConnections({ connections: [leaky, kafka, azure], groups: [] });
+  const yarn: Connection = { ...spark, type: "yarn", standbyUrl: "http://me:hidden@rm2:8088" };
+  const file = serializeConnections({ connections: [leaky, kafka, azure, yarn], groups: [] });
   expect(file).not.toContain("hidden");
+  expect(file).toContain("rm2:8088");
   expect(file).toContain("azurite:10000/me");
   expect(file).toContain("registry:8081");
 });
@@ -79,8 +81,8 @@ const fileWith = (change: object) => JSON.stringify({
 
 it("adds the scheme to the addresses of an HDFS connection only", () => {
   const read = (change: object) => parseConnections(fileWith(change)).connections[0];
-  expect(read({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864" }))
-    .toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864" });
+  expect(read({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864", standbyUrl: "nn2:9870" }))
+    .toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864", standbyUrl: "http://nn2:9870" });
   expect(read({ type: "yarn", url: "rm:8088" }).url).toBe("rm:8088");
 });
 

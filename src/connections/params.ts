@@ -38,5 +38,6 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(conn.azure ?? {}),
     ...(s3Provider(conn.s3?.provider)?.bucketInHost ? { bucketInHost: true } : {}),
     ...(conn.dataNodeUrl ? { dataNodeUrl: conn.dataNodeUrl } : {}),
+    ...(conn.standbyUrl ? { standbyUrl: conn.standbyUrl } : {}),
   };
 }

@@ -13,7 +13,7 @@ const FIELD_TYPES: Record<Exclude<keyof Connection, "secretsLeft">, "string" | "
   id: "string", name: "string", type: "string", url: "string", masterUrl: "string", nodeManagerUrl: "string",
   jobHistoryUrl: "string", username: "string", authType: "string", enabled: "boolean", tunnel: "object", proxy: "object",
   timeoutSec: "number", zeppelinUser: "string", zeppelinAnonymous: "boolean", zeppelinVersion: "string",
-  zeppelinNotify: "boolean", zeppelinNotifySec: "number", hdfsUser: "string", dataNodeUrl: "string", groupId: "string",
+  zeppelinNotify: "boolean", zeppelinNotifySec: "number", hdfsUser: "string", dataNodeUrl: "string", standbyUrl: "string", groupId: "string",
   sftp: "object", local: "object", hive: "object", glue: "object", emr: "object", kafka: "object", s3: "object", azure: "object",
 };
 
@@ -63,7 +63,7 @@ function withoutUrlSecret(url: string): string {
 
 function withoutSecrets(conn: Connection): Connection {
   const known = knownFields({ ...conn });
-  const urls = (["url", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const)
+  const urls = (["url", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl", "standbyUrl"] as const)
     .flatMap((key) => (known[key] ? [[key, withoutUrlSecret(known[key])]] : []));
   const { kafka, azure } = known;
   const registryUrl = kafka?.schemaRegistryUrl;

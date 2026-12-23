@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
-import { parseHdfsAddress, withHdfsUrls } from "../connections/hdfsAddress";
+import { isUrl, parseHdfsAddress, withHdfsUrls } from "../connections/hdfsAddress";
 import { s3Provider } from "../connections/s3Providers";
 import { testConnection } from "../connections/test";
 import { tunnelTarget } from "../connections/params";
@@ -40,6 +40,7 @@ interface FormState {
   jobHistoryUrl: string;
   hdfsUser: string;
   dataNodeUrl: string;
+  standbyUrl: string;
   zeppelinUser: string;
   zeppelinPassword: string;
   zeppelinAnonymous: boolean;
@@ -82,6 +83,7 @@ function formFrom(conn: Connection): FormState {
     jobHistoryUrl: conn.jobHistoryUrl ?? "",
     hdfsUser: conn.hdfsUser ?? "",
     dataNodeUrl: conn.dataNodeUrl ?? "",
+    standbyUrl: conn.standbyUrl ?? "",
     zeppelinUser: conn.zeppelinUser ?? "",
     zeppelinPassword: "",
     zeppelinAnonymous: conn.zeppelinAnonymous !== false,
@@ -134,8 +136,8 @@ const HTTP_URL = /^https?:\/\/[^/]/i;
 const URL_WITH_LOGIN = /[?#@]/;
 const AZURE_ACCOUNT = /^[a-z0-9]{3,24}$/;
 const AZURE_CONTAINER = /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$|^\$(root|web|logs)$/;
-const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const;
-const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"];
+const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl", "standbyUrl"] as const;
+const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl", "standbyUrl"];
 const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort"];
 const MAX_PORT = 65535;
 
@@ -237,6 +239,7 @@ export default function ConnectionDialog(props: Props) {
       jobHistoryUrl: (isSpark() || type() === "yarn") && f.jobHistoryUrl.trim() ? f.jobHistoryUrl.trim() : undefined,
       hdfsUser: isHdfs() && f.hdfsUser.trim() ? f.hdfsUser.trim() : undefined,
       dataNodeUrl: isHdfs() && f.dataNodeUrl.trim() ? f.dataNodeUrl.trim() : undefined,
+      standbyUrl: (isHdfs() || type() === "yarn") && f.standbyUrl.trim() ? f.standbyUrl.trim() : undefined,
       zeppelinUser: isZeppelin() && !f.zeppelinAnonymous ? f.zeppelinUser.trim() : undefined,
       zeppelinAnonymous: isZeppelin() ? f.zeppelinAnonymous : undefined,
       zeppelinVersion: isZeppelin() ? f.zeppelinVersion || undefined : undefined,
@@ -259,9 +262,10 @@ export default function ConnectionDialog(props: Props) {
 
   function urlError(field: (typeof URL_FIELDS)[number], text: string): string | undefined {
     if (!text) return undefined;
-    if (isHdfs() && field === "url") return parseHdfsAddress(text, "nameNode").error;
+    if (isHdfs() && (field === "url" || field === "standbyUrl")) return parseHdfsAddress(text, "nameNode").error;
     if (isHdfs() && field === "dataNodeUrl") return parseHdfsAddress(text, "dataNode").error;
-    return HTTP_URL.test(text) ? undefined : "The URL must start with http:// or https://";
+    if (!HTTP_URL.test(text)) return "The URL must start with http:// or https://";
+    return isUrl(text) ? undefined : "Enter a valid URL, for example http://host:8080";
   }
 
   function validate(): boolean {
@@ -548,6 +552,16 @@ export default function ConnectionDialog(props: Props) {
     );
   }
 
+  function StandbyField(field: { server: string; example: string }) {
+    return (
+      <Field label={`Second ${field.server} URL`} error={errors().standbyUrl}>
+        <input value={form().standbyUrl} placeholder={field.example}
+          onInput={(e) => patch({ standbyUrl: e.currentTarget.value })} />
+        <span class="cf-hint cf-hint-wrap">For a cluster with two {field.server}s. The app uses the active one.</span>
+      </Field>
+    );
+  }
+
   return (
     <Modal class="conn-form" label={title()} onClose={cancel} busy={saving()}
       hasChanges={() => typedForm() !== formAtStart} onEnter={() => void onOk()}>
@@ -726,6 +740,7 @@ export default function ConnectionDialog(props: Props) {
           <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
             <Show when={isHdfs()}>
+              <StandbyField server="NameNode" example="namenode2:9870" />
               <Field label="DataNode URL" error={errors().dataNodeUrl}>
                 <input value={form().dataNodeUrl} placeholder="datanode:9864"
                   onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
@@ -733,6 +748,7 @@ export default function ConnectionDialog(props: Props) {
               </Field>
             </Show>
             <Show when={type() === "yarn"}>
+              <StandbyField server="ResourceManager" example="http://resourcemanager2:8088" />
               <Field label="JobHistory URL" error={errors().jobHistoryUrl}>
                 <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
                   onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />

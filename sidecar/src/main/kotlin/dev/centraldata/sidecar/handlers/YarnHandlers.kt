@@ -4,10 +4,28 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import java.net.URI
 
-class YarnMetricsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+// Hadoop uses only this status, also when no ResourceManager is active (RMWebAppFilter).
+private const val STANDBY_REDIRECT = 307
+
+abstract class ResourceManagerHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    protected fun cluster(params: JsonNode?, path: String, method: String = "GET", body: JsonNode? = null): JsonNode {
+        val baseUrl = params.requireText("baseUrl")
+        try {
+            return sendJson(method, baseUrl, "/ws/v1/cluster$path", basicCredentials(params), body, params)
+        } catch (e: HttpStatusException) {
+            if (e.status == STANDBY_REDIRECT) throw standbyServer(RESOURCE_MANAGER, params)
+            val uri = URI.create(baseUrl)
+            if (isProxyFailure(e.status, method, uri, params)) throw UnreachableServerException(uri, e.message.orEmpty(), e)
+            throw e
+        }
+    }
+}
+
+class YarnMetricsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/metrics", basicCredentials(params), params)
+        val body = cluster(params, "/metrics")
         return body.get("clusterMetrics") ?: mapper.createObjectNode()
     }
 }
@@ -20,22 +38,21 @@ private fun requireApplicationId(params: JsonNode?): String {
     return appId
 }
 
-class YarnAttemptsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnAttemptsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val path = "/ws/v1/cluster/apps/${requireApplicationId(params)}/appattempts"
-        val body = get(params.requireText("baseUrl"), path, basicCredentials(params), params)
+        val path = "/apps/${requireApplicationId(params)}/appattempts"
+        val body = cluster(params, path)
         // YARN gives null in place of an empty list.
         return body.path("appAttempts").get("appAttempt")?.takeIf { it.isArray } ?: mapper.createArrayNode()
     }
 }
 
-class YarnApplicationKillHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnApplicationKillHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val appId = requireApplicationId(params)
         val body = mapper.createObjectNode().put("state", "KILLED")
         return try {
-            sendJson("PUT", params.requireText("baseUrl"), "/ws/v1/cluster/apps/$appId/state${userQuery(params)}",
-                basicCredentials(params), body, params)
+            cluster(params, "/apps/$appId/state${userQuery(params)}", "PUT", body)
         } catch (e: HttpStatusException) {
             if (e.status != 401 && e.status != 403) throw e
             throw RuntimeException("YARN refused the request (HTTP ${e.status}). " +
@@ -49,9 +66,9 @@ class YarnApplicationKillHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) 
     }
 }
 
-class YarnNodesHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnNodesHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/nodes", basicCredentials(params), params)
+        val body = cluster(params, "/nodes")
         return body.get("nodes")?.get("node") ?: mapper.createArrayNode()
     }
 }
@@ -109,9 +126,9 @@ private fun queueRow(queue: JsonNode, depth: Int): YarnQueue {
 
 private const val DEFAULT_QUEUE = "default"
 
-class YarnSchedulerHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnSchedulerHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val body = get(params.requireText("baseUrl"), "/ws/v1/cluster/scheduler", basicCredentials(params), params)
+        val body = cluster(params, "/scheduler")
         val info = body.get("scheduler")?.get("schedulerInfo")
             ?: throw RuntimeException("Unexpected scheduler response format")
         return mapper.valueToTree(YarnScheduler(info.get("type")?.asText().orEmpty(), flattenQueues(info)))

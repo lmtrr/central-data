@@ -245,6 +245,35 @@ it("saves an HDFS address without a scheme as a full URL", async () => {
   expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
 
+it.each(["http://rm2 :8088", "http://rm2:port", "http://rm2:8088/a b"])("refuses the URL %s, which no server can have", async (standbyUrl) => {
+  const onSaved = open({ type: "yarn", url: "http://rm1:8088", standbyUrl });
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => screen.getByText("Enter a valid URL, for example http://host:8080"));
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+it("saves the second NameNode as a full URL, and a test sends it", async () => {
+  const onSaved = open({ type: "hdfs", url: "http://nn1:9870" });
+  fireEvent.click(screen.getByText("Extended Connection Settings"));
+  type(/^Second NameNode URL/, "nn2:9870");
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("sidecar_call")).toMatchObject([{ params: { standbyUrl: "http://nn2:9870" } }]));
+  await waitFor(() => screen.getByText(/^Connected/));
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].standbyUrl).toBe("http://nn2:9870");
+});
+
+it("shows the error of the second ResourceManager in a closed section", async () => {
+  const onSaved = open({ type: "yarn", url: "http://rm1:8088", standbyUrl: "rm2:8088" });
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => screen.getByText("The URL must start with http:// or https://"));
+  type(/^Second ResourceManager URL/, "http://rm2:8088");
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].standbyUrl).toBe("http://rm2:8088");
+});
+
 const callsOf = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
 
 it("uses a separate tunnel for a test, and closes only this tunnel", async () => {

@@ -28,6 +28,10 @@ class HttpStatusException(val status: Int, uri: String, reason: String? = null) 
 
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
+private const val READ_METHOD = "GET"
+private val GATEWAY_FAILURES = 502..504
+private val PROXY_TUNNEL_FAILURE = Regex("Tunnel failed, got: (\\d+)")
+private const val TLS_CONNECTION_CLOSED = "Remote host terminated the handshake"
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()
@@ -62,14 +66,43 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     }
 
     protected fun <T> exchange(request: HttpRequest, params: JsonNode?, cookieKey: String?,
-                               handler: HttpResponse.BodyHandler<T>): HttpResponse<T> =
-        try {
-            httpClient(params, request.uri(), cookieKey).send(request, handler)
-        } catch (e: java.net.http.HttpTimeoutException) {
-            throw requestFailure(e, request.uri(), limitSec(request, params))
-        } catch (e: java.net.ConnectException) {
-            throw requestFailure(e, request.uri(), limitSec(request, params))
+                               handler: HttpResponse.BodyHandler<T>): HttpResponse<T> {
+        var hasAnswer = false
+        val observed = HttpResponse.BodyHandler { info ->
+            hasAnswer = true
+            handler.apply(info)
         }
+        return try {
+            httpClient(params, request.uri(), cookieKey).send(request, observed)
+        } catch (e: java.net.http.HttpTimeoutException) {
+            throw requestFailure(e, request.uri(), limitSec(request, params), params, request.method() == READ_METHOD)
+        } catch (e: java.net.ConnectException) {
+            throw requestFailure(e, request.uri(), limitSec(request, params), params)
+        } catch (e: java.io.IOException) {
+            // After a change, the server possibly did the request, so only a read counts as not done.
+            if (request.method() != READ_METHOD) throw e
+            throw proxyFailure(e, request.uri(), params) ?: tunnelFailure(e, request.uri(), params, hasAnswer) ?: e
+        }
+    }
+
+    // The ssh program accepts the local connection, and closes it when it cannot reach the server.
+    private fun tunnelFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): UnreachableServerException? {
+        val authority = tunneledAuthority(params, uri) ?: return null
+        if (!isClosedConnection(e)) return null
+        val end = if (hasAnswer) "before the end of the answer" else "without an answer"
+        return UnreachableServerException(uri, "Cannot reach $authority through the SSH tunnel. The connection closed $end.", e)
+    }
+
+    private fun proxyFailure(e: java.io.IOException, uri: URI, params: JsonNode?): UnreachableServerException? {
+        if (!usesProxy(params, uri)) return null
+        val status = causes(e).firstNotNullOfOrNull { PROXY_TUNNEL_FAILURE.find(it.message.orEmpty()) }?.groupValues?.get(1)?.toInt()
+        if (status !in GATEWAY_FAILURES) return null
+        return UnreachableServerException(uri, "Cannot reach ${uri.authority} through the proxy (HTTP $status).", e)
+    }
+
+    /** A proxy that cannot reach the server answers for it. */
+    protected fun isProxyFailure(status: Int, method: String, uri: URI, params: JsonNode?): Boolean =
+        method == READ_METHOD && status in GATEWAY_FAILURES && usesProxy(params, uri)
 
     private fun limitSec(request: HttpRequest, params: JsonNode?): Long =
         request.timeout().map { it.seconds }.orElse(timeoutSec(params))
@@ -92,7 +125,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         val request = request(method, baseUrl.trimEnd('/') + path, credentials, body, params)
         val response = exchange(request, params, cookieKey, HttpResponse.BodyHandlers.ofByteArray())
         if (response.statusCode() !in 200..299) {
-            throw HttpStatusException(response.statusCode(), request.uri().toString(), failureReason(response))
+            throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()), failureReason(response))
         }
         return response
     }
@@ -104,7 +137,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
         return response.body().use { body ->
             if (response.statusCode() !in 200..299) {
-                throw HttpStatusException(response.statusCode(), request.uri().toString(),
+                throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()),
                     failureReason(body.readBytes(), response.headers()))
             }
             read(body, response.headers())
@@ -155,6 +188,15 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         /** The real host and port of a server that the shell reaches through an SSH tunnel on a local port. */
         fun tunneledAuthority(params: JsonNode?, uri: URI): String? =
             params?.get("tunnelHosts")?.get(uri.port.toString())?.asText()
+
+        /** The [uri] with the real address of a server that is behind an SSH tunnel. */
+        fun realUrl(params: JsonNode?, uri: URI): String {
+            val authority = tunneledAuthority(params, uri) ?: return "$uri"
+            return "${uri.scheme}://$authority" + "$uri".substringAfter(uri.rawAuthority)
+        }
+
+        private fun usesProxy(params: JsonNode?, uri: URI): Boolean =
+            proxySelector(params)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
 
         fun timeoutSec(params: JsonNode?): Long =
             params?.get("timeoutSec")?.takeIf { it.isNumber }?.asLong()?.takeIf { it > 0 }
@@ -208,14 +250,37 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     }
 }
 
+internal fun causes(e: Throwable): Sequence<Throwable> = generateSequence(e) { it.cause }
+
+// A certificate that is not valid or an answer that is not HTTP comes from a server that runs.
+internal fun isClosedConnection(e: java.io.IOException): Boolean {
+    if (causes(e).any { it is java.net.ProtocolException }) return false
+    if (causes(e).none { it is javax.net.ssl.SSLException }) return true
+    return causes(e).any { it is java.io.EOFException || it is java.net.SocketException || it.message == TLS_CONNECTION_CLOSED }
+}
+
+internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, params: JsonNode? = null,
+                            isRead: Boolean = false): RuntimeException {
+    val url = HttpGetHandler.realUrl(params, uri)
+    val tunneled = HttpGetHandler.tunneledAuthority(params, uri)
+    return when (e) {
+        is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled), e)
+        is java.net.http.HttpTimeoutException -> {
+            val message = "Request to $url timed out after $timeoutSec s"
+            // The ssh program accepts the connection also when the server does not answer.
+            if (isRead && tunneled != null) UnreachableServerException(uri, message, e) else RuntimeException(message, e)
+        }
+        // The JDK ConnectException has no message.
+        else -> UnreachableServerException(uri, "Cannot connect to $url", e)
+    }
+}
+
 // A connect timeout means that no host answered. A firewall is the usual cause.
-internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long): RuntimeException = when (e) {
-    is java.net.http.HttpConnectTimeoutException -> RuntimeException(
-        "Cannot reach ${uri.authority}. The host did not answer in ${HttpGetHandler.CONNECT_TIMEOUT_SECONDS} s. " +
-            "If a firewall blocks this port, enable tunneling or use the proxy address of the service.")
-    is java.net.http.HttpTimeoutException -> RuntimeException("Request to $uri timed out after $timeoutSec s")
-    // The JDK ConnectException has no message.
-    else -> RuntimeException("Cannot connect to $uri")
+private fun connectTimeoutMessage(uri: URI, tunneled: String?): String {
+    val limit = "${HttpGetHandler.CONNECT_TIMEOUT_SECONDS} s"
+    if (tunneled != null) return "Cannot reach $tunneled through the SSH tunnel. The server did not answer in $limit."
+    return "Cannot reach ${uri.authority}. The host did not answer in $limit. " +
+        "If a firewall blocks this port, enable tunneling or use the proxy address of the service."
 }
 
 internal fun decompressBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): ByteArray {
@@ -274,13 +339,12 @@ class SparkApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
 private val YARN_STATES = Regex("[A-Z_]+(,[A-Z_]+)*")
 
-class YarnApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+class YarnApplicationsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val baseUrl = params.requireText("baseUrl")
         val states = params?.get("states")?.takeIf { it.isTextual }?.asText()?.takeIf { YARN_STATES.matches(it) }
         // The app does not show the resource requests. On a busy cluster they are most of the answer.
         val query = "?deSelects=resourceRequests" + states?.let { "&states=$it" }.orEmpty()
-        val body = get(baseUrl, "/ws/v1/cluster/apps$query", basicCredentials(params), params)
+        val body = cluster(params, "/apps$query")
         val apps = body.get("apps")
         if (apps == null || apps.isNull) return mapper.createArrayNode()
         val appsInfo = modelMapper.treeToValue(apps, AppsInfo::class.java)

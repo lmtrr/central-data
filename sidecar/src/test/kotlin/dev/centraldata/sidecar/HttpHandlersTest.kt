@@ -203,6 +203,16 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `a failure behind a tunnel has the real address and no advice to use a tunnel`() {
+        val uri = java.net.URI.create("http://127.0.0.1:50001/ws/v1/cluster/info")
+        val params = mapper.readTree("""{"tunnelHosts":{"50001":"rm1:8088"}}""")
+        fun message(e: java.io.IOException) = dev.centraldata.sidecar.handlers.requestFailure(e, uri, 15, params).message
+        assertEquals("Cannot reach rm1:8088 through the SSH tunnel. The server did not answer in 10 s.",
+            message(java.net.http.HttpConnectTimeoutException("HTTP connect timed out")))
+        assertEquals("Cannot connect to http://rm1:8088/ws/v1/cluster/info", message(java.net.ConnectException()))
+    }
+
+    @Test
     fun `spark stage tasks asks the server for the failed or the slowest tasks`() {
         val queries = mutableListOf<String>()
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

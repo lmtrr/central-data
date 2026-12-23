@@ -36,6 +36,8 @@ export interface Connection {
   zeppelinNotifySec?: number;
   hdfsUser?: string;
   dataNodeUrl?: string;
+  // The second ResourceManager of a YARN connection, or the second NameNode of an HDFS connection.
+  standbyUrl?: string;
   // The keychain can still have a password of a login that the connection does not use now.
   secretsLeft?: boolean;
   // The group that holds the connection in the sidebar. No value means the top level.

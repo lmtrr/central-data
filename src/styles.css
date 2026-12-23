@@ -1862,12 +1862,14 @@ img.menu-icon { object-fit: contain; }
   opacity: 0; transition: opacity var(--dur-snap) var(--ease-out);
 }
 .pblock:hover .para-head-row, .pblock.selected .para-head-row, .para-head-row:focus-within, .para-head-row.has-checked { opacity: 1; }
-.cell-grip { display: grid; cursor: grab; color: var(--faint); }
+.cell-grip { display: grid; cursor: grab; color: var(--faint); touch-action: none; user-select: none; }
 .cell-grip:hover { color: var(--text); }
-.pblock.drop-before { box-shadow: 0 -2px var(--accent); }
-.pblock.drop-after { box-shadow: 0 2px var(--accent); }
-.beside > .pblock.drop-before { box-shadow: -2px 0 var(--accent); }
-.beside > .pblock.drop-after { box-shadow: 2px 0 var(--accent); }
+.cell-grip:active { cursor: grabbing; }
+.pblock:has(.cell-grip:active) { opacity: 0.5; }
+:is(.pblock, .pcollapsed-row).drop-before { box-shadow: 0 -2px var(--accent); }
+:is(.pblock, .pcollapsed-row).drop-after { box-shadow: 0 2px var(--accent); }
+.beside > :is(.pblock, .pcollapsed-row).drop-before { box-shadow: -2px 0 var(--accent); }
+.beside > :is(.pblock, .pcollapsed-row).drop-after { box-shadow: 2px 0 var(--accent); }
 .resize-handle { position: relative; touch-action: none; user-select: none; }
 .resize-handle:focus-visible { outline: none; }
 .resize-handle::after {

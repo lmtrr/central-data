@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
+import { fallbackMenu } from "../../contextmenu";
 import { headerActions } from "../../breadcrumb";
 import { setState, setSetting } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
@@ -22,7 +23,7 @@ afterEach(() => { vi.unstubAllEnvs(); cleanup(); queryClient.clear(); localStora
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function open(cells: Record<string, unknown>[], live = true) {
+async function open(cells: Record<string, unknown>[], live = true, editors = cells.length) {
   const calls = (method: string) => api.mock.calls.filter(([m]) => m === method).map(([, p]) => p);
   api.mockImplementation(async (method, params) => {
     if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: cells };
@@ -32,7 +33,7 @@ async function open(cells: Record<string, unknown>[], live = true) {
   });
   setState({ activeTab: "test:n" });
   const ui = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
-  await waitFor(() => expect(ui.container.querySelectorAll(".cm-content")).toHaveLength(cells.length));
+  await waitFor(() => expect(ui.container.querySelectorAll(".cm-content")).toHaveLength(editors));
   const event = (op: string, data: unknown) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "s", op, data } });
   return { ui, calls, event };
 }
@@ -168,4 +169,13 @@ it("keeps the earlier matches after a replacement of a later one, also after an 
   expect(editor.state.doc.toString()).toBe("0123456789 df2 df2 df2");
   editor.dispatch({ changes: { from: 0, to: 11 } });
   await waitFor(() => expect(hits()).toBe(3));
+});
+
+it("opens the cell menu on a collapsed cell", async () => {
+  const collapsed = { editorHide: true, tableHide: true };
+  const cells = abc().map(cell => cell.id === "b" ? { ...cell, config: collapsed } : cell);
+  const { ui, calls } = await open(cells, true, 2);
+  fireEvent.contextMenu(ui.getByLabelText(/^Collapsed cell 2/));
+  fallbackMenu()?.items.find(item => item.label === "Move up")?.onClick?.();
+  await waitFor(() => expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]));
 });

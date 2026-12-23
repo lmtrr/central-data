@@ -15,7 +15,6 @@ import Ellipsis from "lucide-solid/icons/ellipsis";
 import SettingsIcon from "lucide-solid/icons/settings";
 import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
-import GripVertical from "lucide-solid/icons/grip-vertical";
 import NotebookNavigator, { registerSymbols, type Mode } from "./NotebookNavigator";
 import { openLink } from "../../links";
 import { sendNotification } from "@tauri-apps/plugin-notification";
@@ -38,6 +37,7 @@ import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } fro
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyText, openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
+import CellGrip, { type CellLayout } from "./CellGrip";
 import ResizeHandle from "./ResizeHandle";
 import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
@@ -176,7 +176,6 @@ export default function ZeppelinView(props: Props) {
   }
   const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
-  let dragged: string | undefined;
   let inserting = false;
   const [batch, setBatch] = createSignal<{ index: number; total: number; id: string }>();
   let watcher: ReturnType<typeof watchRun> | undefined;
@@ -1234,24 +1233,18 @@ export default function ZeppelinView(props: Props) {
     await editText(pid, parts.first);
   }
 
-  function dragOver(e: DragEvent, index: number, beside: boolean) {
-    if (!dragged) return;
-    e.preventDefault();
-    const bounds = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const after = beside ? e.clientX > bounds.left + bounds.width / 2 : e.clientY > bounds.top + bounds.height / 2;
-    setDropIndex(index + Number(after));
-  }
+  // Two adjacent cells share a place, so only the last cell has a mark after it.
+  const dropMark = (index: number) => ({
+    "drop-before": dropIndex() === index,
+    "drop-after": dropIndex() === index + 1 && index === ids().length - 1,
+  });
 
-  function dropCell(e: DragEvent) {
-    const target = dropIndex();
-    if (!dragged || target === undefined) return;
-    e.preventDefault();
-    const from = ids().indexOf(dragged);
-    const to = target - Number(target > from);
-    if (from >= 0 && to !== from) void moveParagraph(dragged, to - from);
-    dragged = undefined;
-    setDropIndex(undefined);
-  }
+  const cellLayout: CellLayout = {
+    ids: () => ids(),
+    element: pid => blockEls.get(pid),
+    beside: pid => !narrow() && columnWidth(byId().get(pid)?.config) < FULL_WIDTH_COLUMNS,
+    scroller: () => scrollEl,
+  };
 
   async function moveParagraph(pid: string, delta: number) {
     const n = note();
@@ -1956,6 +1949,12 @@ export default function ZeppelinView(props: Props) {
                   }, 0);
                   // Another client can disable a cell that runs. Its button must still cancel the run.
                   const runBlocked = () => isDisabled(p()) && !isExecuting(p().status);
+                  const openCellMenu = (e: MouseEvent) => {
+                    const el = e.target as HTMLElement;
+                    if (el.closest(".cm-editor") || window.getSelection()?.toString()) return;
+                    setSelected(pid);
+                    openContextMenu(e, paragraphItems(p()));
+                  };
                   const runInfo = () => <RunInfo cell={p()} interpreter={editor.interpreter()} elapsed={elapsedTime(pid)} />;
                   return (
                   <>
@@ -1978,6 +1977,8 @@ export default function ZeppelinView(props: Props) {
                       when={!isCollapsed(p().config ?? undefined)}
                       fallback={
                         <div class={`pcollapsed-row ${selected() === p().id ? "selected" : ""} ${blockState(p())}`} tabindex="-1"
+                          classList={dropMark(i())}
+                          onContextMenu={openCellMenu}
                           role="group" aria-label={`Collapsed cell ${i() + 1}: ${cellTitle(p())}`} ref={el => {
                           blockEls.set(pid, el);
                           onCleanup(() => blockEls.delete(pid));
@@ -2004,9 +2005,7 @@ export default function ZeppelinView(props: Props) {
                     >
                       <div
                         class={`pblock ${selected() === p().id ? "selected" : ""} ${blockState(p())}`}
-                        classList={{ "drop-before": dropIndex() === i(), "drop-after": dropIndex() === i() + 1 }}
-                        onDragOver={e => dragOver(e, i(), beside())}
-                        onDrop={dropCell}
+                        classList={dropMark(i())}
                         ref={el => {
                           blockEls.set(pid, el);
                           observer?.observe(el);
@@ -2027,12 +2026,7 @@ export default function ZeppelinView(props: Props) {
                         onPointerDown={() => { interacted = true; }}
                         tabindex="-1"
                         onClick={() => setSelected(p().id)}
-                        onContextMenu={(e) => {
-                          const el = e.target as HTMLElement;
-                          if (el.closest(".cm-editor") || window.getSelection()?.toString()) return;
-                          setSelected(p().id);
-                          openContextMenu(e, paragraphItems(p()));
-                        }}
+                        onContextMenu={openCellMenu}
                       >
                         <div class="pbody">
                           <div class="ptitle-row">
@@ -2054,17 +2048,8 @@ export default function ZeppelinView(props: Props) {
                             />
                             {runInfo()}
                             <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>
-                              <span class="cell-grip" title="Drag to move cell" draggable={true}
-                                onDragStart={e => {
-                                  dragged = pid;
-                                  if (e.dataTransfer) {
-                                    e.dataTransfer.effectAllowed = "move";
-                                    e.dataTransfer.setData("application/x-central-data-cell", pid);
-                                  }
-                                }}
-                                onDragEnd={() => { dragged = undefined; setDropIndex(undefined); }}>
-                                <GripVertical size={14} />
-                              </span>
+                              <CellGrip cellId={pid} layout={cellLayout} showTarget={setDropIndex}
+                                move={delta => void moveParagraph(pid, delta)} />
                               <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
                                 checked={marked().has(pid)} onChange={e => {
                                   const next = new Set(marked());

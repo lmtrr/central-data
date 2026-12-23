@@ -42,10 +42,10 @@ const cell = { id: "a", text: "a", status: "FINISHED", config, results: { code: 
 
 type Save = { config: Record<string, unknown>; done: PromiseWithResolvers<null> };
 
-async function openNote(change: object = {}) {
+async function openNote(change: object = {}, others: object[] = [{ id: "b", text: "b" }]) {
   const saves: Save[] = [];
   api.mockImplementation(async (method, params) => {
-    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ ...cell, ...change }, { id: "b", text: "b" }] };
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ ...cell, ...change }, ...others] };
     if (method === "zeppelin.live.open") return { sessionId: "size" };
     if (method !== "zeppelin.paragraph.config") return null;
     const done = Promise.withResolvers<null>();
@@ -197,13 +197,12 @@ it("does not save a height when the pointer goes down and up at one place", asyn
 });
 
 it.each([[100, 0], [500, 1]])("drops a cell beside a narrow cell by the horizontal half (x %i)", async (clientX, index) => {
-  const { container } = await openNote();
-  fireEvent.dragStart(container.querySelectorAll(".cell-grip")[1]);
-  const target = container.querySelector(".pblock")!;
-  // jsdom has no DragEvent with a position.
-  const over = Object.assign(new Event("dragover", { bubbles: true, cancelable: true }), { clientX, clientY: 10 });
-  target.dispatchEvent(over);
-  expect(target.classList.contains(index ? "drop-after" : "drop-before")).toBe(true);
+  const { container } = await openNote({}, [{ id: "b", text: "b" }, { id: "c", text: "c" }]);
+  const grip = container.querySelectorAll<HTMLElement>(".cell-grip")[2];
+  const cells = container.querySelectorAll(".pblock");
+  fireEvent.pointerDown(grip, { button: 0, clientX: 300, clientY: 150 });
+  fireEvent.pointerMove(grip, { clientX, clientY: 10 });
+  expect(cells[index].classList.contains("drop-before")).toBe(true);
 });
 
 it.each([["drag", 5010], ["key", 5020]])("changes an output above the height limit from its real height with a %s", async (way, height) => {

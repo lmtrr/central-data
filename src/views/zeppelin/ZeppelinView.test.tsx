@@ -146,16 +146,6 @@ it("pastes checked cells in notebook order, not selection order", async () => {
   await waitFor(() => expect(adds()).toEqual([[2, "a"], [3, "d"]]));
 });
 
-it("moves a cell before a drop target using its final index", async () => {
-  const { container } = await queueNote();
-  const grips = container.querySelectorAll(".cell-grip");
-  const target = container.querySelectorAll(".pblock")[2];
-  fireEvent.dragStart(grips[0]);
-  fireEvent.dragOver(target);
-  fireEvent.drop(target);
-  expect(api).toHaveBeenCalledWith("zeppelin.paragraph.move", expect.objectContaining({ paragraphId: "a", index: 1 }), connection.id);
-});
-
 it.each([true, false])("cuts the first cell only after the second is confirmed (insert: %s)", async success => {
   const text = "%pyspark\nfirst()\nsecond()";
   const save = vi.fn();

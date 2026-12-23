@@ -173,7 +173,10 @@ export default function ZeppelinView(props: Props) {
   const TITLE_DEBOUNCE_MS = 800;
   const saveQueues = new Map<string, () => Promise<void>>();
   const handles = new Map<string, EditorHandle>();
-  const drafts = notebookDrafts(props.conn.id, props.noteId, reportError);
+  const drafts = notebookDrafts(props.conn.id, props.noteId, reportError, (pid, copy) => {
+    savedRevs.set(pid, rev(pid));
+    patchParagraph({ id: pid, ...copy });
+  });
   const historyKey = `zeppelin.history:${props.tabKey}`;
   const [historyCell, setHistoryCell] = createSignal<string>();
   const [navigator, setNavigator] = createSignal<Mode>();
@@ -347,6 +350,7 @@ export default function ZeppelinView(props: Props) {
         if (fresh?.id !== pid) return reportInfo("Cannot verify this paragraph. The draft was not sent.");
         if ((fresh.text ?? "") !== review.remote.text || (fresh.title ?? "") !== review.remote.title) {
           drafts.observe(fresh);
+          if (!drafts.has(pid)) return;
           return reportInfo("The server copy changed. Compare it again before saving.");
         }
         if (rev(pid) !== revision || handles.get(pid)?.text() !== text) return reportInfo("The draft changed. Check it before saving.");
@@ -396,12 +400,17 @@ export default function ZeppelinView(props: Props) {
   }
 
   const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
-  function applyFetchedNote(local: ZeppelinParagraph[], server: ZeppelinParagraph[], snap: Map<string, ParagraphRevState>): ZeppelinParagraph[] {
+  function recoverAdded(server: ZeppelinParagraph[]) {
+    return server.map(p => byId().has(p.id) ? p : drafts.recover(p));
+  }
+
+  function applyFetchedNote(server: ZeppelinParagraph[], snap: Map<string, ParagraphRevState>): ZeppelinParagraph[] {
     for (const p of server) if (sameRevs(revs(p.id), snap.get(p.id) ?? NO_REVS)) drafts.observe(p);
+    const local = paragraphs();
     const keep = new Set(
       local.filter((p) => drafts.has(p.id) || !takeServerText(revs(p.id), snap.get(p.id) ?? NO_REVS)).map((p) => p.id),
     );
-    return reconcileNote(local, server, keep);
+    return reconcileNote(local, recoverAdded(server), keep);
   }
 
   const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, ParagraphRevState>; revision: number }>(
@@ -424,7 +433,7 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       const n = untrack(note);
-      const next = untrack(() => n ? applyFetchedNote(n.paragraphs, d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
+      const next = untrack(() => n ? applyFetchedNote(d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
       setNote({ ...d, paragraphs: next });
       setError(null);
       if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
@@ -537,9 +546,8 @@ export default function ZeppelinView(props: Props) {
       const revision = liveRevision;
       const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
       if (disposed || revision !== liveRevision || fresh.id !== props.noteId) return;
-      const n = note();
-      if (!n) return;
-      setNote({ ...fresh, paragraphs: applyFetchedNote(n.paragraphs, fresh.paragraphs, snap) });
+      if (!note()) return;
+      setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
       needsSnapshot = false;
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
@@ -734,15 +742,18 @@ export default function ZeppelinView(props: Props) {
       watcher?.observe(event.data.paragraph);
     }
     if (event.op === "PARAGRAPH_REMOVED" && event.data.id === batch()?.id) watcher?.cancel();
+    if (event.op === "PARAGRAPH_ADDED") {
+      const [paragraph] = recoverAdded([event.data.paragraph]);
+      event = { ...event, data: { ...event.data, paragraph } };
+    }
     const dirty = dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
     notifyWhenRunEnds();
   }
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
-    const n = note();
-    if (n) server.paragraphs.forEach(drafts.observe);
-    setNote({ ...server, paragraphs: n ? reconcileNote(n.paragraphs, server.paragraphs, keep) : server.paragraphs.map(drafts.recover) });
+    server.paragraphs.forEach(drafts.observe);
+    setNote({ ...server, paragraphs: reconcileNote(paragraphs(), recoverAdded(server.paragraphs), keep) });
   }
 
   async function syncTick() {
@@ -989,7 +1000,7 @@ export default function ZeppelinView(props: Props) {
         throw new Error("The inspection cell changed. Check it before running.");
       }
       const n = note();
-      if (n && !byId().has(id)) setNote({ ...n, paragraphs: [...n.paragraphs, cell] });
+      if (n && !byId().has(id)) setNote({ ...n, paragraphs: [...n.paragraphs, drafts.recover(cell)] });
       if (byId().get(id)?.text !== text || dirtyIds().has(id) || running() || batch()) {
         throw new Error("The notebook changed. Check the inspection cell before running.");
       }
@@ -1111,6 +1122,7 @@ export default function ZeppelinView(props: Props) {
       title: "Join paragraphs?",
       message: "The next paragraph has results. The join deletes that paragraph and its results.",
       confirmLabel: "Join",
+      danger: true,
     }))) return;
     const saved = await Promise.all([flushParagraph(ps[i].id), flushParagraph(ps[i + 1].id)]);
     if (disposed || !saved.every(Boolean)) return;
@@ -1171,6 +1183,7 @@ export default function ZeppelinView(props: Props) {
       title: "Clear all outputs?",
       message: "The results of all paragraphs in this note are removed.",
       confirmLabel: "Clear",
+      danger: true,
     });
     if (!confirmed || disposed) return;
     const original = new Map(n.paragraphs.map(p => [p.id, p]));

@@ -182,3 +182,35 @@ it("detects edits made in a focused editor that still shows an older version", (
   expect(drafts.reviews().get(cell.id)?.remote.text).toBe("remote");
   drafts.discard(cell.id);
 });
+
+it("closes a recovered review when the save of the closed tab reaches the server", () => {
+  const closed = open();
+  closed.edit(cell, { text: "sent" });
+  closed.sending(cell);
+  const matched = vi.fn();
+  const drafts = notebookDrafts("local", "note", vi.fn(), matched);
+  drafts.recover(cell);
+  expect(drafts.reviews().size).toBe(1);
+  drafts.observe({ ...cell, text: "sent" });
+  expect(drafts.reviews().size).toBe(0);
+  expect(drafts.has("a")).toBe(false);
+  expect(matched).toHaveBeenCalledWith("a", { title: "Title", text: "sent" });
+  expect(open().recover(cell).text).toBe("original");
+});
+
+it("recovers the draft in memory before the stored copy and keeps its base", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "stored" });
+  drafts.flush();
+  drafts.edit(cell, { text: "newest" });
+  expect(drafts.recover({ ...cell, text: "theirs" }).text).toBe("newest");
+  expect(drafts.reviews().get("a")).toMatchObject({ base: { text: "original" }, remote: { text: "theirs" } });
+});
+
+it("drops a draft without a review when the cell comes back with the same text", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "mine" });
+  expect(drafts.recover({ ...cell, text: "mine" }).text).toBe("mine");
+  expect(drafts.reviews().size).toBe(0);
+  expect(drafts.has("a")).toBe(false);
+});

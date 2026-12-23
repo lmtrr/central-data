@@ -14,7 +14,12 @@ function same(a: Content, b: Content) {
   return a.title === b.title && a.text === b.text;
 }
 
-export function notebookDrafts(connection: string, note: string, warn: (message: string) => void) {
+export function notebookDrafts(
+  connection: string,
+  note: string,
+  warn: (message: string) => void,
+  onServerMatch: (id: string, copy: Content) => void = () => {},
+) {
   const drafts = new Map<string, Draft>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const written = new Map<string, string>();
@@ -83,6 +88,11 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     persist(id);
   }
 
+  function discardMatched(id: string, copy: Content) {
+    discard(id);
+    onServerMatch(id, copy);
+  }
+
   function edit(p: ZeppelinParagraph, change: Partial<Content>, originalText?: string) {
     const base = content(p);
     if (originalText !== undefined) base.text = originalText;
@@ -122,7 +132,24 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     return [...copies].map(([id, copy]) => ({ id, ...copy }));
   }
 
+  function reopen(p: ZeppelinParagraph, draft: Draft): ZeppelinParagraph {
+    const remote = content(p);
+    if (!draft.sending && same(remote, draft.local)) {
+      discardMatched(p.id, remote);
+      return p;
+    }
+    observe(p);
+    // The reply to a save in flight decides if the draft needs a review.
+    if (!draft.sending && !reviews().has(p.id)) {
+      setReviews(prev => new Map(prev).set(p.id, { remote, recovered: true, local: draft.local, base: draft.base }));
+    }
+    return { ...p, ...draft.local };
+  }
+
   function recover(p: ZeppelinParagraph): ZeppelinParagraph {
+    // The stored copy can be older, because the write is delayed or storage is not available.
+    const draft = drafts.get(p.id);
+    if (draft) return reopen(p, draft);
     try {
       const raw = localStorage.getItem(key(p.id));
       if (!raw) return p;
@@ -149,6 +176,7 @@ export function notebookDrafts(connection: string, note: string, warn: (message:
     const remote = content(p);
     if (draft.sending && same(remote, draft.sending)) return;
     const review = reviews().get(p.id);
+    if (review && !draft.sending && same(remote, draft.local)) return discardMatched(p.id, remote);
     if (review && same(remote, review.remote)) return;
     if (!review && (same(remote, draft.base) || same(remote, draft.local))) return;
     setReviews(prev => new Map(prev).set(p.id, { remote, recovered: same(remote, draft.base), local: draft.local, base: draft.base }));

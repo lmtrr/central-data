@@ -475,6 +475,88 @@ it("keeps the saved code when a result read that started during the save gives t
   expect(editor.state.doc.toString()).toBe("new original");
 });
 
+it("shows the draft for review when a cell goes away after a failed save and comes back", async () => {
+  const { editor, container, save, findByText } = await draftNote();
+  save.mockImplementationOnce(() => { throw new Error("HTTP 404"); });
+  editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await findByText("Recovered local draft", { exact: false });
+  await waitFor(() => expect(container.querySelector(".cm-content")).toBeTruthy());
+  const current = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+  expect(current.state.doc.toString()).toBe("my original");
+});
+
+it.each(["NOTE", "PARAGRAPH_ADDED", "read"])("shows the draft with the newest text when a removed cell comes back via %s", async path => {
+  const { editor, container, save, findByText, getByText } = await draftNote();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("unavailable"); });
+  try {
+    const cell = { id: "a", text: "original" };
+    const note = (paragraphs: object[]) => ({ id: "n", name: "Test", paragraphs });
+    const emit = (op: string, data: object) => dispatchSidecarNotification({
+      method: "zeppelin.live.event", params: { sessionId: "live", op, data },
+    });
+    const read = (paragraphs: object[]) => {
+      const previous = api.getMockImplementation()!;
+      api.mockImplementation(async (method, params) => method === "zeppelin.note.get" ? note(paragraphs) : previous(method, params));
+      void queryClient.invalidateQueries();
+    };
+    editor.dispatch({ changes: { from: 0, insert: "my " } });
+    if (path === "read") read([]);
+    else emit("NOTE", { note: note([]) });
+    await waitFor(() => expect(container.querySelector(".cm-content")).toBeNull());
+    if (path === "read") read([cell]);
+    else if (path === "NOTE") emit("NOTE", { note: note([cell]) });
+    else emit("PARAGRAPH_ADDED", { paragraph: cell, index: 0 });
+    await findByText("Recovered local draft", { exact: false });
+    await waitFor(() => expect(container.querySelector(".cm-content")).toBeTruthy());
+    const current = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+    expect(current.state.doc.toString()).toBe("my original");
+    current.dispatch({ changes: { from: 0, insert: "all " } });
+    fireEvent.blur(current.contentDOM);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(getByText("Save local"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      text: "all my original", expected: { title: "", text: "original" },
+    })));
+  } finally { write.mockRestore(); }
+});
+
+it("does not open a review when a cell comes back while its save is in flight", async () => {
+  const { editor, container, queryByText } = await draftNote();
+  const save = Promise.withResolvers<null>();
+  api.mockImplementation(async method => method === "zeppelin.paragraph.update" ? save.promise : null);
+  const emit = (paragraphs: object[]) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "NOTE", data: { note: { id: "n", name: "Test", paragraphs } },
+  } });
+  editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.update")).toBe(true));
+  emit([]);
+  emit([{ id: "a", text: "original" }]);
+  await waitFor(() => expect(container.querySelector(".cm-content")?.textContent).toBe("my original"));
+  expect(queryByText("Recovered local draft", { exact: false })).toBeNull();
+  save.resolve(null);
+  await waitFor(() => expect(localStorage.length).toBe(0));
+  expect(container.querySelector(".draft-review")).toBeNull();
+});
+
+it("closes a review when the server gets the same text and then shows later server edits", async () => {
+  const { editor, container, findByText } = await draftNote();
+  const remote = (text: string) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "NOTE", data: { note: { id: "n", name: "Test", paragraphs: [{ id: "a", text }] } },
+  } });
+  editor.dispatch({ changes: { from: 0, insert: "my " } });
+  remote("theirs");
+  await findByText("Server text changed", { exact: false });
+  fireEvent.blur(editor.contentDOM);
+  remote("my original");
+  await waitFor(() => expect(container.querySelector(".draft-review")).toBeNull());
+  remote("later");
+  await waitFor(() => expect(editor.state.doc.toString()).toBe("later"));
+});
+
 it("retries a failed save with the current code without running it", async () => {
   const ui = await draftNote();
   ui.save.mockImplementationOnce(() => { throw new Error("offline"); });

@@ -17,6 +17,7 @@ import dev.centraldata.sidecar.model.SqlExecutionInfo
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 
 internal fun appPath(params: JsonNode): String {
     val appId = params.requireText("appId")
@@ -239,17 +240,41 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val range = if (offset == null) "byteLength=$byteLength"
             else "offset=$offset&byteLength=$byteLength"
         val query = "appId=${encode(appId)}&executorId=${encode(executorId)}&logType=${encode(logType)}&$range"
-        var logBase = "${logUri.scheme}://${logUri.authority}"
-        var logPath = "${logUri.rawPath.replace(LOG_PAGE_SEGMENT, "log/")}?$query"
-        val masterUrl = params.get("masterUrl")?.takeIf { it.isTextual }?.asText().orEmpty()
-        if (masterUrl.isNotEmpty()) {
-            workerIdFor(masterUrl, logUri, credentials, params)?.let { workerId ->
-                logBase = masterUrl.trimEnd('/') + "/proxy/$workerId"
-                logPath = "/log/?$query"
-            }
+        return mapper.valueToTree(parseLogChunk(workerLog(params, logUri, query, credentials)))
+    }
+
+    private fun workerLog(params: JsonNode, logUri: URI, query: String, credentials: BasicCredentials?): String {
+        val masterUrl = params.optionalText("masterUrl")
+        val workerId = masterUrl?.let { workerIdFor(it, logUri, credentials, params) }
+        if (workerId != null) {
+            return getText(masterUrl.trimEnd('/') + "/proxy/$workerId", "/log/?$query", credentials, params)
         }
-        val text = getText(logBase, logPath, credentials, params)
-        return mapper.valueToTree(parseLogChunk(text))
+        val logPath = "${logUri.rawPath.replace(LOG_PAGE_SEGMENT, "log/")}?$query"
+        // The address in the log link comes from the application, so only the user's own addresses get the login.
+        val ownAddress = listOfNotNull(params.requireText("baseUrl"), masterUrl).map(URI::create)
+            .find { isSameServer(it, logUri, params) }
+        if (ownAddress != null) {
+            return getText("${ownAddress.scheme}://${ownAddress.authority}", logPath, credentials, params)
+        }
+        return logWithoutLogin(params, logUri, logPath, hasLogin = credentials != null)
+    }
+
+    /** Compares the real address of [own], because its URL can have the local port of an SSH tunnel. */
+    private fun isSameServer(own: URI, logUri: URI, params: JsonNode): Boolean {
+        val real = URI.create("${own.scheme}://${tunneledAuthority(params, own) ?: own.authority}").toURL()
+        val log = logUri.toURL()
+        return real.protocol == log.protocol && real.host.equals(log.host, ignoreCase = true) && portOf(real) == portOf(log)
+    }
+
+    private fun portOf(url: URL): Int = if (url.port == NO_PORT) url.defaultPort else url.port
+
+    private fun logWithoutLogin(params: JsonNode, logUri: URI, logPath: String, hasLogin: Boolean): String = try {
+        getText("${logUri.scheme}://${logUri.authority}", logPath, params = params)
+    } catch (e: HttpStatusException) {
+        if (e.status != HttpURLConnection.HTTP_UNAUTHORIZED || !hasLogin) throw e
+        throw RuntimeException("The log needs a login (HTTP ${e.status}). The app did not send your login to ${logUri.authority}, " +
+            "because this address comes from the application and not from the connection. " +
+            "For a standalone cluster, set the Spark Master UI URL in the connection to read the log through the master.")
     }
 
     private fun yarnLogChunk(
@@ -307,6 +332,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     private fun encode(value: String) = java.net.URLEncoder.encode(value, Charsets.UTF_8)
 
     companion object {
+        const val NO_PORT = -1
         const val WORKER_CACHE_MS = 60_000L
         const val EXECUTORS_CACHE_MS = 30_000L
         val LOG_PAGE_SEGMENT = Regex("logPage/?$")

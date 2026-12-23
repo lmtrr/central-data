@@ -28,8 +28,13 @@ import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.ColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.MapColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.MultiValuedColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.StructColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.UnionColumnVector
 import org.apache.orc.OrcFile
 import org.apache.orc.Reader
 import org.apache.orc.TypeDescription
@@ -55,6 +60,7 @@ import java.io.InputStream
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -225,10 +231,13 @@ private fun valueSchema(value: Any, declared: Schema): Schema {
         ?: declared.types[GenericData.get().resolveUnion(declared, value)]
 }
 
-private fun logicalValue(value: Any, schema: Schema, parquetType: Type?): Any? {
-    val type = schema.logicalType ?: return droppedLogicalValue(value, schema, parquetType)
-    val conversion = CONVERSIONS.getConversionFor<Any>(type) ?: return null
-    return Conversions.convertToLogicalType(value, schema, type, conversion)
+private fun logicalValue(value: Any, schema: Schema, parquetType: Type?): Any? = try {
+    val type = schema.logicalType
+    if (type == null) droppedLogicalValue(value, schema, parquetType)
+    else CONVERSIONS.getConversionFor<Any>(type)?.let { Conversions.convertToLogicalType(value, schema, type, it) }
+} catch (_: DateTimeException) {
+    // The time is outside of one day, so the preview shows its number.
+    null
 }
 
 // parquet-avro drops the logical type of an unsigned integer, of a decimal on INT32 or INT64, and of a time in nanoseconds.
@@ -418,8 +427,21 @@ object OrcPreview : PreviewFormat {
             } else col.toString(index)
             is DecimalColumnVector -> col.vector[index].toFormatString(type.scale)
             is TimestampColumnVector -> orcTimestamp(col, index, category)
+            is ListColumnVector -> items(col, index).map { orcValue(col.child, it, type.children[0]) }
+            is MapColumnVector -> items(col, index).associate {
+                orcValue(col.keys, it, type.children[0]).toString() to orcValue(col.values, it, type.children[1])
+            }
+            is StructColumnVector -> type.fieldNames.indices.associate {
+                type.fieldNames[it] to orcValue(col.fields[it], index, type.children[it])
+            }
+            is UnionColumnVector -> col.tags[index].let { orcValue(col.fields[it], index, type.children[it]) }
             else -> StringBuilder().also { col.stringifyValue(it, index) }.toString()
         }
+    }
+
+    private fun items(col: MultiValuedColumnVector, index: Int): IntRange {
+        val start = col.offsets[index].toInt()
+        return start until start + col.lengths[index].toInt()
     }
 
     private fun orcTimestamp(col: TimestampColumnVector, index: Int, category: Category): String {

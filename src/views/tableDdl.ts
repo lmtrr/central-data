@@ -47,8 +47,34 @@ function text(value: string): string {
 const list = (lines: string[]) => `(\n${lines.map((line) => `  ${line}`).join(",\n")}\n)`;
 const properties = (all: Property[]) => list(all.map(({ name, value }) => `${text(name)} = ${text(value ?? "")}`));
 
+const STRUCT = "struct";
+const PLAIN_NAME = /^[a-z][a-z0-9_]*$/i;
+const TYPE_PART = /^(?:\s*(\w+)<|[<>,]|[^<>,(]+(?:\([^)]*\))?)/;
+// A name can contain ":" and ",", for example "xsi:type". A type has no ":" before its first "<" or ",".
+const FIELD_NAME = /^(\s*)(?!>)([^:]*(?::[^<>,:]*)*):/;
+
+/** Quotes the names of nested fields. The catalog gives them without quotes. */
+function quotedType(type: string): string {
+  const containers: string[] = [];
+  let result = "";
+  let rest = type;
+  while (rest) {
+    const [part, container] = TYPE_PART.exec(rest) ?? [rest];
+    result += part;
+    rest = rest.slice(part.length);
+    if (container) containers.push(container.toLowerCase());
+    if (part === ">") containers.pop();
+    if ((!container && part !== ",") || containers.at(-1) !== STRUCT) continue;
+    const [field, space, name] = FIELD_NAME.exec(rest) ?? [""];
+    if (!field) continue;
+    result += `${space}${PLAIN_NAME.test(name) ? name : quoted(name)}:`;
+    rest = rest.slice(field.length);
+  }
+  return result;
+}
+
 function columnLines(columns: Column[]): string {
-  return list(columns.map((c) => `${quoted(c.name)} ${c.type}${c.comment ? ` COMMENT ${text(c.comment)}` : ""}`));
+  return list(columns.map((c) => `${quoted(c.name)} ${c.type && quotedType(c.type)}${c.comment ? ` COMMENT ${text(c.comment)}` : ""}`));
 }
 
 /** Tells why the catalog cannot give a complete statement, or gives null. */

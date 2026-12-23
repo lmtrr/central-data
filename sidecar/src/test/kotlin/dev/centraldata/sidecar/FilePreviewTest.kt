@@ -43,6 +43,9 @@ import java.time.Duration
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.MapColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.StructColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.UnionColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.VectorizedRowBatch
 import org.apache.parquet.example.data.simple.NanoTime
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
@@ -258,7 +261,75 @@ class FilePreviewTest {
         batch.size = 1
         writer.addRowBatch(batch)
         writer.close()
-        assertEquals("[1, 2]", preview(file).get("rows")[0][0].asText())
+        assertEquals("[1,2]", preview(file).get("rows")[0][0].toString())
+    }
+
+    @Test
+    fun `preview orc file shows nested values as lists and objects`() {
+        val type = "struct<prices:array<float>,days:array<date>,flags:map<string,boolean>," +
+            "item:struct<price:decimal(10,2),day:date,ok:boolean,tags:array<string>>,choice:uniontype<int,date>>"
+        val file = writeOrc("nested.orc", type) { batch ->
+            val (prices, days) = batch.cols.take(2).map { it as ListColumnVector }
+            (prices.child as DoubleColumnVector).vector.let { it[0] = 19.99f.toDouble(); it[1] = 0.5 }
+            (days.child as LongColumnVector).vector.let { it[0] = 19_000; it[2] = 19_001 }
+            days.child.noNulls = false
+            days.child.isNull[1] = true
+            val flags = batch.cols[2] as MapColumnVector
+            listOf("a", "b").forEachIndexed { i, key -> (flags.keys as BytesColumnVector).setVal(i, key.toByteArray()) }
+            (flags.values as LongColumnVector).vector[0] = 1
+            for (list in listOf(prices, days, flags)) {
+                // The second row is null, and the third row has the remaining items.
+                list.noNulls = false
+                list.isNull[1] = true
+                list.lengths[0] = 1
+                list.offsets[2] = 1
+            }
+            prices.lengths[2] = 1
+            days.lengths[2] = 2
+            flags.lengths[2] = 1
+            prices.childCount = 2
+            days.childCount = 3
+            flags.childCount = 2
+            val (price, day, ok, tags) = (batch.cols[3] as StructColumnVector).fields
+            val choice = batch.cols[4] as UnionColumnVector
+            for (row in 0..2) {
+                (price as DecimalColumnVector).set(row, HiveDecimal.create("1.50"))
+                (day as LongColumnVector).vector[row] = 19_000
+                (ok as LongColumnVector).vector[row] = 1
+                (tags as ListColumnVector).lengths[row] = 0
+                (choice.fields[0] as LongColumnVector).vector[row] = 7
+                (choice.fields[1] as LongColumnVector).vector[row] = 19_000
+            }
+            choice.tags[2] = 1
+            batch.size = 3
+        }
+        val item = """{"price":"1.50","day":"2022-01-08","ok":true,"tags":[]}"""
+        assertEquals(listOf(
+            """[[19.99],["2022-01-08"],{"a":true},$item,7]""",
+            """[null,null,null,$item,7]""",
+            """[[0.5],[null,"2022-01-09"],{"b":false},$item,"2022-01-08"]""",
+        ), preview(file)["rows"].map { it.toString() })
+    }
+
+    @Test
+    fun `preview orc file keeps nested values that repeat`() {
+        val file = writeOrc("repeat-nested.orc", "struct<days:array<date>,item:struct<n:int,none:int>>") { batch ->
+            val days = batch.cols[0] as ListColumnVector
+            for (item in 0..5) (days.child as LongColumnVector).vector[item] = 19_000
+            for (row in 0..2) {
+                days.offsets[row] = 2L * row
+                days.lengths[row] = 2
+            }
+            days.childCount = 6
+            val (number, none) = (batch.cols[1] as StructColumnVector).fields
+            (number as LongColumnVector).fill(7)
+            none.noNulls = false
+            none.isRepeating = true
+            none.isNull[0] = true
+            batch.size = 3
+        }
+        assertEquals(List(3) { """[["2022-01-08","2022-01-08"],{"n":7,"none":null}]""" },
+            preview(file)["rows"].map { it.toString() })
     }
 
     @Test
@@ -395,6 +466,22 @@ class FilePreviewTest {
                 .append("low", 7L).append("at", 3_600_000_000_001L))
         }
         assertEquals("""[4000000000,"18000000000000000000",7,"01:00:00.000000001"]""", preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `a time outside of one day shows its number`() {
+        val type = MessageTypeParser.parseMessageType(
+            "message m { required int32 ms (TIME(MILLIS,true)); required int64 us (TIME(MICROS,true)); " +
+                "required int64 ns (TIME(NANOS,true)); }")
+        val file = File(dir, "times.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(type).build().use { writer ->
+            val rows = SimpleGroupFactory(type)
+            writer.write(rows.newGroup().append("ms", 86_400_000).append("us", 86_400_000_000L).append("ns", 86_400_000_000_000L))
+            writer.write(rows.newGroup().append("ms", -1).append("us", -1L).append("ns", -1L))
+            writer.write(rows.newGroup().append("ms", 1000).append("us", 1_000_000L).append("ns", 1_000_000_000L))
+        }
+        assertEquals(listOf("[86400000,86400000000,86400000000000]", "[-1,-1,-1]", """["00:00:01","00:00:01","00:00:01"]"""),
+            preview(file)["rows"].map { it.toString() })
     }
 
     @Test

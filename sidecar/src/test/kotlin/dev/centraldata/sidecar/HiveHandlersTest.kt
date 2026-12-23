@@ -202,6 +202,25 @@ class HiveHandlersTest {
         assertEquals(listOf("id"), plain.get("columns").map { it.get("name").asText() })
     }
 
+    // Spark writes a dummy location when Hive cannot read the table.
+    @Test
+    fun `gives the path of a Spark data source table as its location`() {
+        fun located(name: String, provider: String) =
+            table(name, placeholder, parameters = mapOf("spark.sql.sources.provider" to provider)).apply {
+                tableType = "EXTERNAL_TABLE"
+                sd.location = "hdfs://nn/sales/$name-__PLACEHOLDER__"
+                sd.serdeInfo.parameters = mapOf("path" to "s3a://bucket/$name")
+            }
+        val withoutPath = located("other", "json").apply { sd.serdeInfo.parameters = emptyMap() }
+        val uri = metastoreWith(located("events", "json"), located("hive", "hive"), withoutPath)
+        val location = { name: String ->
+            result("hive.table", uri, "database" to "sales", "table" to name).get("location").asText()
+        }
+        assertEquals("s3a://bucket/events", location("events"))
+        assertEquals("hdfs://nn/sales/hive-__PLACEHOLDER__", location("hive"))
+        assertEquals("hdfs://nn/sales/other-__PLACEHOLDER__", location("other"))
+    }
+
     @Test
     fun `gives the newest partition names first and the number of all partitions`() {
         val orders = table("orders", listOf(id), partitionKeys = listOf(day))

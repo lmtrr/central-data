@@ -16,9 +16,13 @@ class SparkLogsTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private var server: HttpServer? = null
+    private val others = mutableListOf<HttpServer>()
 
     @AfterEach
-    fun stop() { server?.stop(0) }
+    fun stop() {
+        server?.stop(0)
+        others.forEach { it.stop(0) }
+    }
 
     private fun serve(logPath: String, body: (String) -> ByteArray): String {
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -112,5 +116,74 @@ class SparkLogsTest {
             "==== Bytes 5-8 of 8 of /work/app/1/stderr ====\nabc".toByteArray()
         }
         assertEquals("abc", logs(base, mapOf("offset" to 5))["text"].asText())
+    }
+
+    private val login = mapOf("username" to "me", "password" to "secret")
+
+    private class Received(val path: String, val host: String?, val authorization: String?)
+
+    /** Gives the address of a server that adds each request to [received]. */
+    private fun recorder(received: MutableList<Received>, status: Int = 200, body: (String) -> String): String {
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            received += Received(path, exchange.requestHeaders.getFirst("Host"), exchange.requestHeaders.getFirst("Authorization"))
+            val bytes = body(path).toByteArray()
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        s.start()
+        others += s
+        return "http://127.0.0.1:${s.address.port}"
+    }
+
+    private fun executorsWithLog(logUrl: String) =
+        """[{"id":"1","hostPort":"h:1","isActive":true,"executorLogs":{"stderr":"$logUrl/logPage/?appId=app"}}]"""
+
+    @Test
+    fun `the login does not go to another host in a log link`() {
+        val received = mutableListOf<Received>()
+        val worker = recorder(received) { SPARK_LOG }
+        val history = recorder(mutableListOf()) { executorsWithLog(worker) }
+        assertEquals("abc", logs(history, login)["text"].asText())
+        assertEquals(listOf(null), received.map { it.authorization })
+    }
+
+    @Test
+    fun `the error tells that another host needs a login that the app did not send`() {
+        val worker = recorder(mutableListOf(), status = 401) { "" }
+        val history = recorder(mutableListOf()) { executorsWithLog(worker) }
+        val failure = assertThrows(IllegalStateException::class.java) { logs(history, login) }
+        assertTrue("did not send your login to ${worker.removePrefix("http://")}" in failure.message!!, failure.message)
+    }
+
+    @Test
+    fun `a log on the server of the connection uses its tunnel and its login`() {
+        val received = mutableListOf<Received>()
+        val tunnel = recorder(received) { path ->
+            if (path.endsWith("/allexecutors")) executorsWithLog("http://spark.internal:18080") else SPARK_LOG
+        }
+        val hosts = mapOf(tunnel.substringAfterLast(':') to "spark.internal:18080")
+        assertEquals("abc", logs(tunnel, login + mapOf("tunnelHosts" to hosts))["text"].asText())
+        assertEquals("/log/", received.last().path)
+        assertEquals("spark.internal:18080", received.last().host)
+        assertEquals(received.first().authorization, received.last().authorization)
+        assertTrue(received.last().authorization != null)
+    }
+
+    @Test
+    fun `a log through the proxy of the master uses the login`() {
+        val received = mutableListOf<Received>()
+        val master = recorder(received) { path ->
+            if (path == "/json/") """{"workers":[{"id":"worker-1","webuiaddress":"http://worker:8081"}]}""" else SPARK_LOG
+        }
+        val history = recorder(mutableListOf()) { executorsWithLog("http://worker:8081") }
+        assertEquals("abc", logs(history, login + mapOf("masterUrl" to master))["text"].asText())
+        assertEquals("/proxy/worker-1/log/", received.last().path)
+        assertTrue(received.last().authorization != null)
+    }
+
+    private companion object {
+        const val SPARK_LOG = "==== Bytes 0-3 of 3 of /work/app/1/stderr ====\nabc"
     }
 }

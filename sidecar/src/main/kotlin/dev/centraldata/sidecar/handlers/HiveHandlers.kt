@@ -262,6 +262,7 @@ private class HiveMetastore(private val protocol: TProtocol) {
 // ---------- table description ----------
 
 private const val SPARK_PROVIDER = "spark.sql.sources.provider"
+private const val SPARK_PATH = "path"
 private const val SPARK_SCHEMA = "spark.sql.sources.schema"
 private const val HIVE_PROVIDER = "hive"
 private const val VIRTUAL_VIEW = "VIRTUAL_VIEW"
@@ -276,7 +277,7 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         type = table.tableType,
         owner = table.owner,
         createdAt = table.createTime.takeIf { it > 0 }?.let { it * MILLIS_PER_SECOND },
-        location = storage?.location?.ifBlank { null },
+        location = sparkPath(table) ?: storage?.location?.ifBlank { null },
         format = formatName(table),
         inputFormat = storage?.inputFormat,
         outputFormat = storage?.outputFormat,
@@ -290,6 +291,15 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         parameters = sortedParameters(parameters),
         viewText = table.viewOriginalText?.ifBlank { null } ?: table.viewExpandedText?.ifBlank { null }
     )
+}
+
+private fun sparkProvider(table: Table): String? =
+    table.parameters.orEmpty()[SPARK_PROVIDER]?.lowercase()?.takeIf { it != HIVE_PROVIDER }
+
+// The location of a Spark data source table can be a placeholder. Spark keeps the real one in this parameter.
+private fun sparkPath(table: Table): String? {
+    if (sparkProvider(table) == null) return null
+    return table.sd?.serdeInfo?.parameters.orEmpty()[SPARK_PATH]?.ifBlank { null }
 }
 
 private fun sortedParameters(parameters: Map<String, String?>?): List<HiveParameter> =
@@ -330,8 +340,7 @@ private fun formatName(table: Table): String? {
     if (parameters["table_type"].equals("iceberg", ignoreCase = true)) return "Iceberg"
     parameters["storage_handler"]?.let { return STORAGE_HANDLER_FORMATS[it] }
     // The storage descriptor of a Spark data source table can be a placeholder. Only the provider is certain.
-    val provider = parameters[SPARK_PROVIDER]?.lowercase()
-    if (provider != null && provider != HIVE_PROVIDER) return PROVIDER_FORMATS[provider]
+    sparkProvider(table)?.let { return PROVIDER_FORMATS[it] }
     val inputFormat = table.sd?.inputFormat
     if (inputFormat == TEXT_INPUT_FORMAT) return TEXT_SERDE_FORMATS[table.sd.serdeInfo?.serializationLib]
     return INPUT_FORMATS[inputFormat]

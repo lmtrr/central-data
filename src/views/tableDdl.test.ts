@@ -51,6 +51,28 @@ OPTIONS (
 PARTITIONED BY (\`day\`);`);
 });
 
+it("writes the location of an external Spark table one time", () => {
+  const ddl = createTable({
+    ...table, location: "s3a://bucket/events", serdeParameters: [{ name: "path", value: "s3a://bucket/events" }],
+    parameters: [{ name: "spark.sql.sources.provider", value: "json" }],
+  });
+  expect(ddl).toContain("LOCATION 's3a://bucket/events'");
+  expect(ddl.split("s3a://bucket/events")).toHaveLength(2);
+});
+
+it.each([
+  ["struct<user-agent:string>", "struct<`user-agent`:string>"],
+  ["array<struct<price:decimal(10,2),a b:map<string,struct<_id:int>>,n:int>>",
+    "array<struct<price:decimal(10,2),`a b`:map<string,struct<`_id`:int>>,n:int>>"],
+  ["struct<xsi:type:string,size(kg):double,a,b:int>", "struct<`xsi:type`:string,`size(kg)`:double,`a,b`:int>"],
+  ["struct<odd`name:string>", "struct<`odd``name`:string>"],
+  ["struct<none:struct<>,b:int>", "struct<none:struct<>,b:int>"],
+  ["struct<a:int, b:string>", "struct<a:int, b:string>"],
+  ["map<string,decimal(10,2)>", "map<string,decimal(10,2)>"],
+])("quotes the nested names of %s only where necessary", (type, expected) => {
+  expect(createTable({ ...table, columns: [{ name: "c", type, comment: null }] })).toContain(`\`c\` ${expected}\n`);
+});
+
 it.each([
   ["a format with its own metadata", { ...table, format: "Iceberg" }, /Iceberg/],
   ["a storage handler", { ...table, parameters: [{ name: "storage_handler", value: "x" }] }, /SHOW CREATE TABLE/],

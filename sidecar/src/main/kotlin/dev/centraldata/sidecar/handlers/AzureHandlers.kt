@@ -40,7 +40,7 @@ internal fun registerAzure(dispatcher: Dispatcher, mapper: ObjectMapper, transfe
     dispatcher.register("azure.mkdir", AzureMkdirHandler(mapper))
     dispatcher.register("azure.rename", AzureRenameHandler(mapper, retryDelay))
     dispatcher.register("azure.delete", AzureDeleteHandler(mapper))
-    dispatcher.register("azure.deleteFolder", AzureDeleteFolderHandler(mapper, retryDelay))
+    dispatcher.register("azure.deleteFolder", AzureDeleteFolderHandler(mapper, transfers, retryDelay))
 }
 
 internal class BlobPage(val items: List<BlobItem>, val nextToken: String?)

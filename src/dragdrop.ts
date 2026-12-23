@@ -4,6 +4,7 @@ import type { Connection, ObjectStoreType, WritableFileSystemType } from "./conn
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
+import { counted } from "./format";
 import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask, type TaskState } from "./status";
 import {
   createTransferRunner, reportStopped, stoppedFrom, transferState, TransferStopped, type TransferCall, type TransferProgress,
@@ -38,7 +39,6 @@ export function dropTargetOf(el: Element | null): DropTarget | null {
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // The result is false when the user decides not to send the file.
 type Send = (source: string, run: RunUpload) => Promise<boolean>;

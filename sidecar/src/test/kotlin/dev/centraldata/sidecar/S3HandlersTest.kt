@@ -29,12 +29,14 @@ import java.util.zip.GZIPOutputStream
 
 private const val SECRET = "very-secret-value"
 private const val MB = 1024L * 1024L
+private const val TRANSFER_ID = "delete-1"
 
 class S3HandlersTest {
     @TempDir lateinit var dir: File
 
     private val mapper = ObjectMapper().registerKotlinModule()
-    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private val notifications = CopyOnWriteArrayList<JsonNode>()
+    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) { _, params -> notifications.add(params) } }
     private val requests = CopyOnWriteArrayList<Request>()
     private var server: HttpServer? = null
 
@@ -586,10 +588,10 @@ class S3HandlersTest {
         assertEquals("DELETE /my-bucket/data/a.csv", requests.single().let { "${it.method} ${it.path}" })
     }
 
-    private fun serveTwoPages(deleteReply: (String) -> String) = serve {
+    private fun serveTwoPages(lastPage: String = "<Contents><Key>data/c</Key></Contents>", deleteReply: (String) -> String) = serve {
         if (it.requestMethod == "POST") return@serve it.reply(200, "<DeleteResult>${deleteReply(requests.last().body)}</DeleteResult>")
         val second = it.requestURI.query.contains("continuation-token=page-2")
-        it.reply(200, listing(if (second) "<IsTruncated>false</IsTruncated><Contents><Key>data/c</Key></Contents>"
+        it.reply(200, listing(if (second) "<IsTruncated>false</IsTruncated>$lastPage"
             else "<IsTruncated>true</IsTruncated><NextContinuationToken>page-2</NextContinuationToken>" +
                 "<Contents><Key>data/a</Key></Contents><Contents><Key>data/x/b</Key></Contents>"))
     }
@@ -623,6 +625,38 @@ class S3HandlersTest {
         }
         assertEquals("The delete stopped after 2 objects. data/c: AccessDenied: Locked.",
             failure("s3.deleteFolder", "prefix" to "data/"))
+    }
+
+    private fun stopDelete() = assertTrue(result("transfer.cancel", "id" to TRANSFER_ID)["stopped"].asBoolean())
+
+    private val stoppableDelete = arrayOf<Pair<String, Any>>("prefix" to "data/", "transferId" to TRANSFER_ID)
+
+    @Test
+    fun `a stopped folder delete keeps the remaining objects and gives the number of deleted objects`() {
+        serveTwoPages { stopDelete(); "" }
+        val error = call("s3.deleteFolder", *stoppableDelete)["error"]
+        assertEquals(RpcErrorCodes.TRANSFER_STOPPED, error["code"].asInt())
+        assertEquals("The app deleted 2 objects before the stop.", error["message"].asText())
+        assertTrue(requests.none { it.method == "POST" && "data/c" in it.body })
+        assertEquals(listOf("""{"id":"$TRANSFER_ID","done":2,"total":null}"""), notifications.map { it.toString() })
+    }
+
+    @Test
+    fun `a stop after the last object does not fail the folder delete`() {
+        serveTwoPages { body -> if ("data/c" in body) stopDelete(); "" }
+        assertEquals(3L, result("s3.deleteFolder", *stoppableDelete)["deleted"].asLong())
+        server?.stop(0)
+        serveTwoPages(lastPage = "") { stopDelete(); "" }
+        assertEquals(2L, result("s3.deleteFolder", *stoppableDelete)["deleted"].asLong())
+    }
+
+    @Test
+    fun `a failure of a folder delete after a stop keeps its message`() {
+        serveTwoPages {
+            stopDelete()
+            "<Error><Key>data/a</Key><Code>AccessDenied</Code><Message>Locked.</Message></Error>"
+        }
+        assertEquals("The delete stopped after 1 objects. data/a: AccessDenied: Locked.", failure("s3.deleteFolder", *stoppableDelete))
     }
 
     private fun serveRename(copyStatus: Int = 200, deleteStatus: Int = 204, copyHeaders: MutableMap<String, String?> = mutableMapOf()) = serve {

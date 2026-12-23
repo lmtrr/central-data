@@ -99,15 +99,21 @@ export function createTransferRunner(): TransferRunner {
   return { run, stop };
 }
 
-async function runDownload(name: string, call: TransferCall): Promise<{ bytes: number }> {
-  const label = `Downloading "${name}"…`;
+/** Runs a transfer as a task that the user can stop. */
+export async function runTransferTask<T>(label: string, call: TransferCall, stateOf: (progress: TransferProgress) => TaskState): Promise<T> {
   const runner = createTransferRunner();
   const task = startTask(label, undefined, runner.stop);
   try {
-    return await runner.run(call, (progress) => updateTask(task, transferState(label, progress)));
+    return await runner.run<T>(call, (progress) => updateTask(task, stateOf(progress)));
   } finally {
     endTask(task);
   }
+}
+
+export function reportTransferError(subject: string, reason: unknown): void {
+  const stopped = stoppedFrom(reason);
+  if (stopped) reportStopped(subject, stopped);
+  else reportError(reason);
 }
 
 /** Asks for the destination, and downloads the file to it. */
@@ -116,11 +122,11 @@ export async function downloadFile(name: string, call: TransferCall): Promise<vo
     const { save } = await import("@tauri-apps/plugin-dialog");
     const dest = await save({ defaultPath: name });
     if (!dest) return;
-    const { bytes } = await runDownload(name, { ...call, params: { ...call.params, dest } });
+    const label = `Downloading "${name}"…`;
+    const { bytes } = await runTransferTask<{ bytes: number }>(label, { ...call, params: { ...call.params, dest } },
+      (progress) => transferState(label, progress));
     reportSuccess(`Saved ${formatBytes(bytes)} to ${dest}`);
   } catch (e) {
-    const stopped = stoppedFrom(e);
-    if (stopped) reportStopped(`download of "${name}"`, stopped);
-    else reportError(e);
+    reportTransferError(`download of "${name}"`, e);
   }
 }

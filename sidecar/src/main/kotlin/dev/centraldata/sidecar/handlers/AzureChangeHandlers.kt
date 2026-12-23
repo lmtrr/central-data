@@ -281,18 +281,24 @@ class AzureDeleteHandler(private val mapper: ObjectMapper) : RpcHandler {
     }
 }
 
-class AzureDeleteFolderHandler(private val mapper: ObjectMapper, private val retryDelay: Duration = LONG_RETRY_DELAY) : RpcHandler {
+class AzureDeleteFolderHandler(
+    private val mapper: ObjectMapper,
+    private val transfers: Transfers = Transfers(mapper),
+    private val retryDelay: Duration = LONG_RETRY_DELAY,
+) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val prefix = folderPrefix(params)
         // The limit applies to each request with its retries, not to the full operation.
         val limit = metadataLimit(params) + LONG_RETRY_WAITS
-        val deleted = withAzure(params, limit, longRetry(retryDelay)) { FolderDelete(it, prefix).run() }
+        val deleted = transfers.runDelete(params) { transfer ->
+            withAzure(params, limit, longRetry(retryDelay)) { FolderDelete(it, prefix, transfer).run() }
+        }
         return mapper.createObjectNode().put("deleted", deleted)
     }
 }
 
-private class FolderDelete(private val azure: AzureAccess, private val prefix: String) {
+private class FolderDelete(private val azure: AzureAccess, private val prefix: String, private val transfer: Transfer) {
     private class Failure(val key: String, val cause: RuntimeException)
 
     private val deleted = AtomicLong()
@@ -300,18 +306,20 @@ private class FolderDelete(private val azure: AzureAccess, private val prefix: S
 
     fun run(): Long {
         // A failure here must come before the first delete.
-        val ownMarker = ownMarker()
-        val markers = mutableListOf<String>()
+        val markers = ownMarker().toMutableList()
         var token: String? = null
         do {
             val page = azure.page(prefix, token)
             val (folders, blobs) = page.items.partition { isFolderMarker(it.metadata) }
             markers += folders.map { it.name }
+            // Without more blobs and markers the delete is complete, so a stop has no effect.
+            if (blobs.isNotEmpty() || markers.isNotEmpty()) checkStop()
             deleteBlobs(blobs.map { it.name })
             token = page.nextToken
         } while (token != null)
         // Azure refuses to delete a folder marker while the folder has content.
-        for (marker in markers.sortedByDescending { it.length } + ownMarker) {
+        for (marker in markers.sortedByDescending { it.length }) {
+            checkStop()
             delete(marker)
             stopAfterFailure()
         }
@@ -321,12 +329,18 @@ private class FolderDelete(private val azure: AzureAccess, private val prefix: S
     // One request deletes only one blob.
     private fun deleteBlobs(keys: List<String>) {
         if (keys.isEmpty()) return
+        val deletedBefore = deleted.get()
         Executors.newFixedThreadPool(minOf(keys.size, DELETE_THREADS)).use { pool ->
             pool.invokeAll(keys.map { key ->
-                Callable { if (failure.get() == null && delete(key)) deleted.incrementAndGet() }
+                Callable { if (failure.get() == null && !transfer.isStopped && delete(key)) transfer.progress(deleted.incrementAndGet()) }
             })
         }
         stopAfterFailure()
+        if (deleted.get() < deletedBefore + keys.size) throw deleteStopped(deleted.get())
+    }
+
+    private fun checkStop() {
+        if (transfer.isStopped) throw deleteStopped(deleted.get())
     }
 
     private fun delete(key: String): Boolean = try {

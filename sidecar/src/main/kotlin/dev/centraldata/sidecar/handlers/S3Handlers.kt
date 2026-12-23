@@ -29,7 +29,7 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers:
     dispatcher.register("s3.mkdir", S3MkdirHandler(mapper))
     dispatcher.register("s3.rename", S3RenameHandler(mapper))
     dispatcher.register("s3.delete", S3DeleteHandler(mapper))
-    dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper))
+    dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper, transfers))
 }
 
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {

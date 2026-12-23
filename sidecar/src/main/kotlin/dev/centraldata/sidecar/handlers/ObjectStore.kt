@@ -63,3 +63,10 @@ internal fun contentType(file: Path): String = RequestBody.fromFile(file).conten
 internal fun alreadyExists(key: String, cause: Throwable? = null) = RuntimeException("$key already exists.", cause)
 
 internal fun oldObjectStays(key: String, destination: String) = "The copy $destination is complete, but the old object $key"
+
+// A stop does not interrupt a request, so an error is a real failure. It must not become the error of the stop.
+internal fun Transfers.runDelete(params: JsonNode, delete: (Transfer) -> Long): Long =
+    run(params) { transfer -> runCatching { delete(transfer) } }.getOrThrow()
+
+internal fun deleteStopped(deleted: Long) =
+    transferStopped("The app deleted $deleted object${if (deleted == 1L) "" else "s"} before the stop.")

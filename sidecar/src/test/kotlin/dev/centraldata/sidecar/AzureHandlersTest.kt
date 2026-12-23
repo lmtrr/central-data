@@ -31,13 +31,17 @@ private const val SIGNATURE = "c2lnbmF0dXJl%2Bx%3D"
 private const val SAS = "sv=2021-12-02&sr=c&sp=racwdl&sig=$SIGNATURE"
 private val RETRY_DELAY = Duration.ofMillis(1)
 private const val MB = 1024L * 1024L
+private const val TRANSFER_ID = "delete-1"
+private const val DELETE_THREADS = 8
 private const val MARKER = "<Metadata><hdi_isfolder>true</hdi_isfolder></Metadata>"
 
 class AzureHandlersTest {
     @TempDir lateinit var dir: File
 
     private val mapper = ObjectMapper().registerKotlinModule()
-    private val dispatcher = Dispatcher(mapper).also { registerAzure(it, mapper, Transfers(mapper), RETRY_DELAY) }
+    private val notifications = CopyOnWriteArrayList<JsonNode>()
+    private val transfers = Transfers(mapper, { _, params -> notifications.add(params) }, Duration.ZERO)
+    private val dispatcher = Dispatcher(mapper).also { registerAzure(it, mapper, transfers, RETRY_DELAY) }
     private val requests = CopyOnWriteArrayList<Request>()
     private var server: HttpServer? = null
 
@@ -487,6 +491,79 @@ class AzureHandlersTest {
             failure("azure.deleteFolder", "prefix" to "data/"))
         assertTrue("DELETE x" !in operations())
         assertEquals(RpcErrorCodes.INVALID_PARAMS, call("azure.deleteFolder", "prefix" to "data")["error"]["code"].asInt())
+    }
+
+    private fun stopDelete() = assertTrue(transfers.stop(TRANSFER_ID))
+
+    private val stoppableDelete = arrayOf<Pair<String, Any>>("prefix" to "data/", "transferId" to TRANSFER_ID)
+
+    private fun stoppedMessage(): String {
+        val error = call("azure.deleteFolder", *stoppableDelete)["error"]
+        assertEquals(RpcErrorCodes.TRANSFER_STOPPED, error["code"].asInt())
+        return error["message"].asText()
+    }
+
+    @Test
+    fun `a stopped folder delete keeps the folder markers and gives the number of deleted blobs`() {
+        serveFolder {
+            if (it.name == "c") stopDelete()
+            reply(202)
+        }
+        assertEquals("The app deleted 3 objects before the stop.", stoppedMessage())
+        assertEquals(setOf("DELETE a", "DELETE b", "DELETE c"), operations().filter { it.startsWith("DELETE") }.toSet())
+        assertEquals("""{"id":"$TRANSFER_ID","done":3,"total":null}""", notifications.last().toString())
+    }
+
+    @Test
+    fun `a stopped folder delete starts no other blob and counts the blobs of all threads`() {
+        serve {
+            when (it.method) {
+                "HEAD" -> refuse(404, "BlobNotFound")
+                "GET" -> replyList((1..3 * DELETE_THREADS).joinToString("") { number -> blob("data/$number") })
+                else -> {
+                    stopDelete()
+                    reply(202)
+                }
+            }
+        }
+        val message = stoppedMessage()
+        val deleted = requests.count { it.method == "DELETE" }
+        assertTrue(deleted <= DELETE_THREADS, "$deleted")
+        assertEquals("The app deleted $deleted object${if (deleted == 1) "" else "s"} before the stop.", message)
+    }
+
+    @Test
+    fun `a stop after the last blob does not fail the folder delete`() {
+        serveFolder {
+            if (it.name == "data") stopDelete()
+            reply(202)
+        }
+        assertEquals(3L, result("azure.deleteFolder", *stoppableDelete)["deleted"].asLong())
+        server?.stop(0)
+        serve {
+            when {
+                it.method == "HEAD" -> refuse(404, "BlobNotFound")
+                it.method == "DELETE" -> {
+                    stopDelete()
+                    reply(202)
+                }
+                it.query["marker"] == "page-2" -> replyList("")
+                else -> replyList(blob("data/a"), "page-2")
+            }
+        }
+        assertEquals(1L, result("azure.deleteFolder", *stoppableDelete)["deleted"].asLong())
+    }
+
+    @Test
+    fun `a failure of a folder delete after a stop keeps its message`() {
+        serveFolder {
+            if (it.name == "c") {
+                stopDelete()
+                refuse(403, "AuthorizationFailure", "Locked.")
+            } else reply(202)
+        }
+        assertEquals("The delete stopped after 2 objects. data/x/c: AuthorizationFailure: Locked.",
+            failure("azure.deleteFolder", *stoppableDelete))
     }
 
     @Test

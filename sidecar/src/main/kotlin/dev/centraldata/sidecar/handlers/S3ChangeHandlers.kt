@@ -240,23 +240,33 @@ class S3DeleteHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     }
 }
 
-class S3DeleteFolderHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
+class S3DeleteFolderHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : S3ChangeHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val prefix = folderPrefix(params)
         // The SDK applies the limit to each request, not to the full operation.
-        val deleted = withS3(params, metadataLimit(params)) { deleteAll(it, bucket, prefix) }
+        val deleted = transfers.runDelete(params) { transfer ->
+            withS3(params, metadataLimit(params)) { deleteAll(it, bucket, prefix, transfer) }
+        }
         return mapper.createObjectNode().put("deleted", deleted)
     }
 
-    private fun deleteAll(s3: S3Client, bucket: String, prefix: String): Long {
+    private fun deleteAll(s3: S3Client, bucket: String, prefix: String, transfer: Transfer): Long {
         val pages = s3.listObjectsV2Paginator { it.bucket(bucket).prefix(prefix).maxKeys(MAX_KEYS) }
-        return pages.fold(0L) { deleted, page -> deleted + deletePage(s3, bucket, page.contents().map { it.key() }, deleted) }
+        var deleted = 0L
+        for (page in pages) {
+            val keys = page.contents().map { it.key() }
+            // Without more objects the delete is complete, so a stop has no effect.
+            if (keys.isEmpty()) continue
+            if (transfer.isStopped) throw deleteStopped(deleted)
+            deleted += deletePage(s3, bucket, keys, deleted)
+            transfer.progress(deleted)
+        }
+        return deleted
     }
 
     private fun deletePage(s3: S3Client, bucket: String, keys: List<String>, deletedBefore: Long): Int {
-        if (keys.isEmpty()) return 0
         val objects = keys.map { ObjectIdentifier.builder().key(it).build() }
         val errors = s3.deleteObjects { request -> request.bucket(bucket).delete { it.objects(objects).quiet(true) } }.errors()
         val first = errors.firstOrNull() ?: return keys.size

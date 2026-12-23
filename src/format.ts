@@ -41,6 +41,8 @@ function pad(n: number): string {
   return n.toString().padStart(2, "0");
 }
 
+export const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export function formatTime(value: string | number | Date | null | undefined): string {
   if (value == null || value === "") return "—";
   const date = value instanceof Date ? value : new Date(value);

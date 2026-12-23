@@ -9,7 +9,8 @@ import PopupMenu from "../components/PopupMenu";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { dropTargetOf } from "../dragdrop";
 import { formatTime } from "../format";
-import { messages } from "../status";
+import { dispatchSidecarNotification } from "../sidecarEvents";
+import { clearMessages, messages, stopTask, tasks } from "../status";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
@@ -21,6 +22,7 @@ const dragOut = vi.hoisted(() => vi.fn());
 vi.mock("../dragout", () => ({ dragOut }));
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save, open }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
@@ -57,7 +59,7 @@ beforeEach(() => {
   };
   call.mockImplementation(async (method: string, params: Params) => answers[method](params));
 });
-afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); clearMessages(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); });
 
 it("opens a folder above the current one from the header", async () => {
   setState({ activeTab: "conn:c" });
@@ -334,6 +336,42 @@ it("deletes a folder only after a confirmation and shows the number of objects",
   confirmDelete();
   await waitFor(() => expect(callsOf("s3.deleteFolder")).toEqual([expect.objectContaining({ prefix: "data/" })]));
   await waitFor(() => expect(messages().map((m) => m.text)).toContain('Deleted "data" (3 objects)'));
+});
+
+it("shows the progress of a folder delete, and a stop gives the number of deleted objects as information", async () => {
+  const answer = Promise.withResolvers<unknown>();
+  answers["s3.deleteFolder"] = () => answer.promise;
+  answers["transfer.cancel"] = () => ({ stopped: true });
+  showWithMenus();
+  await askToDelete("data");
+  confirmDelete();
+  await waitFor(() => expect(callsOf("s3.deleteFolder")).toHaveLength(1));
+  const id = callsOf("s3.deleteFolder")[0].transferId;
+  const progress = (done: number) =>
+    dispatchSidecarNotification({ method: "transfer.progress", params: { id, done, total: null } });
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"…']);
+  progress(1);
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1 object']);
+  progress(1200);
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1200 objects']);
+  stopTask(tasks()[0].id);
+  expect(callsOf("transfer.cancel")).toEqual([{ id }]);
+  expect(callsOf("s3.list")).toHaveLength(1);
+  answer.reject("-32011: The app deleted 1200 objects before the stop.");
+  await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
+  expect(messages().map((m) => [m.kind, m.text])).toEqual(
+    [["info", 'Stopped the delete of "data". The app deleted 1200 objects before the stop.']]);
+  expect(tasks()).toEqual([]);
+});
+
+it("reports a failed folder delete as an error and loads the list again", async () => {
+  answers["s3.deleteFolder"] = () => { throw new Error("AccessDenied"); };
+  showWithMenus();
+  await askToDelete("data");
+  confirmDelete();
+  await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
+  expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", "Error: AccessDenied"]]);
+  expect(tasks()).toEqual([]);
 });
 
 it("renames an object in its folder and has no rename for a folder", async () => {

@@ -6,7 +6,8 @@ import PopupMenu from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { dropTargetOf, uploadDroppedFiles } from "../dragdrop";
-import { clearMessages, messages } from "../status";
+import { dispatchSidecarNotification } from "../sidecarEvents";
+import { clearMessages, endTask, messages, stopTask, tasks } from "../status";
 import { openFolder, setState } from "../store";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
@@ -14,6 +15,7 @@ import { queryClient } from "./spark/query";
 const call = vi.hoisted(() => vi.fn());
 const invoke = vi.hoisted(() => vi.fn(async () => null));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 const HOME = "/home/me";
@@ -34,7 +36,7 @@ beforeEach(() => {
   call.mockImplementation(async (method: string) => answers[method]?.() ?? {});
   setState({ connections: [conn], tabs: [], activeTab: null });
 });
-afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); });
 
 const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
 const listed = () => callsOf("sftp.list").map((params) => params.path);
@@ -118,6 +120,29 @@ it.each([
   await screen.findByText(message);
   fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
   await waitFor(() => expect(callsOf("sftp.delete")).toEqual([expect.objectContaining({ path: `${HOME}/${name}`, recursive })]));
+  expect("transferId" in callsOf("sftp.delete")[0]).toBe(recursive);
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual([`Deleted "${name}"`]));
+});
+
+it("shows the progress of a folder delete, and a stop gives the number of deleted items as information", async () => {
+  const answer = Promise.withResolvers<unknown>();
+  answers["sftp.delete"] = () => answer.promise;
+  answers["transfer.cancel"] = () => ({ stopped: true });
+  show();
+  await choose("data", "Delete…");
+  fireEvent.click(await screen.findByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(callsOf("sftp.delete")).toHaveLength(1));
+  const id = callsOf("sftp.delete")[0].transferId;
+  dispatchSidecarNotification({ method: "transfer.progress", params: { id, done: 1200, total: null } });
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1200 items']);
+  stopTask(tasks()[0].id);
+  expect(callsOf("transfer.cancel")).toEqual([{ id }]);
+  expect(listed()).toEqual([HOME]);
+  answer.reject("-32011: The app deleted 1200 items before the stop.");
+  await waitFor(() => expect(listed()).toEqual([HOME, HOME]));
+  expect(messages().map((m) => [m.kind, m.text])).toEqual(
+    [["info", 'Stopped the delete of "data". The app deleted 1200 items before the stop.']]);
+  expect(tasks()).toEqual([]);
 });
 
 it("accepts a colon in a name and refuses a slash", async () => {

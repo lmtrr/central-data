@@ -27,6 +27,13 @@ internal fun registerTransfers(dispatcher: Dispatcher, mapper: ObjectMapper, tra
 internal fun transferStopped(message: String = TRANSFER_STOPPED_MESSAGE) =
     RpcException(RpcErrorCodes.TRANSFER_STOPPED, message)
 
+// A stop does not interrupt a request, so an error is a real failure. It must not become the error of the stop.
+internal fun <T> Transfers.runDelete(params: JsonNode, delete: (Transfer) -> T): T =
+    run(params) { transfer -> runCatching { delete(transfer) } }.getOrThrow()
+
+internal fun deleteStopped(deleted: Long, noun: String = "object") =
+    transferStopped("The app deleted $deleted $noun${if (deleted == 1L) "" else "s"} before the stop.")
+
 /** Knows the file transfers that run now. Only a transfer with a `transferId` has progress and can be stopped. */
 class Transfers(
     private val mapper: ObjectMapper,

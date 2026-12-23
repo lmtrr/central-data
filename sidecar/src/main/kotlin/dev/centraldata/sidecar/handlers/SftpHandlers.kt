@@ -28,6 +28,9 @@ private const val MS_PER_SECOND = 1000L
 private const val PACKET_BYTES = 32 * 1024
 private const val PARALLEL_PACKETS = 64
 
+// A stop waits for the answers of one batch.
+internal const val DELETE_BATCH_FILES = 256
+
 private val SFTP_PERMISSION = Regex("[0-7]{3,4}")
 
 internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers, pool: SftpPool = SftpPool(),
@@ -90,9 +93,14 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         refuseExisting(engine, destination)
         engine.rename(path, destination, emptySet())
     }
-    register("sftp.delete", "delete", readOnly = false) { engine, path, params ->
-        delete(engine, path, recursive = params.get("recursive")?.asBoolean() == true)
-    }
+    dispatcher.register("sftp.delete", RpcHandler { params ->
+        requireNotNull(params) { "params are required" }
+        val recursive = params.get("recursive")?.asBoolean() == true
+        transfers.runDelete(params) { transfer ->
+            request(params, "delete", readOnly = false, transfer) { engine, path -> SftpDelete(engine, transfer).delete(path, recursive) }
+        }
+        mapper.createObjectNode()
+    })
     register("sftp.setPermission", "change the permission of", readOnly = false) { engine, path, params ->
         engine.setAttributes(path, permissionOnly(permission(params)))
     }
@@ -300,19 +308,41 @@ private fun restore(engine: SftpEngine, backup: String, target: String, reason: 
 private fun unrestored(target: String, backup: String, reason: SFTPException, cause: SFTPException) = RuntimeException(
     "Could not replace $target: ${reason(reason)}. If $target does not have its old content, look for it in $backup.", cause)
 
-/** Removes a link and not its target. A folder must be empty when [recursive] is false. */
-private fun delete(engine: SftpEngine, path: String, recursive: Boolean) {
-    if (engine.lstat(path).type != FileMode.Type.DIRECTORY) return engine.remove(path)
-    if (recursive) deleteChildren(engine, path)
-    explain("delete", path) { engine.removeDir(path) }
-}
+/** Removes a link and not its target. Something remains at each check of the stop, so a complete delete never fails. */
+private class SftpDelete(private val engine: SftpEngine, private val transfer: Transfer) {
+    private var deleted = 0L
 
-private fun deleteChildren(engine: SftpEngine, folder: String) {
-    val (folders, files) = explain("list", folder) { children(engine, folder) }
-        .partition { it.attributes.type == FileMode.Type.DIRECTORY }
-    val paths = files.map { it.path }
-    paths.zip(engine.requestAll(PacketType.REMOVE, paths)).forEach { (path, promise) ->
-        explain("delete", path) { engine.answer(promise).ensureStatusPacketIsOK() }
+    /** A folder must be empty when [recursive] is false. */
+    fun delete(path: String, recursive: Boolean) {
+        checkStop()
+        if (engine.lstat(path).type != FileMode.Type.DIRECTORY) {
+            engine.remove(path)
+            return count()
+        }
+        if (recursive) deleteChildren(path)
+        checkStop()
+        explain("delete", path) { engine.removeDir(path) }
+        count()
     }
-    folders.forEach { delete(engine, it.path, recursive = true) }
+
+    private fun deleteChildren(folder: String) {
+        val (folders, files) = explain("list", folder) { children(engine, folder) }
+            .partition { it.attributes.type == FileMode.Type.DIRECTORY }
+        files.map { it.path }.chunked(DELETE_BATCH_FILES).forEach(::deleteFiles)
+        folders.forEach { delete(it.path, recursive = true) }
+    }
+
+    private fun deleteFiles(paths: List<String>) {
+        checkStop()
+        paths.zip(engine.requestAll(PacketType.REMOVE, paths)).forEach { (path, promise) ->
+            explain("delete", path) { engine.answer(promise).ensureStatusPacketIsOK() }
+            count()
+        }
+    }
+
+    private fun count() = transfer.progress(++deleted)
+
+    private fun checkStop() {
+        if (transfer.isStopped) throw deleteStopped(deleted, "item")
+    }
 }

@@ -1,4 +1,4 @@
-import { formatBytes } from "./format";
+import { counted, formatBytes } from "./format";
 import { callSidecar } from "./sidecar";
 import { listenToSidecar, onSidecarNotification } from "./sidecarEvents";
 import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask, type TaskState } from "./status";
@@ -100,7 +100,7 @@ export function createTransferRunner(): TransferRunner {
 }
 
 /** Runs a transfer as a task that the user can stop. */
-export async function runTransferTask<T>(label: string, call: TransferCall, stateOf: (progress: TransferProgress) => TaskState): Promise<T> {
+async function runTransferTask<T>(label: string, call: TransferCall, stateOf: (progress: TransferProgress) => TaskState): Promise<T> {
   const runner = createTransferRunner();
   const task = startTask(label, undefined, runner.stop);
   try {
@@ -110,10 +110,21 @@ export async function runTransferTask<T>(label: string, call: TransferCall, stat
   }
 }
 
-export function reportTransferError(subject: string, reason: unknown): void {
+function reportTransferError(subject: string, reason: unknown): void {
   const stopped = stoppedFrom(reason);
   if (stopped) reportStopped(subject, stopped);
   else reportError(reason);
+}
+
+/** Deletes a folder as a task that the user can stop. The progress is the number of deleted items. */
+export async function deleteFolder<T>(name: string, noun: string, call: TransferCall, done: (result: T) => string): Promise<void> {
+  const label = `Deleting "${name}"…`;
+  try {
+    const result = await runTransferTask<T>(label, call, (progress) => ({ label: `${label} ${counted(progress.done, noun)}` }));
+    reportSuccess(done(result));
+  } catch (e) {
+    reportTransferError(`delete of "${name}"`, e);
+  }
 }
 
 /** Asks for the destination, and downloads the file to it. */

@@ -3,6 +3,7 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.DELETE_BATCH_FILES
 import dev.centraldata.sidecar.handlers.PreviewLimits
 import dev.centraldata.sidecar.handlers.SftpPool
 import dev.centraldata.sidecar.handlers.Transfers
@@ -30,6 +31,7 @@ internal val SERVER_PROGRAMS = listOf("/usr/libexec/sftp-server", "/usr/lib/open
 private const val HOST = "test-host"
 private const val LARGE_FILE_BYTES = 5_000_000
 private const val WAIT_SECONDS = 10L
+private const val TRANSFER_ID = "delete-1"
 
 class SftpHandlersTest {
     @TempDir lateinit var dir: Path
@@ -48,8 +50,8 @@ class SftpHandlersTest {
     private fun startScript(script: String): Process =
         ProcessBuilder("sh", "-c", script).start().also { processes += it }
 
-    private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits()) =
-        Dispatcher(mapper).also { registerSftp(it, mapper, Transfers(mapper), pool, limits) }
+    private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits(), transfers: Transfers = Transfers(mapper)) =
+        Dispatcher(mapper).also { registerSftp(it, mapper, transfers, pool, limits) }
 
     private fun Dispatcher.call(method: String, vararg params: Pair<String, Any>): JsonNode =
         mapper.readTree(mapper.writeValueAsString(dispatch(mapper.writeValueAsString(
@@ -267,6 +269,64 @@ class SftpHandlersTest {
 
         assertEquals(setOf("keep"), names())
         assertEquals(setOf("file"), names(keep))
+    }
+
+    /** Deletes the folder "old", and stops the delete when it has deleted [stopAt] items. */
+    private fun deleteAndStop(stopAt: Long, pool: SftpPool = SftpPool { startServer() }): Pair<JsonNode, List<JsonNode>> {
+        val notifications = mutableListOf<JsonNode>()
+        lateinit var transfers: Transfers
+        transfers = Transfers(mapper, { _, params ->
+            notifications.add(params)
+            if (params["done"].asLong() == stopAt) assertTrue(transfers.stop(TRANSFER_ID))
+        }, Duration.ZERO)
+        val response = dispatcher(pool, transfers = transfers)
+            .call("sftp.delete", "path" to path("old"), "recursive" to true, "transferId" to TRANSFER_ID)
+        return response to notifications
+    }
+
+    private fun assertStopped(message: String, response: JsonNode) {
+        assertEquals(RpcErrorCodes.TRANSFER_STOPPED, response.at("/error/code").asInt(), response.toString())
+        assertEquals(message, response.at("/error/message").asText())
+    }
+
+    @Test
+    fun `a stopped folder delete counts all answers of the current batch and keeps the connection`() {
+        val old = Files.createDirectory(dir.resolve("old"))
+        repeat(2 * DELETE_BATCH_FILES) { write("old/$it", "") }
+        val pool = SftpPool { startServer() }
+        val (response, notifications) = deleteAndStop(stopAt = 1, pool)
+        assertStopped("The app deleted $DELETE_BATCH_FILES items before the stop.", response)
+        assertEquals(DELETE_BATCH_FILES, names(old).size)
+        assertEquals("""{"id":"$TRANSFER_ID","done":$DELETE_BATCH_FILES,"total":null}""", notifications.last().toString())
+        assertEquals(DELETE_BATCH_FILES, dispatcher(pool).result("sftp.list", "path" to path("old")).size())
+        assertEquals(1, processes.size)
+    }
+
+    @Test
+    fun `a stopped folder delete does not start the next folder`() {
+        Files.createDirectories(dir.resolve("old/sub"))
+        write("old/file", "")
+        write("old/sub/file", "")
+        assertStopped("The app deleted 1 item before the stop.", deleteAndStop(stopAt = 1).first)
+        assertEquals(setOf("sub"), names(dir.resolve("old")))
+        assertEquals(setOf("file"), names(dir.resolve("old/sub")))
+    }
+
+    @Test
+    fun `a stop after the last item does not fail the folder delete`() {
+        Files.createDirectories(dir.resolve("old/sub"))
+        write("old/sub/file", "")
+        assertEquals("{}", deleteAndStop(stopAt = 3).first["result"].toString())
+        assertEquals(emptySet<String>(), names())
+    }
+
+    @Test
+    fun `a failure of a folder delete names the item`() {
+        Files.createDirectory(dir.resolve("old"))
+        write("old/file", "")
+        val withoutRemove = SftpPool { startServer("-P", "remove") }
+        assertEquals("Could not delete ${path("old/file")}: permission denied.",
+            deleteAndStop(stopAt = 1, withoutRemove).first.at("/error/message").asText())
     }
 
     @Test

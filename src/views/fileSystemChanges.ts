@@ -6,7 +6,7 @@ import { pickAndUpload } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { downloadFile } from "../transfer";
+import { deleteFolder, downloadFile } from "../transfer";
 import { FILE_SYSTEMS, isFile, isFolder, type FileEntry } from "./fileSystems";
 import { queryClient } from "./spark/query";
 
@@ -29,6 +29,8 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
   });
   const download = (entry: FileEntry) => downloadFile(entry.pathSuffix, downloadOf(entry));
 
+  const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, `${service}.list`] });
+
   async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
     try {
       await runTask(label, () => callSidecar(`${service}.${action}`, { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
@@ -36,7 +38,7 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     } catch (e) {
       reportError(e);
     }
-    void queryClient.invalidateQueries({ queryKey: [conn().id, `${service}.list`] });
+    reload();
   }
 
   async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
@@ -89,7 +91,14 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
       danger: true,
     });
     if (!confirmed) return;
-    await change("delete", { path: entry.path, recursive: isFolder(entry) && !entry.link }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
+    const name = entry.pathSuffix;
+    const target = { path: entry.path, recursive: isFolder(entry) && !entry.link };
+    const done = `Deleted "${name}"`;
+    // Only SFTP deletes the items of a folder one by one. The other services need only one request.
+    if (service !== "sftp" || !target.recursive) { await change("delete", target, `Deleting "${name}"…`, done); return; }
+    const params = { baseUrl: conn().url, ...connExtras(conn()), ...target };
+    await deleteFolder(name, "item", { method: "sftp.delete", params, connectionId: conn().id }, () => done);
+    reload();
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.

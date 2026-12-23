@@ -16,7 +16,7 @@ import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { pickAndUpload } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
-import { downloadFile, reportTransferError, runTransferTask } from "../transfer";
+import { deleteFolder, downloadFile } from "../transfer";
 import { counted } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -148,25 +148,22 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     ({ method: `${service}.download`, params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
   const download = (entry: ObjectEntry) => downloadFile(entry.name, downloadOf(entry));
 
-  async function finishChange<T>(work: Promise<T>, done: (result: T) => string, onError: (reason: unknown) => void) {
+  const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, listMethod] });
+
+  async function change(method: string, params: Record<string, unknown>, label: string, done: string) {
     try {
-      reportSuccess(done(await work));
+      await runTask(label, () => callSidecar(method, { ...connExtras(conn()), ...params }, conn().id));
+      reportSuccess(done);
     } catch (e) {
-      onError(e);
+      reportError(e);
     }
-    void queryClient.invalidateQueries({ queryKey: [conn().id, listMethod] });
+    reload();
   }
 
-  const change = (method: string, params: Record<string, unknown>, label: string, done: () => string) =>
-    finishChange(runTask(label, () => callSidecar(method, { ...connExtras(conn()), ...params }, conn().id)), done, reportError);
-
-  function removeFolder({ name, key }: ObjectEntry, label: string) {
+  async function removeFolder({ name, key }: ObjectEntry) {
     const call = { method: `${service}.deleteFolder`, params: { ...connExtras(conn()), prefix: key }, connectionId: conn().id };
-    return finishChange(
-      runTransferTask<{ deleted: number }>(label, call, ({ done }) => ({ label: `${label} ${counted(done, "object")}` })),
-      ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`,
-      (reason) => reportTransferError(`delete of "${name}"`, reason),
-    );
+    await deleteFolder<{ deleted: number }>(name, "object", call, ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`);
+    reload();
   }
 
   async function rename(entry: ObjectEntry) {
@@ -180,7 +177,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     if (name === undefined || name === entry.name) return;
     if (!isValidName(name)) { reportError(INVALID_NAME); return; }
     await change(`${service}.rename`, { key: entry.key, destination: `${parentPrefix(entry.key)}${name}` },
-      `Renaming "${entry.name}"…`, () => `Renamed "${entry.name}" to "${name}"`);
+      `Renaming "${entry.name}"…`, `Renamed "${entry.name}" to "${name}"`);
   }
 
   async function createFolder() {
@@ -188,7 +185,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     const name = (await promptDialog({ title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name" }))?.trim();
     if (name === undefined) return;
     if (!isValidName(name)) { reportError(INVALID_NAME); return; }
-    await change(`${service}.mkdir`, { key: `${parent}${name}/` }, `Creating "${name}"…`, () => `Created "${name}"`);
+    await change(`${service}.mkdir`, { key: `${parent}${name}/` }, `Creating "${name}"…`, `Created "${name}"`);
   }
 
   async function remove(entry: ObjectEntry) {
@@ -199,9 +196,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       danger: true,
     });
     if (!confirmed) return;
-    const label = `Deleting "${entry.name}"…`;
-    if (entry.folder) { await removeFolder(entry, label); return; }
-    await change(`${service}.delete`, { key: entry.key }, label, () => `Deleted "${entry.name}"`);
+    if (entry.folder) { await removeFolder(entry); return; }
+    await change(`${service}.delete`, { key: entry.key }, `Deleting "${entry.name}"…`, `Deleted "${entry.name}"`);
   }
 
   async function copyLink(entry: ObjectEntry) {

@@ -27,8 +27,6 @@ import S3FolderSize from "./S3FolderSize";
 
 const ROOT = "";
 const STALE_MS = 10_000;
-// The arrow keys change the selection fast. The preview waits until the selection stays the same.
-const PREVIEW_DELAY_MS = 250;
 
 interface S3Folder { name: string; path: string }
 interface S3Object { name: string; key: string; size: number; lastModified: string | null; storageClass: string | null }
@@ -78,14 +76,9 @@ function toEntries(page: S3Page): S3Entry[] {
 }
 
 function ObjectPreview(props: { conn: () => Connection; entry: S3Entry }) {
-  const [settled, setSettled] = createSignal(false);
-  const timer = setTimeout(() => setSettled(true), PREVIEW_DELAY_MS);
-  onCleanup(() => clearTimeout(timer));
   return (
     <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
-      <Show when={settled()}>
-        <RemotePreview conn={props.conn} service="s3" name={props.entry.name} target={{ key: props.entry.key }} size={props.entry.size ?? 0} />
-      </Show>
+      <RemotePreview conn={props.conn} service="s3" name={props.entry.name} target={{ key: props.entry.key }} size={props.entry.size ?? 0} />
     </Show>
   );
 }

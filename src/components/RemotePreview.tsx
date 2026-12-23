@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Connection, FileSystemType } from "../connections/types";
 import { isTextTableName, opensAsTable } from "../fileNames";
 import { sparkQuery } from "../views/spark/query";
@@ -7,6 +7,8 @@ import RemoteTextPreview from "./RemoteTextPreview";
 
 const ROW_LIMITS = [200, 1000, 5000];
 const STALE_MS = 10_000;
+// The arrow keys change the selection fast. The preview waits until the selection stays the same.
+const PREVIEW_DELAY_MS = 250;
 const KINDS = ["Table", "Text"] as const;
 
 type Service = FileSystemType | "s3";
@@ -53,8 +55,15 @@ function TablePreview(props: Props) {
   );
 }
 
-/** Shows a remote file as a table or as text. Mount it again for a different file. */
+/** Shows a file as a table or as text after a short time. Mount it again for a different file. */
 export default function RemotePreview(props: Props) {
+  const [settled, setSettled] = createSignal(false);
+  const timer = setTimeout(() => setSettled(true), PREVIEW_DELAY_MS);
+  onCleanup(() => clearTimeout(timer));
+  return <Show when={settled()}><FilePreview {...props} /></Show>;
+}
+
+function FilePreview(props: Props) {
   const [kind, setKind] = createSignal<(typeof KINDS)[number]>(opensAsTable(props.name) ? "Table" : "Text");
   return (
     <>

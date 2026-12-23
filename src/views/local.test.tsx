@@ -72,6 +72,26 @@ it("opens the new start folder after a change of the connection", async () => {
   expect(listed).toEqual(["/old", "/new"]);
 });
 
+it("does not read a file that the user only passes with the arrow keys", async () => {
+  show();
+  fireEvent.click(await cell("app.bin"));
+  fireEvent.click(await cell("a.csv"));
+  await screen.findByText("row-0");
+  const read = call.mock.calls.filter(([method]) => method === "local.read" || method === "local.preview");
+  expect(read.map(([, params]) => params.path)).toEqual([`${HOME}/a.csv`]);
+});
+
+it("does not repeat a request that failed", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "local.home") return { path: HOME };
+    throw new Error("The sidecar stopped");
+  });
+  show();
+  // The view shows an error only after the last try.
+  await screen.findByText(/The sidecar stopped/, {}, { timeout: 3000 });
+  expect(call.mock.calls.filter(([method]) => method === "local.list")).toHaveLength(1);
+});
+
 it("does not tell the user to download a local file", async () => {
   show();
   fireEvent.click(await cell("app.bin"));

@@ -20,6 +20,9 @@ import org.apache.avro.generic.GenericRecord
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
+import org.apache.hadoop.hive.common.type.HiveDecimal
+import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
 import org.apache.orc.OrcFile
 import org.apache.orc.TypeDescription
@@ -378,6 +381,35 @@ class FilePreviewTest {
         }
         assertEquals("""["2024-01-02","2024-01-02T03:04:05.123456Z","2024-01-02T03:04:05.123","123.45"]""",
             preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `preview parquet file shows unsigned integers and times in nanoseconds as values`() {
+        val type = MessageTypeParser.parseMessageType(
+            "message m { required int32 small (INTEGER(32,false)); required int64 large (INTEGER(64,false)); " +
+                "required int64 low (INTEGER(64,false)); required int64 at (TIME(NANOS,true)); }")
+        val file = File(dir, "unsigned.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(type).build().use { writer ->
+            writer.write(SimpleGroupFactory(type).newGroup()
+                .append("small", 4_000_000_000L.toInt()).append("large", 18_000_000_000_000_000_000UL.toLong())
+                .append("low", 7L).append("at", 3_600_000_000_001L))
+        }
+        assertEquals("""[4000000000,"18000000000000000000",7,"01:00:00.000000001"]""", preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `preview orc file keeps the digits of a float and a decimal`() {
+        val file = File(dir, "numbers.orc")
+        val schema = TypeDescription.fromString("struct<f:float,d:double,price:decimal(10,2)>")
+        OrcFile.createWriter(Path(file.toURI()), OrcFile.writerOptions(Configuration()).setSchema(schema)).use { writer ->
+            val batch = schema.createRowBatch()
+            (batch.cols[0] as DoubleColumnVector).vector[0] = 19.99f.toDouble()
+            (batch.cols[1] as DoubleColumnVector).vector[0] = 19.99
+            (batch.cols[2] as DecimalColumnVector).set(0, HiveDecimal.create("1.50"))
+            batch.size = 1
+            writer.addRowBatch(batch)
+        }
+        assertEquals("""[19.99,19.99,"1.50"]""", preview(file)["rows"][0].toString())
     }
 
     @Test

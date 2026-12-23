@@ -32,6 +32,7 @@ import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
 import org.apache.orc.OrcFile
 import org.apache.orc.Reader
+import org.apache.orc.TypeDescription
 import org.apache.orc.TypeDescription.Category
 import org.apache.parquet.avro.AvroParquetReader
 import org.apache.parquet.avro.AvroReadSupport
@@ -43,6 +44,8 @@ import org.apache.parquet.io.InputFile
 import org.apache.parquet.io.LocalInputFile
 import org.apache.parquet.schema.GroupType
 import org.apache.parquet.schema.LogicalTypeAnnotation.DecimalLogicalTypeAnnotation
+import org.apache.parquet.schema.LogicalTypeAnnotation.IntLogicalTypeAnnotation
+import org.apache.parquet.schema.LogicalTypeAnnotation.TimeLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimeUnit
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimestampLogicalTypeAnnotation
 import org.apache.parquet.schema.MessageType
@@ -54,6 +57,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.Base64
 import java.util.zip.GZIPInputStream
@@ -194,6 +198,7 @@ private fun avroValue(value: Any?, declared: Schema, parquetType: Type?): Any? {
     val schema = valueSchema(value, declared)
     val logical = logicalValue(value, schema, parquetType)
     if (logical is BigDecimal) return logical.toPlainString()
+    if (logical is Long) return jsonLong(logical)
     if (logical != null) return logical.toString()
     return when (value) {
         is Long -> jsonLong(value)
@@ -226,16 +231,26 @@ private fun logicalValue(value: Any, schema: Schema, parquetType: Type?): Any? {
     return Conversions.convertToLogicalType(value, schema, type, conversion)
 }
 
-// parquet-avro drops the logical type of a decimal on INT32 or INT64 and of a timestamp in nanoseconds.
+// parquet-avro drops the logical type of an unsigned integer, of a decimal on INT32 or INT64, and of a time in nanoseconds.
 private fun droppedLogicalValue(value: Any, schema: Schema, parquetType: Type?): Any? {
     if (value !is Int && value !is Long) return null
     val annotation = parquetType?.logicalTypeAnnotation
     if (annotation is DecimalLogicalTypeAnnotation) {
         return BigDecimal.valueOf((value as Number).toLong(), annotation.scale)
     }
+    if (annotation is IntLogicalTypeAnnotation && !annotation.isSigned) return unsigned(value)
+    if (annotation is TimeLogicalTypeAnnotation && annotation.unit == TimeUnit.NANOS) {
+        return LocalTime.ofNanoOfDay((value as Number).toLong())
+    }
     if (annotation !is TimestampLogicalTypeAnnotation || annotation.unit != TimeUnit.NANOS) return null
     val type = if (annotation.isAdjustedToUTC) LogicalTypes.timestampNanos() else LogicalTypes.localTimestampNanos()
     return Conversions.convertToLogicalType(value, schema, type, CONVERSIONS.getConversionFor<Any>(type))
+}
+
+private fun unsigned(value: Any): Any = when {
+    value is Int -> Integer.toUnsignedLong(value)
+    value is Long && value < 0 -> java.lang.Long.toUnsignedString(value)
+    else -> value
 }
 
 private fun fieldType(type: Type?, name: String): Type? =
@@ -377,7 +392,7 @@ object OrcPreview : PreviewFormat {
             val batch = typeDescription.createRowBatch(1)
             while (!rows.isFull && records.nextBatch(batch)) {
                 rows.add(batch.cols.mapIndexed { index, col ->
-                    orcValue(col, 0, typeDescription.children[index].category)
+                    orcValue(col, 0, typeDescription.children[index])
                 })
             }
         }
@@ -385,7 +400,8 @@ object OrcPreview : PreviewFormat {
         return result("orc", schema, rows, mapper, rows.sizeNote { offset + rows.size < reader.numberOfRows })
     }
 
-    private fun orcValue(col: ColumnVector, row: Int, category: Category): Any? {
+    private fun orcValue(col: ColumnVector, row: Int, type: TypeDescription): Any? {
+        val category = type.category
         val index = if (col.isRepeating) 0 else row
         if (col.noNulls.not() && col.isNull[index]) return null
         return when (col) {
@@ -394,12 +410,13 @@ object OrcPreview : PreviewFormat {
                 Category.DATE -> LocalDate.ofEpochDay(col.vector[index]).toString()
                 else -> jsonLong(col.vector[index])
             }
-            is DoubleColumnVector -> col.vector[index]
+            // The vector of a float column holds doubles, and 19.99 as a float is 19.989999771118164 as a double.
+            is DoubleColumnVector -> if (category == Category.FLOAT) col.vector[index].toFloat() else col.vector[index]
             is BytesColumnVector -> if (category == Category.BINARY) {
                 val start = col.start[index]
                 Base64.getEncoder().encodeToString(col.vector[index].copyOfRange(start, start + col.length[index]))
             } else col.toString(index)
-            is DecimalColumnVector -> col.vector[index].toString()
+            is DecimalColumnVector -> col.vector[index].toFormatString(type.scale)
             is TimestampColumnVector -> orcTimestamp(col, index, category)
             else -> StringBuilder().also { col.stringifyValue(it, index) }.toString()
         }

@@ -294,8 +294,9 @@ private fun int96Timestamp(bytes: ByteArray): String {
     return Instant.ofEpochSecond((julianDay - JULIAN_DAY_OF_EPOCH) * SECONDS_PER_DAY, nanosOfDay).toString()
 }
 
-/** The text and the binary values that one preview keeps in memory. */
+/** The size of the values that one preview keeps in memory. */
 private const val MAX_BYTES = 32L * HdfsPreviewHandler.BYTES_PER_MB
+private const val BYTES_PER_VALUE = 16L
 
 /**
  * The rows of one preview. A small compressed file can hold rows that are larger than the memory,
@@ -308,7 +309,7 @@ private class PreviewRows(private val limit: Int, private val rows: MutableList<
 
     fun add(row: List<Any?>) {
         rows.add(row)
-        bytes += textBytes(row)
+        bytes += valueBytes(row)
     }
 
     fun sizeNote(hasMoreRows: () -> Boolean): String? {
@@ -317,10 +318,11 @@ private class PreviewRows(private val limit: Int, private val rows: MutableList<
     }
 }
 
-private fun textBytes(value: Any?): Long = when (value) {
+/** The approximate memory of [value]. A null or an empty value in a list also uses memory. */
+private fun valueBytes(value: Any?): Long = BYTES_PER_VALUE + when (value) {
     is String -> value.utf8Size()
-    is Collection<*> -> value.sumOf(::textBytes)
-    is Map<*, *> -> textBytes(value.keys) + textBytes(value.values)
+    is Collection<*> -> value.sumOf(::valueBytes)
+    is Map<*, *> -> valueBytes(value.keys) + valueBytes(value.values)
     else -> 0
 }
 

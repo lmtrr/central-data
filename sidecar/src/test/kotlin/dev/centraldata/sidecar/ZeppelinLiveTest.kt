@@ -3,6 +3,9 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.ZeppelinLiveSession
+import dev.centraldata.sidecar.handlers.MAX_UNANSWERED_PINGS
+import dev.centraldata.sidecar.handlers.ZeppelinLiveSessions
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
@@ -15,6 +18,7 @@ import org.eclipse.jetty.server.Server
 import org.eclipse.jetty.server.ServerConnector
 import org.eclipse.jetty.server.handler.ContextHandler
 import org.eclipse.jetty.util.Callback
+import org.eclipse.jetty.websocket.api.Callback as WebSocketCallback
 import org.eclipse.jetty.websocket.api.Session
 import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
 import org.junit.jupiter.api.AfterEach
@@ -25,6 +29,7 @@ import org.junit.jupiter.api.Test
 
 private const val WAIT_SECONDS = 5L
 private const val REFUSAL_ATTEMPTS = 30
+private const val PINGS = MAX_UNANSWERED_PINGS + 1
 private const val TICKET = """{"status":"OK","body":{"principal":"dev","ticket":"t-123","roles":"[\"admin\"]"}}"""
 private const val ANONYMOUS_TICKET = """{"status":"OK","body":{"principal":"anonymous","ticket":"anonymous","roles":""}}"""
 
@@ -42,6 +47,8 @@ class ZeppelinLiveTest {
     @Volatile private var serverSession: Session? = null
     @Volatile private var loginRequired = false
     @Volatile private var refusesOrigin = false
+    @Volatile private var answersPings = true
+    private val handledPongs = LinkedBlockingQueue<ByteBuffer>()
     @Volatile private var upgradeHeaders = emptyList<String>()
 
     inner class ZeppelinSocket : Session.Listener.AbstractAutoDemanding() {
@@ -58,6 +65,17 @@ class ZeppelinLiveTest {
             if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
                 "completions":[{"name":"createDataFrame","value":"createDataFrame","meta":"method"}]}}""")
+        }
+
+        override fun onWebSocketPing(payload: ByteBuffer) {
+            if (!answersPings) return
+            // The client answers the second ping only after it handled the pong.
+            val pingBack = { session.sendPing(ByteBuffer.allocate(0), WebSocketCallback.NOOP) }
+            session.sendPong(payload, WebSocketCallback.from(pingBack) { })
+        }
+
+        override fun onWebSocketPong(payload: ByteBuffer) {
+            handledPongs.add(payload)
         }
     }
 
@@ -100,7 +118,26 @@ class ZeppelinLiveTest {
         return response.get("result")?.get("sessionId")?.asText() ?: error("open failed: $response")
     }
 
-    private fun push(message: String) = serverSession!!.sendText(message, org.eclipse.jetty.websocket.api.Callback.NOOP)
+    private fun push(message: String) = serverSession!!.sendText(message, WebSocketCallback.NOOP)
+
+    private fun session(sessionId: String): ZeppelinLiveSession =
+        ZeppelinLiveSessions.get(mapper.createObjectNode().put("sessionId", sessionId))
+
+    private fun nextRequest(op: String): JsonNode =
+        generateSequence { received.poll(WAIT_SECONDS, TimeUnit.SECONDS) }.first { it["op"].asText() == op }
+
+    /** The server gets the request, and it does not answer until [answerPending]. */
+    private fun askPending(sessionId: String, timeoutMs: Long): CompletableFuture<JsonNode> {
+        val answer = CompletableFuture.supplyAsync {
+            call("zeppelin.live.complete", mapOf("sessionId" to sessionId, "paragraphId" to "pending",
+                "buf" to "spark.", "cursor" to 6, "timeoutMs" to timeoutMs))["result"]
+        }
+        nextRequest("COMPLETION")
+        return answer
+    }
+
+    private fun answerPending(name: String) =
+        push("""{"op":"COMPLETION_LIST","data":{"id":"pending","completions":[{"name":"$name"}]}}""")
 
     private fun nextEvent(op: String): JsonNode {
         while (true) {
@@ -158,13 +195,53 @@ class ZeppelinLiveTest {
     @Test
     fun `closing a tab releases an unanswered completion immediately`() {
         val sessionId = open()
-        val result = CompletableFuture.supplyAsync {
-            call("zeppelin.live.complete", mapOf("sessionId" to sessionId, "paragraphId" to "pending",
-                "buf" to "spark.", "cursor" to 6, "timeoutMs" to 10000))
-        }
-        generateSequence { received.poll(WAIT_SECONDS, TimeUnit.SECONDS) }.first { it["op"].asText() == "COMPLETION" }
+        val result = askPending(sessionId, timeoutMs = 10_000)
         call("zeppelin.live.close", mapOf("sessionId" to sessionId))
-        assertEquals("[]", result.get(1, TimeUnit.SECONDS)["result"].toString())
+        assertEquals("[]", result.get(1, TimeUnit.SECONDS).toString())
+    }
+
+    @Test
+    fun `the answer to a replaced completion does not go to the new one`() {
+        val sessionId = open()
+        val replaced = askPending(sessionId, timeoutMs = 10_000)
+        val current = askPending(sessionId, timeoutMs = 10_000)
+        assertEquals("[]", replaced.get(1, TimeUnit.SECONDS).toString())
+        answerPending("old")
+        answerPending("new")
+        assertEquals("""[{"name":"new"}]""", current.get(WAIT_SECONDS, TimeUnit.SECONDS).toString())
+    }
+
+    @Test
+    fun `the late answer to a completion that timed out does not go to the next one`() {
+        val sessionId = open()
+        assertEquals("[]", askPending(sessionId, timeoutMs = 1).get(WAIT_SECONDS, TimeUnit.SECONDS).toString())
+        val current = askPending(sessionId, timeoutMs = 10_000)
+        answerPending("old")
+        answerPending("new")
+        assertEquals("""[{"name":"new"}]""", current.get(WAIT_SECONDS, TimeUnit.SECONDS).toString())
+    }
+
+    @Test
+    fun `a connection without answers to the pings ends with a CLOSED event`() {
+        answersPings = false
+        val sessionId = open()
+        val session = session(sessionId)
+        repeat(MAX_UNANSWERED_PINGS) { session.ping() }
+        assertEquals(false, session.isEnded)
+        session.ping()
+        val closed = nextEvent("CLOSED")
+        assertEquals(sessionId, closed["sessionId"].asText())
+        assertEquals("the server does not answer", closed["data"]["reason"].asText())
+    }
+
+    @Test
+    fun `a quiet connection that answers the pings stays open`() {
+        val session = session(open())
+        repeat(PINGS) {
+            session.ping()
+            assertNotNull(handledPongs.poll(WAIT_SECONDS, TimeUnit.SECONDS))
+        }
+        assertEquals(false, session.isEnded)
     }
 
     @Test
@@ -173,8 +250,7 @@ class ZeppelinLiveTest {
         val response = call("zeppelin.live.complete", mapOf(
             "sessionId" to sessionId, "paragraphId" to "p1", "buf" to "spark.cre", "cursor" to 9))
         assertEquals("createDataFrame", response.get("result").get(0).get("value").asText())
-        val request = generateSequence { received.poll(WAIT_SECONDS, TimeUnit.SECONDS) }
-            .first { it.get("op").asText() == "COMPLETION" }
+        val request = nextRequest("COMPLETION")
         assertEquals("spark.cre", request.get("data").get("buf").asText())
         assertEquals(9, request.get("data").get("cursor").asInt())
     }

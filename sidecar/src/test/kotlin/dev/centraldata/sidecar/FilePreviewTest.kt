@@ -59,6 +59,7 @@ private const val LARGE_VALUES = 100
 
 // 84 rows with 400,000 characters are the first ones that have 32 MB together.
 private const val ROWS_IN_BUDGET = 84
+private const val LARGE_LIST_ITEMS = 2_000_000
 
 class FilePreviewTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -643,6 +644,24 @@ class FilePreviewTest {
             assertEquals(note, local["note"]?.asText(), file.name)
             if (file.extension == "orc") continue
             assertEquals(local, previewRanges(RangeServer(file), name = file.name), file.name)
+        }
+    }
+
+    @Test
+    fun `large lists of numbers or nulls use the size limit for the rows`() {
+        for (hasNulls in listOf(false, true)) {
+            val file = writeOrc("numbers-$hasNulls.orc", "struct<a:array<int>>") { batch ->
+                val list = batch.cols[0] as ListColumnVector
+                list.child.isRepeating = true
+                list.child.noNulls = !hasNulls
+                list.child.isNull[0] = hasNulls
+                batch.size = 3
+                for (row in 0 until batch.size) list.lengths[row] = LARGE_LIST_ITEMS.toLong()
+                list.childCount = LARGE_LIST_ITEMS
+            }
+            val result = preview(file)
+            assertEquals(2, result["rows"].size(), file.name)
+            assertEquals("The app shows only 2 rows, because the rows are large.", result["note"]?.asText(), file.name)
         }
     }
 

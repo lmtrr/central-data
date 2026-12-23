@@ -13,6 +13,7 @@ import dev.centraldata.sidecar.model.ZeppelinTicket
 import dev.centraldata.sidecar.requireText
 import java.net.URI
 import java.net.http.WebSocket
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -23,13 +24,17 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.slf4j.LoggerFactory
 
 private const val EVENT_METHOD = "zeppelin.live.event"
 private const val CLOSED_OP = "CLOSED"
 private const val PING_SECONDS = 10L
 private const val SEND_TIMEOUT_SECONDS = 10L
+// Zeppelin handles one message at a time, so a slow completion delays the answers to the pings.
+internal const val MAX_UNANSWERED_PINGS = 5
 private const val DEFAULT_COMPLETION_TIMEOUT_MS = 4000L
+private val MAX_COMPLETION_AGE_NANOS = TimeUnit.SECONDS.toNanos(30)
 
 private val FORWARDED_OPS = setOf(
     "NOTE", "PARAGRAPH", "PARAGRAPH_ADDED", "PARAGRAPH_REMOVED", "PARAGRAPH_MOVED",
@@ -38,6 +43,13 @@ private val FORWARDED_OPS = setOf(
 )
 
 private val log = LoggerFactory.getLogger("ZeppelinLive")
+
+private class CompletionRequest(val paragraphId: String) {
+    val answer = CompletableFuture<JsonNode>()
+    private val createdAt = System.nanoTime()
+
+    fun isExpired() = System.nanoTime() - createdAt > MAX_COMPLETION_AGE_NANOS
+}
 
 class ZeppelinLiveSession(
     val id: String,
@@ -48,7 +60,9 @@ class ZeppelinLiveSession(
     private val origin: String,
 ) : WebSocket.Listener {
     private val frames = StringBuilder()
-    private val completions = ConcurrentHashMap<String, CompletableFuture<JsonNode>>()
+    /** The requests without a reply, oldest first. Use it only in synchronized(completions). */
+    private val completions = mutableListOf<CompletionRequest>()
+    private val unansweredPings = AtomicInteger()
     private val ended = AtomicBoolean(false)
     @Volatile private var socket: WebSocket? = null
     @Volatile private var hasReceived = false
@@ -60,35 +74,58 @@ class ZeppelinLiveSession(
     }
 
     fun send(op: String, data: ObjectNode = mapper.createObjectNode()) {
-        val webSocket = socket?.takeIf { !isEnded } ?: throw RuntimeException("The live connection to Zeppelin is closed")
         val message = mapper.createObjectNode()
             .put("op", op)
             .put("ticket", ticket.ticket)
             .put("principal", ticket.principal)
             .put("roles", ticket.roles)
         message.set<ObjectNode>("data", data)
-        // The JDK WebSocket accepts one send at a time.
-        synchronized(this) {
-            webSocket.sendText(mapper.writeValueAsString(message), true).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        }
+        sendFrame { it.sendText(mapper.writeValueAsString(message), true) }
+    }
+
+    // The JDK WebSocket accepts one send at a time.
+    private fun sendFrame(start: (WebSocket) -> CompletableFuture<WebSocket>) {
+        val webSocket = socket?.takeIf { !isEnded } ?: throw RuntimeException("The live connection to Zeppelin is closed")
+        synchronized(this) { start(webSocket).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
     }
 
     fun complete(paragraphId: String, buffer: String, cursor: Int, timeoutMs: Long): JsonNode {
-        val pending = CompletableFuture<JsonNode>()
-        completions.put(paragraphId, pending)?.complete(mapper.createArrayNode())
+        val data = mapper.createObjectNode().put("id", paragraphId).put("buf", buffer).put("cursor", cursor)
         return try {
-            send("COMPLETION", mapper.createObjectNode().put("id", paragraphId).put("buf", buffer).put("cursor", cursor))
-            pending.get(timeoutMs, TimeUnit.MILLISECONDS)
+            requestCompletion(paragraphId, data).get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             mapper.createArrayNode()
-        } finally {
-            completions.remove(paragraphId, pending)
         }
     }
 
+    // A reply has only the paragraph id, and Zeppelin replies in the order of the requests.
+    // Thus one lock keeps the queue and the sends in the same order.
+    private fun requestCompletion(paragraphId: String, data: ObjectNode): CompletableFuture<JsonNode> = synchronized(this) {
+        val request = CompletionRequest(paragraphId)
+        enqueue(request)
+        try {
+            send("COMPLETION", data)
+        } catch (e: Exception) {
+            synchronized(completions) { completions.remove(request) }
+            throw e
+        }
+        request.answer
+    }
+
+    private fun enqueue(request: CompletionRequest) = synchronized(completions) {
+        completions.filter { it.paragraphId == request.paragraphId }.forEach { it.answer.complete(mapper.createArrayNode()) }
+        // Zeppelin can skip a reply. An old request must not take the replies of the next ones.
+        completions.removeIf { it.isExpired() }
+        completions.add(request)
+    }
+
     fun ping() {
+        if (unansweredPings.get() >= MAX_UNANSWERED_PINGS) return end("the server does not answer")
         try {
             send("PING")
+            // The pong can arrive before sendPing returns, so the count comes first.
+            unansweredPings.incrementAndGet()
+            sendFrame { it.sendPing(ByteBuffer.allocate(0)) }
         } catch (e: Exception) {
             end("ping failed: ${e.message}")
         }
@@ -101,6 +138,7 @@ class ZeppelinLiveSession(
 
     override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
         hasReceived = true
+        unansweredPings.set(0)
         frames.append(data)
         if (last) {
             val message = frames.toString()
@@ -111,6 +149,12 @@ class ZeppelinLiveSession(
                 log.warn("Cannot read a Zeppelin message: {}", e.message)
             }
         }
+        webSocket.request(1)
+        return null
+    }
+
+    override fun onPong(webSocket: WebSocket, message: ByteBuffer): CompletionStage<*>? {
+        unansweredPings.set(0)
         webSocket.request(1)
         return null
     }
@@ -129,7 +173,10 @@ class ZeppelinLiveSession(
     private fun finish(): Boolean {
         if (!ended.compareAndSet(false, true)) return false
         ZeppelinLiveSessions.remove(id)
-        completions.values.forEach { it.complete(mapper.createArrayNode()) }
+        synchronized(completions) {
+            completions.forEach { it.answer.complete(mapper.createArrayNode()) }
+            completions.clear()
+        }
         return true
     }
 
@@ -146,10 +193,15 @@ class ZeppelinLiveSession(
         val data = message.get("data") ?: mapper.createObjectNode()
         if (op == "COMPLETION_LIST") {
             val paragraphId = data.get("id")?.asText() ?: return
-            completions[paragraphId]?.complete(data.get("completions")?.takeIf { it.isArray } ?: mapper.createArrayNode())
+            val candidates = data.get("completions")?.takeIf { it.isArray } ?: mapper.createArrayNode()
+            takeOldest(paragraphId)?.answer?.complete(candidates)
             return
         }
         if (op in FORWARDED_OPS) emit(op, normalize(op, data))
+    }
+
+    private fun takeOldest(paragraphId: String): CompletionRequest? = synchronized(completions) {
+        completions.firstOrNull { it.paragraphId == paragraphId }?.also { completions.remove(it) }
     }
 
     // The note and the paragraph get the same shape as the answers of zeppelin.note.get and zeppelin.paragraph.get.
@@ -182,7 +234,8 @@ internal object ZeppelinLiveSessions {
 
     init {
         // Zeppelin closes a WebSocket that is idle. Its web client sends the same message.
-        pinger.scheduleAtFixedRate({ sessions.values.forEach { it.ping() } }, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS)
+        // A fixed rate would send the missed pings together after a delay, and the server could not answer in time.
+        pinger.scheduleWithFixedDelay({ sessions.values.forEach { it.ping() } }, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS)
     }
 
     fun add(session: ZeppelinLiveSession) {

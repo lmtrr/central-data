@@ -395,6 +395,18 @@ it("fits an HTML output that is shorter than the default frame", () => {
   expect(frame.style.height).toBe("40px");
 });
 
+it("keeps an HTML output when the user clicks a link in it", () => {
+  const { container } = render(() => <ResultView results={{ msg: [
+    { type: "HTML", data: '<a href="http://spark:4040/jobs">jobs</a><a target="_self" href="#part">part</a>' },
+  ] }} noteKey="n" paragraphId="p" />);
+  const frame = container.querySelector("iframe")!;
+  frame.contentDocument!.body.innerHTML = frame.srcdoc;
+  fireEvent.load(frame);
+  // The Rust side gets the link only when it asks for a new window.
+  expect(frame.getAttribute("sandbox")).toContain("allow-popups");
+  expect([...frame.contentDocument!.links].map(link => link.target)).toEqual(["_blank", "_blank"]);
+});
+
 it("keeps the paging controls outside the scrolling rows", () => {
   const { container } = mount("id\n1");
   expect(container.querySelector(".result-paging")).toBeTruthy();

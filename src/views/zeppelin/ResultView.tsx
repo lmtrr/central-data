@@ -411,6 +411,12 @@ function HtmlFrame(props: { doc: string }) {
   let observer: ResizeObserver | undefined;
   onCleanup(() => observer?.disconnect());
 
+  // The security policy blocks a link that opens in the frame, and then the output is gone.
+  // A link that asks for a new window goes to the Rust side, which opens the browser.
+  function sendLinksToBrowser(frame: HTMLIFrameElement) {
+    for (const link of frame.contentDocument?.links ?? []) link.target = "_blank";
+  }
+
   function fitFrame(frame: HTMLIFrameElement) {
     observer?.disconnect();
     const body = frame.contentDocument?.body;
@@ -429,8 +435,8 @@ function HtmlFrame(props: { doc: string }) {
     observer.observe(body);
   }
 
-  return <iframe class="result-html" sandbox="allow-same-origin" srcdoc={props.doc}
-    onLoad={(e) => fitFrame(e.currentTarget)} />;
+  return <iframe class="result-html" sandbox="allow-same-origin allow-popups" srcdoc={props.doc}
+    onLoad={(e) => { sendLinksToBrowser(e.currentTarget); fitFrame(e.currentTarget); }} />;
 }
 
 export default function ResultView(props: Props) {

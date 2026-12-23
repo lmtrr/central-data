@@ -4,6 +4,7 @@ mod connection_files;
 mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
+mod links;
 mod logs;
 mod open_files;
 mod lsp;
@@ -664,6 +665,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(links::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         // Keeps the size and the position of the window between starts.

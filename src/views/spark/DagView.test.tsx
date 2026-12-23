@@ -94,3 +94,49 @@ it("renders an equal graph again with Retry after an error", async () => {
   await waitFor(() => expect(document.querySelector("g.cluster")).not.toBeNull());
   expect(screen.queryByText("Error: bad graph")).toBeNull();
 });
+
+const view = () => {
+  const [, x, y, scale] = /translate\((.+)px, (.+)px\) scale\((.+)\)/.exec(transform()!)!;
+  return { x: Number(x), y: Number(y), scale: Number(scale) };
+};
+
+it("moves the graph with a scroll and zooms it with a pinch", async () => {
+  showGraph();
+  await waitFor(() => expect(transform()).toContain(FITTED));
+  fireEvent.click(document.querySelector('[title="100%"]')!);
+  const viewport = document.querySelector(".dag-viewport")!;
+  fireEvent.wheel(viewport, { deltaX: 30, deltaY: 12 });
+  expect(view()).toEqual({ x: -30, y: -12, scale: 1 });
+  fireEvent.wheel(viewport, { deltaY: -10, ctrlKey: true });
+  const pinched = view().scale;
+  expect(pinched).toBeGreaterThan(1);
+  expect(pinched).toBeLessThan(1.2);
+  // WebKit gives gesture events for a pinch, and no wheel events.
+  fireEvent(viewport, new Event("gesturestart", { cancelable: true }));
+  fireEvent(viewport, Object.assign(new Event("gesturechange", { cancelable: true }), { scale: 2, clientX: 0, clientY: 0 }));
+  expect(view().scale).toBeCloseTo(pinched * 2);
+});
+
+it("fits the graph again after a resize, but only while the user did not change the view", async () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: (entries: object[]) => void) { resize = (width) => callback([{ contentRect: { width } }]); }
+    observe() {}
+    disconnect() {}
+  });
+  showGraph();
+  await waitFor(() => expect(transform()).toContain(FITTED));
+  const viewport = document.querySelector(".dag-viewport")!;
+  vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+  resize(0);
+  expect(transform()).toContain(FITTED);
+  resize(100);
+  expect(view().scale).toBe(1);
+  fireEvent.click(document.querySelector('[title^="Zoom in"]')!);
+  const zoomed = view();
+  resize(300);
+  expect(view()).toEqual(zoomed);
+  fireEvent.click(document.querySelector('[title="Fit"]')!);
+  expect(view().scale).toBe(1);
+  vi.unstubAllGlobals();
+});

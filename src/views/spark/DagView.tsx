@@ -9,7 +9,12 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
 const FIT_PAD = 16;
 const KEY_ZOOM = 1.2;
+const PINCH_SPEED = 0.01;
+const LEFT_BUTTON = 0;
 const DRAG_MIN_PX = 4;
+
+/** WebKit gives this event for a pinch. The scale is relative to the start of the pinch. */
+interface GestureEvent extends UIEvent { scale: number; clientX: number; clientY: number }
 
 interface Props {
   dag: DagResult | null;
@@ -28,6 +33,8 @@ export default function DagView(props: Props) {
   trackLoading(() => props.loading && !props.dag);
   let dragging = false;
   let dragged = false;
+  // The user moved or zoomed the graph, so a resize must not fit it again.
+  let adjusted = false;
   let last = { x: 0, y: 0 };
 
   const dot = createMemo(() => props.dag && mergeDag(props.dag), undefined, {
@@ -89,22 +96,48 @@ export default function DagView(props: Props) {
       scale: s,
     });
     setFitted(true);
+    adjusted = false;
+  }
+
+  function adjust(next: { x: number; y: number; scale: number }) {
+    adjusted = true;
+    setView(next);
   }
 
   function zoomAt(factor: number, cx: number, cy: number) {
     const v = view();
     const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.scale * factor));
     const k = scale / v.scale;
-    setView({ x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k, scale });
+    adjust({ x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k, scale });
+  }
+
+  function zoomAtPointer(factor: number, { clientX, clientY }: { clientX: number; clientY: number }) {
+    const rect = viewport!.getBoundingClientRect();
+    zoomAt(factor, clientX - rect.left, clientY - rect.top);
   }
 
   function onWheel(e: WheelEvent) {
     e.preventDefault();
-    const rect = viewport!.getBoundingClientRect();
-    zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - rect.left, e.clientY - rect.top);
+    if (e.ctrlKey || e.metaKey) return zoomAtPointer(Math.exp(-e.deltaY * PINCH_SPEED), e);
+    const v = view();
+    adjust({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY });
+  }
+
+  let gestureScale = 1;
+  function onGestureStart(e: Event) {
+    e.preventDefault();
+    gestureScale = 1;
+  }
+
+  function onGestureChange(event: Event) {
+    const e = event as GestureEvent;
+    e.preventDefault();
+    zoomAtPointer(e.scale / gestureScale, e);
+    gestureScale = e.scale;
   }
 
   function onPointerDown(e: PointerEvent) {
+    if (e.button !== LEFT_BUTTON) return;
     dragging = true;
     dragged = false;
     last = { x: e.clientX, y: e.clientY };
@@ -112,7 +145,7 @@ export default function DagView(props: Props) {
       if (!dragging) return;
       dragged ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= DRAG_MIN_PX;
       const v = view();
-      setView({ ...v, x: v.x + ev.clientX - last.x, y: v.y + ev.clientY - last.y });
+      adjust({ ...v, x: v.x + ev.clientX - last.x, y: v.y + ev.clientY - last.y });
       last = { x: ev.clientX, y: ev.clientY };
     };
     const up = () => {
@@ -134,9 +167,14 @@ export default function DagView(props: Props) {
   }
 
   onMount(() => {
+    viewport?.addEventListener("gesturestart", onGestureStart);
+    viewport?.addEventListener("gesturechange", onGestureChange);
     // The capture phase runs before the zoom shortcut of the app.
     window.addEventListener("keydown", onKeyDown, true);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([entry]) => {
+      // A hidden tab has no width.
+      if (entry.contentRect.width && !adjusted) fit();
+    });
     if (viewport) observer?.observe(viewport);
     onCleanup(() => observer?.disconnect());
   });
@@ -154,7 +192,7 @@ export default function DagView(props: Props) {
         <button class="icon-btn" title="Fit" onClick={fit}><Maximize /></button>
         <button class="icon-btn" title="Zoom in (⌘+)" onClick={() => zoomAt(1.25, viewport!.clientWidth / 2, viewport!.clientHeight / 2)}><ZoomIn /></button>
         <button class="icon-btn" title="Zoom out (⌘-)" onClick={() => zoomAt(0.8, viewport!.clientWidth / 2, viewport!.clientHeight / 2)}><ZoomOut /></button>
-        <button class="icon-btn" title="100%" onClick={() => setView({ x: 0, y: 0, scale: 1 })}>
+        <button class="icon-btn" title="100%" onClick={() => adjust({ x: 0, y: 0, scale: 1 })}>
           <span style={{ "font-size": "11px" }}>1:1</span>
         </button>
       </div>

@@ -421,3 +421,22 @@ it.each([
   fireEvent.click(screen.getByText("Extended Connection Settings"));
   expect(screen.getByLabelText<HTMLInputElement>("Zeppelin version").value).toBe("<Detect automatically>");
 });
+
+it.each([true, false])("handles a second password that the keychain refuses (new connection: %s)", async (isNew) => {
+  let saved = 0;
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "secret_set" && ++saved === 2) throw new Error("keychain is locked");
+    return null;
+  });
+  const base = kafkaWithLogin();
+  const conn = { ...base, kafka: { ...base.kafka!, schemaRegistryUrl: "http://registry", registryUsername: "reader" } };
+  setState({ connections: isNew ? [] : [conn] });
+  render(() => <ConnectionDialog conn={conn} isNew={isNew} onClose={() => {}} />);
+  for (const input of document.querySelectorAll<HTMLInputElement>("input[type=password]")) {
+    fireEvent.input(input, { target: { value: "new" } });
+  }
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
+  expect(callsOf("secret_delete")).toEqual(isNew ? [{ connectionId: conn.id }] : []);
+  expect(messages().some((m) => m.text.includes("Only a part of the new passwords was saved"))).toBe(!isNew);
+});

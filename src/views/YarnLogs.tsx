@@ -40,8 +40,9 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
   const attempts = sparkQuery<YarnAttempt[]>(
     props.conn, "yarn.application.attempts", () => ({ appId: props.appId }), APPS_STALE_MS);
   const attemptId = () => attempts.data()?.at(-1)?.appAttemptId;
+  const readsContainers = () => props.active && !!attemptId();
   const running = sparkQuery<YarnContainer[]>(
-    props.conn, "yarn.containers", () => ({ attemptId: attemptId() }), APPS_STALE_MS, () => props.active && !!attemptId());
+    props.conn, "yarn.containers", () => ({ attemptId: attemptId() }), APPS_STALE_MS, readsContainers);
 
   const containers = createMemo(() => {
     const masters = (attempts.data() ?? []).filter((a) => a.containerId).reverse()
@@ -65,11 +66,11 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
     const name = currentFile();
     return name === null ? null : `${container()?.id}|${files.data()?.source}|${name}`;
   });
-  const error = () => attempts.error() ?? running.error() ?? files.error();
+  const error = () => attempts.error() ?? (readsContainers() ? running.error() : null) ?? files.error();
 
   function retry() {
     attempts.reload();
-    if (attemptId()) running.reload();
+    if (readsContainers()) running.reload();
     files.reload();
   }
 

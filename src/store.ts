@@ -62,8 +62,8 @@ async function persistentStore() {
 
 let canSave = true;
 
-/** The IDs of the last connections that came from the saved state or from an import. */
-export const [arrivedConnections, setArrivedConnections] = createSignal<string[]>([]);
+/** Goes up each time connections come from the saved state or from an import. */
+export const [connectionLoads, setConnectionLoads] = createSignal(0);
 
 function restoreState(saved: unknown) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state");
@@ -101,7 +101,7 @@ function restoreState(saved: unknown) {
     sidebarVisible: s.sidebarVisible ?? true,
     settings: s.settings ?? {},
   });
-  setArrivedConnections(connections.map((c) => c.id));
+  setConnectionLoads((n) => n + 1);
 }
 
 export type LoadResult = "loaded" | "failed" | "invalid";
@@ -251,7 +251,7 @@ export function addImported(file: { connections: Connection[]; groups: Connectio
     connections: [...state.connections, ...connections],
     groups: [...state.groups, ...file.groups.filter(isNew(state.groups))],
   });
-  setArrivedConnections(connections.map((c) => c.id));
+  setConnectionLoads((n) => n + 1);
   saveState();
   return connections.length;
 }

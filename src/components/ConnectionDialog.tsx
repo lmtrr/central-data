@@ -371,8 +371,18 @@ export default function ConnectionDialog(props: Props) {
       [zeppelinAccount(id)]: f.zeppelinPassword,
       [registryAccount(id)]: f.registryPassword,
     };
-    for (const account of accounts.filter((a) => typed[a] !== "")) {
-      await invoke("secret_set", { connectionId: account, password: typed[account] });
+    const saved: string[] = [];
+    try {
+      for (const account of accounts.filter((a) => typed[a] !== "")) {
+        await invoke("secret_set", { connectionId: account, password: typed[account] });
+        saved.push(account);
+      }
+    } catch (e) {
+      if (saved.length === 0) throw e;
+      if (!props.isNew) throw new Error(`Only a part of the new passwords was saved. Click OK to try again. ${String(e)}`);
+      // The user can cancel a new connection, and then nothing else deletes its passwords.
+      for (const account of saved) await invoke("secret_delete", { connectionId: account }).catch(reportError);
+      throw e;
     }
   }
 

@@ -168,6 +168,23 @@ it("reads the containers of a YARN application again with Retry", async () => {
   await waitFor(() => expect(screen.queryByText("HTTP 500")).toBeNull());
 });
 
+it("does not read the containers of a finished YARN application with Retry", async () => {
+  let fail = true;
+  call.mockImplementation(async (method: string) => {
+    if (method === "yarn.application.attempts") return [{ id: 1, appAttemptId: "a1", containerId: "c_1", logsLink: "http://n:8042/x" }];
+    if (method !== "yarn.log.files") throw "HTTP 404";
+    if (fail) throw "HTTP 500";
+    return { source: "NODE", files: [] };
+  });
+  queryClient.setQueryDefaults(["y"], { retry: false });
+  render(() => <YarnLogs conn={() => ({ ...conn, id: "y", type: "yarn" })} appId="run" active={false} />);
+  await screen.findByText("HTTP 500");
+  fail = false;
+  fireEvent.click(screen.getByText("Retry"));
+  await waitFor(() => expect(screen.queryByText("HTTP 500")).toBeNull());
+  expect(call.mock.calls.filter(([method]) => method === "yarn.containers")).toEqual([]);
+});
+
 it("opens the logs of a YARN application attempt", async () => {
   answer({
     "yarn.applications": [app("bad", "FINISHED", "FAILED")],

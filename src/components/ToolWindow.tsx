@@ -41,7 +41,7 @@ import BrandIcon, { hasBrand } from "./BrandIcon";
 import type { Connection, ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, arrivedConnections, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
+  addGroup, connectionById, connectionLoads, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
 } from "../store";
 import {
@@ -753,13 +753,11 @@ export default function ToolWindow() {
 
   const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin" && c.enabled !== false);
 
-  onMount(() => {
-    for (const c of zeppelinConns()) void loadNotes(c);
-  });
-  // The saved connections come after the first mount. A new or copied connection is not here, because its password can come later.
-  createEffect(on(arrivedConnections, (ids) => {
-    for (const c of zeppelinConns()) if (ids.includes(c.id)) void loadNotes(c);
-  }, { defer: true }));
+  const showsNotes = (c: Connection) => sidebarMode() === "notebooks" || expanded()[c.id] === true;
+  // The saved connections come after the first mount. A new or copied connection does not start this, because its password can come later.
+  createEffect(on([connectionLoads, sidebarMode], () => {
+    for (const c of zeppelinConns()) if (showsNotes(c) && !notes()[c.id]) void loadNotes(c);
+  }));
 
   function GroupRow(props: { group: ConnectionGroup; depth: number }) {
     const key = () => groupKey(props.group.id);

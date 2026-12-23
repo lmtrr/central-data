@@ -449,3 +449,37 @@ it("groups the digits of a count, but gives the plain number to a copy", () => {
   fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.onClick!();
   expect(copyText).toHaveBeenLastCalledWith("1234567");
 });
+
+it("filters a date by the shown text and not by its number", () => {
+  const time = new Date(2026, 11, 22, 17, 40).getTime();
+  const columns: Col<{ id: string; time: number }>[] = [
+    { id: "id", header: "ID", accessor: (r) => r.id },
+    { id: "time", header: "Time", kind: "date", accessor: (r) => r.time },
+  ];
+  const [filter, setFilter] = createSignal("2026-12-22 17:40");
+  render(() => <DataTable tableKey="dates" data={[{ id: "a", time }]} columns={columns} rowKey={(r) => r.id} filter={filter()} />);
+  expect(shown()).toEqual(["a"]);
+  setFilter(String(time).slice(0, 4));
+  expect(shown()).toEqual([]);
+});
+
+it("goes one page or to an end with Page Up, Page Down, Home and End", () => {
+  const [selected, setSelected] = createSignal<string | null>("row-100");
+  render(() => (
+    <DataTable tableKey="pages" data={ROWS} columns={COLUMNS} rowKey={(r) => r.id}
+      selectedKey={selected()} onSelect={(r) => setSelected(r.id)} />
+  ));
+  const after = (key: string) => {
+    fireEvent.keyDown(document.querySelector("table")!, { key });
+    return selected();
+  };
+  // 320 px have the header and 11 full rows.
+  expect(["PageDown", "PageUp", "End", "PageDown", "Home", "PageUp"].map(after))
+    .toEqual(["row-111", "row-100", "row-4999", "row-4999", "row-0", "row-0"]);
+});
+
+it("lets the browser scroll a table without a selection with the arrow keys", () => {
+  render(() => <DataTable tableKey="plain" data={ROWS} columns={COLUMNS} rowKey={(r) => r.id} />);
+  // The result is false when the table prevents the default action.
+  expect(fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowDown" })).toBe(true);
+});

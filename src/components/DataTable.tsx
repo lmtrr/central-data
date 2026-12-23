@@ -33,6 +33,8 @@ const VIRTUAL_OVERSCAN = 15;
 const ROW_HEIGHT = 26;
 const HEADER_HEIGHT = ROW_HEIGHT;
 const CELL_ICON_SIZE = 14;
+// A filter must find what the user sees. The raw value of these kinds is a different number.
+const FORMATTED: ReadonlySet<CellKind | undefined> = new Set(["date", "duration", "bytes"]);
 const RIGHT_ALIGNED: ReadonlySet<CellKind | undefined> = new Set(["number", "count", "bytes", "duration"]);
 const PERCENT_TOTAL = 100;
 const SKELETON_ROWS = 6;
@@ -271,7 +273,9 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return props.data.filter((r) =>
       props.columns.some((c) => {
         const v = c.accessor(r);
-        return v != null && typeof v !== "object" && String(v).toLowerCase().includes(q);
+        if (v == null || typeof v === "object") return false;
+        const text = c.kind && FORMATTED.has(c.kind) ? cellText(c.kind, v) : String(v);
+        return text.toLowerCase().includes(q);
       }),
     );
   });
@@ -372,6 +376,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     else props.onSelect?.(row.original);
   }
 
+  function rowSteps(count: number): Record<string, number> {
+    const page = Math.max(Math.floor(((wrap?.clientHeight ?? 0) - HEADER_HEIGHT) / ROW_HEIGHT), 1);
+    return { ArrowUp: -1, ArrowDown: 1, PageUp: -page, PageDown: page, Home: -count, End: count + 1 };
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     if (props.selectionSummary) {
       if (e.target === e.currentTarget) rangeKey(e);
@@ -385,13 +394,12 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       if (row) props.onOpen?.(row.original);
       return;
     }
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if (rows.length === 0) return;
+    const step = rowSteps(rows.length)[e.key];
+    if (step === undefined) return;
+    if (rows.length === 0 || !(selection.isOn() || props.onSelect)) return;
     e.preventDefault();
     const index = rows.findIndex((r) => r.id === currentKey());
-    const next = e.key === "ArrowDown"
-      ? Math.min(index + 1, rows.length - 1)
-      : Math.max(index - 1, 0);
+    const next = Math.min(Math.max(index + step, 0), rows.length - 1);
     if (selection.isOn() && e.shiftKey) return selection.extendTo(rows[next].id);
     selectRow(rows[next]);
   }

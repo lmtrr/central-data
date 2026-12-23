@@ -77,11 +77,16 @@ const indentStyle = (depth: number) =>
 const [connStatus, setConnStatus] = createSignal<Record<string, "unknown" | "ok" | "err">>({});
 const [connErr, setConnErr] = createSignal<Record<string, string>>({});
 
+function markReachable(id: string) {
+  setConnStatus((s) => ({ ...s, [id]: "ok" }));
+  setConnErr((errors) => { const next = { ...errors }; delete next[id]; return next; });
+}
+
 export function refreshConnectionStatus(id: string): void {
   const conn = connectionById(id);
   if (!conn || conn.enabled === false) return;
   void testConnection(conn)
-    .then((r) => { setConnStatus((s) => ({ ...s, [id]: "ok" })); setConnErr((e) => { const n = { ...e }; delete n[id]; return n; }); reportSuccess(r.text); })
+    .then((r) => { markReachable(id); reportSuccess(r.text); })
     .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
 }
 
@@ -149,6 +154,13 @@ export default function ToolWindow() {
   };
   onMount(() => window.addEventListener(NOTES_CHANGED_EVENT, onNotesChanged));
   onCleanup(() => window.removeEventListener(NOTES_CHANGED_EVENT, onNotesChanged));
+
+  // An old failure must not stay when the server answers a view.
+  onCleanup(queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) return;
+    const [id] = event.query.queryKey;
+    if (typeof id === "string" && connStatus()[id] === "err") markReachable(id);
+  }));
 
   const parentFolder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 

@@ -608,3 +608,15 @@ it("reads the notes again with the refresh button of the header", async () => {
   fireEvent.click(screen.getByTitle("Refresh"));
   await row("new");
 });
+
+it("removes the failure sign of a connection when a view gets an answer from its server", async () => {
+  setState("connections", [zeppelin("lab")]);
+  render(() => <ToolWindow />);
+  call.mockRejectedValue(new Error("Connection refused"));
+  await choose("lab", "Test Connection");
+  await waitFor(() => expect(document.querySelector(".status-dot.err")).toBeTruthy());
+  await queryClient.fetchQuery({ queryKey: ["other", "zeppelin.jobs"], queryFn: async () => [] });
+  expect(document.querySelector(".status-dot.err")).toBeTruthy();
+  await queryClient.fetchQuery({ queryKey: ["lab", "zeppelin.jobs"], queryFn: async () => [] });
+  await waitFor(() => expect(document.querySelector(".status-dot.err")).toBeNull());
+});

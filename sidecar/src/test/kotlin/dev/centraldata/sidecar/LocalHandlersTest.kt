@@ -3,6 +3,8 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.HdfsPreviewHandler
+import dev.centraldata.sidecar.handlers.PreviewLimits
 import dev.centraldata.sidecar.handlers.localFailure
 import dev.centraldata.sidecar.handlers.registerLocal
 import java.io.RandomAccessFile
@@ -12,6 +14,10 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import java.util.zip.GZIPOutputStream
+import org.apache.parquet.example.data.simple.SimpleGroupFactory
+import org.apache.parquet.hadoop.example.ExampleParquetWriter
+import org.apache.parquet.io.LocalOutputFile
+import org.apache.parquet.schema.MessageTypeParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -19,13 +25,14 @@ import org.junit.jupiter.api.io.TempDir
 
 private const val LARGE_FILE_BYTES = 1L shl 40
 private const val LIMIT_SECONDS = 10L
+private const val SMALL_LIMIT_BYTES = 1000L
+private const val ROWS = 5000
 
 class LocalHandlersTest {
     @TempDir lateinit var dir: Path
     private val mapper = ObjectMapper().registerKotlinModule()
-    private val local by lazy {
-        Dispatcher(mapper).also { registerLocal(it, mapper, home = dir, time = Duration.ofSeconds(LIMIT_SECONDS)) }
-    }
+    private var limits = PreviewLimits(time = Duration.ofSeconds(LIMIT_SECONDS))
+    private val local by lazy { Dispatcher(mapper).also { registerLocal(it, mapper, home = dir, limits = limits) } }
 
     private fun call(method: String, vararg params: Pair<String, Any>): JsonNode =
         mapper.readTree(mapper.writeValueAsString(local.dispatch(mapper.writeValueAsString(
@@ -136,6 +143,43 @@ class LocalHandlersTest {
         RandomAccessFile(file.toFile(), "rw").use { it.setLength(LARGE_FILE_BYTES) }
         val rows = result("local.preview", "path" to "$file", "limit" to 2)["rows"]
         assertEquals("""[["1","a"],["1","a"]]""", rows.toString())
+    }
+
+    private fun writeParquet(rowGroupBytes: Long): Path {
+        val type = MessageTypeParser.parseMessageType("message m { required int32 id; }")
+        val file = dir.resolve("t.parquet")
+        ExampleParquetWriter.builder(LocalOutputFile(file)).withType(type).withRowGroupSize(rowGroupBytes).build().use { writer ->
+            repeat(ROWS) { writer.write(SimpleGroupFactory(type).newGroup().append("id", it)) }
+        }
+        return file
+    }
+
+    @Test
+    fun `preview of a parquet file above the size limit reads only the first row group`() {
+        limits = limits.copy(fileBytes = SMALL_LIMIT_BYTES)
+        val preview = result("local.preview", "path" to "${writeParquet(SMALL_LIMIT_BYTES)}", "limit" to ROWS)
+        assertTrue(preview["rows"].size() in 1 until ROWS, "${preview["rows"].size()} rows")
+        assertEquals("The app shows only the rows of the first row group. Open the file in a different app to see all rows.",
+            preview["note"]?.asText())
+    }
+
+    @Test
+    fun `preview of a parquet file with a first row group above the limit gives only the columns`() {
+        limits = limits.copy(fileBytes = SMALL_LIMIT_BYTES, rowGroupBytes = SMALL_LIMIT_BYTES)
+        val preview = result("local.preview", "path" to "${writeParquet(HdfsPreviewHandler.BYTES_PER_MB)}")
+        assertEquals("""[{"name":"id","type":"int"}]""", preview["schema"].toString())
+        assertEquals(0, preview["rows"].size())
+        assertEquals("The first row group has 1 MB. The app shows only the columns. " +
+            "Open the file in a different app to see its rows.", preview["note"]?.asText())
+    }
+
+    @Test
+    fun `preview of an ORC file above the size limit is refused`() {
+        limits = limits.copy(fileBytes = HdfsPreviewHandler.BYTES_PER_MB)
+        val file = write("t.orc", "")
+        RandomAccessFile(file.toFile(), "rw").use { it.setLength(HdfsPreviewHandler.BYTES_PER_MB + 1) }
+        assertEquals("The file is larger than 1 MB. Open it in a different app to see its content.",
+            failure("local.preview", "path" to "$file"))
     }
 
     @Test

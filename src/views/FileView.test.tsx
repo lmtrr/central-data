@@ -35,3 +35,20 @@ it("does not apply the sort of a page to a page with different columns", async (
   await waitFor(() => expect(cells()).toEqual(["y", "z"]));
   app.unmount();
 });
+
+it("starts the next page after the last row of a page that is shorter than the limit", async () => {
+  const schema = [{ name: "id" }];
+  const pages: Record<number, unknown> = {
+    0: { schema, hasMore: true, rows: [["a"], ["b"], ["c"]] },
+    3: { schema, hasMore: true, rows: [["d"]] },
+    4: { schema, hasMore: false, rows: [["e"]] },
+  };
+  preview.mockImplementation(async (_, params: { offset: number }) => pages[params.offset]);
+  const app = render(() => <FileView filePath="large.parquet" tabKey="short" />);
+  for (const [button, cell, page] of [["Refresh", "a", 1], ["Next", "d", 2], ["Next", "e", 3], ["Previous", "d", 2], ["Previous", "a", 1]]) {
+    fireEvent.click(button === "Refresh" ? app.getByTitle(button) : app.getByText(button));
+    await waitFor(() => expect(app.getByText(cell, { selector: "td, td *" })).toBeTruthy());
+    expect(app.getByText(`Page ${page}`)).toBeTruthy();
+  }
+  app.unmount();
+});

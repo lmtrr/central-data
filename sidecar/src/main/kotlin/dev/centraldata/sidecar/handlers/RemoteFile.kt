@@ -35,6 +35,8 @@ class RemoteFile(
     val name: String,
     val size: Long,
     val limits: PreviewLimits,
+    /** The start of a hint for content that the preview cannot show. */
+    val otherWay: (file: String) -> String = { "Download $it" },
     val read: (offset: Long, length: Int) -> ByteArray,
 )
 
@@ -92,12 +94,14 @@ internal fun downloadDestination(params: JsonNode): Path {
 internal fun previewRemoteFile(format: PreviewFormat, file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
     withDeadline(file.limits.time,
         "The preview did not complete in ${file.limits.time.seconds} s. Download the file to see its content.") {
-        try {
-            format.previewRemote(file, limit, mapper)
-        } catch (e: Exception) {
-            throw readFailure(e) ?: e
-        }
+        previewRanges(format, file, limit, mapper)
     }
+
+internal fun previewRanges(format: PreviewFormat, file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = try {
+    format.previewRemote(file, limit, mapper)
+} catch (e: Exception) {
+    throw readFailure(e) ?: e
+}
 
 // The timeout of the JDK HTTP client does not include the time to receive the body, so a different thread waits.
 internal fun <T> withDeadline(time: Duration, message: String, action: () -> T): T {
@@ -163,7 +167,7 @@ internal class RemoteInputStream(private val file: RemoteFile) : InputStream() {
 }
 
 internal fun incompleteFile(received: Long, expected: Long) =
-    RuntimeException("The server sent $received bytes and not $expected bytes. The file possibly changed. Try again.")
+    RuntimeException("The app received $received bytes and not $expected bytes. The file possibly changed. Try again.")
 
 internal class RemoteParquetInput(private val file: RemoteFile) : InputFile {
     override fun getLength(): Long = file.size

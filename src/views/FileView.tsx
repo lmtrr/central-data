@@ -12,22 +12,24 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
   const [data, setData] = createSignal<PreviewResult | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
-  const [offset, setOffset] = createSignal(0);
+  // The first row of each page up to the open one. A page with large rows is shorter than the limit.
+  const [starts, setStarts] = createSignal([0]);
+  const rowCount = () => data()?.rows?.length ?? 0;
   const [more, setMore] = createSignal(false);
   let request = 0;
 
-  async function refresh(start = offset()) {
+  async function refresh(pages = starts()) {
     const n = ++request;
     setLoading(true);
     setError(null);
     try {
       const result = await callSidecar<PreviewResult & { hasMore?: boolean }>("file.preview", {
         path: props.filePath,
-        offset: start,
+        offset: pages[pages.length - 1],
         limit: PREVIEW_ROW_LIMIT,
       });
       if (n !== request) return;
-      setOffset(start);
+      setStarts(pages);
       setMore(result.hasMore === true);
       setData(result);
     } catch (e) {
@@ -43,10 +45,10 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
     <div class="editor">
       <div class="toolbar">
         <span class="badge">{format()}</span>
-        <span>{data()?.rows?.length ?? 0} rows</span>
-        <button disabled={loading() || !offset()} onClick={() => void refresh(offset() - PREVIEW_ROW_LIMIT)}>Previous</button>
-        <span>Page {offset() / PREVIEW_ROW_LIMIT + 1}</span>
-        <button disabled={loading() || !more()} onClick={() => void refresh(offset() + PREVIEW_ROW_LIMIT)}>Next</button>
+        <span>{rowCount()} rows</span>
+        <button disabled={loading() || starts().length === 1} onClick={() => void refresh(starts().slice(0, -1))}>Previous</button>
+        <span>Page {starts().length}</span>
+        <button disabled={loading() || !more()} onClick={() => void refresh([...starts(), starts()[starts().length - 1] + rowCount()])}>Next</button>
         <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw /></button>
       </div>
       <SplitPane

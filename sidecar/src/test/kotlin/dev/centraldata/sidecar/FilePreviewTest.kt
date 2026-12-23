@@ -12,6 +12,7 @@ import dev.centraldata.sidecar.handlers.previewRemoteFile
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.apache.avro.Schema
 import org.apache.avro.SchemaBuilder
+import org.apache.avro.file.CodecFactory
 import org.apache.avro.file.DataFileWriter
 import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericDatumWriter
@@ -39,14 +40,19 @@ import java.time.Duration
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.VectorizedRowBatch
 import org.apache.parquet.example.data.simple.NanoTime
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
 import org.apache.parquet.hadoop.example.ExampleParquetWriter
+import org.apache.parquet.io.LocalOutputFile
 import org.apache.parquet.schema.MessageTypeParser
 
 private const val TOO_LARGE = "A row or the first rows are larger than 32 MB. The app cannot show them as a table."
 private const val LARGE_VALUE_CHARS = 400_000
 private const val LARGE_VALUES = 100
+
+// 84 rows with 400,000 characters are the first ones that have 32 MB together.
+private const val ROWS_IN_BUDGET = 84
 
 class FilePreviewTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -466,6 +472,104 @@ class FilePreviewTest {
         assertEquals("""[["1","a,b"]]""", result["rows"].toString())
     }
 
+    /** Half of the text of each row is in a list. */
+    private fun largeRowFiles(): List<File> {
+        val value = "a".repeat(LARGE_VALUE_CHARS / 2)
+        val schema = SchemaBuilder.record("r").fields()
+            .name("id").type().intType().noDefault()
+            .name("text").type().stringType().noDefault()
+            .name("items").type().array().items().stringType().noDefault()
+            .endRecord()
+        val records = (0 until LARGE_VALUES).map { id ->
+            GenericData.Record(schema).also { it.put("id", id); it.put("text", value); it.put("items", listOf(value)) }
+        }
+        val avro = File(dir, "rows.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { writer ->
+            writer.setCodec(CodecFactory.snappyCodec())
+            writer.create(schema, avro)
+            records.forEach(writer::append)
+        }
+        val parquet = File(dir, "rows.parquet")
+        AvroParquetWriter.builder<GenericRecord>(LocalOutputFile(parquet.toPath())).withSchema(schema).build()
+            .use { writer -> records.forEach(writer::write) }
+        val orc = writeOrc("rows.orc", "struct<id:int,text:string,items:array<string>>") { batch ->
+            val list = batch.cols[2] as ListColumnVector
+            for (row in 0 until LARGE_VALUES) {
+                (batch.cols[0] as LongColumnVector).vector[row] = row.toLong()
+                (batch.cols[1] as BytesColumnVector).setVal(row, value.toByteArray())
+                (list.child as BytesColumnVector).setVal(row, value.toByteArray())
+                list.offsets[row] = row.toLong()
+                list.lengths[row] = 1
+            }
+            list.childCount = LARGE_VALUES
+            batch.size = LARGE_VALUES
+        }
+        return listOf(avro, parquet, orc)
+    }
+
+    private fun writeOrc(name: String, type: String, fill: (VectorizedRowBatch) -> Unit): File {
+        val file = File(dir, name)
+        val schema = TypeDescription.fromString(type)
+        OrcFile.createWriter(Path(file.toURI()), OrcFile.writerOptions(Configuration()).setSchema(schema))
+            .use { writer -> writer.addRowBatch(schema.createRowBatch().also(fill)) }
+        return file
+    }
+
+    @Test
+    fun `a preview stops at the row that uses the size limit for the rows`() {
+        val note = "The app shows only $ROWS_IN_BUDGET rows, because the rows are large."
+        for (file in largeRowFiles()) {
+            val local = preview(file)
+            assertEquals(ROWS_IN_BUDGET, local["rows"].size(), file.name)
+            assertEquals(note, local["note"]?.asText(), file.name)
+            if (file.extension == "orc") continue
+            assertEquals(local, previewRanges(RangeServer(file), name = file.name), file.name)
+        }
+    }
+
+    @Test
+    fun `the pages of a file with large rows have all rows`() {
+        for (file in largeRowFiles()) {
+            val ids = mutableListOf<Int>()
+            do {
+                val page = mapper.valueToTree<JsonNode>(dispatcher.dispatch("""{"jsonrpc":"2.0","id":1,"method":"file.preview",
+                    "params":{"path":"${file.absolutePath}","offset":${ids.size},"limit":$LARGE_VALUES}}"""))["result"]
+                ids += page["rows"].map { it[0].asInt() }
+            } while (page["hasMore"].asBoolean())
+            assertEquals((0 until LARGE_VALUES).toList(), ids, file.name)
+        }
+    }
+
+    private fun smallParquetAndOrc(): List<File> {
+        val parquet = File(dir, "t.parquet")
+        AvroParquetWriter.builder<GenericRecord>(LocalOutputFile(parquet.toPath())).withSchema(avroSchema()).build()
+            .use { it.write(record(avroSchema(), "alice", 30)) }
+        val orc = writeOrc("t.orc", "struct<name:string,age:int>") { batch ->
+            (batch.cols[0] as BytesColumnVector).setVal(0, "alice".toByteArray())
+            (batch.cols[1] as LongColumnVector).vector[0] = 30
+            batch.size = 1
+        }
+        return listOf(parquet, orc)
+    }
+
+    @Test
+    fun `preview parquet and orc files with a colon in the name`() {
+        for (file in smallParquetAndOrc()) {
+            val renamed = File(dir, "co:lon.${file.extension}")
+            assertTrue(file.renameTo(renamed))
+            assertEquals("""[["alice",30]]""", previewFormat(renamed.name).preview(renamed, 10, mapper)["rows"].toString())
+        }
+    }
+
+    @Test
+    fun `preview parquet and orc files ignores a checksum file of Hadoop`() {
+        for (file in smallParquetAndOrc()) {
+            // The start of this file is a correct header, and the checksums are wrong.
+            File(dir, ".${file.name}.crc").writeBytes("crc".toByteArray() + byteArrayOf(0, 0, 0, 2, 0) + ByteArray(64))
+            assertEquals("""[["alice",30]]""", previewFormat(file.name).preview(file, 10, mapper)["rows"].toString())
+        }
+    }
+
     @Test
     fun `a compressed parquet file is not supported`() {
         assertThrows(InvalidParamsException::class.java) { previewFormat("data.parquet.gz") }
@@ -573,7 +677,7 @@ class FilePreviewTest {
     }
 
     private fun remoteFailure(read: (Long, Int) -> ByteArray, limits: PreviewLimits = smallLimits): String? {
-        val file = RemoteFile("t.csv", 100_000, limits, read)
+        val file = RemoteFile("t.csv", 100_000, limits, read = read)
         return assertThrows(RuntimeException::class.java) { previewRemoteFile(CsvPreview, file, 100, mapper) }.message
     }
 
@@ -587,7 +691,7 @@ class FilePreviewTest {
 
     @Test
     fun `a short answer of the server gives an error and not wrong rows`() {
-        assertEquals("The server sent 4 bytes and not 4096 bytes. The file possibly changed. Try again.",
+        assertEquals("The app received 4 bytes and not 4096 bytes. The file possibly changed. Try again.",
             remoteFailure({ _, _ -> "a\n1\n".toByteArray() }))
     }
 }

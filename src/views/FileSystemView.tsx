@@ -20,7 +20,7 @@ import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeade
 import { onFolderRequest } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
 import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
-import { sparkQuery } from "./spark/query";
+import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const LIST_STALE_MS = 10_000;
@@ -68,6 +68,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const conn = () => props.conn;
   const fs = () => FILE_SYSTEMS[props.service];
   const method = (name: string) => `${props.service}.${name}`;
+  // A second try can stop the sidecar again if the first one stopped it, and a local read has no network failure.
+  if (props.service === "local") queryClient.setQueryDefaults([props.conn.id], { retry: false });
   // No path means that the server did not tell the home folder yet.
   const [path, setPath] = createSignal<string | null>(fs().startsInHome ? null : ROOT);
   const [draft, setDraft] = createSignal(path() ?? "");

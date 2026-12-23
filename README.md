@@ -22,12 +22,14 @@ After a stop, an upload of more than one file starts no other file.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
   HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
+  A preview of a Parquet, ORC or Avro file stops when its rows have 32 MB of text and binary values. A note tells you when rows are missing.
 - **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
   **Upload**, **New folder**, **Rename**, **Change Permission** and **Delete** change the server. You can also drop files on the open folder.
   A delete asks for confirmation. The delete of a folder also deletes all its content. The delete of a link does not delete its target.
-- **Local:** Browse and preview the files of this Mac in the same view as HDFS. **Show in Finder** shows an item in its folder. This view cannot change files.
+- **Local:** Browse and preview the files of this Mac in the same view as HDFS. **Show in Finder** shows an item in its folder. For a link, it shows the target of the link. This view cannot change files.
   The view opens in your home folder, or in the start folder of the connection.
+  The limits of the previews are the same as for HDFS.
   If macOS refuses the access to a folder, allow it in **System Settings > Privacy & Security > Files and Folders**.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.

@@ -42,7 +42,8 @@ class FilePreviewHandler(private val mapper: ObjectMapper) : RpcHandler {
         if (limit < 1 || limit == Int.MAX_VALUE) throw InvalidParamsException("Invalid page size")
         val result = format.preview(file, limit + 1, mapper, offset) as ObjectNode
         val rows = result["rows"] as ArrayNode
-        result.put("hasMore", rows.size() > limit)
+        // The rows can also stop before the limit. The note tells it.
+        result.put("hasMore", rows.size() > limit || result.has("note"))
         if (rows.size() > limit) rows.remove(limit)
         return result
     }

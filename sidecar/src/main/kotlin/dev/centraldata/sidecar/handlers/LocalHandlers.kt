@@ -17,7 +17,6 @@ import java.nio.file.NotDirectoryException
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFileAttributes
-import java.time.Duration
 
 private const val PERMISSION_BITS = 0xFFF
 private const val PRIVACY_REFUSAL = "Operation not permitted"
@@ -25,7 +24,7 @@ private val HOME_PREFIX = Regex("^~(?=/|$)")
 
 internal fun registerLocal(dispatcher: Dispatcher, mapper: ObjectMapper,
                            home: Path = Path.of(System.getProperty("user.home")),
-                           time: Duration = PreviewLimits().time) {
+                           limits: PreviewLimits = PreviewLimits()) {
     fun register(method: String, call: (JsonNode) -> Any) = dispatcher.register(method, RpcHandler { params ->
         requireNotNull(params) { "params are required" }
         mapper.valueToTree(call(params))
@@ -34,7 +33,7 @@ internal fun registerLocal(dispatcher: Dispatcher, mapper: ObjectMapper,
     // A read can wait for a network volume or for a file that is only in iCloud.
     fun registerRead(method: String, call: (Path, JsonNode) -> Any) = register(method) { params ->
         val path = absolutePath(params, "path")
-        withDeadline(time, "Could not read $path in ${time.seconds} s.") {
+        withDeadline(limits.time, "Could not read $path in ${limits.time.seconds} s.") {
             explainLocal("read", path) {
                 checkRegularFile(path, typeName(Files.readAttributes(Path.of(path), BasicFileAttributes::class.java)))
                 call(Path.of(path), params)
@@ -52,7 +51,11 @@ internal fun registerLocal(dispatcher: Dispatcher, mapper: ObjectMapper,
         val format = previewFormat(path.fileName.toString())
         // Each format has a different error for a file that the app cannot open.
         Files.newByteChannel(path).close()
-        format.preview(path.toFile(), rowLimit(params), mapper)
+        val file = RemoteFile(path.fileName.toString(), Files.size(path), limits, { "Open $it in a different app" }) {
+            offset, length -> readRange(path, offset, length.toLong())
+        }
+        if (file.size > limits.fileBytes) previewRanges(format, file, rowLimit(params), mapper)
+        else format.preview(path.toFile(), rowLimit(params), mapper)
     }
 }
 

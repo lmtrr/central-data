@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import okio.utf8Size
 import org.apache.avro.Conversions
 import org.apache.avro.LogicalTypes
 import org.apache.avro.NameValidator
@@ -22,6 +23,7 @@ import org.apache.commons.io.input.BOMInputStream
 import org.apache.commons.io.input.ProxyInputStream
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
+import org.apache.hadoop.fs.RawLocalFileSystem
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.ColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
@@ -37,8 +39,8 @@ import org.apache.parquet.avro.AvroSchemaConverter
 import org.apache.parquet.hadoop.ParquetFileReader
 import org.apache.parquet.hadoop.ParquetReader
 import org.apache.parquet.hadoop.metadata.ParquetMetadata
-import org.apache.parquet.hadoop.util.HadoopInputFile
 import org.apache.parquet.io.InputFile
+import org.apache.parquet.io.LocalInputFile
 import org.apache.parquet.schema.GroupType
 import org.apache.parquet.schema.LogicalTypeAnnotation.DecimalLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimeUnit
@@ -57,6 +59,7 @@ import java.util.Base64
 import java.util.zip.GZIPInputStream
 
 interface PreviewFormat {
+    /** The result has a note only when it has fewer rows than [limit] and the file has more rows. */
     fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int = 0): JsonNode
 
     /** Reads only the necessary ranges of a file that is too large for a download. */
@@ -84,34 +87,26 @@ object ParquetPreview : PreviewFormat {
     private fun configuration() = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
 
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = withAnyName {
-        val conf = configuration()
-        val input = HadoopInputFile.fromPath(Path(file.toURI()), conf)
-        val records = readRecords(readerBuilder(input, conf), limit, offset)
-        table(records, footer(input).fileMetaData.schema, mapper)
+        val input = LocalInputFile(file.toPath())
+        table(readerBuilder(input), footer(input), limit, mapper, offset)
     }
 
     override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = withAnyName {
         val input = RemoteParquetInput(file)
         val footer = footer(input)
-        val parquetSchema = footer.fileMetaData.schema
-        val group = footer.blocks.firstOrNull() ?: return@withAnyName table(emptyList(), parquetSchema, mapper)
+        val group = footer.blocks.firstOrNull() ?: return@withAnyName columnsOnly(footer, mapper)
         if (group.compressedSize > file.limits.rowGroupBytes) {
-            return@withAnyName table(emptyList(), parquetSchema, mapper, largeGroupNote(group.compressedSize))
+            return@withAnyName columnsOnly(footer, mapper, largeGroupNote(group.compressedSize, file))
         }
         // The reader loads complete row groups. This range keeps it from the second one.
-        val builder = readerBuilder(input, configuration())
-            .withFileRange(group.startingPos, group.startingPos + group.compressedSize)
-        val records = readRecords(builder, limit)
-        val rowsAreMissing = records.size < limit && footer.blocks.size > 1
-        table(records, parquetSchema, mapper, FIRST_GROUP_NOTE.takeIf { rowsAreMissing })
+        val builder = readerBuilder(input).withFileRange(group.startingPos, group.startingPos + group.compressedSize)
+        val firstGroupNote = "The app shows only the rows of the first row group. ${file.otherWay("the file")} to see all rows."
+        table(builder, footer, limit, mapper, note = firstGroupNote.takeIf { footer.blocks.size > 1 })
     }
 
-    private fun largeGroupNote(bytes: Long): String =
+    private fun largeGroupNote(bytes: Long, file: RemoteFile): String =
         "The first row group has ${Math.ceilDiv(bytes, HdfsPreviewHandler.BYTES_PER_MB)} MB. " +
-            "The app shows only the columns. Download the file to see its rows."
-
-    private const val FIRST_GROUP_NOTE =
-        "The app shows only the rows of the first row group. Download the file to see all rows."
+            "The app shows only the columns. ${file.otherWay("the file")} to see its rows."
 
     @Suppress("DEPRECATION")
     private fun withAnyName(action: () -> JsonNode): JsonNode {
@@ -127,19 +122,32 @@ object ParquetPreview : PreviewFormat {
 
     private fun footer(input: InputFile): ParquetMetadata = ParquetFileReader.open(input).use { it.footer }
 
-    private fun readerBuilder(input: InputFile, conf: Configuration): ParquetReader.Builder<GenericRecord> =
-        AvroParquetReader.builder<GenericRecord>(input).withConf(conf)
+    private fun readerBuilder(input: InputFile): ParquetReader.Builder<GenericRecord> =
+        AvroParquetReader.builder<GenericRecord>(input).withConf(configuration())
 
-    private fun readRecords(builder: ParquetReader.Builder<GenericRecord>, limit: Int, offset: Int = 0): List<GenericRecord> =
+    /** [note] applies when the reader has fewer rows than [limit]. */
+    private fun table(builder: ParquetReader.Builder<GenericRecord>, footer: ParquetMetadata, limit: Int,
+                      mapper: ObjectMapper, offset: Int = 0, note: String? = null): JsonNode {
+        val parquetSchema = footer.fileMetaData.schema
+        val rows = PreviewRows(limit)
+        var schema: Schema? = null
         builder.build().use { reader ->
-            generateSequence { reader.read() }.drop(offset).take(limit).toList()
+            for (i in 0 until offset) reader.read() ?: break
+            while (!rows.isFull) {
+                val record = reader.read() ?: break
+                schema = schema ?: record.schema
+                rows.add(avroRecordFields(record, parquetSchema))
+            }
         }
-
-    private fun table(records: List<GenericRecord>, parquetSchema: MessageType, mapper: ObjectMapper,
-                      note: String? = null): JsonNode {
-        val schema = records.firstOrNull()?.schema ?: AvroSchemaConverter(configuration()).convert(parquetSchema)
-        return result("parquet", avroSchema(schema), records.map { avroRecordFields(it, parquetSchema) }, mapper, note)
+        val sizeNote = rows.sizeNote { offset + rows.size < footer.blocks.sumOf { it.rowCount } }
+        return result("parquet", avroSchema(schema ?: emptySchema(parquetSchema)), rows, mapper,
+            sizeNote ?: note.takeIf { rows.size < limit })
     }
+
+    private fun columnsOnly(footer: ParquetMetadata, mapper: ObjectMapper, note: String? = null): JsonNode =
+        result("parquet", avroSchema(emptySchema(footer.fileMetaData.schema)), emptyList(), mapper, note)
+
+    private fun emptySchema(schema: MessageType): Schema = AvroSchemaConverter(configuration()).convert(schema)
 }
 
 object AvroPreview : PreviewFormat {
@@ -153,10 +161,10 @@ object AvroPreview : PreviewFormat {
     private fun readAvro(input: SeekableInput, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = input.use {
         val reader = DataFileReader(it, GenericDatumReader<GenericRecord>())
         for (i in 0 until offset) if (reader.hasNext()) reader.next() else break
-        val rows = mutableListOf<List<Any?>>()
+        val rows = PreviewRows(limit)
         // hasNext() can load a block, so the limit comes first.
-        while (rows.size < limit && reader.hasNext()) rows.add(avroRecordFields(reader.next()))
-        result("avro", avroSchema(reader.schema), rows, mapper)
+        while (!rows.isFull && reader.hasNext()) rows.add(avroRecordFields(reader.next()))
+        result("avro", avroSchema(reader.schema), rows, mapper, rows.sizeNote { reader.hasNext() })
     }
 }
 
@@ -262,6 +270,36 @@ private fun int96Timestamp(bytes: ByteArray): String {
     return Instant.ofEpochSecond((julianDay - JULIAN_DAY_OF_EPOCH) * SECONDS_PER_DAY, nanosOfDay).toString()
 }
 
+/** The text and the binary values that one preview keeps in memory. */
+private const val MAX_BYTES = 32L * HdfsPreviewHandler.BYTES_PER_MB
+
+/**
+ * The rows of one preview. A small compressed file can hold rows that are larger than the memory,
+ * so the rows also stop after the row that uses the size limit.
+ */
+private class PreviewRows(private val limit: Int, private val rows: MutableList<List<Any?>> = mutableListOf()) :
+    List<List<Any?>> by rows {
+    private var bytes = 0L
+    val isFull get() = size >= limit || bytes >= MAX_BYTES
+
+    fun add(row: List<Any?>) {
+        rows.add(row)
+        bytes += textBytes(row)
+    }
+
+    fun sizeNote(hasMoreRows: () -> Boolean): String? {
+        if (size >= limit || bytes < MAX_BYTES || !hasMoreRows()) return null
+        return "The app shows only $size ${if (size == 1) "row" else "rows"}, because the rows are large."
+    }
+}
+
+private fun textBytes(value: Any?): Long = when (value) {
+    is String -> value.utf8Size()
+    is Collection<*> -> value.sumOf(::textBytes)
+    is Map<*, *> -> textBytes(value.keys) + textBytes(value.values)
+    else -> 0
+}
+
 /** Opens the text of a file. It decompresses a gzip file and removes a byte order mark. */
 internal fun previewText(input: InputStream, name: String): PreviewText {
     val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(input) else input
@@ -285,10 +323,6 @@ internal class PreviewText(input: InputStream) : ProxyInputStream(input) {
     /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */
     fun <T> page(records: Sequence<T>, offset: Int, limit: Int): Sequence<T> =
         records.onEachIndexed { index, _ -> if (index < offset) bytes = 0 }.drop(offset).take(limit)
-
-    private companion object {
-        const val MAX_BYTES = 32L * HdfsPreviewHandler.BYTES_PER_MB
-    }
 }
 
 object CsvPreview : DelimitedPreview("csv", ',')
@@ -321,34 +355,34 @@ object OrcPreview : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val conf = Configuration()
         // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
-        val options = OrcFile.readerOptions(conf).useUTCTimestamp(true)
+        val options = OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(rawFileSystem(conf))
         return OrcFile.createReader(Path(file.toURI()), options).use { readOrc(it, limit, mapper, offset) }
     }
 
     override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode {
         val maxMb = file.limits.fileBytes / HdfsPreviewHandler.BYTES_PER_MB
-        throw RuntimeException("The file is larger than $maxMb MB. Download it to see its content.")
+        throw RuntimeException("The file is larger than $maxMb MB. ${file.otherWay("it")} to see its content.")
     }
+
+    // The default local file system reads the checksum file ".name.crc", and it refuses a name with a colon.
+    private fun rawFileSystem(conf: Configuration) = RawLocalFileSystem().apply { initialize(uri, conf) }
 
     private fun readOrc(reader: Reader, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val typeDescription = reader.schema
-        val rows = mutableListOf<List<Any?>>()
+        val rows = PreviewRows(limit)
         reader.rows().use { records ->
             if (offset >= reader.numberOfRows) return@use
             if (offset > 0) records.seekToRow(offset.toLong())
-            val batch = typeDescription.createRowBatch()
-            while (records.nextBatch(batch) && rows.size < limit) {
-                for (i in 0 until batch.size) {
-                    if (rows.size >= limit) break
-                    rows.add(batch.cols.mapIndexed { index, col ->
-                        orcValue(col, i, typeDescription.children[index].category)
-                    })
-                }
-                batch.reset()
+            // A batch holds the values of all its rows, and the values can be large.
+            val batch = typeDescription.createRowBatch(1)
+            while (!rows.isFull && records.nextBatch(batch)) {
+                rows.add(batch.cols.mapIndexed { index, col ->
+                    orcValue(col, 0, typeDescription.children[index].category)
+                })
             }
         }
         val schema = typeDescription.children.mapIndexed { i, t -> typeDescription.fieldNames[i] to t.toString() }
-        return result("orc", schema, rows, mapper)
+        return result("orc", schema, rows, mapper, rows.sizeNote { offset + rows.size < reader.numberOfRows })
     }
 
     private fun orcValue(col: ColumnVector, row: Int, category: Category): Any? {

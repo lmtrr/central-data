@@ -53,7 +53,9 @@ export default function LogViewer(props: Props) {
       }
       const heightBefore = scroller?.scrollHeight ?? 0;
       const earlier = chunk.start < log().start;
+      const matchesBefore = matches().length;
       setLog((s) => appendChunk(s, chunk));
+      if (earlier) setMatchIndex((index) => index + matches().length - matchesBefore);
       if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
       else if (stickToBottom) requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scroller.scrollHeight; });
     } catch (e) {
@@ -107,8 +109,12 @@ export default function LogViewer(props: Props) {
     const list = matches();
     if (list.length === 0) return;
     const next = (matchIndex() + delta + list.length) % list.length;
-    setMatchIndex(next);
-    const el = scroller?.querySelector(`[data-line="${list[next]}"]`);
+    show(next);
+  }
+
+  function show(index: number) {
+    setMatchIndex(index);
+    const el = scroller?.querySelector(`[data-line="${matches()[index]}"]`);
     if (el && scroller) {
       scroller.scrollTop = (el as HTMLElement).offsetTop - scroller.clientHeight / 2;
     }
@@ -130,20 +136,21 @@ export default function LogViewer(props: Props) {
     <div class="console">
       <div class="toolbar">
         {props.controls}
-        <button class={follow() ? "active-toggle" : ""} onClick={() => setFollowing(!follow())}>Follow</button>
+        <button class={follow() ? "active-toggle" : ""} aria-pressed={follow()} onClick={() => setFollowing(!follow())}>Follow</button>
         <button onClick={loadEarlier} disabled={log().start <= 0 || loading()}>Load earlier</button>
         <input
           placeholder="Search"
           value={search()}
-          onInput={(e) => { setSearch(e.currentTarget.value); setMatchIndex(0); }}
+          onInput={(e) => { setSearch(e.currentTarget.value); show(0); }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) jump(e.shiftKey ? -1 : 1); }}
         />
+        <Show when={search() !== "" && matches().length === 0}><span class="muted">No matches</span></Show>
         <Show when={matches().length > 0}>
           <span class="muted">{matchIndex() + 1}/{matches().length}</span>
           <button class="icon-btn" title="Previous" onClick={() => jump(-1)}><ArrowUp /></button>
           <button class="icon-btn" title="Next" onClick={() => jump(1)}><ArrowDown /></button>
         </Show>
-        <button class="icon-btn" title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
+        <button class="icon-btn" classList={{ active: wrap() }} aria-pressed={wrap()} title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
         <button class="icon-btn" title="Copy" onClick={copyAll}><Copy /></button>
       </div>
       <Show when={error()}>

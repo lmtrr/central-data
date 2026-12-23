@@ -54,3 +54,31 @@ it("shows the new log when the server starts the file again during a follow", as
   await vi.advanceTimersByTimeAsync(2000);
   screen.getByText("new line 2");
 });
+
+it("scrolls to the first match while the user types", async () => {
+  mount(async () => chunk(0, "ok\nerror one\nerror two"));
+  const line = await screen.findByText("error one");
+  Object.defineProperty(line, "offsetTop", { value: 500 });
+  fireEvent.input(screen.getByPlaceholderText("Search"), { target: { value: "error" } });
+  expect(line.parentElement!.scrollTop).toBe(500);
+});
+
+it("tells that no line matches the search", async () => {
+  mount(async () => chunk(0, "ok"));
+  await screen.findByText("ok");
+  expect(screen.queryByText("No matches")).toBeNull();
+  fireEvent.input(screen.getByPlaceholderText("Search"), { target: { value: "error" } });
+  expect(screen.getByText("No matches")).toBeTruthy();
+});
+
+it("keeps the current match when earlier lines load", async () => {
+  mount(async ({ offset }) => (offset === 0 ? chunk(0, "error 0\n", 24) : chunk(8, "error 1\nerror 2\n", 24)));
+  await screen.findByText("error 2");
+  const search = screen.getByPlaceholderText("Search");
+  fireEvent.input(search, { target: { value: "error" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(current()).toBe("error 2");
+  fireEvent.click(screen.getByText("Load earlier"));
+  await screen.findByText("error 0");
+  expect(current()).toBe("error 2");
+});

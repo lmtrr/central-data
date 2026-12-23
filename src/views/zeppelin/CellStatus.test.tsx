@@ -18,6 +18,7 @@ const FINISHED = "Dec 23, 2026, 2:00:04 PM";
 const START_MS = new Date(2026, 11, 23, 14).getTime();
 const SECOND = 1000;
 const HOUR = 3_600_000;
+const FRAME = 20;
 const cell = { id: "a", text: "%spark.pyspark\ndf.show()", user: "ann" };
 const collapsed = { editorHide: true, tableHide: true };
 
@@ -102,6 +103,8 @@ it("keeps the count after a repeated event and a reload of the note, and starts 
 it("has a timer only while a timed cell runs in an active tab", async () => {
   const [active, setActive] = createSignal(true);
   const { state } = await openIn(active, { ...cell, status: "READY" }, { ...running, id: "b" });
+  // jsdom makes an animation frame with setInterval, and the editor can have an open one.
+  vi.advanceTimersByTime(FRAME);
   const idle = vi.getTimerCount();
   change(running);
   expect(vi.getTimerCount()).toBe(idle + 1);

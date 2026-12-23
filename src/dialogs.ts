@@ -46,3 +46,6 @@ export async function promptDialog(options: PromptOptions): Promise<string | nul
   const answer = await ask({ ...options, kind: "prompt" });
   return typeof answer === "string" ? answer : null;
 }
+
+export const confirmDiscard = () =>
+  confirmDialog({ title: "Discard your changes?", confirmLabel: "Discard", danger: true });

@@ -140,6 +140,7 @@ const MAX_PORT = 65535;
 
 export default function ConnectionDialog(props: Props) {
   const [form, setForm] = createSignal<FormState>(formFrom(props.conn));
+  const formAtStart = JSON.stringify(form());
   const [extended, setExtended] = createSignal(false);
   const [notifications, setNotifications] = createSignal(false);
   const [sshHosts, setSshHosts] = createSignal<string[]>([]);
@@ -545,7 +546,7 @@ export default function ConnectionDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label={title()} onClose={cancel} onEnter={() => void onOk()}>
+    <Modal class="conn-form" label={title()} onClose={cancel} hasChanges={() => JSON.stringify(form()) !== formAtStart} onEnter={() => void onOk()}>
       <div class="modal-title">
         {title()}
       </div>

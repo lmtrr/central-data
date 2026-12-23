@@ -14,7 +14,7 @@ import type {
 } from "../../zeppelin/types";
 import { applyToBaseline, bindingRows, planChanges, type PlanOp } from "../../zeppelin/settings";
 import { reportError, reportSuccess } from "../../status";
-import { confirmDialog, promptDialog } from "../../dialogs";
+import { confirmDialog, confirmDiscard, promptDialog } from "../../dialogs";
 
 interface Props {
   conn: Connection;
@@ -285,11 +285,19 @@ export default function ZeppelinSettingsDialog(props: Props) {
     recordSuccess(op);
   }
 
+  const changes = () => planChanges(
+    { settings: settings(), repositories: repos() },
+    { settings: draftSettings(), repositories: draftRepos() },
+  );
+  const hasChanges = () => changes().length > 0;
+
+  async function refresh() {
+    if (hasChanges() && !await confirmDiscard()) return;
+    await loadAll();
+  }
+
   async function onOk() {
-    const ops = planChanges(
-      { settings: settings(), repositories: repos() },
-      { settings: draftSettings(), repositories: draftRepos() },
-    );
+    const ops = changes();
     if (ops.length === 0) { props.onClose(); return; }
     setBusy(true);
     const errors: ApplyError[] = [];
@@ -315,7 +323,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
   ];
 
   return (
-    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose}>
+    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose} hasChanges={hasChanges}>
       <div class="zs-tabs">
         <For each={TABS}>
           {(t) => (
@@ -385,7 +393,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const s = current();
@@ -525,7 +533,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" onClick={() => void loadAll()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const r = currentRepo();

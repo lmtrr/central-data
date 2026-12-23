@@ -21,11 +21,14 @@ use sidecar::SidecarClient;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tauri::menu::Menu;
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 use tunnel::{TunnelLease, TunnelState};
 
 const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
+const MAIN_WINDOW: &str = "main";
+const QUIT_MENU_ID: &str = "quit";
 
 type KeychainVault = Arc<std::sync::Mutex<secrets::Vault<secrets::Keychain>>>;
 
@@ -692,6 +695,26 @@ fn drag_file_promise(
     }
 }
 
+/// The default menu, but Quit closes the window. Then the page saves drafts and settings first,
+/// and the app ends after its last window.
+fn app_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(app)?;
+    #[cfg(target_os = "macos")]
+    if let Some(tauri::menu::MenuItemKind::Submenu(app_submenu)) = menu.items()?.first() {
+        let last = app_submenu.items()?.len().saturating_sub(1);
+        app_submenu.remove_at(last)?;
+        let title = format!("Quit {}", app.package_info().name);
+        app_submenu.append(&tauri::menu::MenuItem::with_id(
+            app,
+            QUIT_MENU_ID,
+            title,
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    Ok(menu)
+}
+
 pub fn run() {
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
@@ -705,6 +728,18 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         // Keeps the size and the position of the window between starts.
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .menu(app_menu)
+        .on_menu_event(|app, event| {
+            if event.id() != QUIT_MENU_ID {
+                return;
+            }
+            let closed = app
+                .get_webview_window(MAIN_WINDOW)
+                .map(|window| window.close());
+            if !matches!(closed, Some(Ok(()))) {
+                app.exit(0);
+            }
+        })
         .setup(|app| {
             logs::start(app.handle());
             if let Err(e) = open_files {

@@ -208,3 +208,21 @@ it("changes a created setting by its server id when the reply has no id", async 
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update").map((p) => p.settingId)).toContain("server-id"));
 });
+
+it("asks before a refresh or Escape removes changes that are not saved", async () => {
+  const close = await open("Interpreter Settings");
+  fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+  const actions = [
+    () => fireEvent.click(screen.getByTitle("Refresh")),
+    () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }),
+  ];
+  for (const act of actions) {
+    act();
+    const question = await screen.findByRole("alertdialog");
+    fireEvent.keyDown(question, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }
+  expect(screen.getByDisplayValue("yarn")).toBeTruthy();
+  expect(calls("zeppelin.interpreters")).toHaveLength(1);
+  expect(close).not.toHaveBeenCalled();
+});

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSignal, Show } from "solid-js";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import DialogHost from "./DialogHost";
 import Modal from "./Modal";
 
 const onClose = vi.fn();
@@ -67,4 +68,21 @@ it("keeps the keys away from the shortcuts of the window", () => {
   expect(press("w", { metaKey: true })).toBe(false);
   window.removeEventListener("keydown", shortcut);
   expect(shortcut).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Escape", () => press("Escape")],
+  ["a click outside", () => fireEvent.mouseDown(screen.getByRole("dialog").parentElement!)],
+])("asks before %s closes a dialog with changes", async (_way, leave) => {
+  render(() => <>
+    <Modal label="Test" onClose={onClose} hasChanges={() => true}><input aria-label="Name" /></Modal>
+    <DialogHost />
+  </>);
+  leave();
+  fireEvent.click(await screen.findByText("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+  leave();
+  fireEvent.click(await screen.findByText("Discard"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 });

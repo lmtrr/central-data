@@ -1,4 +1,5 @@
 import { onCleanup, onMount, type JSX } from "solid-js";
+import { confirmDiscard } from "../dialogs";
 
 const TABBABLE = ["button", "input", "select", "textarea", "a[href]", "[tabindex]"]
   .map((selector) => `${selector}:not(:disabled):not([tabindex="-1"])`).join(", ");
@@ -10,6 +11,8 @@ interface Props {
   /** Shows the dialog above a different dialog. */
   top?: boolean;
   onClose: () => void;
+  /** Asks before Escape or a click outside the dialog closes it. */
+  hasChanges?: () => boolean;
   /** Runs when the user presses Enter in a field. */
   onEnter?: () => void;
   children: JSX.Element;
@@ -26,6 +29,11 @@ export default function Modal(props: Props) {
     if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
   });
 
+  async function leave() {
+    if (props.hasChanges?.() && !await confirmDiscard()) return;
+    props.onClose();
+  }
+
   // WebKit skips the buttons with Tab by default, and then the focus goes to the page behind the dialog.
   function moveFocus(step: 1 | -1) {
     const elements = tabbable();
@@ -40,7 +48,7 @@ export default function Modal(props: Props) {
     // The menu of macOS closes the window when the page does not take this shortcut.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") { e.preventDefault(); return; }
     if (e.isComposing || e.defaultPrevented) return;
-    if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
+    if (e.key === "Escape") { e.preventDefault(); void leave(); return; }
     if (e.key === "Tab") { e.preventDefault(); moveFocus(e.shiftKey ? -1 : 1); return; }
     if (e.key === "Enter" && props.onEnter && e.target instanceof HTMLInputElement) {
       e.preventDefault();
@@ -50,7 +58,7 @@ export default function Modal(props: Props) {
 
   return (
     <div class={`modal-overlay ${props.top ? "top" : ""}`} onKeyDown={onKeyDown}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget) void leave(); }}>
       <div ref={modal} class={`modal ${props.class ?? ""}`} role={props.role ?? "dialog"} aria-modal="true" aria-label={props.label} tabIndex={-1}>
         {props.children}
       </div>

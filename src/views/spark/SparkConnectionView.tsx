@@ -14,7 +14,7 @@ import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { createServerSignal, serverAddress } from "../serverSignal";
-import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, prefetchAppDetail, prefetchPlan, queryClient, queryFrom, sparkUiUrl } from "./query";
+import { APPS_STALE_MS, appDetailCached, appParams, CACHE_MS, cacheMs, DETAIL_PREFETCH_METHODS, invalidateConnection, prefetchAppDetail, prefetchPlan, queryClient, queryFrom, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { reportError } from "../../status";
 import { useMonitorActions } from "../../components/MonitorActions";
@@ -35,6 +35,8 @@ const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "lastUpdated", header: LABELS.app.lastUpdated, kind: "date", accessor: (a) => latestAttempt(a)?.lastUpdated, width: 170, defaultHidden: true },
   { id: "appSparkVersion", header: LABELS.app.sparkVersion, accessor: (a) => latestAttempt(a)?.appSparkVersion, width: 140, defaultHidden: true },
 ];
+
+const APPS_METHOD = "spark.applications";
 
 const LIMITS = [
   { label: "50", value: 50 },
@@ -107,12 +109,16 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     started: rangeKey(started()), finished: rangeKey(finished()), states: [...states()].sort(), limit: limit(),
   });
 
-  const apps = cachedQuery<SparkApplication[]>(
-    () => [conn().id, "spark.applications", appsRequest()],
-    () => callSidecar<SparkApplication[]>(
-      "spark.applications", { baseUrl: conn().url, ...connExtras(conn()), ...appsParams() }, conn().id),
-    APPS_STALE_MS,
-  );
+  const hasCustomRange = () => [started(), finished()].some((range) => range.preset === "custom");
+
+  const apps = queryFrom<SparkApplication[]>(() => ({
+    queryKey: [conn().id, APPS_METHOD, appsRequest()],
+    queryFn: () => callSidecar<SparkApplication[]>(
+      APPS_METHOD, { baseUrl: conn().url, ...connExtras(conn()), ...appsParams() }, conn().id),
+    staleTime: APPS_STALE_MS,
+    // Each edit of a custom range makes a new key, so these lists must not stay in the cache.
+    gcTime: hasCustomRange() ? CACHE_MS : cacheMs(APPS_METHOD),
+  }));
 
   // The filters and the limit of the list can hide an application that the server still has.
   const isUnlisted = createMemo(() => {

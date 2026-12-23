@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import { clearMessages, messages } from "../../status";
-import { pendingAppSelection, requestAppSelection } from "../../store";
+import { pendingAppSelection, requestAppSelection, setSetting } from "../../store";
 import { queryClient } from "./query";
 import { ConsolePane, EnvironmentPane, ExecutorsPane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
@@ -392,6 +392,22 @@ it("closes only the date filter with the first Escape in the table", async () =>
   fireEvent.keyDown(document.querySelector("table.data")!, { key: "Escape" });
   expect(screen.queryByText("Custom range")).toBeNull();
   expect(appIdShown()).toBe("app-9");
+});
+
+it.each([
+  ["keeps the list of a preset", { preset: "day", from: null, to: null }, 1],
+  ["forgets the list of a custom range, which can have any time", { preset: "custom", from: 1, to: null }, 0],
+])("%s an hour after the view closed", async (_what, range, kept) => {
+  setSetting("started:s", range);
+  onTestFinished(() => setSetting("started:s", undefined));
+  const started = { ...listed, attempts: [{ attemptId: "1", completed: true, startTime: Date.now() }] };
+  answerApps(async () => [started], async () => null);
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await screen.findByText("listed job");
+  vi.useFakeTimers();
+  cleanup();
+  vi.advanceTimersByTime(3_600_000);
+  expect(queryClient.getQueriesData({ queryKey: ["s", "spark.applications"] })).toHaveLength(kept);
 });
 
 it("ignores a late search answer of the old server after an edit of the URL", async () => {

@@ -8,11 +8,21 @@ import type { SparkApplication } from "../../format";
 import type { Connection } from "../../connections/types";
 import { setSetting, setting } from "../../store";
 
+export const CACHE_MS = 10 * 60_000;
+
+// The command palette reads these lists from the cache, also when no view uses them for a long time.
+const PALETTE_LISTS: ReadonlySet<unknown> = new Set([
+  "spark.applications", "yarn.applications", "sparkMaster.state", "emr.clusters", "kafka.topics",
+  "hive.tables", "glue.tables", "flink.jobs",
+]);
+
+export const cacheMs = (method: unknown): number => (PALETTE_LISTS.has(method) ? Infinity : CACHE_MS);
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10_000,
-      gcTime: 10 * 60_000,
+      gcTime: CACHE_MS,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -41,12 +51,16 @@ export function cachedQuery<T>(
   staleTime: number | (() => number) = 10_000,
   enabled: () => boolean = () => true,
 ): Query<T> {
-  return queryFrom(() => ({
-    queryKey: key(),
-    queryFn: fetch,
-    staleTime: typeof staleTime === "function" ? staleTime() : staleTime,
-    enabled: enabled(),
-  }));
+  return queryFrom(() => {
+    const queryKey = key();
+    return {
+      queryKey,
+      queryFn: fetch,
+      staleTime: typeof staleTime === "function" ? staleTime() : staleTime,
+      gcTime: cacheMs(queryKey[1]),
+      enabled: enabled(),
+    };
+  });
 }
 
 export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> {

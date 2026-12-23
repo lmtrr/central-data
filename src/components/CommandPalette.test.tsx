@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { Show } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { togglePin } from "../pinnedFolders";
 import { onFolderRequest, onTableSelection, pendingAppSelection, setState, state } from "../store";
-import { queryClient } from "../views/spark/query";
+import EmrView from "../views/EmrView";
+import { queryClient, sparkQuery } from "../views/spark/query";
 import CommandPalette, { rankItems, setPaletteOpen } from "./CommandPalette";
 
 const call = vi.hoisted(() => vi.fn());
@@ -28,6 +30,7 @@ afterEach(() => {
   setPaletteOpen(false);
   cleanup();
   queryClient.clear();
+  vi.useRealTimers();
 });
 
 const item = (label: string) => ({ label, hint: "Command" });
@@ -177,6 +180,49 @@ it("does not show the YARN applications of a disabled connection", () => {
   openPalette();
   search("hourly");
   expect(labels()).toEqual([]);
+});
+
+const HOUR_MS = 3_600_000;
+
+function closeViewsForAnHour() {
+  vi.useFakeTimers();
+  cleanup();
+  vi.advanceTimersByTime(HOUR_MS);
+}
+
+const catalog = (type: "hive" | "glue"): Connection => ({ id: "t", name: "catalog", type, authType: "none" });
+
+it.each<[string, Connection, unknown]>([
+  ["spark.applications", spark, [{ id: "1", name: "nightly" }]],
+  ["yarn.applications", yarn, [{ id: "1", name: "nightly" }]],
+  ["sparkMaster.state", master, { applications: [{ id: "1", name: "nightly" }] }],
+  ["kafka.topics", kafka, [{ name: "nightly", internal: false }]],
+  ["hive.tables", catalog("hive"), ["nightly"]],
+  ["glue.tables", catalog("glue"), ["nightly"]],
+  ["flink.jobs", flink, [{ id: "1", name: "nightly" }]],
+])("finds an item of the list %s an hour after its view closed", async (method, conn, list) => {
+  setState("connections", [conn]);
+  call.mockResolvedValue(list);
+  render(() => {
+    const query = sparkQuery(() => conn, method, () => ({ database: "sales" }));
+    return <Show when={query.data()}>loaded</Show>;
+  });
+  await screen.findByText("loaded");
+  closeViewsForAnHour();
+  openPalette();
+  search("nightly");
+  expect(labels()).toEqual(["nightly"]);
+});
+
+it("finds an EMR cluster an hour after its view closed", async () => {
+  setState("connections", [emr]);
+  call.mockResolvedValue({ clusters: [{ id: "j-1", name: "nightly" }], marker: null });
+  render(() => <EmrView conn={emr} tabKey="conn:e" />);
+  await screen.findByText("nightly");
+  closeViewsForAnHour();
+  openPalette();
+  search("nightly");
+  expect(labels()).toEqual(["nightly"]);
 });
 
 it("shows no notes without a query", () => {

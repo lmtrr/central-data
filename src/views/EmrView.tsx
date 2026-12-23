@@ -20,7 +20,7 @@ import { reportInfo, trackLoading } from "../status";
 import { clearAppSelection, pendingAppSelection } from "../store";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
-import { invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";
+import { cacheMs, invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";
 
 const STATE_FILTERS = ["Active", "Terminated", "Failed", "All"] as const;
 type StateFilter = (typeof STATE_FILTERS)[number];
@@ -154,6 +154,7 @@ function emrPages<P extends Page>(conn: () => Connection, method: string, params
       queryKey: [conn().id, method, request] as const,
       queryFn: ({ pageParam }: { pageParam: string | null }) => callSidecar<P>(
         method, { ...connExtras(conn()), ...request, ...(pageParam ? { marker: pageParam } : {}) }, conn().id),
+      gcTime: cacheMs(method),
       initialPageParam: null as string | null,
       getNextPageParam: (last: P) => last.marker,
     };

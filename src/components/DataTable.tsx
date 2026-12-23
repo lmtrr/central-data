@@ -19,10 +19,11 @@ import { createRowSelection, type RowSelectionProps } from "./rowSelection";
 import { compareSortKeys, sortKey, sortRows, type SortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
-import { copyText, openContextMenu } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
+import { openContextMenu } from "../contextmenu";
 import { openLink } from "../links";
 import type { MenuItem } from "./PopupMenu";
-import { reportError, trackLoading } from "../status";
+import { trackLoading } from "../status";
 import { exportCsv } from "../csv";
 
 const SCROLL_SPACE = 160;
@@ -367,7 +368,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
   }
 
-  const copy = (text: string) => void copyText(text).catch(reportError);
   const tsv = (rows: T[]) => rows
     .map((row) => tsvLine(visibleCols().map((c) => exactText(c.kind ?? "text", c.accessor(row)))))
     .join("\n");
@@ -378,7 +378,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const rows = flatRows().filter((row) => isSelected(row.id)).map((row) => row.original);
     if (rows.length === 0) return;
     e.preventDefault();
-    copy(tsv(rows));
+    copyOrReport(tsv(rows));
   }
 
   /** The row from which the arrow keys move. */
@@ -490,7 +490,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     return displayed().slice(b.top, b.bottom + 1).map(r => cols.map(c => String(c.accessor(r.original) ?? "")));
   });
   function copyRange() {
-    copy(cells().map(tsvLine).join("\n"));
+    copyOrReport(cells().map(tsvLine).join("\n"));
   }
   function selectCell(e: MouseEvent, extend: boolean) {
     const td = (e.target as HTMLElement).closest("td");
@@ -580,14 +580,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       const col = cols[cellIndex];
       items.push({
         label: `Copy "${col.header}"`,
-        onClick: () => copy(exactText(col.kind ?? "text", col.accessor(row))),
+        onClick: () => copyOrReport(exactText(col.kind ?? "text", col.accessor(row))),
       });
     }
     items.push(
-      { label: "Copy Row", accelerator: props.selectionSummary ? undefined : "CmdOrCtrl+C", onClick: () => copy(tsv([row])) },
+      { label: "Copy Row", accelerator: props.selectionSummary ? undefined : "CmdOrCtrl+C", onClick: () => copyOrReport(tsv([row])) },
       {
         label: "Copy All Rows",
-        onClick: () => copy(`${tsvLine(cols.map((c) => c.header))}\n${tsv(exportRows())}`),
+        onClick: () => copyOrReport(`${tsvLine(cols.map((c) => c.header))}\n${tsv(exportRows())}`),
       },
       { label: "Export All Rows as CSV…", onClick: () => exportAll(cols) },
     );

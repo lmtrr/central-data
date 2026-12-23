@@ -1,7 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
-import { copyText } from "../../contextmenu";
-import { reportError } from "../../status";
+import { copyOrReport } from "../../clipboard";
 import { formatDuration, formatServerClock, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
@@ -164,7 +163,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
             <span class="query-sql">{q.sql.trim().slice(0, 80)}</span>
           </summary>
           <pre>{q.sql}</pre>
-          <button onClick={() => void copyText(q.sql).catch(reportError)}>Copy SQL</button>
+          <button onClick={() => copyOrReport(q.sql)}>Copy SQL</button>
         </details>
       }</For>
     </div>

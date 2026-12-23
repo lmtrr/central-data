@@ -33,7 +33,8 @@ import {
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, type SidebarMode, upsertConnection,
 } from "./store";
 import { requestRefresh } from "./refresh";
-import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
+import { copyOrReport } from "./clipboard";
+import { fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
 import { breadcrumbTrail, headerActions } from "./breadcrumb";
 import BreadcrumbTrail from "./components/BreadcrumbTrail";
@@ -311,7 +312,7 @@ export default function App() {
     const selection = window.getSelection()?.toString().trim();
     if (selection) {
       items.push(
-        { label: "Copy", accelerator: "CmdOrCtrl+C", onClick: () => void copyText(selection) },
+        { label: "Copy", accelerator: "CmdOrCtrl+C", onClick: () => copyOrReport(selection) },
         { label: "", separator: true },
       );
     }

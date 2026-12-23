@@ -17,6 +17,7 @@ import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
+import { copyOrReport } from "../clipboard";
 import { copyText } from "../contextmenu";
 import { itemIcon } from "../fileIcons";
 import { dragOut, type DraggableFile } from "../dragout";
@@ -136,7 +137,6 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const refresh = () => void listing.refetch();
   const loadMore = () => void listing.fetchNextPage();
   const retry = () => (listing.isFetchNextPageError ? loadMore() : refresh());
-  const copy = (text: string) => void copyText(text).catch(reportError);
 
   function go(next: string) {
     setPrefix(next);
@@ -327,8 +327,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               rowMenu={(e) => [
                 ...(e.folder ? [{ label: "Open", onClick: () => go(e.key) }, pinMenuItem(conn().id, e.key)] : []),
                 { label: "Download…", onClick: () => void download(e) },
-                { label: store.uriLabel, onClick: () => copy(uri(e.key)) },
-                { label: "Copy Key", onClick: () => copy(e.key) },
+                { label: store.uriLabel, onClick: () => copyOrReport(uri(e.key)) },
+                { label: "Copy Key", onClick: () => copyOrReport(e.key) },
                 ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),
                 { label: "", separator: true },
                 ...(e.folder ? [] : [{ label: "Rename…", onClick: () => void rename(e) }]),
@@ -336,8 +336,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               ]}
               rowsMenu={(rows) => [
                 { label: `Download ${rows.length} Items…`, onClick: () => void downloadSeveral(rows) },
-                { label: store.uriLabel, onClick: () => copy(rows.map((e) => uri(e.key)).join("\n")) },
-                { label: "Copy Key", onClick: () => copy(rows.map((e) => e.key).join("\n")) },
+                { label: store.uriLabel, onClick: () => copyOrReport(rows.map((e) => uri(e.key)).join("\n")) },
+                { label: "Copy Key", onClick: () => copyOrReport(rows.map((e) => e.key).join("\n")) },
                 { label: "", separator: true },
                 { label: `Delete ${rows.length} Items…`, onClick: () => void removeSeveral(rows) },
               ]}
@@ -352,8 +352,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
                   {(entry) => (
                     <div class="pane">
                       <DetailHeader name={entry().name} id={uri(entry().key)}>
-                        <button onClick={() => copy(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
-                        <button onClick={() => copy(entry().key)}><Copy size={13} /> Copy key</button>
+                        <button onClick={() => copyOrReport(uri(entry().key))}><Copy size={13} /> {store.uriLabel}</button>
+                        <button onClick={() => copyOrReport(entry().key)}><Copy size={13} /> Copy key</button>
                         <Show
                           when={!entry().folder}
                           fallback={<button onClick={() => go(entry().key)}><FolderOpen size={13} /> Open</button>}

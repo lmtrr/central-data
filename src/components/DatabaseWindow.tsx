@@ -6,9 +6,9 @@ import Copy from "lucide-solid/icons/copy";
 import Database from "lucide-solid/icons/database";
 import TableIcon from "lucide-solid/icons/table";
 import type { Connection } from "../connections/types";
-import { copyText, openContextMenu } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
+import { openContextMenu } from "../contextmenu";
 import { formatTime } from "../format";
-import { reportError } from "../status";
 import { state } from "../store";
 import { treeIndent } from "../tree";
 import { loadedNoteTitle } from "../zeppelin/noteList";
@@ -77,7 +77,7 @@ export default function DatabaseWindow() {
   function openRowMenu(e: MouseEvent, { key, name, copyLabel }: RowProps) {
     if (!copyLabel) return;
     setSelected(key);
-    openContextMenu(e, [{ label: copyLabel, icon: Copy, onClick: () => void copyText(name).catch(reportError) }]);
+    openContextMenu(e, [{ label: copyLabel, icon: Copy, onClick: () => copyOrReport(name) }]);
   }
 
   function Row(props: RowProps) {

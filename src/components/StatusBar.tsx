@@ -7,7 +7,7 @@ import Copy from "lucide-solid/icons/copy";
 import Info from "lucide-solid/icons/info";
 import X from "lucide-solid/icons/x";
 import { tabStatus } from "../breadcrumb";
-import { copyText } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
 import { formatTime } from "../format";
 import { closeOnEscape } from "./escape";
 import {
@@ -126,7 +126,7 @@ function NotificationPanel(props: { onClose: () => void }) {
                 <div class="sp-text">{message.text}</div>
                 <div class="sp-time">{formatTime(message.at)}</div>
               </div>
-              <button class="icon-btn" title="Copy" onClick={() => void copyText(message.text)}><Copy /></button>
+              <button class="icon-btn" title="Copy" onClick={() => copyOrReport(message.text)}><Copy /></button>
               <button class="icon-btn" title="Remove" onClick={() => removeMessage(message.id)}><X /></button>
             </div>
           )}

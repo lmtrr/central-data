@@ -35,7 +35,8 @@ import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
-import { copyText, openContextMenu } from "../../contextmenu";
+import { copyOrReport } from "../../clipboard";
+import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
 import CellGrip, { type CellLayout } from "./CellGrip";
 import ResizeHandle from "./ResizeHandle";
@@ -1651,7 +1652,7 @@ export default function ZeppelinView(props: Props) {
       { label: "Copied text", disabled: !clips().length, submenu: [
         ...clips().map(text => ({
           label: text.replace(/\s+/g, " ").slice(0, 64),
-          onClick: () => void copyText(text).catch(reportError),
+          onClick: () => copyOrReport(text),
         })),
         { label: "Clear copied text", onClick: () => setClips([]) },
       ] },
@@ -1873,7 +1874,7 @@ export default function ZeppelinView(props: Props) {
             <summary>Cell no longer in this note. Local draft: {draft.title || draft.id}</summary>
             <pre>{draft.text}</pre>
           </details>
-          <button onClick={() => void copyText(draft.text).catch(reportError)}>Copy draft</button>
+          <button onClick={() => copyOrReport(draft.text)}>Copy draft</button>
           <button onClick={async () => {
             if (!await confirmDialog({ title: "Add this draft as a new cell?", confirmLabel: "Add cell" })) return;
             if (disposed || !missingDrafts().includes(draft)) return;

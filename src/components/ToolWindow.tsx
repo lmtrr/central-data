@@ -29,6 +29,7 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
+import { fullAddress } from "../connections/address";
 import { s3Defaults } from "../connections/s3Providers";
 import { accountsToDelete, allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
@@ -62,7 +63,8 @@ import ConnectionDialog from "./ConnectionDialog";
 import StatusIcon from "./StatusIcon";
 import AddConnectionMenu from "./AddConnectionMenu";
 import { type MenuItem } from "./PopupMenu";
-import { copyText, openContextMenu, openMenuBelow } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
+import { openContextMenu, openMenuBelow } from "../contextmenu";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { isDropKind } from "../dragdrop";
@@ -434,9 +436,9 @@ export default function ToolWindow() {
         label: "Copy",
         icon: CopyIcon,
         submenu: [
-          { label: "Name", onClick: () => void copyText(conn.name) },
-          { label: "URL", disabled: !conn.url, onClick: () => void copyText(conn.url ?? "") },
-          { label: "Connection ID", onClick: () => void copyText(conn.id) },
+          { label: "Name", onClick: () => copyOrReport(conn.name) },
+          { label: "Address", disabled: !fullAddress(conn), onClick: () => copyOrReport(fullAddress(conn)) },
+          { label: "Connection ID", onClick: () => copyOrReport(conn.id) },
         ],
       },
       { label: enabled ? "Disable Connection" : "Enable Connection", icon: Power, onClick: () => setEnabled(conn, !enabled) },
@@ -516,7 +518,7 @@ export default function ToolWindow() {
       { label: "Open", icon: FolderOpen, onClick: () => { requestAppSelection(conn.id, app.id); openConnection(conn); } },
       { label: "Open in Spark UI", icon: ExternalLink, onClick: () => void openLink(sparkUiUrl(conn, app)) },
       SEPARATOR,
-      { label: "Copy Application ID", icon: Hash, onClick: () => void copyText(app.id) },
+      { label: "Copy Application ID", icon: Hash, onClick: () => copyOrReport(app.id) },
       SEPARATOR,
       ...commonItems(conn),
     ];
@@ -525,7 +527,7 @@ export default function ToolWindow() {
   function pinnedFolderMenuItems(conn: Connection, folder: string): MenuItem[] {
     return [
       { label: "Open", icon: FolderOpen, onClick: () => openPinnedFolder(conn, folder) },
-      { label: "Copy Path", icon: CopyIcon, onClick: () => void copyText(folder) },
+      { label: "Copy Path", icon: CopyIcon, onClick: () => copyOrReport(folder) },
       SEPARATOR,
       { label: UNPIN_LABEL, icon: PinOff, onClick: () => togglePin(conn.id, folder) },
     ];
@@ -621,7 +623,7 @@ export default function ToolWindow() {
       return [
         { label: "New Note…", icon: FilePlus, onClick: () => void newNoteHere(conn, node) },
         { label: "Upload from Disk…", icon: Upload, onClick: () => void pickAndUpload({ kind: "zeppelin", connId: conn.id, path: node.path }) },
-        { label: "Copy Folder Path", icon: CopyIcon, onClick: () => void copyText(`/${node.path}`) },
+        { label: "Copy Folder Path", icon: CopyIcon, onClick: () => copyOrReport(`/${node.path}`) },
         SEPARATOR,
         ...commonItems(conn),
       ];
@@ -631,8 +633,8 @@ export default function ToolWindow() {
       { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
       SEPARATOR,
       { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, node) },
-      { label: "Copy Note Path", icon: CopyIcon, onClick: () => void copyText(`/${node.path}`) },
-      { label: "Copy Note ID", icon: Hash, onClick: () => void copyText(note.id) },
+      { label: "Copy Note Path", icon: CopyIcon, onClick: () => copyOrReport(`/${node.path}`) },
+      { label: "Copy Note ID", icon: Hash, onClick: () => copyOrReport(note.id) },
       SEPARATOR,
       { label: "Save to Disk…", icon: Download, onClick: () => void saveNote(conn, node) },
       { label: "Delete…", icon: Trash, danger: true, onClick: () => void deleteNote(conn, node) },

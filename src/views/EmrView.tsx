@@ -11,11 +11,11 @@ import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
-import { copyText } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
 import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
-import { reportError, reportInfo, trackLoading } from "../status";
+import { reportInfo, trackLoading } from "../status";
 import { clearAppSelection, pendingAppSelection } from "../store";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
@@ -124,7 +124,6 @@ const INSTANCE_COLUMNS: Col<EmrInstances>[] = [
 
 const text = (value: string | null) => value || "—";
 const yesNo = (value: boolean | null) => (value === null ? "—" : value ? "Yes" : "No");
-const copy = (value: string) => void copyText(value).catch(reportError);
 
 function elapsed(start: string | null, end: string | null, now: number): number | null {
   if (!start) return null;
@@ -328,7 +327,7 @@ function ClusterPane(props: {
   return (
     <div class="pane">
       <DetailHeader name={props.name} id={props.id}>
-        <button onClick={() => copy(props.id)}><Copy size={13} /> Copy ID</button>
+        <button onClick={() => copyOrReport(props.id)}><Copy size={13} /> Copy ID</button>
         <OpenLocation location={logs()} label="Open logs" />
       </DetailHeader>
       <Tabs tabs={DETAIL_TABS} active={props.tab} onSelect={props.onTab} />

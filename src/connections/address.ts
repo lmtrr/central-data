@@ -22,3 +22,26 @@ export function shortAddress(conn: Connection): string {
     default: return urlHost(conn.url);
   }
 }
+
+function withoutLogin(address: string): string {
+  try {
+    const url = new URL(address);
+    if (!url.username && !url.password) return address;
+    url.username = "";
+    url.password = "";
+    return url.href;
+  } catch {
+    return address;
+  }
+}
+
+/** The address to copy. It has all the brokers of Kafka and all the servers of Hive, and it has no login. */
+export function fullAddress(conn: Connection): string {
+  switch (conn.type) {
+    case "kafka": return conn.kafka?.bootstrapServers ?? "";
+    case "hive": return conn.hive?.uri ?? "";
+    case "sftp": return conn.sftp?.sshHost ?? "";
+    case "local": case "glue": case "emr": case "s3": case "azure": return shortAddress(conn);
+    default: return withoutLogin(conn.url ?? "");
+  }
+}

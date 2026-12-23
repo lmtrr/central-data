@@ -18,7 +18,7 @@ import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
-import { copyText } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
 import { formatBytes, formatTime } from "../format";
 import { pinMenuItem } from "../pinnedFolders";
 import { onRefreshRequest } from "../refresh";
@@ -215,13 +215,13 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               rowMenu={(e) => [
                 ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }, pinMenuItem(conn().id, e.path)] : []),
                 ...(changes?.downloadItems(e) ?? []),
-                { label: "Copy Path", onClick: () => void copyText(e.path) },
+                { label: "Copy Path", onClick: () => copyOrReport(e.path) },
                 ...(fs().reveal ? [{ label: REVEAL_LABEL, onClick: () => void fs().reveal?.(e.path) }] : []),
                 ...(changes?.changeItems(e) ?? []),
               ]}
               rowsMenu={(rows) => [
                 ...(changes ? [{ label: `Download ${rows.length} Items…`, onClick: () => void changes.downloadSeveral(rows) }] : []),
-                { label: "Copy Paths", onClick: () => void copyText(rows.map((e) => e.path).join("\n")) },
+                { label: "Copy Paths", onClick: () => copyOrReport(rows.map((e) => e.path).join("\n")) },
                 ...(changes ? [
                   { label: "", separator: true },
                   { label: `Delete ${rows.length} Items…`, onClick: () => void changes.removeSeveral(rows) },
@@ -238,7 +238,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
                   {(entry) => (
                     <div class="pane">
                       <DetailHeader name={entry().pathSuffix} id={entry().path}>
-                        <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
+                        <button onClick={() => copyOrReport(entry().path)}><Copy size={13} /> Copy path</button>
                         <Show when={fs().reveal}>
                           {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
                         </Show>

@@ -24,6 +24,19 @@ export function togglePin(connId: string, folder: string): void {
   if (folders.length === 0) showInTree(connId);
 }
 
+/** Changes the pins of a folder and of all folders below it. `next` is the new path of the folder, and null removes the pins. */
+export function replacePinnedFolder(connId: string, folder: string, next: string | null): void {
+  const below = folder.endsWith("/") ? folder : `${folder}/`;
+  const isInside = (pinned: string) => pinned === folder || pinned.startsWith(below);
+  const folders = pinnedFolders(connId);
+  if (!folders.some(isInside)) return;
+  const kept = next === null
+    ? folders.filter((pinned) => !isInside(pinned))
+    : folders.map((pinned) => (isInside(pinned) ? next + pinned.slice(folder.length) : pinned));
+  // The new path can have a pin already, from a folder that another program removed.
+  setPins(connId, [...new Set(kept)]);
+}
+
 function showInTree(connId: string): void {
   setSetting(TREE_EXPANDED_KEY, { ...setting<Record<string, boolean>>(TREE_EXPANDED_KEY, {}), [connId]: true });
 }

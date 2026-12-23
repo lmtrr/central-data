@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
-import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
+import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state, upsertConnection } from "./store";
 
 const saved = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
@@ -90,6 +91,20 @@ it("removes the pinned folders of a removed connection only", () => {
   togglePin("b", "/logs");
   removeConnection("a");
   expect(setting("pinnedFolders", {})).toEqual({ b: ["/logs"] });
+});
+
+it.each([
+  ["bucket", { type: "s3", s3: { bucket: "a", region: "r" } }, { s3: { bucket: "b", region: "r" } }],
+  ["container", { type: "azure", azure: { container: "a" } }, { azure: { container: "b" } }],
+  ["type", { type: "hdfs", url: "http://nn" }, { type: "sftp" }],
+])("removes the pinned folders after a change of the %s, not after a change of the name or address", (_, saved, change) => {
+  const conn = { id: "a", name: "a", authType: "none", ...saved } as Connection;
+  setState("connections", [conn]);
+  togglePin("a", "raw/");
+  upsertConnection({ ...conn, name: "new", url: "http://other" });
+  expect(pinnedFolders("a")).toEqual(["raw/"]);
+  upsertConnection({ ...conn, ...change } as Connection);
+  expect(pinnedFolders("a")).toEqual([]);
 });
 
 it.each([null, "a", ["/raw"], { a: "/raw" }, { a: null }, { a: [1, null] }])("ignores the damaged pinned folders %j", (saved) => {

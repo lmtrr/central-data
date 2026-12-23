@@ -284,6 +284,9 @@ export function upsertConnection(conn: Connection): void {
       old.zeppelinAnonymous !== conn.zeppelinAnonymous || old.tunnel?.sshHost !== conn.tunnel?.sshHost)) {
     forgetWorkspaces(conn.id);
   }
+  const hasOtherFolders = old && (old.type !== conn.type || old.s3?.bucket !== conn.s3?.bucket ||
+    old.azure?.container !== conn.azure?.container);
+  if (hasOtherFolders && conn.id in savedPins()) setPins(conn.id, []);
   if (index >= 0) setState("connections", index, conn);
   else setState("connections", state.connections.length, conn);
   // The tab of a connection shows the name of the connection.

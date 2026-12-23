@@ -7,6 +7,7 @@ import type { DropTarget } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { downloadFileSystemFolder, downloadFileSystemItems } from "../folderDownload";
 import { callSidecar } from "../sidecar";
+import { replacePinnedFolder } from "../pinnedFolders";
 import { reportError, reportSuccess, runTask } from "../status";
 import { deleteFolder, downloadFile, type TransferCall } from "../transfer";
 import { FILE_SYSTEMS, isFile, isFolder, isRealFolder, type FileEntry } from "./fileSystems";
@@ -38,14 +39,17 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: [conn().id, `${service}.list`] });
 
-  async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
+  async function change(action: string, params: Record<string, unknown>, label: string, done: string): Promise<boolean> {
     try {
       await runTask(label, () => callSidecar(`${service}.${action}`, { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
       reportSuccess(done);
+      return true;
     } catch (e) {
       reportError(e);
+      return false;
+    } finally {
+      reload();
     }
-    reload();
   }
 
   async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
@@ -72,7 +76,9 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     const name = await askName(`Rename "${entry.pathSuffix}"`, "Rename", entry.pathSuffix);
     if (!name) return;
     const destination = childPath(parentPath(entry.path), name);
-    await change("rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+    const renamed = await change("rename", { path: entry.path, destination },
+      `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+    if (renamed) replacePinnedFolder(conn().id, entry.path, destination);
   }
 
   async function changePermission(entry: FileEntry) {
@@ -96,6 +102,8 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     connectionId: conn().id,
   });
 
+  const unpin = (entry: FileEntry) => replacePinnedFolder(conn().id, entry.path, null);
+
   async function remove(entry: FileEntry) {
     const confirmed = await confirmDialog({
       title: `Delete "${entry.pathSuffix}"?`,
@@ -107,20 +115,24 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     const name = entry.pathSuffix;
     const done = `Deleted "${name}"`;
     // Only SFTP deletes the items of a folder one by one. The other services need only one request.
-    if (service !== "sftp" || !isRealFolder(entry)) { await change("delete", deleteCall(entry).params, `Deleting "${name}"…`, done); return; }
-    await deleteFolder(name, "item", deleteCall(entry), () => done);
+    if (service !== "sftp" || !isRealFolder(entry)) {
+      if (await change("delete", deleteCall(entry).params, `Deleting "${name}"…`, done)) unpin(entry);
+      return;
+    }
+    if (await deleteFolder(name, "item", deleteCall(entry), () => done)) unpin(entry);
     reload();
   }
 
-  function removeSeveral(entries: FileEntry[]) {
+  async function removeSeveral(entries: FileEntry[]) {
     const folderNote = entries.some(isRealFolder) ? FOLDER_DELETE_NOTE : "";
     const linkNote = entries.some((entry) => entry.link) ? LINK_DELETE_NOTE : "";
-    return deleteItems({
+    const deleted = await deleteItems({
       items: entries.map((entry) => ({ name: entry.pathSuffix, call: deleteCall(entry) })),
       note: `${rules.deleteNote}${folderNote}${linkNote}`,
       connectionId: conn().id,
       listMethod: `${service}.list`,
     });
+    if (deleted) entries.forEach(unpin);
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.

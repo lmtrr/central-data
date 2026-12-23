@@ -129,14 +129,16 @@ export function reportTransferError(subject: string, reason: unknown): void {
   else reportError(reason);
 }
 
-/** Deletes a folder as a task that the user can stop. The progress is the number of deleted items. */
-export async function deleteFolder<T>(name: string, noun: string, call: TransferCall, done: (result: T) => string): Promise<void> {
+/** Deletes a folder as a task that the user can stop. The progress is the number of deleted items. The result is true only if all was deleted. */
+export async function deleteFolder<T>(name: string, noun: string, call: TransferCall, done: (result: T) => string): Promise<boolean> {
   const label = `Deleting "${name}"…`;
   try {
     const result = await runTransferTask<T>(label, call, (progress) => ({ label: `${label} ${counted(progress.done, noun)}` }));
     reportSuccess(done(result));
+    return true;
   } catch (e) {
     reportTransferError(`delete of "${name}"`, e);
+    return false;
   }
 }
 

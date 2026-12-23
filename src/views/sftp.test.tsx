@@ -7,6 +7,7 @@ import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { dropTargetOf, uploadDroppedFiles } from "../dragdrop";
 import { dispatchSidecarNotification } from "../sidecarEvents";
+import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { clearMessages, endTask, messages, stopTask, tasks } from "../status";
 import { openFolder, setState } from "../store";
 import FileSystemView from "./FileSystemView";
@@ -39,7 +40,7 @@ beforeEach(() => {
   call.mockImplementation(async (method: string) => answers[method]?.() ?? {});
   setState({ connections: [conn], tabs: [], activeTab: null });
 });
-afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); setState({ settings: {} }); });
 
 const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
 const listed = () => callsOf("sftp.list").map((params) => params.path);
@@ -277,4 +278,36 @@ it("deletes the confirmed items one after the other, and a link without its targ
   expect(callsOf("sftp.delete").map((p) => [p.path, p.recursive]))
     .toEqual([[`${HOME}/data`, true], [`${HOME}/current`, false], [`${HOME}/a:b.log`, false]]);
   await waitFor(() => expect(listed()).toHaveLength(3));
+});
+
+const pin = (...names: string[]) => names.forEach((name) => togglePin("s", `${HOME}/${name}`));
+const pins = () => pinnedFolders("s").map((path) => path.slice(HOME.length + 1));
+
+it("changes the pinned folders after a rename of their folder, not after a failure", async () => {
+  pin("data", "data/raw", "database");
+  show();
+  const renameData = async () => {
+    await choose("data", "Rename…");
+    fireEvent.input(document.querySelector(".modal input")!, { target: { value: "archive" } });
+    fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
+  };
+  answers["sftp.rename"] = () => { throw new Error("Permission denied"); };
+  await renameData();
+  await waitFor(() => expect(messages()).toHaveLength(1));
+  expect(pins()).toEqual(["data", "data/raw", "database"]);
+  answers["sftp.rename"] = () => ({});
+  await renameData();
+  await waitFor(() => expect(pins()).toEqual(["archive", "archive/raw", "database"]));
+});
+
+it.each([
+  ["one folder", ["data"], "Delete…"],
+  ["one link", ["current"], "Delete…"],
+  ["several items", ["data", "current"], "Delete 2 Items…"],
+])("removes the pinned folders after a delete of %s", async (_, names, action) => {
+  pin("other", ...names, `${names[0]}/raw`);
+  show();
+  await chooseForSeveral(names, action);
+  fireEvent.click(await screen.findByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(pins()).toEqual(["other"]));
 });

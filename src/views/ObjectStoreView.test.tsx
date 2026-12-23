@@ -12,7 +12,7 @@ import { dropTargetOf } from "../dragdrop";
 import { formatTime } from "../format";
 import { dispatchSidecarNotification } from "../sidecarEvents";
 import { clearMessages, messages, stopTask, tasks } from "../status";
-import { pinnedFolders } from "../pinnedFolders";
+import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
 import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
@@ -343,6 +343,7 @@ it("deletes an object only after a confirmation and loads the list again after a
 
 it("deletes a folder only after a confirmation and shows the number of objects", async () => {
   answers["s3.deleteFolder"] = () => ({ deleted: 3 });
+  for (const pinned of ["data/", "data/raw/", "database/"]) togglePin("c", pinned);
   showWithMenus();
   await askToDelete("data");
   expect(screen.getByText(/all objects whose key starts with data\//)).toBeTruthy();
@@ -350,6 +351,7 @@ it("deletes a folder only after a confirmation and shows the number of objects",
   confirmDelete();
   await waitFor(() => expect(callsOf("s3.deleteFolder")).toEqual([expect.objectContaining({ prefix: "data/" })]));
   await waitFor(() => expect(messages().map((m) => m.text)).toContain('Deleted "data" (3 objects)'));
+  expect(pinnedFolders("c")).toEqual(["database/"]);
 });
 
 it("shows the progress of a folder delete, and a stop gives the number of deleted objects as information", async () => {
@@ -380,11 +382,13 @@ it("shows the progress of a folder delete, and a stop gives the number of delete
 
 it("reports a failed folder delete as an error and loads the list again", async () => {
   answers["s3.deleteFolder"] = () => { throw new Error("AccessDenied"); };
+  togglePin("c", "data/");
   showWithMenus();
   await askToDelete("data");
   confirmDelete();
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
   expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", "Error: AccessDenied"]]);
+  expect(pinnedFolders("c")).toEqual(["data/"]);
   expect(tasks()).toEqual([]);
 });
 
@@ -602,6 +606,7 @@ it("downloads several objects and folders to one folder", async () => {
 it("deletes several objects and folders only after a confirmation", async () => {
   answers["s3.deleteFolder"] = () => ({ deleted: 3 });
   answers["s3.delete"] = () => ({});
+  togglePin("c", "data/raw/");
   showWithMenus();
   await chooseForAll("Delete 4 Items…");
   await screen.findByText("Delete 4 items?");
@@ -609,6 +614,7 @@ it("deletes several objects and folders only after a confirmation", async () => 
   expect(callsOf("s3.deleteFolder")).toEqual([]);
   confirmDelete();
   await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Deleted 4 items"]));
+  expect(pinnedFolders("c")).toEqual([]);
   expect(callsOf("s3.deleteFolder").map((p) => p.prefix)).toEqual(["data/"]);
   expect(callsOf("s3.delete").map((p) => p.key)).toEqual(["a.txt", "t.csv", "empty.txt"]);
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));

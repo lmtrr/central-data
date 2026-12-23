@@ -24,7 +24,7 @@ import { deleteItems } from "../deleteItems";
 import { downloadObjectFolder, downloadObjects } from "../folderDownload";
 import { deleteFolder, downloadFile, type TransferCall } from "../transfer";
 import { counted } from "../format";
-import { pinMenuItem } from "../pinnedFolders";
+import { pinMenuItem, replacePinnedFolder } from "../pinnedFolders";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
@@ -187,9 +187,13 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     connectionId: conn().id,
   });
 
+  const unpin = ({ key }: ObjectEntry) => replacePinnedFolder(conn().id, key, null);
+
   async function removeFolder(entry: ObjectEntry) {
     const { name } = entry;
-    await deleteFolder<{ deleted: number }>(name, "object", deleteCall(entry), ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`);
+    const isDeleted = await deleteFolder<{ deleted: number }>(name, "object", deleteCall(entry),
+      ({ deleted }) => `Deleted "${name}" (${counted(deleted, "object")})`);
+    if (isDeleted) unpin(entry);
     reload();
   }
 
@@ -227,14 +231,16 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     await change(`${service}.delete`, { key: entry.key }, `Deleting "${entry.name}"…`, `Deleted "${entry.name}"`);
   }
 
-  function removeSeveral(rows: ObjectEntry[]) {
+  async function removeSeveral(rows: ObjectEntry[]) {
     const folderNote = rows.some((e) => e.folder) ? FOLDER_DELETE_NOTE : "";
-    return deleteItems({
+    const deleted = await deleteItems({
       items: rows.map((e) => ({ name: e.name, call: deleteCall(e) })),
       note: `${store.deleteNote(root())}${folderNote}`,
       connectionId: conn().id,
       listMethod,
     });
+    // An object "data" and a folder "data/" can both exist, so the delete of the object keeps the pin of the folder.
+    if (deleted) rows.filter((e) => e.folder).forEach(unpin);
   }
 
   async function copyLink(entry: ObjectEntry) {

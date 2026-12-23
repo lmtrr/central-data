@@ -258,7 +258,10 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
 
     private fun moveToTarget(params: JsonNode, temp: String, path: String, overwrite: Boolean) {
         if (replacesFile(params, path, overwrite)) {
-            if (!renameOver(params, temp, path)) replaceWithBackup(params, temp, path)
+            if (renameOver(params, temp, path)) return
+            // The rename also fails when a different program replaced the file with a folder. This folder must stay.
+            replacesFile(params, path, overwrite)
+            replaceWithBackup(params, temp, path)
             return
         }
         if (rename(params, temp, path)) return
@@ -270,8 +273,10 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
     private fun renameUrl(params: JsonNode, from: String, to: String, options: String = ""): String =
         opUrl(params, "RENAME", "&destination=${encode(to)}$options", from)
 
-    private fun rename(params: JsonNode, from: String, to: String): Boolean {
-        if (!sendRename(params, from, to)) return false
+    private fun rename(params: JsonNode, from: String, to: String): Boolean =
+        sendRename(params, from, to) && staysAt(params, from, to)
+
+    private fun staysAt(params: JsonNode, from: String, to: String): Boolean {
         if (status(params, to)?.path("type")?.asText() != DIRECTORY) return true
         // A different program created a folder at the target after the check, so HDFS moved the file into this folder.
         sendRename(params, "$to/${from.substringAfterLast('/')}", from)
@@ -287,7 +292,8 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
     private fun renameOver(params: JsonNode, from: String, to: String): Boolean {
         val response = bytes(params, renameUrl(params, from, to, "&renameoptions=OVERWRITE"), "PUT")
         // The NameNode gives no body after a success.
-        return response.statusCode() in 200..299 && content(response).path("boolean").asBoolean(true)
+        val isRenamed = response.statusCode() in 200..299 && content(response).path("boolean").asBoolean(true)
+        return isRenamed && staysAt(params, from, to)
     }
 
     private fun replaceWithBackup(params: JsonNode, temp: String, path: String) {

@@ -297,9 +297,10 @@ class TransfersTest {
         private fun rename(exchange: HttpExchange, from: String, to: String, overwrite: Boolean) {
             onRename(from, to)
             val replaces = overwrite && supportsOverwrite
-            val isPossible = from in files && allowRename(from, to) && (replaces || to !in files)
+            val source = if (from in folders) folders else files.keys
+            val isPossible = from in source && allowRename(from, to) && (if (replaces) to !in folders else to !in files)
             val target = if (to in folders) "$to/${from.substringAfterLast('/')}" else to
-            if (isPossible) files[target] = files.remove(from)!!
+            if (isPossible && folders.remove(from)) folders += target else if (isPossible) files[target] = files.remove(from)!!
             // The NameNode gives no body for a rename with options.
             if (replaces) exchange.reply(if (isPossible) 200 else 403) else exchange.replyBoolean(isPossible)
         }
@@ -402,9 +403,20 @@ class TransfersTest {
     @Test
     fun `an HDFS upload fails when a folder appears at its path during the replace`() {
         val hdfs = FakeHdfs(supportsOverwrite = false, "/remote" to "old")
-        hdfs.onRename = { from, _ -> if (from != "/remote") hdfs.folders += "/remote" }
+        hdfs.onRename = { _, _ -> if ("/remote" !in hdfs.files) hdfs.folders += "/remote" }
         val backup = hdfsUpload(hdfs, overwrite = true).error().substringAfter("look for it in ").removeSuffix(".")
         assertEquals(mapOf(backup to "old"), hdfs.files)
+    }
+
+    @Test
+    fun `an HDFS overwrite does not move a folder that replaces the old file`() {
+        for (supportsOverwrite in listOf(true, false)) {
+            val hdfs = FakeHdfs(supportsOverwrite, "/remote" to "old")
+            hdfs.onRename = { _, _ -> if (hdfs.files.remove("/remote") != null) hdfs.folders += "/remote" }
+            assertEquals("/remote is a folder and not a file.", hdfsUpload(hdfs, overwrite = true).error())
+            assertEquals(setOf("/remote"), hdfs.folders.toSet())
+            assertEquals(emptyMap<String, String>(), hdfs.files)
+        }
     }
 
     @Test

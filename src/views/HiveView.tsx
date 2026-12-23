@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import Copy from "lucide-solid/icons/copy";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
+import DetailGrid, { type Detail } from "../components/DetailGrid";
 import OpenLocation from "../components/OpenLocation";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
@@ -299,6 +300,7 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         loading={partitions.loading()}
         error={partitions.error()}
         onRetry={partitions.reload}
+        noMatchText="No partition has this text"
         emptyText={partitions.data()?.total ? "No partition has this text" : "The catalog has no partitions for this table"}
         pageSize={LIST_PAGE_SIZE}
         filter={filter()}
@@ -321,26 +323,30 @@ function DdlTab(props: { table: HiveTable }) {
 }
 
 function PropertiesTab(props: { table: HiveTable }) {
-  const rows = createMemo<[string, string][]>(() => [
+  const rows = createMemo<Detail[]>(() => [
     ["Type", props.table.type ?? "—"],
     ["Owner", props.table.owner ?? "—"],
     ["Created", formatTime(props.table.createdAt)],
-    ["Location", props.table.location ?? "—"],
+    ["Location", props.table.location ?? "—", { wide: true }],
     ["Format", props.table.format ?? "—"],
     ["Input format", props.table.inputFormat ?? "—"],
     ["Output format", props.table.outputFormat ?? "—"],
     ["SerDe", props.table.serde ?? "—"],
     ["Bucket columns", props.table.bucketColumns.join(", ") || "—"],
     ["Sort columns", props.table.sortColumns.join(", ") || "—"],
-    ...props.table.parameters.map(({ name, value }): [string, string] => [name, value ?? "—"]),
   ]);
   return (
-    <div class="kv-grid" style={{ flex: 1 }}>
-      <table>
-        <For each={rows()}>
-          {([name, value]) => <tr><td class="k" title={name}>{name}</td><td title={value}>{value}</td></tr>}
-        </For>
-      </table>
+    <div class="table-properties">
+      <DetailGrid rows={rows()} />
+      <Show when={props.table.parameters.length > 0}>
+        <div class="kv-grid">
+          <table>
+            <For each={props.table.parameters}>
+              {({ name, value }) => <tr><td class="k" title={name}>{name}</td><td title={value ?? undefined}>{value ?? "—"}</td></tr>}
+            </For>
+          </table>
+        </div>
+      </Show>
     </div>
   );
 }

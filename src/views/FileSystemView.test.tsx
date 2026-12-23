@@ -84,3 +84,13 @@ it("closes the folder and the selection of the old server after an edit of the a
   expect(selectedRows()).toBe(0);
   expect(pathsOf("sftp.list")).toEqual(["/home/new"]);
 });
+
+it("shows an icon for a folder and for the kind of each file", async () => {
+  const folder = { ...file("tables"), type: "DIRECTORY" };
+  call.mockImplementation(async (method: string) => (method === "hdfs.list" ? [folder, file("b.parquet"), file("c.log")] : answers[method]));
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const iconOf = async (name: string) => (await screen.findByText(name)).querySelector("svg")!.classList;
+  expect(await iconOf("tables")).toContain("lucide-folder");
+  expect(await iconOf("b.parquet")).toContain("lucide-file-spreadsheet");
+  expect(await iconOf("c.log")).toContain("lucide-file-text");
+});

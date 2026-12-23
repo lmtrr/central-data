@@ -23,7 +23,7 @@ function Section(props: { title: string; children: JSX.Element }) {
   return (
     <section class="settings-section">
       <h3>{props.title}</h3>
-      {props.children}
+      <div class="settings-card">{props.children}</div>
     </section>
   );
 }
@@ -44,7 +44,7 @@ function Segmented(props: { choices: Choice[]; value: string; onPick: (value: st
   return (
     <div class="segmented">
       <For each={props.choices}>
-        {(c) => <button class={props.value === c.value ? "active" : ""} onClick={() => props.onPick(c.value)}>{c.label}</button>}
+        {(c) => <button aria-pressed={props.value === c.value} class={props.value === c.value ? "active" : ""} onClick={() => props.onPick(c.value)}>{c.label}</button>}
       </For>
     </div>
   );
@@ -73,8 +73,6 @@ export default function SettingsView() {
 
   return (
     <div class="settings-view">
-      <h2>Settings</h2>
-
       <Section title="Appearance">
         <Row label="Theme" hint="System follows the appearance of macOS">
           <Segmented choices={THEME_CHOICES} value={appearance().theme} onPick={(v) => setSetting("theme", v)} />
@@ -88,6 +86,9 @@ export default function SettingsView() {
             value={String(appearance().uiScale)}
             onPick={(v) => setSetting("uiScale", Number(v))}
           />
+        </Row>
+        <Row label="Reset appearance" hint="Sets the theme, the fonts and the sizes back to their first values">
+          <button onClick={resetAppearance}>Reset</button>
         </Row>
       </Section>
 
@@ -139,10 +140,6 @@ export default function SettingsView() {
           <button onClick={() => void invoke("reveal_logs").catch(reportError)}>Show in Finder</button>
         </Row>
       </Section>
-
-      <div class="settings-footer">
-        <button onClick={resetAppearance}>Reset appearance</button>
-      </div>
     </div>
   );
 }

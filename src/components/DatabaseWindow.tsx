@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import SearchIcon from "lucide-solid/icons/search";
 import { formatTime } from "../format";
 import { state } from "../store";
 import { shareSnapshot, snapshots } from "../zeppelin/workspace";
@@ -8,7 +9,7 @@ export default function DatabaseWindow() {
   const connections = createMemo(() => state.connections.filter(c => c.type === "zeppelin" && c.enabled !== false));
   return <section class="database-window" aria-label="Databases">
     <div class="explorer-header"><span class="explorer-title">Databases</span></div>
-    <div class="explorer-filter"><input type="search" placeholder="Find tables or columns" aria-label="Find saved schemas"
+    <div class="explorer-filter"><SearchIcon size={14} class="explorer-filter-icon" /><input type="search" placeholder="Find tables or columns" aria-label="Find saved schemas"
       onInput={e => setFilter(e.currentTarget.value.trim().toLowerCase())} /></div>
     <div class="workspace-tree">
     <p>Share a snapshot to use it in Spark SQL cells on this connection. Saving it again stops sharing.</p>

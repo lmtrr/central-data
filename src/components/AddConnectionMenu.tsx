@@ -42,7 +42,7 @@ const SVG_ICONS: Record<string, { hex: string; svg: string }> = {
   s3: { hex: "#7AA116", svg: s3Svg },
 };
 
-function MenuIcon(props: { icon: string }) {
+export function MenuIcon(props: { icon: string }) {
   const def = () => SVG_ICONS[props.icon];
   return (
     <Show when={def()} fallback={

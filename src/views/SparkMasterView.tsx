@@ -3,11 +3,12 @@ import CircleStop from "lucide-solid/icons/circle-stop";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
+import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { confirmDialog } from "../dialogs";
-import { formatBytes, statusLabel } from "../format";
+import { formatBytes, statusLabel, statusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
@@ -163,15 +164,17 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   });
   useMonitorActions(props.tabKey, () => conn().id, () => conn().url ?? "");
 
-  const summary = createMemo<[string, string][]>(() => {
+  const summary = createMemo<Metric[]>(() => {
     const m = master.data();
     if (!m) return [];
     return [
-      ["Workers alive", String(m.aliveWorkers ?? 0)],
-      ["Cores", coresOf(m)],
-      ["Memory", memoryOf(m)],
-      ["Running apps", String(m.applications.filter((a) => a.state === "RUNNING").length)],
-      ["Status", m.status ? statusLabel(m.status) : "—"],
+      { label: "Workers alive", value: String(m.aliveWorkers ?? 0) },
+      { label: "Cores", value: coresOf(m), used: m.coresUsed, total: m.cores },
+      { label: "Memory", value: memoryOf(m), used: megabytes(m.memoryUsedMB), total: megabytes(m.memoryMB) },
+      { label: "Running apps", value: String(m.applications.filter((a) => a.state === "RUNNING").length) },
+      m.status
+        ? { label: "Status", value: statusLabel(m.status), tone: statusTone(m.status) }
+        : { label: "Status", value: "—" },
     ];
   });
 
@@ -203,13 +206,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
 
   return (
     <div class="editor">
-      <Show when={summary().length > 0}>
-        <div class="summary-strip">
-          <For each={summary()}>
-            {([label, value]) => <div class="metric"><div class="value">{value}</div><div class="label">{label}</div></div>}
-          </For>
-        </div>
-      </Show>
+      <Show when={summary().length > 0}><SummaryStrip metrics={summary()} /></Show>
       <Show when={master.data()?.status === "STANDBY"}>
         <div class="console-note info">
           This master is in standby and has no data. Use the address of the active master in this connection.

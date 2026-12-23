@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
-import { activateTab, closeTab, navBack, navForward, openConnectionTab, openTab, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
+import { activateTab, closeTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
 
-beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [] }));
+beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [], settings: {} }));
 
 it("goes back to the previous distinct tab after closing the active tab", () => {
   for (const key of ["a", "b", "c"]) openTab({ key, kind: "file", title: key });
@@ -56,4 +56,26 @@ it("gives a reopened tab the present name of its connection", () => {
   renameConnection("c1", "new name");
   reopenTab();
   expect(state.tabs[0].title).toBe("new name");
+});
+
+it("keeps the last six opened connections, the newest first and each one time", () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  setState("connections", ids.map((id) => ({ id, name: id, type: "kafka", authType: "none" })));
+  for (const id of [...ids, "c"]) openConnectionTab(state.connections.find((c) => c.id === id)!);
+  expect(setting("recentConnections", [])).toEqual(["c", "g", "f", "e", "d", "b"]);
+});
+
+it("removes a removed connection from the recent connections", () => {
+  setState("connections", ["a", "b"].map((id) => ({ id, name: id, type: "kafka", authType: "none" })));
+  for (const conn of [...state.connections]) openConnectionTab(conn);
+  removeConnection("b");
+  expect(setting("recentConnections", [])).toEqual(["a"]);
+});
+
+it("ignores a damaged list of recent connections", () => {
+  setState("connections", [{ id: "a", name: "a", type: "kafka", authType: "none" }]);
+  setSetting("recentConnections", "a");
+  expect(recentConnections()).toEqual([]);
+  openConnectionTab(state.connections[0]);
+  expect(recentConnections().map((c) => c.id)).toEqual(["a"]);
 });

@@ -17,6 +17,9 @@ const FIELD_TYPES: Record<Exclude<keyof Connection, "secretsLeft">, "string" | "
   sftp: "object", local: "object", hive: "object", glue: "object", emr: "object", kafka: "object", s3: "object", azure: "object",
 };
 
+// The app cannot connect without these fields. The settings object has the name of the type.
+const REQUIRED_SETTINGS: Record<string, string> = { kafka: "bootstrapServers", hive: "uri", sftp: "sshHost" };
+
 // The keychain account of a password starts with the connection ID.
 // A free ID could give the passwords of the app or of a different connection to the server in the file.
 const APP_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -32,9 +35,17 @@ function knownFields(conn: Record<string, unknown>): Connection {
   return Object.fromEntries(Object.entries(conn).filter(([key]) => key in FIELD_TYPES)) as unknown as Connection;
 }
 
+function hasRequiredSettings(conn: Record<string, unknown>, type: string): boolean {
+  const field = REQUIRED_SETTINGS[type];
+  if (field === undefined) return true;
+  const settings = conn[type];
+  return isRecord(settings) && isText(settings[field]);
+}
+
 function isConnection(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value) || !isId(value.id) || !isText(value.name) || !isText(value.type)) return false;
-  return value.type in CONNECTION_TYPE_LABELS && Object.entries(FIELD_TYPES).every(([key, type]) =>
+  if (!(value.type in CONNECTION_TYPE_LABELS) || !hasRequiredSettings(value, value.type)) return false;
+  return Object.entries(FIELD_TYPES).every(([key, type]) =>
     value[key] === undefined || (type === "object" ? isRecord(value[key]) : typeof value[key] === type));
 }
 

@@ -479,7 +479,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
           <input aria-label="Start time" type="datetime-local" step="1" value={time()} onInput={(e) => setTime(e.currentTarget.value)} />
           <Show when={showsUtc()}><span class="cf-hint">UTC</span></Show>
         </Show>
-        <input aria-label="Contains" placeholder="Key or value contains" value={contains()} onInput={(e) => setContains(e.currentTarget.value)} />
+        <input aria-label="Contains" placeholder="Find text" title="Only messages with this text in the key or the value" value={contains()} onInput={(e) => setContains(e.currentTarget.value)} />
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>

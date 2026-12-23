@@ -120,7 +120,7 @@ it("does not read partitions of a table without partition keys", async () => {
 it("shows the storage details and the table parameters", async () => {
   await openTable("orders");
   await click("Properties");
-  expect(rowOf("Location").textContent).toContain("hdfs://nn/sales/orders");
+  expect(screen.getByText("Location", { selector: "dt" }).nextElementSibling!.textContent).toContain("hdfs://nn/sales/orders");
   expect(rowOf("numFiles").textContent).toContain("7");
 });
 

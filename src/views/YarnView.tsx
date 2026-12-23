@@ -3,9 +3,11 @@ import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
+import DetailGrid, { type Detail } from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
 import SplitPane from "../components/SplitPane";
+import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
 import { formatBytes, formatDuration, formatTime } from "../format";
@@ -143,7 +145,7 @@ const QUEUE_COLUMNS: Col<YarnQueue>[] = [
   { id: "cores", header: "VCores Used", kind: "number", accessor: (q) => q.usedVCores, width: 110 },
 ];
 
-function appDetails(app: YarnApp): [string, string][] {
+function appDetails(app: YarnApp): Detail[] {
   const text = (value: unknown) => (value == null || value === "" ? "—" : String(value));
   return [
     ["Application ID", app.id],
@@ -151,19 +153,19 @@ function appDetails(app: YarnApp): [string, string][] {
     ["User", text(app.user)],
     ["Queue", text(app.queue)],
     ["Type", text(app.applicationType)],
-    ["State", text(app.state)],
-    ["Final Status", text(app.finalStatus)],
+    ["State", text(app.state), { status: true }],
+    ["Final Status", text(app.finalStatus), { status: true }],
     ["Start Time", formatTime(app.startedTime || null)],
     ["Finish Time", formatTime(app.finishedTime || null)],
     ["Elapsed", formatDuration(app.elapsedTime)],
-    ["Tracking URL", text(app.trackingUrl)],
+    ["Tracking URL", text(app.trackingUrl), { wide: true }],
     ["Application Master", text(app.amHostHttpAddress)],
     ["Running Containers", text(count(app.runningContainers))],
     ["Allocated Memory", formatBytes(megabytes(count(app.allocatedMB)))],
     ["Allocated VCores", text(count(app.allocatedVCores))],
     ["Memory Seconds", text(app.memorySeconds)],
     ["VCore Seconds", text(app.vcoreSeconds)],
-    ["Diagnostics", text(app.diagnostics)],
+    ["Diagnostics", text(app.diagnostics), { wide: true }],
   ];
 }
 
@@ -223,16 +225,22 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
     },
   });
 
-  const summary = createMemo<[string, string][]>(() => {
+  const summary = createMemo<Metric[]>(() => {
     const m = metrics.data();
     if (!m) return [];
     return [
-      ["Running apps", String(m.appsRunning ?? 0)],
-      ["Pending apps", String(m.appsPending ?? 0)],
-      ["Memory", `${formatBytes(megabytes(m.allocatedMB))} / ${formatBytes(megabytes(m.totalMB))}`],
-      ["VCores", `${m.allocatedVirtualCores ?? 0} / ${m.totalVirtualCores ?? 0}`],
-      ["Containers", String(m.containersAllocated ?? 0)],
-      ["Nodes", `${m.activeNodes ?? 0} / ${m.totalNodes ?? 0}`],
+      { label: "Running apps", value: String(m.appsRunning ?? 0) },
+      { label: "Pending apps", value: String(m.appsPending ?? 0) },
+      {
+        label: "Memory", value: `${formatBytes(megabytes(m.allocatedMB))} / ${formatBytes(megabytes(m.totalMB))}`,
+        used: megabytes(m.allocatedMB), total: megabytes(m.totalMB),
+      },
+      {
+        label: "VCores", value: `${m.allocatedVirtualCores ?? 0} / ${m.totalVirtualCores ?? 0}`,
+        used: m.allocatedVirtualCores, total: m.totalVirtualCores,
+      },
+      { label: "Containers", value: String(m.containersAllocated ?? 0) },
+      { label: "Nodes", value: `${m.activeNodes ?? 0} / ${m.totalNodes ?? 0}` },
     ];
   });
 
@@ -265,15 +273,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       <Show when={metrics.error()}>
         <div class="error-banner"><span class="msg">{metrics.error()}</span><button onClick={metrics.reload}>Retry</button></div>
       </Show>
-      <Show when={summary().length > 0}>
-        <div class="summary-strip">
-          <For each={summary()}>
-            {([label, value]) => (
-              <div class="metric"><div class="value">{value}</div><div class="label">{label}</div></div>
-            )}
-          </For>
-        </div>
-      </Show>
+      <Show when={summary().length > 0}><SummaryStrip metrics={summary()} /></Show>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} badge={(t) => (
         <Show when={t === "Applications" && apps.data()}>
           {(list) => <span class="subtab-count">{list().length}</span>}
@@ -330,15 +330,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                   <Show when={detailTab() === "Logs"}>
                     <YarnLogs conn={conn} appId={app().id} active={isActive(app())} />
                   </Show>
-                  <Show when={detailTab() === "Details"}>
-                    <div class="kv-grid" style={{ flex: 1 }}>
-                      <table>
-                        <For each={appDetails(app())}>
-                          {([k, v]) => <tr><td class="k">{k}</td><td title={v}>{v}</td></tr>}
-                        </For>
-                      </table>
-                    </div>
-                  </Show>
+                  <Show when={detailTab() === "Details"}><DetailGrid rows={appDetails(app())} /></Show>
                 </div>
               )}
             </Show>

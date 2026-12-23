@@ -5,6 +5,7 @@ import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
+import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
@@ -252,17 +253,18 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const removed = new AbortController();
   onCleanup(() => removed.abort());
 
-  const summary = createMemo<[string, string][]>(() => {
+  const summary = createMemo<Metric[]>(() => {
     const o = overview.data();
     if (!o) return [];
+    const usedSlots = o.slots - o.freeSlots;
     return [
-      ["Running jobs", String(o.running)],
-      ["Finished jobs", String(o.finished)],
-      ["Cancelled jobs", String(o.cancelled)],
-      ["Failed jobs", String(o.failed)],
-      ["Free task slots", `${o.freeSlots} / ${o.slots}`],
-      ["Task managers", String(o.taskManagers)],
-      ["Flink version", o.version ?? "—"],
+      { label: "Running jobs", value: String(o.running) },
+      { label: "Finished jobs", value: String(o.finished) },
+      { label: "Cancelled jobs", value: String(o.cancelled) },
+      { label: "Failed jobs", value: String(o.failed) },
+      { label: "Used task slots", value: `${usedSlots} / ${o.slots}`, used: usedSlots, total: o.slots },
+      { label: "Task managers", value: String(o.taskManagers) },
+      { label: "Flink version", value: o.version ?? "—" },
     ];
   });
 
@@ -318,13 +320,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       <Show when={overview.error()}>
         <div class="error-banner"><span class="msg">{overview.error()}</span><button onClick={overview.reload}>Retry</button></div>
       </Show>
-      <Show when={summary().length > 0}>
-        <div class="summary-strip">
-          <For each={summary()}>
-            {([label, value]) => <div class="metric"><div class="value">{value}</div><div class="label">{label}</div></div>}
-          </For>
-        </div>
-      </Show>
+      <Show when={summary().length > 0}><SummaryStrip metrics={summary()} /></Show>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Jobs"}>
         <div class="toolbar">

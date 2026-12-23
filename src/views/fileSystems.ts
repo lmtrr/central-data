@@ -1,5 +1,6 @@
 import type { Col } from "../components/DataTable";
 import type { Connection, FileSystemType, WritableFileSystemType } from "../connections/types";
+import { itemIcon } from "../fileIcons";
 import { hdfsBrowserUrl, showInFinder } from "../links";
 
 export interface FileEntry {
@@ -56,7 +57,7 @@ interface WritableFileSystem extends FileSystem {
 }
 
 const COMMON_COLUMNS: Col<FileEntry>[] = [
-  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, width: 320 },
+  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, icon: (e) => itemIcon(e.pathSuffix, isFolder(e)), width: 320 },
   { id: "kind", header: "Kind", accessor: kindLabel, width: 80 },
   { id: "size", header: "Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.length), width: 100 },
   { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 170 },

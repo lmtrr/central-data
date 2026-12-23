@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import DataTable, { type Col } from "../../components/DataTable";
+import DetailGrid from "../../components/DetailGrid";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
@@ -210,13 +211,7 @@ export default function StageDetail(props: {
         {(reason) => <FailureReason title="Failure" text={reason()} />}
       </Show>
       <Show when={tab() === "Metrics"}>
-        <div class="kv-grid" style={{ flex: 1, overflow: "auto" }}>
-          <table>
-            <For each={metricRows()}>
-              {([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}
-            </For>
-          </table>
-        </div>
+        <DetailGrid rows={metricRows()} />
       </Show>
       <Show when={tab() === "Distribution"}>
         <TaskDistribution conn={props.conn} params={stageParams} staleMs={staleMs} />

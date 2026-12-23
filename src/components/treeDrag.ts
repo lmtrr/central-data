@@ -70,25 +70,31 @@ export function createTreeDrag(options: Options) {
     setDrag({ ...item, x: e.clientX, y: e.clientY, target });
   }
 
+  // The click that follows the release of the button does not open the row.
+  function ignoreNextClick() {
+    clickIsPartOfDrag = true;
+    setTimeout(() => { clickIsPartOfDrag = false; }, 0);
+  }
+
   function onUp() {
     const current = drag();
     stop();
     if (!current) return;
-    // The click that follows the release of the button is not a selection.
-    clickIsPartOfDrag = true;
-    setTimeout(() => { clickIsPartOfDrag = false; }, 0);
+    ignoreNextClick();
     if (current.target !== undefined) options.onDrop(current, current.target);
   }
 
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
     e.stopPropagation();
+    // The button is still down after a canceled drag.
+    if (drag()) window.addEventListener("mouseup", ignoreNextClick, { once: true });
     stop();
   }
 
   function start(e: MouseEvent, item: DragItem) {
     if (e.button !== LEFT_BUTTON) return;
-    if ((e.target as HTMLElement).closest("input, .tree-chev")) return;
+    if ((e.target as HTMLElement).closest("input, .tree-chev:not(:empty)")) return;
     pending = { ...item, startX: e.clientX, startY: e.clientY };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);

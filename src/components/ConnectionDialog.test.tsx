@@ -37,7 +37,7 @@ it("saves an S3 access key ID in the connection and its secret only in the keych
   fireEvent.click(screen.getByLabelText("Use an access key"));
   type("Access key ID", "AKIA");
   type("Secret access key", "hidden");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   const saved = onSaved.mock.calls[0][0];
   expect(saved).toMatchObject({ username: "AKIA", authType: "basic" });
@@ -49,7 +49,7 @@ it("saves an AWS profile only for an S3 connection without an access key", async
   const s3 = { region: "us-east-1", bucket: "logs", profile: "staging" };
   let onSaved = open({ s3 });
   fireEvent.input(screen.getByLabelText(/^AWS profile/), { target: { value: " prod " } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].s3.profile).toBe("prod");
 
@@ -58,7 +58,7 @@ it("saves an AWS profile only for an S3 connection without an access key", async
   fireEvent.click(screen.getByLabelText("Use an access key"));
   type("Access key ID", "AKIA");
   type("Secret access key", "hidden");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].s3.profile).toBeUndefined();
 });
@@ -82,12 +82,12 @@ it("tests a Kafka connection with its security settings and its stored password"
 it("keeps the login of the schema registry apart from the login of Kafka", async () => {
   const onSaved = open({ type: "kafka", kafka: { bootstrapServers: "broker:9092" } });
   type(/^Schema registry URL/, "registry:8081");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   expect(await screen.findByText("The URL must start with http:// or https://")).toBeTruthy();
   type(/^Schema registry URL/, "http://registry:8081");
   type("Registry user (optional)", "me");
   type("Registry password", "hidden");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   const saved = onSaved.mock.calls[0][0];
   expect(saved.kafka).toMatchObject({ schemaRegistryUrl: "http://registry:8081", registryUsername: "me" });
@@ -109,7 +109,7 @@ it("changes the keychain only when a connection stops its login", async () => {
   const deleted = () => invoke.mock.calls.filter(([command]) => command === "secret_delete").map(([, args]) => args.connectionId);
   const s3 = { region: "us-east-1", bucket: "logs" };
   let onSaved = open({ s3 }, false);
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(deleted()).toEqual([]);
   expect(invoke.mock.calls.filter(([command]) => command.startsWith("secret_"))).toEqual([]);
@@ -117,7 +117,7 @@ it("changes the keychain only when a connection stops its login", async () => {
   cleanup();
   onSaved = open({ s3, authType: "basic", username: "AKIA" }, false);
   fireEvent.click(screen.getByLabelText("Use an access key"));
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(deleted()).toEqual(["c1"]);
 });
@@ -127,14 +127,14 @@ it("requires the endpoint of an S3 provider and keeps the provider", async () =>
   screen.getByText("New Cloudflare R2 Connection");
   type("Bucket", "lake");
   type("Access key ID", "key");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("Endpoint is required");
   expect(onSaved).not.toHaveBeenCalled();
 
   fireEvent.input(screen.getByPlaceholderText("https://<account ID>.r2.cloudflarestorage.com"), {
     target: { value: "https://account.r2.cloudflarestorage.com" },
   });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].s3).toMatchObject({
     provider: "r2", region: "auto", bucket: "lake", endpoint: "https://account.r2.cloudflarestorage.com",
@@ -157,11 +157,11 @@ it("asks for the bucket in the host name only for a provider that needs it", asy
 
 it.each(["glue", "emr"] as const)("saves an AWS %s connection with its region and profile", async (service) => {
   const onSaved = open({ type: service });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("Region is required");
   fireEvent.input(screen.getByPlaceholderText("us-east-1"), { target: { value: "eu-west-1" } });
   fireEvent.input(screen.getByPlaceholderText("default"), { target: { value: "etl" } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0][service]).toEqual({ region: "eu-west-1", profile: "etl" });
 });
@@ -169,25 +169,25 @@ it.each(["glue", "emr"] as const)("saves an AWS %s connection with its region an
 it("saves the proxy of an S3 connection and requires its host and port", async () => {
   const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
   fireEvent.change(screen.getByLabelText("Proxy"), { target: { value: "http" } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("Proxy host is required");
   await screen.findByText("Port must be a number from 1 to 65535");
   type(/^Proxy host/, "proxy.local");
   type(/^Port/, "3128");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].proxy).toEqual({ mode: "http", host: "proxy.local", port: 3128 });
 });
 
 it("saves an Azure connection with its key only in the keychain", async () => {
   const onSaved = open({ type: "azure" });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("Storage account is required");
   await screen.findByText("Container is required");
   type(/^Storage account/, "acct");
   type(/^Container/, "data");
   type("Account key or SAS token", "?sv=1&sig=hidden");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   const saved = onSaved.mock.calls[0][0];
   expect(saved).toMatchObject({ username: "acct", authType: "basic", azure: { container: "data" } });
@@ -198,7 +198,7 @@ it("saves an Azure connection with its key only in the keychain", async () => {
 it("refuses an Azure endpoint with a SAS token", async () => {
   const onSaved = open({ type: "azure", authType: "basic", username: "acct", azure: { container: "data" } });
   type(/^Endpoint/, "https://acct.blob.core.windows.net/?sv=1&sig=hidden");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/The endpoint cannot contain a SAS token/);
   expect(onSaved).not.toHaveBeenCalled();
   expect(JSON.stringify(invoke.mock.calls)).not.toContain("hidden");
@@ -209,7 +209,7 @@ it("refuses a SAS URL as the container or the account of an Azure connection", a
   const onSaved = open({ type: "azure" });
   type(/^Storage account/, sasUrl);
   type(/^Container/, sasUrl);
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/^The storage account must have 3 to 24 lowercase letters and digits/);
   await screen.findByText(/^The container must have 3 to 63 lowercase letters, digits and single hyphens/);
   expect(onSaved).not.toHaveBeenCalled();
@@ -221,26 +221,26 @@ it.each([["devstoreaccount1", "my-data-1"], ["acct", "$root"], ["acct", "$web"],
     const onSaved = open({ type: "azure" });
     type(/^Storage account/, username);
     type(/^Container/, container);
-    fireEvent.click(screen.getByText("OK"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
 it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
   const onSaved = open({ type: "yarn", url: "rm:8088", jobHistoryUrl: "jh:19888", proxy: { mode: "http", host: "proxy", port: 70000 } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(screen.getAllByText("The URL must start with http:// or https://")).toHaveLength(2));
   screen.getByText("Port must be a number from 1 to 65535");
   type(/^URL/, "http://rm:8088");
   type(/^JobHistory URL/, "https://jh:19888");
   type(/^Port/, "3128");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
 });
 
 it("saves an HDFS address without a scheme as a full URL", async () => {
   const onSaved = open({ type: "hdfs" });
   type(/^URL/, "namenode:9870");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
@@ -264,12 +264,12 @@ it("saves the tunnel of an S3 connection and requires its endpoint", async () =>
   const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
   fireEvent.click(screen.getByLabelText("Enable tunneling"));
   type(/^SSH host/, "jump");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("An SSH tunnel needs an endpoint");
   expect(onSaved).not.toHaveBeenCalled();
 
   type(/^Endpoint/, "http://minio:9000");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0]).toMatchObject({ tunnel: { sshHost: "jump" }, s3: { endpoint: "http://minio:9000" } });
 });
@@ -312,14 +312,14 @@ it("closes the tunnel of a test that runs when the user cancels", async () => {
 it("saves an SFTP connection with only its SSH host, and tells the home folder in a test", async () => {
   const onSaved = open({ type: "sftp" });
   for (const label of [/^URL/, /^Proxy/, /tunneling/, /authentication/, /timeout/]) expect(screen.queryByLabelText(label)).toBeNull();
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("SSH host is required");
   type(/^SSH host/, " me@box ");
   invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? { path: "/home/me" } : null));
   fireEvent.click(screen.getByText("Test connection"));
   await screen.findByText("Connected. The home folder is /home/me.");
   expect(invoke).toHaveBeenCalledWith("sidecar_call", { method: "sftp.home", params: { sshHost: "me@box" }, connectionId: "c1" });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0]).toEqual({
     id: "c1", name: "Test", type: "sftp", enabled: true, authType: "none", sftp: { sshHost: "me@box" },
@@ -337,7 +337,7 @@ it("saves a local connection with only its start folder", async () => {
   fireEvent.click(screen.getByText("Test connection"));
   await screen.findByText("The start folder is /Users/me/data.");
   expect(invoke).toHaveBeenCalledWith("sidecar_call", { method: "local.home", params: { folder: "/Users/me/data" }, connectionId: "c1" });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0]).toEqual({
     id: "c1", name: "Test", type: "local", enabled: true, authType: "none", local: { folder: "/Users/me/data" },
@@ -352,7 +352,7 @@ const kafkaWithLogin = (): Connection => ({
 function editServerAndPassword() {
   fireEvent.input(screen.getByPlaceholderText("localhost:9092"), { target: { value: "new:9092" } });
   type("Password", "new-password");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
 }
 
 it("saves the new password one time before an open view contacts the new server", async () => {
@@ -401,7 +401,7 @@ it("does not change the connection when the keychain does not save the password"
   expect(callsOf("tunnel_close")).toEqual([]);
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("new-password");
-  await waitFor(() => expect(screen.getByText<HTMLButtonElement>("OK").disabled).toBe(false));
+  await waitFor(() => expect(screen.getByText<HTMLButtonElement>("Save").disabled).toBe(false));
 });
 
 it.each([
@@ -429,6 +429,14 @@ it("saves two passwords in one step, so that a refusal changes none of them", as
   for (const input of document.querySelectorAll<HTMLInputElement>("input[type=password]")) {
     fireEvent.input(input, { target: { value: "new" } });
   }
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(callsOf("secrets_set")).toEqual([{ passwords: { [conn.id]: "new", [`${conn.id}:registry`]: "new" } }]));
+});
+
+it("saves a new connection as enabled, and has no box for this", async () => {
+  const onSaved = open({ type: "kafka", kafka: { bootstrapServers: "broker:9092" } });
+  expect(screen.queryByLabelText("Enable connection")).toBeNull();
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].enabled).toBe(true);
 });

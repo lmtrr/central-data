@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { render } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import type { ConnectionType } from "../connections/types";
-import { TypeIcon } from "./ToolWindow";
+import TypeIcon from "./TypeIcon";
 
 it("replaces the file icon when the connection type becomes known, and back", () => {
   const [type, setType] = createSignal<ConnectionType>();

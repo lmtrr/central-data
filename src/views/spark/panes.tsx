@@ -1,7 +1,9 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import DataTable, { type Col } from "../../components/DataTable";
+import DetailGrid, { type Detail } from "../../components/DetailGrid";
 import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
+import SummaryStrip from "../../components/SummaryStrip";
 import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
@@ -25,7 +27,7 @@ export function InfoPane(props: PaneProps) {
   const rows = createMemo(() => {
     const a = attempt();
     if (!a) return [];
-    const entries: [string, string][] = [
+    const entries: Detail[] = [
       ["App ID", props.app.id],
       ["Name", props.app.name],
       ["Attempt ID", a.attemptId ?? "—"],
@@ -39,15 +41,7 @@ export function InfoPane(props: PaneProps) {
     ];
     return entries;
   });
-  return (
-    <div class="kv-grid">
-      <table>
-        <For each={rows()}>
-          {([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}
-        </For>
-      </table>
-    </div>
-  );
+  return <DetailGrid rows={rows()} />;
 }
 
 function elapsed(start: number | null | undefined, end: number | null | undefined, running: boolean): number | null {
@@ -71,9 +65,12 @@ const JOB_COLUMNS: Col<JobData>[] = [
   },
 ];
 
+// An active stage runs now. In other services, ACTIVE means healthy.
+const stageTone = (stage: StageData) => (stage.status === "ACTIVE" ? "running" : undefined);
+
 const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
-  { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, width: 100 },
+  { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, tone: stageTone, width: 100 },
   { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 280 },
   {
     id: "duration", header: LABELS.stage.duration, kind: "duration", width: 100,
@@ -290,11 +287,11 @@ export function ExecutorsPane(props: PaneProps) {
   reportCount(props, "Executors", () => (executors.data() ? counts().total : undefined));
   return (
     <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0 }}>
-      <div class="summary-strip">
-        <div class="metric"><div class="value">{counts().active}</div><div class="label">Active</div></div>
-        <div class="metric"><div class="value">{counts().dead}</div><div class="label">Dead</div></div>
-        <div class="metric"><div class="value">{counts().total}</div><div class="label">Total</div></div>
-      </div>
+      <SummaryStrip metrics={[
+        { label: "Active", value: String(counts().active) },
+        { label: "Dead", value: String(counts().dead), tone: counts().dead > 0 ? "error" : undefined },
+        { label: "Total", value: String(counts().total) },
+      ]} />
       <DataTable
         tableKey={`spark-executors:${props.conn().id}`}
         data={executors.data() ?? []}

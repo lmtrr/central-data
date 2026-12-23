@@ -233,7 +233,32 @@ export function setSetting(key: string, value: unknown): void {
   saveState();
 }
 
-const connectionTabKey = (id: string) => `conn:${id}`;
+export const connectionTabKey = (id: string) => `conn:${id}`;
+
+const RECENT_CONNECTIONS_KEY = "recentConnections";
+const MAX_RECENT_CONNECTIONS = 6;
+
+function recentConnectionIds(): string[] {
+  const saved = setting<unknown>(RECENT_CONNECTIONS_KEY, []);
+  return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
+}
+
+/** The last opened connections that still exist, the newest first. */
+export function recentConnections(): Connection[] {
+  return recentConnectionIds().flatMap((id) => connectionById(id) ?? []);
+}
+
+function addRecentConnection(id: string): void {
+  const ids = recentConnectionIds();
+  if (ids[0] === id) return;
+  setSetting(RECENT_CONNECTIONS_KEY, [id, ...ids.filter((other) => other !== id)].slice(0, MAX_RECENT_CONNECTIONS));
+}
+
+function removeRecentConnection(id: string): void {
+  const ids = recentConnectionIds();
+  if (!ids.includes(id)) return;
+  setSetting(RECENT_CONNECTIONS_KEY, ids.filter((other) => other !== id));
+}
 
 export function upsertConnection(conn: Connection): void {
   const index = state.connections.findIndex((c) => c.id === conn.id);
@@ -338,6 +363,7 @@ export function removeConnection(id: string): void {
   // The views close at the end of the batch. An error in a cleanup then cannot stop the changes or the save.
   batch(() => {
     setState("connections", state.connections.filter((c) => c.id !== id));
+    removeRecentConnection(id);
     const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
     for (const t of owned) closeTab(t.key);
     saveState();
@@ -371,6 +397,7 @@ export function openTab(tab: OpenTab): void {
 
 export function openConnectionTab(conn: Connection): void {
   openTab({ key: `conn:${conn.id}`, kind: "connection", title: conn.name, connectionType: conn.type });
+  addRecentConnection(conn.id);
 }
 
 const [pendingFolders, setPendingFolders] = createSignal<Record<string, string | undefined>>({});

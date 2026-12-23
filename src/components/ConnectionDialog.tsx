@@ -13,6 +13,7 @@ import { setSecretsLeft, upsertConnection } from "../store";
 import { reportError } from "../status";
 import Modal from "./Modal";
 import PasswordField from "./PasswordField";
+import TypeIcon from "./TypeIcon";
 
 interface Props {
   conn: Connection;
@@ -304,7 +305,7 @@ export default function ConnectionDialog(props: Props) {
     if (isZeppelin() && f.notifySec.trim() && !/^\d+$/.test(f.notifySec.trim())) {
       errs.notifySec = "Threshold must be a number";
     }
-    // A collapsed section hides its error, and then OK seems to do nothing.
+    // A collapsed section hides its error, and then Save seems to do nothing.
     if (errs.notifySec) setNotifications(true);
     const extendedFields = isZeppelin() ? [...EXTENDED_FIELDS, ...ZEPPELIN_EXTENDED_FIELDS] : EXTENDED_FIELDS;
     if (extendedFields.some((field) => errs[field])) setExtended(true);
@@ -551,21 +552,23 @@ export default function ConnectionDialog(props: Props) {
     <Modal class="conn-form" label={title()} onClose={cancel} busy={saving()}
       hasChanges={() => typedForm() !== formAtStart} onEnter={() => void onOk()}>
       <div class="modal-title">
-        {title()}
+        <TypeIcon type={type()} /> {title()}
       </div>
       <div class="modal-body">
         <datalist id="ssh-hosts">
           <For each={sshHosts()}>{(h) => <option value={h} />}</For>
         </datalist>
-        <div class="cf-row">
-          <span class="cf-label" />
-          <span class="cf-field">
-            <label class="cf-check">
-              <input type="checkbox" checked={form().enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
-              Enable connection
-            </label>
-          </span>
-        </div>
+        <Show when={!props.isNew}>
+          <div class="cf-row">
+            <span class="cf-label" />
+            <span class="cf-field">
+              <label class="cf-check">
+                <input type="checkbox" checked={form().enabled} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+                Enable connection
+              </label>
+            </span>
+          </div>
+        </Show>
         <Field label="Name" error={errors().name}>
           <input autofocus value={form().name} onInput={(e) => patch({ name: e.currentTarget.value })} />
         </Field>
@@ -780,17 +783,17 @@ export default function ConnectionDialog(props: Props) {
             </Field>
           </Section>
         </Show>
-        <Show when={testResult()}>
-          {(r) => <div class={`test-result ${r().ok ? "ok" : "err"}`}>{r().text}</div>}
-        </Show>
       </div>
+      <Show when={testResult()}>
+        {(r) => <div role="status" class={`test-result ${r().ok ? "ok" : "err"}`}>{r().text}</div>}
+      </Show>
       <div class="modal-footer">
         <button class="test-btn" onClick={onTest} disabled={testing()}>
           {testing() ? "Testing…" : "Test connection"}
         </button>
         <span class="modal-footer-gap" />
         <button onClick={cancel} disabled={saving()}>Cancel</button>
-        <button class="primary" onClick={() => void onOk()} disabled={saving()}>OK</button>
+        <button class="primary" onClick={() => void onOk()} disabled={saving()}>Save</button>
       </div>
     </Modal>
   );

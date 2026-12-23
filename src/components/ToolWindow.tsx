@@ -1,5 +1,4 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
 import Plus from "lucide-solid/icons/plus";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -21,14 +20,12 @@ import Hash from "lucide-solid/icons/hash";
 import Upload from "lucide-solid/icons/upload";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
-import Cloud from "lucide-solid/icons/cloud";
-import FolderLock from "lucide-solid/icons/folder-lock";
-import House from "lucide-solid/icons/house";
 import FolderInput from "lucide-solid/icons/folder-input";
 import CopyPlus from "lucide-solid/icons/copy-plus";
 import ChevronsDownUp from "lucide-solid/icons/chevrons-down-up";
 import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
+import X from "lucide-solid/icons/x";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { s3Defaults } from "../connections/s3Providers";
@@ -37,11 +34,11 @@ import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
-import BrandIcon, { hasBrand } from "./BrandIcon";
-import type { Connection, ConnectionType } from "../connections/types";
+import TypeIcon from "./TypeIcon";
+import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, connectionLoads, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
+  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
 } from "../store";
 import {
@@ -70,6 +67,8 @@ const NEW_GROUP_NAME = "New Group";
 const GROUP_KEY_PREFIX = "group:";
 const groupKey = (id: string) => `${GROUP_KEY_PREFIX}${id}`;
 const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}`;
+const noteKey = (connId: string, noteId: string) => `note:${connId}:${noteId}`;
+const FOCUSABLE_ROW = ".tree-item[tabindex]";
 const indentStyle = (depth: number) =>
   (depth === 0 ? undefined : { "padding-left": `calc(${treeIndent(depth)}px + var(--s-2))` });
 
@@ -84,29 +83,25 @@ export function refreshConnectionStatus(id: string): void {
     .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
 }
 
-const TYPE_ICONS: Partial<Record<ConnectionType, typeof FileIcon>> = { sftp: FolderLock, local: House, azure: Cloud };
-
-function TypeIcon(props: { type?: ConnectionType }) {
-  return (
-    <Show
-      when={props.type && hasBrand(props.type) && props.type}
-      fallback={<Dynamic component={(props.type && TYPE_ICONS[props.type]) ?? FileIcon} size={14} />}
-    >
-      {(type) => <BrandIcon type={type()} />}
-    </Show>
-  );
-}
-
-export { TypeIcon };
-
 // The tree does not know the home folder of an SFTP server, so a file has no destination there.
 const dropKindInTree = (type: ConnectionType) => (isDropKind(type) && type !== "sftp" ? type : undefined);
+
+const hasChildren = (conn: Connection) => conn.type === "zeppelin" || conn.type === "spark-history";
+
+// A URL can hold a login before the host, and a token in the query.
+const publicUrl = (url: string) => url.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/]*@/i, "$1").replace(/[?#].*$/, "");
+const connectionTooltip = (conn: Connection) =>
+  [conn.name, CONNECTION_TYPE_LABELS[conn.type], publicUrl(conn.url ?? "")].filter(Boolean).join("\n");
+
+type NoteLoad = "loading" | "failed" | "loaded";
 
 export default function ToolWindow() {
   const [dialog, setDialog] = createSignal<"closed" | Connection>("closed");
   const [dialogIsNew, setDialogIsNew] = createSignal(false);
   const [addMenu, setAddMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [notes, setNotes] = createSignal<Record<string, NoteNode[]>>({});
+  const [noteLoads, setNoteLoads] = createSignal<Record<string, NoteLoad>>({});
+  const setNoteLoad = (connId: string, load: NoteLoad) => setNoteLoads((loads) => ({ ...loads, [connId]: load }));
   const expanded = () => setting<Record<string, boolean>>("treeExpanded", {});
   const setExpandedEntry = (key: string, v: boolean) =>
     setSetting("treeExpanded", { ...expanded(), [key]: v });
@@ -123,14 +118,24 @@ export default function ToolWindow() {
   const [tunnelInfo, setTunnelInfo] = createSignal<Record<string, string>>({});
 
   let addBtn: HTMLButtonElement | undefined;
+  let filterInput: HTMLInputElement | undefined;
+  let connectionTree: HTMLDivElement | undefined;
   // A click from the keyboard has no mouse position.
   function openAddMenuBelow(button?: HTMLElement) {
     const r = button?.getBoundingClientRect();
     openAddMenu(r ? r.left : 40, r ? r.bottom + 6 : 40);
   }
   const openDialog = () => openAddMenuBelow(addBtn);
-  onMount(() => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
-  onCleanup(() => window.removeEventListener(OPEN_CONNECTION_MENU_EVENT, openDialog));
+  const onAddConnection = (e: Event) => {
+    const menuId = (e as CustomEvent<string | undefined>).detail;
+    if (!menuId) { openDialog(); return; }
+    // The palette also opens above the dialog. A new connection would mix with the text in the open form.
+    if (dialog() !== "closed") return;
+    addIntoGroup = undefined;
+    openDialogFor(menuId);
+  };
+  onMount(() => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, onAddConnection));
+  onCleanup(() => window.removeEventListener(OPEN_CONNECTION_MENU_EVENT, onAddConnection));
 
   const onNotesChanged = (e: Event) => {
     const conn = connectionById((e as CustomEvent<string>).detail);
@@ -233,7 +238,6 @@ export default function ToolWindow() {
   function setEnabled(conn: Connection, enabled: boolean) {
     if (!enabled) closeTunnelFor(conn.id);
     upsertConnection({ ...conn, enabled });
-    if (enabled && conn.type === "zeppelin") void loadNotes({ ...conn, enabled });
   }
 
   const containerOfConn = (conn: Connection) => containerOf(conn, state.groups);
@@ -242,8 +246,14 @@ export default function ToolWindow() {
     const container = containerOfConn(c);
     return container !== null && isInsideGroup(state.groups, container, groupId);
   });
-  const isGroupOpen = (id: string) => filter() !== "" || expanded()[groupKey(id)] === true;
-  const toggleGroup = (id: string) => setExpandedEntry(groupKey(id), !expanded()[groupKey(id)]);
+  const isGroupOpen = (id: string) => filter() !== "" || expanded()[groupKey(id)] !== false;
+  const isConnOpen = (conn: Connection) => hasChildren(conn) && expanded()[conn.id] === true;
+
+  function toggleGroup(id: string) {
+    // The filter keeps all groups open, so a change would show only after the filter is clear.
+    if (filter() !== "") return;
+    setExpandedEntry(groupKey(id), !isGroupOpen(id));
+  }
 
   function focusRowOf(key: string) {
     queueMicrotask(() => document.querySelector<HTMLElement>(`.tree-item[data-key="${key}"]`)?.focus());
@@ -268,7 +278,6 @@ export default function ToolWindow() {
   function moveToNewGroup(conn: Connection) {
     const id = newGroup(containerOfConn(conn));
     moveConnection(conn.id, id);
-    setExpandedEntry(groupKey(id), true);
   }
 
   function duplicate(conn: Connection) {
@@ -445,13 +454,12 @@ export default function ToolWindow() {
   function openRow(row: HTMLElement, conn?: Connection, group?: ConnectionGroup): boolean {
     if (conn) openConnection(conn);
     else if (group) toggleGroup(group.id);
-    else if (row.dataset.kind === "note") row.click();
-    else row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    else row.click();
     return true;
   }
 
   const rowsOf = (row: HTMLElement) =>
-    Array.from(row.closest(".tree")?.querySelectorAll<HTMLElement>(".tree-item[tabindex]") ?? []);
+    Array.from(row.closest(".tree")?.querySelectorAll<HTMLElement>(FOCUSABLE_ROW) ?? []);
 
   function focusNeighbor(row: HTMLElement, step: 1 | -1): boolean {
     const rows = rowsOf(row);
@@ -467,10 +475,11 @@ export default function ToolWindow() {
     return true;
   }
 
-  // The result is false when the row has no content or is in that state already.
+  // The result is false when the row has no content, is in that state already, or stays open for the filter.
   function setRowOpen(row: HTMLElement, open: boolean): boolean {
     const state = row.getAttribute("aria-expanded");
     if (state === null || state === String(open)) return false;
+    if (row.dataset.kind === "group" && filter() !== "") return false;
     const toggle = row.dataset.kind === "note" ? row : row.querySelector<HTMLElement>(".tree-chev");
     toggle?.click();
     return true;
@@ -481,6 +490,42 @@ export default function ToolWindow() {
     if (target.closest("input, button")) return;
     const row = target.closest<HTMLElement>(".tree-item");
     if (row && rowAction(e, row)) e.preventDefault();
+  }
+
+  function onFilterKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      connectionTree?.querySelector<HTMLElement>(FOCUSABLE_ROW)?.focus();
+      return;
+    }
+    if (e.key !== "Escape" || filter() === "") return;
+    e.preventDefault();
+    e.stopPropagation();
+    setFilter("");
+  }
+
+  function clearFilter() {
+    setFilter("");
+    filterInput?.focus();
+  }
+
+  const rowClass = (key: string) => `tree-item ${selected() === key ? "selected" : ""}`;
+
+  // A press outside the name field ends the rename before the click comes. This click must not open the row.
+  let pressedInRename: string | null = null;
+
+  function onRowMouseDown(e: MouseEvent, key: string, item: DragItem) {
+    pressedInRename = renaming() === key ? key : null;
+    treeDrag.start(e, item);
+  }
+
+  function onRowClick(e: MouseEvent, key: string, open: () => void) {
+    const endedRename = pressedInRename === key;
+    pressedInRename = null;
+    const isSecondOfDoubleClick = e.detail > 1;
+    if (isSecondOfDoubleClick || treeDrag.clickIsPartOfDrag() || endedRename || renaming() === key) return;
+    setSelected(key);
+    open();
   }
 
   function RowName(props: { rowKey: string; name: string }) {
@@ -520,16 +565,19 @@ export default function ToolWindow() {
 
   async function loadNotes(conn: Connection) {
     if (conn.enabled === false) return;
+    setNoteLoad(conn.id, "loading");
     try {
       const list = await queryClient.fetchQuery(noteListQuery(conn));
       setNotes((n) => ({ ...n, [conn.id]: notesTree(list) }));
+      setNoteLoad(conn.id, "loaded");
     } catch (e) {
+      setNoteLoad(conn.id, "failed");
       reportError(e);
     }
   }
 
   function toggleConn(conn: Connection) {
-    const next = !expanded()[conn.id];
+    const next = !isConnOpen(conn);
     setExpandedEntry(conn.id, next);
     if (next && conn.type === "zeppelin" && !notes()[conn.id]) void loadNotes(conn);
   }
@@ -607,13 +655,63 @@ export default function ToolWindow() {
     ];
   }
 
+  function StatusRow(props: { depth: number; text: string; onRetry?: () => void }) {
+    return (
+      <div
+        class={`tree-item ${props.onRetry ? "error" : "muted"}`}
+        role="treeitem"
+        aria-selected={false}
+        title={props.text}
+        style={indentStyle(props.depth)}
+      >
+        <span class="tree-chev" /><span class="tree-ic" /><span class="name">{props.text}</span>
+        <Show when={props.onRetry}>
+          <button class="link-button" onClick={() => props.onRetry?.()}>Retry</button>
+        </Show>
+      </div>
+    );
+  }
+
+  function ZeppelinNotes(props: { conn: Connection; depth: number }) {
+    const nodes = () => notes()[props.conn.id];
+    const load = () => noteLoads()[props.conn.id];
+    return (
+      <>
+        <Show when={load() === "loading" && !nodes()}>
+          <StatusRow depth={props.depth} text="Loading…" />
+        </Show>
+        <Show when={load() === "failed"}>
+          <StatusRow depth={props.depth} text="Failed to load notes" onRetry={() => void loadNotes(props.conn)} />
+        </Show>
+        <Show when={load() !== "failed" && nodes()?.length === 0}>
+          <StatusRow depth={props.depth} text="No notes" />
+        </Show>
+        <NoteTree conn={props.conn} nodes={nodes() ?? []} depth={props.depth} />
+      </>
+    );
+  }
+
+  const noteRowKey = (conn: Connection, node: NoteNode) =>
+    (node.note ? noteKey(conn.id, node.note.id) : noteFolderKey(conn.id, node.path));
+  const isActiveNote = (conn: Connection, node: NoteNode) =>
+    node.note !== undefined && state.activeTab === noteKey(conn.id, node.note.id);
+
+  function openNoteRow(conn: Connection, node: NoteNode) {
+    if (node.note) openNote(conn, node.note);
+    else toggleNoteDir(conn, node);
+  }
+
   function NoteTree(props: { conn: Connection; nodes: NoteNode[]; depth: number }) {
     return (
       <For each={props.nodes}>
         {(node) => (
           <>
             <div
-              class="tree-item"
+              class={`${rowClass(noteRowKey(props.conn, node))} ${isActiveNote(props.conn, node) ? "current" : ""}`}
+              role="treeitem"
+              aria-selected={selected() === noteRowKey(props.conn, node)}
+              aria-current={isActiveNote(props.conn, node) ? "page" : undefined}
+              title={node.name}
               data-kind="note"
               data-depth={props.depth}
               aria-expanded={node.note ? undefined : isFolderOpen(props.conn, node)}
@@ -625,9 +723,9 @@ export default function ToolWindow() {
               draggable={node.note !== undefined}
               onDragStart={(e) => dragNote(e, props.conn, node)}
               style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}
-              onClick={() => (node.note ? openNote(props.conn, node.note) : toggleNoteDir(props.conn, node))}
-              onDblClick={() => { if (node.note) openNote(props.conn, node.note); }}
-              onContextMenu={(e) => openContextMenu(e, noteMenuItems(props.conn, node))}
+              onFocus={() => setSelected(noteRowKey(props.conn, node))}
+              onClick={(e) => onRowClick(e, noteRowKey(props.conn, node), () => openNoteRow(props.conn, node))}
+              onContextMenu={(e) => { setSelected(noteRowKey(props.conn, node)); openContextMenu(e, noteMenuItems(props.conn, node)); }}
             >
               <span class="tree-chev">
                 <Show when={!node.note}>
@@ -655,6 +753,8 @@ export default function ToolWindow() {
       APPS_STALE_MS,
     );
     const top = () => sortApps(apps.data() ?? []).slice(0, 20);
+    const appKey = (app: SparkApplication) => `app:${app.id}`;
+    const showAllKey = () => `more:${props.conn.id}`;
     const openApp = (app: SparkApplication) => {
       requestAppSelection(props.conn.id, app.id);
       openConnection(props.conn);
@@ -662,28 +762,24 @@ export default function ToolWindow() {
     return (
       <>
         <Show when={apps.loading()}>
-          <div class="tree-item muted" style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}>
-            <span class="tree-chev" /><span class="tree-ic" /><span class="name">Loading…</span>
-          </div>
+          <StatusRow depth={props.depth} text="Loading…" />
         </Show>
         <Show when={apps.error()}>
-          <div class="tree-item error" style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}>
-            <span class="tree-chev" /><span class="tree-ic" />
-            <span class="name">Failed to load applications</span>
-            <button class="link-button" onClick={(e) => { e.stopPropagation(); apps.reload(); }}>Retry</button>
-          </div>
+          <StatusRow depth={props.depth} text="Failed to load applications" onRetry={() => apps.reload()} />
         </Show>
         <For each={top()}>
           {(app) => (
             <div
-              class={`tree-item ${selected() === `app:${app.id}` ? "selected" : ""}`}
+              class={rowClass(appKey(app))}
+              role="treeitem"
+              aria-selected={selected() === appKey(app)}
+              title={app.name}
               style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}
               data-kind="app"
               data-depth={props.depth}
-              onFocus={() => setSelected(`app:${app.id}`)}
-              onClick={() => setSelected(`app:${app.id}`)}
-              onDblClick={() => openApp(app)}
-              onContextMenu={(e) => { setSelected(`app:${app.id}`); openContextMenu(e, appMenuItems(props.conn, app)); }}
+              onFocus={() => setSelected(appKey(app))}
+              onClick={(e) => onRowClick(e, appKey(app), () => openApp(app))}
+              onContextMenu={(e) => { setSelected(appKey(app)); openContextMenu(e, appMenuItems(props.conn, app)); }}
               tabIndex={0}
             >
               <span class="tree-chev" />
@@ -695,12 +791,14 @@ export default function ToolWindow() {
         </For>
         <Show when={!apps.loading() && !apps.error()}>
           <div
-            class="tree-item muted"
-            style={{ "padding-left": `calc(${treeIndent(props.depth)}px + var(--s-2))` }}
+            class={`${rowClass(showAllKey())} muted`}
+            role="treeitem"
+            aria-selected={selected() === showAllKey()}
+            style={indentStyle(props.depth)}
             data-kind="more"
             data-depth={props.depth}
-            onClick={() => openConnection(props.conn)}
-            onDblClick={() => openConnection(props.conn)}
+            onFocus={() => setSelected(showAllKey())}
+            onClick={(e) => onRowClick(e, showAllKey(), () => openConnection(props.conn))}
             tabIndex={0}
           >
             <span class="tree-chev" /><span class="tree-ic" /><span class="name">Show all…</span>
@@ -714,22 +812,10 @@ export default function ToolWindow() {
     return (
       <>
         <Show when={props.conn.type === "zeppelin"}>
-          <NoteTree conn={props.conn} nodes={notes()[props.conn.id] ?? []} depth={props.depth} />
+          <ZeppelinNotes conn={props.conn} depth={props.depth} />
         </Show>
         <Show when={props.conn.type === "spark-history"}>
           <SparkAppsTree conn={props.conn} depth={props.depth} />
-        </Show>
-        <Show when={props.conn.type !== "zeppelin" && props.conn.type !== "spark-history"}>
-          <div
-            class="tree-item muted"
-            data-kind="more"
-            data-depth={props.depth}
-            tabIndex={0}
-            style={indentStyle(props.depth)}
-            onDblClick={() => openConnection(props.conn)}
-          >
-            <span class="tree-chev" /><span class="tree-ic" /><span class="name">Open to browse</span>
-          </div>
         </Show>
       </>
     );
@@ -749,6 +835,8 @@ export default function ToolWindow() {
     const container = containerOfConn(conn);
     return container !== null && hasFilterText(groupPath(state.groups, container));
   };
+  const isTreeEmpty = () => state.connections.length === 0 && state.groups.length === 0;
+  const hasNoMatch = () => filter() !== "" && !isTreeEmpty() && !state.connections.some(matches);
   const groupIsShown = (groupId: string) => filter() === "" || connectionsIn(groupId).some(matches);
 
   const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin" && c.enabled !== false);
@@ -759,12 +847,23 @@ export default function ToolWindow() {
     for (const c of zeppelinConns()) if (showsNotes(c) && !notes()[c.id]) void loadNotes(c);
   }));
 
+  const disabledZeppelinIds = () =>
+    state.connections.filter((c) => c.type === "zeppelin" && c.enabled === false).map((c) => c.id);
+  // A tab can also enable a connection. The dialog loads the notes itself after it saves.
+  createEffect(on(disabledZeppelinIds, (_ids, before = []) => {
+    if (dialog() !== "closed") return;
+    for (const c of zeppelinConns()) if (before.includes(c.id)) void loadNotes(c);
+  }));
+
   function GroupRow(props: { group: ConnectionGroup; depth: number }) {
     const key = () => groupKey(props.group.id);
     const open = () => isGroupOpen(props.group.id);
     return (
       <div
-        class={`tree-item ${selected() === key() ? "selected" : ""} ${treeDrag.drag()?.target === props.group.id ? "drop-target" : ""}`}
+        class={`${rowClass(key())} ${treeDrag.drag()?.target === props.group.id ? "drop-target" : ""}`}
+        role="treeitem"
+        aria-selected={selected() === key()}
+        title={props.group.name}
         data-kind="group"
         data-id={props.group.id}
         data-key={key()}
@@ -775,9 +874,8 @@ export default function ToolWindow() {
         style={indentStyle(props.depth)}
         tabIndex={0}
         onFocus={() => setSelected(key())}
-        onMouseDown={(e) => treeDrag.start(e, { kind: "group", id: props.group.id, name: props.group.name })}
-        onClick={() => { if (!treeDrag.clickIsPartOfDrag()) setSelected(key()); }}
-        onDblClick={() => toggleGroup(props.group.id)}
+        onMouseDown={(e) => onRowMouseDown(e, key(), { kind: "group", id: props.group.id, name: props.group.name })}
+        onClick={(e) => onRowClick(e, key(), () => toggleGroup(props.group.id))}
         onContextMenu={(e) => {
           setSelected(key());
           openContextMenu(e, groupMenuItems(props.group, e.clientX, e.clientY));
@@ -797,32 +895,38 @@ export default function ToolWindow() {
 
   function ConnRow(props: { conn: Connection; depth: number }) {
     const conn = () => props.conn;
+    const isCurrent = () => state.activeTab === connectionTabKey(conn().id);
     return (
       <div
-        class={`tree-item ${selected() === conn().id ? "selected" : ""} ${conn().enabled === false ? "disabled" : ""}`}
+        class={`${rowClass(conn().id)} ${isCurrent() ? "current" : ""} ${conn().enabled === false ? "disabled" : ""}`}
+        role="treeitem"
+        aria-selected={selected() === conn().id}
+        aria-current={isCurrent() ? "page" : undefined}
+        title={connectionTooltip(conn())}
         data-kind="conn"
         data-id={conn().id}
         data-key={conn().id}
         data-depth={props.depth}
         data-container={containerOfConn(conn()) ?? ""}
-        aria-expanded={expanded()[conn().id] === true}
+        aria-expanded={hasChildren(conn()) ? isConnOpen(conn()) : undefined}
         data-drop-kind={dropKindInTree(conn().type)}
         data-drop-conn={conn().id}
         data-drop-path={conn().type === "hdfs" ? "/" : ""}
         style={indentStyle(props.depth)}
         tabIndex={0}
         onFocus={() => setSelected(conn().id)}
-        onMouseDown={(e) => treeDrag.start(e, { kind: "conn", id: conn().id, name: conn().name })}
-        onClick={() => { if (!treeDrag.clickIsPartOfDrag()) setSelected(conn().id); }}
-        onDblClick={() => openConnection(conn())}
+        onMouseDown={(e) => onRowMouseDown(e, conn().id, { kind: "conn", id: conn().id, name: conn().name })}
+        onClick={(e) => onRowClick(e, conn().id, () => openConnection(conn()))}
         onContextMenu={(e) => {
           setSelected(conn().id);
           openContextMenu(e, menuItems(conn()));
         }}
       >
-        <span class="tree-chev" onClick={(e) => { e.stopPropagation(); toggleConn(conn()); }}>
-          {expanded()[conn().id] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        </span>
+        <Show when={hasChildren(conn())} fallback={<span class="tree-chev" />}>
+          <span class="tree-chev" onClick={(e) => { e.stopPropagation(); toggleConn(conn()); }}>
+            {isConnOpen(conn()) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </span>
+        </Show>
         <span class="tree-ic" title={tunnelInfo()[conn().id] ? `via SSH ${tunnelInfo()[conn().id]}` : undefined}>
           <TypeIcon type={conn().type} />
         </span>
@@ -855,7 +959,7 @@ export default function ToolWindow() {
           {(conn) => (
             <>
               <ConnRow conn={conn} depth={props.depth} />
-              <Show when={conn.enabled !== false && expanded()[conn.id]}>
+              <Show when={conn.enabled !== false && isConnOpen(conn)}>
                 <ConnChildren conn={conn} depth={props.depth + 1} />
               </Show>
             </>
@@ -874,19 +978,34 @@ export default function ToolWindow() {
         <button class="icon-btn" title="Open file" onClick={() => void openLocalFile()}><FolderOpen /></button>
       </div>
       <div class="explorer-filter">
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <SearchIcon size={14} class="explorer-filter-icon" />
+        <input
+          ref={filterInput}
+          placeholder="Filter connections"
+          aria-label="Filter connections"
+          value={filter()}
+          onInput={(e) => setFilter(e.currentTarget.value)}
+          onKeyDown={onFilterKeyDown}
+        />
+        <Show when={filter() !== ""}>
+          <button class="icon-btn" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><X /></button>
+        </Show>
       </div>
       <div
+        ref={connectionTree}
         class={`tree ${treeDrag.drag()?.target === null ? "drop-root" : ""} ${treeDrag.drag() ? "dragging" : ""}`}
         role="tree"
         onKeyDown={onTreeKeyDown}
         onContextMenu={(e) => openContextMenu(e, treeMenuItems(e.clientX, e.clientY))}
       >
-        <Show when={state.connections.length === 0 && state.groups.length === 0}>
+        <Show when={isTreeEmpty()}>
           <div class="tree-empty">
             No connections yet<br />
             <button class="link-button" onClick={(e) => openAddMenuBelow(e.currentTarget)}>Add connection</button>
           </div>
+        </Show>
+        <Show when={hasNoMatch()}>
+          <div class="tree-empty">No connections match</div>
         </Show>
         <TreeLevel groupId={null} depth={0} />
       </div>
@@ -908,7 +1027,7 @@ export default function ToolWindow() {
       <div class="explorer-header">
         <span class="explorer-title">Notebooks</span>
       </div>
-      <div class="tree">
+      <div class="tree" role="tree">
         <Show when={zeppelinConns().length === 0}>
           <div class="tree-empty">No Zeppelin connections</div>
         </Show>
@@ -916,7 +1035,7 @@ export default function ToolWindow() {
           {(conn) => (
             <>
               <div class="tree-group">{conn.name}</div>
-              <NoteTree conn={conn} nodes={notes()[conn.id] ?? []} depth={1} />
+              <ZeppelinNotes conn={conn} depth={1} />
             </>
           )}
         </For>

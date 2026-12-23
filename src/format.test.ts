@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { formatTime, parseDateTimeInput, toDateTimeInput } from "./format";
+import { formatDuration, formatTime, parseDateTimeInput, toDateTimeInput } from "./format";
 import { setSetting } from "./store";
 
 const systemZone = process.env.TZ;
@@ -68,4 +68,10 @@ it("gives no time for an empty input", () => {
   expect(parseDateTimeInput("")).toBeNull();
   setSetting("timeZone", "utc");
   expect(parseDateTimeInput("")).toBeNull();
+});
+
+it("shows a duration of 24 hours or more in days and hours", () => {
+  const minute = 60_000;
+  const hour = 60 * minute;
+  expect([24 * hour - minute, 24 * hour, 84 * hour + 51 * minute].map(formatDuration)).toEqual(["23 h 59 min", "1 d", "3 d 12 h"]);
 });

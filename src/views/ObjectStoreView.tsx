@@ -15,6 +15,7 @@ import type { Connection, ObjectStoreType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
+import { itemIcon } from "../fileIcons";
 import { dragOut, type DraggableFile } from "../dragout";
 import { deleteItems } from "../deleteItems";
 import { downloadObjectFolder, downloadObjects } from "../folderDownload";
@@ -44,7 +45,7 @@ interface ObjectEntry {
 }
 
 const columns = (classLabel: string): Col<ObjectEntry>[] => [
-  { id: "name", header: "Name", accessor: (e) => e.name, width: 360 },
+  { id: "name", header: "Name", accessor: (e) => e.name, icon: (e) => itemIcon(e.name, e.folder), width: 360 },
   { id: "kind", header: "Kind", accessor: (e) => (e.folder ? "Folder" : "File"), width: 80 },
   { id: "size", header: "Size", kind: "bytes", accessor: (e) => e.size, width: 100 },
   { id: "lastModified", header: "Modified", kind: "date", accessor: (e) => e.lastModified, width: 170 },
@@ -297,7 +298,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               loading={loading()}
               error={listing.error ? String(listing.error) : null}
               onRetry={retry}
-              emptyText={filter().trim() && entries().length ? "No loaded items match the filter" : "This folder is empty"}
+              emptyText="This folder is empty"
+              noMatchText="No loaded items match the filter"
               filter={filter()}
               selectedKeys={selectedKeys()}
               onSelectKeys={setSelectedKeys}

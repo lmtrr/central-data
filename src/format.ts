@@ -1,5 +1,9 @@
 import { setting } from "./store";
 
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const MS_PER_MINUTE = 60_000;
+
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) return "—";
   if (!Number.isFinite(ms)) return "—";
@@ -12,8 +16,21 @@ export function formatDuration(ms: number | null | undefined): string {
   const remSeconds = totalSeconds % 60;
   if (minutes < 60) return remSeconds === 0 ? `${minutes} min` : `${minutes} min ${remSeconds} s`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= HOURS_PER_DAY) {
+    const days = Math.floor(hours / HOURS_PER_DAY);
+    const remHours = hours % HOURS_PER_DAY;
+    return remHours === 0 ? `${days} d` : `${days} d ${remHours} h`;
+  }
   const remMinutes = minutes % 60;
   return remMinutes === 0 ? `${hours} h` : `${hours} h ${remMinutes} min`;
+}
+
+/** The text for a copy or an export. From one day, it also has the minutes that the short form drops. */
+export function formatExactDuration(ms: number): string {
+  const totalMinutes = Math.floor(ms / MS_PER_MINUTE);
+  const totalHours = Math.floor(totalMinutes / MINUTES_PER_HOUR);
+  if (!Number.isFinite(ms) || totalHours < HOURS_PER_DAY) return formatDuration(ms);
+  return `${Math.floor(totalHours / HOURS_PER_DAY)} d ${totalHours % HOURS_PER_DAY} h ${totalMinutes % MINUTES_PER_HOUR} min`;
 }
 
 export function formatDurationNs(ns: number | null | undefined): string {

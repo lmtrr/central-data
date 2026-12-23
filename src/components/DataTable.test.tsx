@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import Folder from "lucide-solid/icons/folder";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fallbackMenu } from "../contextmenu";
@@ -316,4 +317,67 @@ it("keeps the shown number of frozen columns when the columns change", () => {
   fireEvent.change(list, { target: { value: "2" } });
   setCurrent(columns());
   expect(list.value).toBe("2");
+});
+
+it("shows placeholder rows only during the first load", () => {
+  const [rows, setRows] = createSignal<Row[]>([]);
+  const [loading, setLoading] = createSignal(true);
+  render(() => <DataTable tableKey="first-load" data={rows()} columns={COLUMNS} rowKey={(r) => r.id} loading={loading()} />);
+  const wrap = document.querySelector(".table-wrap")!;
+  expect(document.querySelectorAll("tr.skeleton")).toHaveLength(6);
+  expect(wrap.getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  setRows(ROWS.slice(0, 2));
+  expect(document.querySelectorAll("tr.skeleton")).toHaveLength(0);
+  setLoading(false);
+  expect(wrap.hasAttribute("aria-busy")).toBe(false);
+  expect(screen.queryByText("Loading…")).toBeNull();
+});
+
+it("tells if the table is empty or if the filter hides all rows", () => {
+  const [rows, setRows] = createSignal(ROWS.slice(0, 2));
+  render(() => <DataTable tableKey="empty" data={rows()} columns={COLUMNS} rowKey={(r) => r.id} filter="other" emptyText="No jobs" />);
+  const text = () => document.querySelector(".empty-state")!.textContent;
+  expect(text()).toBe("No rows match the filter");
+  setRows([]);
+  expect(text()).toBe("No jobs");
+});
+
+it("shows a sign at the right edge until the last column is visible", () => {
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1000);
+  render(() => <DataTable tableKey="edge" data={ROWS.slice(0, 2)} columns={COLUMNS} rowKey={(r) => r.id} />);
+  const wrap = document.querySelector(".table-wrap")!;
+  const sign = () => document.querySelector(".right-edge");
+  expect(sign()).not.toBeNull();
+  wrap.scrollLeft = 200;
+  fireEvent.scroll(wrap);
+  expect(sign()).toBeNull();
+  wrap.scrollLeft = 100;
+  fireEvent.scroll(wrap);
+  expect(sign()).not.toBeNull();
+});
+
+it("shows the icon of a column and copies only the text", () => {
+  const columns: Col<Row>[] = [{ ...COLUMNS[0], icon: () => Folder }];
+  render(() => <DataTable tableKey="icon" data={ROWS.slice(0, 1)} columns={columns} rowKey={(r) => r.id} />);
+  const cell = document.querySelector("tr[data-row] td")!;
+  expect(cell.querySelector("svg.lucide-folder")).not.toBeNull();
+  fireEvent.contextMenu(cell);
+  fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.onClick!();
+  expect(copyText).toHaveBeenLastCalledWith("row-0");
+});
+
+it("shows a short duration, and gives the exact one in the tooltip, the copy and the export", async () => {
+  const duration = (24 * 60 + 55) * 60_000;
+  const columns: Col<Row>[] = [{ id: "time", header: "Time", accessor: () => duration, kind: "duration" }];
+  render(() => <DataTable tableKey="duration" data={ROWS.slice(0, 1)} columns={columns} rowKey={(r) => r.id} />);
+  const cell = document.querySelector("tr[data-row] td")!;
+  expect(cell.textContent).toBe("1 d");
+  expect(cell.getAttribute("title")).toBe("1 d 0 h 55 min");
+  fireEvent.contextMenu(cell);
+  const run = (label: string) => fallbackMenu()!.items.find((item) => item.label === label)!.onClick!();
+  run("Copy Row");
+  expect(copyText).toHaveBeenLastCalledWith("1 d 0 h 55 min");
+  run("Export All Rows as CSV…");
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", { csv: "Time\r\n1 d 0 h 55 min" }));
 });

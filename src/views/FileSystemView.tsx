@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
@@ -8,6 +8,7 @@ import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable from "../components/DataTable";
+import DetailGrid, { type Detail } from "../components/DetailGrid";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
 import SplitPane from "../components/SplitPane";
@@ -41,7 +42,7 @@ export function normalizePath(raw: string): string {
 function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummary: boolean }) {
   const summary = sparkQuery<HdfsSummary>(
     props.conn, "hdfs.summary", () => ({ path: props.entry.path }), LIST_STALE_MS, () => props.hasSummary);
-  const summaryRows = (): [string, string][] => {
+  const summaryRows = (): Detail[] => {
     const s = summary.data();
     return [
       ["Files", s ? String(s.fileCount ?? 0) : "…"],
@@ -50,21 +51,19 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
       ["Space consumed", s ? formatBytes(s.spaceConsumed) : "…"],
     ];
   };
-  const rows = createMemo<[string, string][]>(() => [
+  const rows = createMemo<Detail[]>(() => [
     ["Owner", `${props.entry.owner ?? "—"}:${props.entry.group ?? "—"}`],
     ["Permission", props.entry.permission ?? "—"],
     ["Modified", formatTime(props.entry.modificationTime)],
     ...(props.hasSummary ? summaryRows() : []),
   ]);
   return (
-    <div class="kv-grid" style={{ flex: 1 }}>
+    <>
       <Show when={summary.error()}>
         <div class="error-banner"><span class="msg">{summary.error()}</span><button onClick={summary.reload}>Retry</button></div>
       </Show>
-      <table>
-        <For each={rows()}>{([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}</For>
-      </table>
-    </div>
+      <DetailGrid rows={rows()} />
+    </>
   );
 }
 

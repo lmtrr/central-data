@@ -1,13 +1,9 @@
 import { isMac } from "./keys";
-import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show, type JSX } from "solid-js";
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
-import FolderOpen from "lucide-solid/icons/folder-open";
-import Import from "lucide-solid/icons/import";
 import Plus from "lucide-solid/icons/plus";
-import { runImport } from "./connections/transferActions";
-import { openLocalFile } from "./openFile";
 import Search from "lucide-solid/icons/search";
 import Compass from "lucide-solid/icons/compass";
 import NotebookPen from "lucide-solid/icons/notebook-pen";
@@ -20,7 +16,8 @@ import { openLink } from "./links";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmDialog } from "./dialogs";
 import { callSidecar } from "./sidecar";
-import ToolWindow, { TypeIcon } from "./components/ToolWindow";
+import ToolWindow from "./components/ToolWindow";
+import TypeIcon from "./components/TypeIcon";
 import CommandPalette, { setPaletteOpen } from "./components/CommandPalette";
 import DialogHost from "./components/DialogHost";
 import ViewBoundary from "./components/ViewBoundary";
@@ -30,14 +27,14 @@ import { installDragOutFeedback } from "./dragout";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
   flushState, loadState, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
-  saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, upsertConnection,
+  saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, type SidebarMode, upsertConnection,
 } from "./store";
-import { requestAddConnection } from "./addConnection";
 import { requestRefresh } from "./refresh";
 import { copyText, fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";
 import PopupMenu, { type MenuItem } from "./components/PopupMenu";
 import { headerActions } from "./breadcrumb";
 import BreadcrumbTrail from "./components/BreadcrumbTrail";
+import HomeView from "./views/HomeView";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
 import type { Connection } from "./connections/types";
@@ -130,6 +127,21 @@ function EditorPane(props: { tab: OpenTab }) {
 
 function tabTitle(tab: OpenTab): string {
   return tab.title;
+}
+
+function PanelButton(props: { mode: SidebarMode; label: string; children: JSX.Element }) {
+  const active = () => state.sidebarVisible && sidebarMode() === props.mode;
+  return (
+    <button
+      class={`rail-btn ${active() ? "active" : ""}`}
+      title={props.label}
+      aria-label={props.label}
+      aria-pressed={active()}
+      onClick={() => showSidebar(props.mode)}
+    >
+      {props.children}
+    </button>
+  );
 }
 
 export default function App() {
@@ -333,7 +345,7 @@ export default function App() {
               >
                 {tab.kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={tab.connectionType} />}
                 <span class="pill-title">{tabTitle(tab)}</span>
-                <button class="pill-close" onMouseDown={(e) => e.stopPropagation()} onClick={() => closeTab(tab.key)}>
+                <button class="pill-close" aria-label="Close tab" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); closeTab(tab.key); }}>
                   <X size={11} />
                 </button>
               </div>
@@ -349,26 +361,14 @@ export default function App() {
       </div>
       <div class="shell-body">
         <div class="rail">
-          <button
-            class={`rail-btn ${state.sidebarVisible && sidebarMode() === "connections" ? "active" : ""}`}
-            title="Explorer"
-            onClick={() => showSidebar("connections")}
-          >
-            <Compass />
-          </button>
-          <button class="rail-btn" title="Search (⌘K)" onClick={() => setPaletteOpen("search")}><Search /></button>
+          <PanelButton mode="connections" label="Explorer"><Compass /></PanelButton>
           <Show when={hasZeppelin()}>
-            <button
-              class={`rail-btn ${state.sidebarVisible && sidebarMode() === "notebooks" ? "active" : ""}`}
-              title="Notebooks"
-              onClick={() => showSidebar("notebooks")}
-            ><NotebookPen /></button>
-            <button class={`rail-btn ${state.sidebarVisible && sidebarMode() === "databases" ? "active" : ""}`}
-              title="Databases" onClick={() => showSidebar("databases")}><Database /></button>
+            <PanelButton mode="notebooks" label="Notebooks"><NotebookPen /></PanelButton>
+            <PanelButton mode="databases" label="Databases"><Database /></PanelButton>
           </Show>
           <div class="rail-spacer" />
-          <button class="rail-btn" title="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
-          <button class="rail-btn" title="Help" onClick={() => void openLink(README_URL)}><CircleHelp /></button>
+          <button class="rail-btn" title="Settings" aria-label="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
+          <button class="rail-btn" title="Help" aria-label="Help" onClick={() => void openLink(README_URL)}><CircleHelp /></button>
         </div>
         <Show when={state.sidebarVisible}>
           <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
@@ -399,24 +399,7 @@ export default function App() {
           <div class="editor-area">
             <For each={state.tabs}>{(tab) => <EditorPane tab={tab} />}</For>
             <Show when={state.tabs.length === 0}>
-              <div class="welcome">
-                <div class="welcome-title">Central Data</div>
-                <div class="welcome-hint">
-                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, EMR, Kafka, S3, Azure and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
-                </div>
-                <div class="welcome-actions">
-                  <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>
-                  <button onClick={() => void openLocalFile()}><FolderOpen size={14} /> Open file</button>
-                  <Show when={state.connections.length === 0}>
-                    <button onClick={() => void runImport()}><Import size={14} /> Import connections</button>
-                  </Show>
-                </div>
-                <div class="welcome-keys">
-                  <span>Search<span class="kbd">⌘K</span></span>
-                  <span>Sidebar<span class="kbd">⌘B</span></span>
-                  <span>Refresh<span class="kbd">⌘R</span></span>
-                </div>
-              </div>
+              <ViewBoundary name="Home"><HomeView /></ViewBoundary>
             </Show>
           </div>
         </div>

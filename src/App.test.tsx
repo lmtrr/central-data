@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
-import { setState } from "./store";
+import { setState, state } from "./store";
 
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
@@ -50,4 +50,22 @@ it("waits for the first visit to mount a restored note and keeps it mounted afte
   await waitFor(() => expect(mount).toHaveBeenCalledOnce());
   setState("activeTab", null);
   expect(queryByText("Open note")).toBeTruthy();
+});
+
+it("tells which panel the rail shows, and does not repeat the search of the title bar", () => {
+  setState({ connections: [], tabs: [], activeTab: null, sidebarVisible: true });
+  render(() => <App />);
+  const explorer = screen.getByRole("button", { name: "Explorer" });
+  expect(explorer.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(explorer);
+  expect(explorer.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getAllByRole("button", { name: /^Search/ })).toHaveLength(1);
+});
+
+it("closes a tab with its named close button", () => {
+  setState({ connections: [], tabs: ["a", "b"].map(key => ({ key, title: key, kind: "file", filePath: key })), activeTab: "a" });
+  render(() => <App />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Close tab" })[1]);
+  expect(state.tabs.map(tab => tab.key)).toEqual(["a"]);
+  expect(state.activeTab).toBe("a");
 });

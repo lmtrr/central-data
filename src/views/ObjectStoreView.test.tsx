@@ -404,7 +404,7 @@ it("renames an object in its folder and has no rename for a folder", async () =>
 
 const sizePart = (objects: number, bytes: number, lastModified: string | null, nextToken: string | null = null) =>
   ({ objects, bytes, lastModified, nextToken });
-const sizeRow = (label: string) => screen.getByText(label, { selector: "td.k" }).nextElementSibling?.textContent;
+const sizeRow = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
 const sizeTokens = () => callsOf("s3.folderSize").map((p) => p.continuationToken);
 
 /** Lets the test give the answer of each size request. */

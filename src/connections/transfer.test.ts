@@ -92,4 +92,7 @@ it.each([
   ["the ID of the password store", fileWith({ id: "secrets" })],
   ["the ID of a password of a different connection", fileWith({ id: `${spark.id}:zeppelin` })],
   ["a field of a wrong type", fileWith({ url: { host: "spark" } })],
+  ["a Kafka connection without servers", fileWith({ type: "kafka", kafka: {} })],
+  ["a Hive connection without an address", fileWith({ type: "hive", hive: {} })],
+  ["an SFTP connection without a host", fileWith({ type: "sftp", sftp: {} })],
 ])("refuses %s", (_, text) => expect(() => parseConnections(text)).toThrow());

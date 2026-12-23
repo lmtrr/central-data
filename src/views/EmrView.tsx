@@ -3,6 +3,7 @@ import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import DetailGrid, { type Detail } from "../components/DetailGrid";
 import DataTable, { type Col } from "../components/DataTable";
 import OpenLocation from "../components/OpenLocation";
 import SplitPane from "../components/SplitPane";
@@ -10,7 +11,7 @@ import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
-import { formatTime, statusLabel } from "../format";
+import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, trackLoading } from "../status";
@@ -90,7 +91,7 @@ interface StepPage extends Page { steps: EmrStep[] }
 type Timed<T> = T & { elapsed: number | null };
 
 // A cluster that waits is ready for steps. In other services, WAITING means that resources are missing.
-const clusterTone = (c: EmrCluster) => (c.state === "WAITING" ? "success" : undefined);
+const clusterTone = (c: Pick<EmrCluster, "state">) => (c.state === "WAITING" ? "success" : undefined);
 
 const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
   { id: "name", header: "Name", accessor: (c) => c.name, width: 260 },
@@ -179,29 +180,17 @@ function PartialNote(props: { list: ReturnType<typeof emrPages>; loaded: string 
   );
 }
 
-function KeyValues(props: { rows: [string, string][] }) {
-  return (
-    <div class="kv-grid" style={{ flex: 1 }}>
-      <table>
-        <For each={props.rows}>
-          {([name, value]) => <tr><td class="k">{name}</td><td><span class="sp-text">{value}</span></td></tr>}
-        </For>
-      </table>
-    </div>
-  );
-}
-
-function clusterDetails(cluster: EmrClusterDetail): [string, string][] {
+function clusterDetails(cluster: EmrClusterDetail): Detail[] {
   return [
     ["Cluster ID", cluster.id],
-    ["State", cluster.state ? statusLabel(cluster.state) : "—"],
-    ["State reason", [cluster.stateReasonCode, cluster.stateReason].filter(Boolean).join(": ") || "—"],
+    ["State", text(cluster.state), { status: true, tone: clusterTone(cluster) }],
+    ["State reason", [cluster.stateReasonCode, cluster.stateReason].filter(Boolean).join(": ") || "—", { wide: true }],
     ["Created", formatTime(cluster.createdAt)],
     ["Ready", formatTime(cluster.readyAt)],
     ["Ended", formatTime(cluster.endedAt)],
     ["Release", text(cluster.releaseLabel)],
-    ["Applications", cluster.applications.map((a) => [a.name, a.version].filter(Boolean).join(" ")).join(", ") || "—"],
-    ["Log URI", text(cluster.logUri)],
+    ["Applications", cluster.applications.map((a) => [a.name, a.version].filter(Boolean).join(" ")).join(", ") || "—", { wide: true }],
+    ["Log URI", text(cluster.logUri), { wide: true }],
     ["Master public DNS", text(cluster.masterPublicDns)],
     ["Terminate after the last step", yesNo(cluster.autoTerminate)],
     ["Termination protection", yesNo(cluster.terminationProtected)],
@@ -210,22 +199,22 @@ function clusterDetails(cluster: EmrClusterDetail): [string, string][] {
     ["Subnet", text(cluster.subnetId)],
     ["Availability zone", text(cluster.availabilityZone)],
     ["Instance collection", text(cluster.instanceCollectionType)],
-    ["Tags", cluster.tags.map((tag) => `${tag.key} = ${tag.value ?? ""}`).join("\n") || "—"],
+    ["Tags", cluster.tags.map((tag) => `${tag.key} = ${tag.value ?? ""}`).join("\n") || "—", { wide: true }],
   ];
 }
 
-function stepDetails(step: EmrStep): [string, string][] {
+function stepDetails(step: EmrStep): Detail[] {
   const failure: [string, string | null][] = [
     ["Failure reason", step.failureReason],
     ["Failure message", step.failureMessage],
     ["Failure log file", step.failureLogFile],
   ];
   return [
-    ...failure.filter((row): row is [string, string] => Boolean(row[1])),
+    ...failure.flatMap(([label, value]): Detail[] => (value ? [[label, value, { wide: true }]] : [])),
     ["Step ID", step.id],
-    ["Jar", text(step.jar)],
+    ["Jar", text(step.jar), { wide: true }],
     ["Main class", text(step.mainClass)],
-    ["Arguments", step.args.join("\n") || "—"],
+    ["Arguments", step.args.join("\n") || "—", { wide: true }],
     ["Action on failure", text(step.actionOnFailure)],
     ["Created", formatTime(step.createdAt)],
     ["Ended", formatTime(step.endedAt)],
@@ -301,6 +290,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
             error={list.error()}
             onRetry={list.retry}
             emptyText={list.hasMore() ? "No clusters in the loaded pages" : "No clusters"}
+            noMatchText={list.hasMore() ? "No loaded clusters match the filter" : undefined}
             filter={filter()}
             selectedKey={selectedId()}
             onSelect={(c) => setSelectedId(c.id)}
@@ -353,7 +343,7 @@ function DetailsTab(props: { detail: Query<EmrClusterDetail> }) {
         <div class="error-banner"><span class="msg">{props.detail.error()}</span><button onClick={props.detail.reload}>Retry</button></div>
       </Show>
       <Show when={props.detail.data()}>
-        {(cluster) => <KeyValues rows={clusterDetails(cluster())} />}
+        {(cluster) => <DetailGrid rows={clusterDetails(cluster())} />}
       </Show>
     </>
   );
@@ -388,7 +378,7 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
         }
         second={
           <Show when={selected()} fallback={<div class="nothing">Select a step to see its details</div>}>
-            {(step) => <div class="pane"><KeyValues rows={stepDetails(step())} /></div>}
+            {(step) => <div class="pane"><DetailGrid rows={stepDetails(step())} /></div>}
           </Show>
         }
       />

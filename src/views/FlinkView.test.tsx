@@ -186,3 +186,11 @@ it("closes the job after an edit of the SSH tunnel, but not after a rename", asy
   setEdited({ ...conn, tunnel: { sshHost: "bastion" } });
   expect(screen.queryByText("Open in Flink")).toBeNull();
 });
+
+it("shows the used task slots of the cluster in a meter", async () => {
+  results["flink.overview"] = { version: "1.20.1", taskManagers: 1, slots: 4, freeSlots: 1, running: 1, finished: 0, cancelled: 0, failed: 0 };
+  open();
+  const meter = await screen.findByRole("meter", { name: "Used task slots" });
+  expect(meter.getAttribute("aria-valuenow")).toBe("3");
+  expect(screen.getByText("3 / 4")).toBeTruthy();
+});

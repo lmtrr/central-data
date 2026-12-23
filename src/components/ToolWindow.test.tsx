@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
-import { addImported, renameConnection, setSetting, setSidebarModeRaw, setState, state } from "../store";
+import { addImported, pendingAppSelection, renameConnection, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
+import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
@@ -29,7 +30,7 @@ beforeEach(() => {
   queryClient.clear();
   invoke.mockReset().mockResolvedValue(null);
   call.mockReset();
-  setState({ connections: [], tabs: [], activeTab: null });
+  setState({ connections: [], groups: [], tabs: [], activeTab: null });
   setSetting("treeExpanded", {});
 });
 
@@ -100,7 +101,7 @@ it("reads the data of a connection again after its URL changes", async () => {
   render(() => <ToolWindow />);
   await choose("history", "Edit Connection…");
   fireEvent.input(field("URL"), { target: { value: "http://new" } });
-  fireEvent.click(dialogButton("OK"));
+  fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(state.connections[0].url).toBe("http://new"));
   await waitFor(() => expect(queryClient.getQueryData(key)).toBeUndefined());
 });
@@ -115,7 +116,7 @@ it("reports a password that the keychain does not save", async () => {
   render(() => <ToolWindow />);
   await choose("history", "Edit Connection…");
   fireEvent.input(field("Password"), { target: { value: "typed" } });
-  fireEvent.click(dialogButton("OK"));
+  fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
 });
 
@@ -146,7 +147,7 @@ it("deletes a password again at the removal when the dialog could not delete it"
   render(() => <><ToolWindow /><DialogHost /></>);
   await choose("history", "Edit Connection…");
   fireEvent.click(screen.getByLabelText("Enable HTTP basic authentication"));
-  fireEvent.click(dialogButton("OK"));
+  fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
   locked = false;
   await choose("history", "Remove…");
@@ -162,7 +163,7 @@ it("keeps a rename that comes while the keychain deletes the password", async ()
   render(() => <><ToolWindow /><DialogHost /></>);
   await choose("history", "Edit Connection…");
   fireEvent.click(screen.getByLabelText("Enable HTTP basic authentication"));
-  fireEvent.click(dialogButton("OK"));
+  fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(state.connections[0].secretsLeft).toBe(true));
   renameConnection("s", "new name");
   finish();
@@ -218,7 +219,7 @@ it("tests only the connection that the user saved", async () => {
   setState("connections", [zeppelin("lab"), zeppelin("prod")]);
   render(() => <ToolWindow />);
   await choose("lab", "Edit Connection…");
-  fireEvent.click(dialogButton("OK"));
+  fireEvent.click(dialogButton("Save"));
   const tested = () => call.mock.calls.filter(([m]) => m !== "zeppelin.notes").map(([, , id]) => id);
   await waitFor(() => expect(tested()).toContain("lab"));
   expect(tested()).not.toContain("prod");
@@ -242,7 +243,7 @@ it("opens the tunnel of an S3 connection to its endpoint and shows the SSH host"
     s3: { region: "us-east-1", bucket: "logs", endpoint: "http://minio:9000" },
   }]);
   render(() => <ToolWindow />);
-  fireEvent.dblClick(await row("store"));
+  fireEvent.click(await row("store"));
   await screen.findByTitle("via SSH jump");
   expect(invoke).toHaveBeenCalledWith("tunnel_open", { connectionId: "store", sshHost: "jump", remoteHost: "minio", remotePort: 9000 });
 });
@@ -265,4 +266,267 @@ it("reads the notes only of connections that show them, and one time", async () 
   await waitFor(() => expect(read()).toHaveLength(3));
   expect(read().sort()).toEqual(["closed", "lab", "prod"]);
   setSidebarModeRaw("connections");
+});
+
+const kafka = (id: string, more: Partial<Connection> = {}): Connection =>
+  ({ id, name: id, type: "kafka", authType: "none", enabled: true, ...more });
+const tabKeys = () => state.tabs.map((tab) => tab.key);
+const rowNames = () => [...document.querySelectorAll(".tree-item .name")].map((name) => name.textContent);
+
+it("opens a connection with one click, and a double click opens it one time", async () => {
+  setState("connections", [kafka("queue", { type: "s3", tunnel: { sshHost: "jump" }, s3: { region: "r", bucket: "b", endpoint: "http://minio:9000" } }),
+    kafka("off", { enabled: false })]);
+  render(() => <ToolWindow />);
+  const queue = await row("queue");
+  fireEvent.click(queue, { detail: 1 });
+  fireEvent.click(queue, { detail: 2 });
+  fireEvent.dblClick(queue);
+  expect(state.activeTab).toBe("conn:queue");
+  expect(invoke.mock.calls.filter(([command]) => command === "tunnel_open")).toHaveLength(1);
+  expect(queue.getAttribute("aria-selected")).toBe("true");
+
+  fireEvent.click(await row("off"));
+  expect(state.activeTab).toBe("conn:off");
+  fireEvent.click(queue);
+  expect(state.activeTab).toBe("conn:queue");
+  expect(tabKeys()).toEqual(["conn:queue", "conn:off"]);
+});
+
+it("does not open a connection with a click on its chevron or in its name field", async () => {
+  call.mockResolvedValue([]);
+  setState("connections", [zeppelin("lab")]);
+  render(() => <ToolWindow />);
+  const lab = await row("lab");
+  fireEvent.click(lab.querySelector(".tree-chev")!);
+  expect(lab.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(lab, { key: "Enter" });
+  fireEvent.click(lab.querySelector("input")!);
+  // A text selection that ends outside the field gives a click on the row.
+  fireEvent.click(lab);
+  expect(tabKeys()).toEqual([]);
+});
+
+it.each([
+  ["a drop", () => {}],
+  ["a canceled drag", () => fireEvent.keyDown(window, { key: "Escape" })],
+])("does not open a connection with the click at the end of %s", async (_, beforeRelease) => {
+  document.elementFromPoint = () => null;
+  setState("connections", [kafka("queue")]);
+  render(() => <ToolWindow />);
+  const queue = await row("queue");
+  fireEvent.mouseDown(queue, { button: 0, clientX: 0, clientY: 0 });
+  fireEvent.mouseMove(window, { clientX: 50, clientY: 50 });
+  beforeRelease();
+  fireEvent.mouseUp(window);
+  fireEvent.click(queue);
+  expect(tabKeys()).toEqual([]);
+});
+
+it("moves only the focus with the arrow keys, and opens with Command+O", async () => {
+  setState("connections", [kafka("first"), kafka("second")]);
+  // An entry of an older version for a connection without content.
+  setSetting("treeExpanded", { first: true });
+  render(() => <ToolWindow />);
+  const first = await row("first") as HTMLElement;
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(await row("second"));
+  expect(tabKeys()).toEqual([]);
+  fireEvent.keyDown(await row("second"), { key: "o", metaKey: true });
+  expect(tabKeys()).toEqual(["conn:second"]);
+});
+
+it("shows no chevron and no content for a connection without children", async () => {
+  setState("connections", [kafka("queue")]);
+  setSetting("treeExpanded", { queue: true });
+  render(() => <ToolWindow />);
+  const queue = await row("queue");
+  expect(queue.hasAttribute("aria-expanded")).toBe(false);
+  expect(queue.querySelector(".tree-chev")!.childElementCount).toBe(0);
+  expect(rowNames()).toEqual(["queue"]);
+});
+
+it("opens a Spark application with one click", async () => {
+  call.mockResolvedValue([{ id: "app-1", name: "daily job", attempts: [] }]);
+  setState("connections", [{ ...zeppelin("history"), type: "spark-history" }]);
+  setSetting("treeExpanded", { history: true });
+  render(() => <ToolWindow />);
+  fireEvent.click(await row("daily job"));
+  expect(state.activeTab).toBe("conn:history");
+  expect(pendingAppSelection("history")).toBe("app-1");
+});
+
+it("shows a group open until the user closes it with one click", async () => {
+  setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue", { groupId: "g" })] });
+  render(() => <ToolWindow />);
+  const team = await row("team");
+  expect(rowNames()).toEqual(["team", "queue"]);
+  fireEvent.click(team, { detail: 1 });
+  fireEvent.click(team, { detail: 2 });
+  expect(rowNames()).toEqual(["team"]);
+  fireEvent.click(team);
+  expect(rowNames()).toEqual(["team", "queue"]);
+});
+
+it("collapses and expands all groups from the menu of the tree", async () => {
+  setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue", { groupId: "g" })] });
+  render(() => <ToolWindow />);
+  const chooseInTree = (label: string) => {
+    fireEvent.contextMenu(screen.getByRole("tree"));
+    menus.items.find((item) => item.label === label)!.onClick!();
+  };
+  chooseInTree("Collapse All");
+  expect(rowNames()).toEqual(["team"]);
+  chooseInTree("Expand All");
+  expect(rowNames()).toEqual(["team", "queue"]);
+});
+
+it("marks the row of the active tab", async () => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab"), kafka("queue")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <ToolWindow />);
+  const current = () => [...document.querySelectorAll('[aria-current="page"] .name')].map((name) => name.textContent);
+  await row("first");
+  expect(current()).toEqual([]);
+  setState("activeTab", "conn:queue");
+  expect(current()).toEqual(["queue"]);
+  setState("activeTab", "note:lab:1");
+  expect(current()).toEqual(["first"]);
+});
+
+it.each(["connections", "notebooks"] as const)("shows the state of the note list in the %s panel", async (mode) => {
+  let finish = (_notes: unknown[]) => {};
+  call.mockRejectedValue(new Error("server is down"));
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  setSidebarModeRaw(mode);
+  onTestFinished(() => { setSidebarModeRaw("connections"); });
+  render(() => <ToolWindow />);
+  await row("Loading…");
+  // The query tries a second time after one second.
+  await screen.findByText("Failed to load notes", undefined, { timeout: 4000 });
+  call.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await row("Loading…");
+  finish([]);
+  await row("No notes");
+  expect(screen.queryByText("Loading…")).toBeNull();
+});
+
+it("filters the connections, and Escape or the button clears the filter", async () => {
+  setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue"), kafka("store")] });
+  render(() => <ToolWindow />);
+  const input = screen.getByPlaceholderText<HTMLInputElement>("Filter connections");
+  const type = (value: string) => fireEvent.input(input, { target: { value } });
+  expect(screen.queryByRole("button", { name: "Clear filter" })).toBeNull();
+  type("sto");
+  expect(rowNames()).toEqual(["store"]);
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(await row("store"));
+
+  type("nothing");
+  expect(rowNames()).toEqual([]);
+  screen.getByText("No connections match");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input.value).toBe("");
+  expect(rowNames()).toEqual(["team", "queue", "store"]);
+
+  type("sto");
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  expect(input.value).toBe("");
+  expect(document.activeElement).toBe(input);
+});
+
+it("keeps a group open after the filter when the user clicks it during the filter", async () => {
+  setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue", { groupId: "g" })] });
+  render(() => <ToolWindow />);
+  const input = screen.getByPlaceholderText("Filter connections");
+  fireEvent.input(input, { target: { value: "queue" } });
+  fireEvent.click(await row("team"));
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(rowNames()).toEqual(["team", "queue"]);
+});
+
+it("shows the type and the URL of a connection in its tooltip, without a login or a token", async () => {
+  setState("connections", [{ ...zeppelin("lab"), url: "https://ann:pass@lab.example:8080/z?token=abc", username: "ann" }]);
+  render(() => <ToolWindow />);
+  expect((await row("lab")).getAttribute("title")).toBe("lab\nZeppelin\nhttps://lab.example:8080/z");
+});
+
+const requestConnection = (detail?: string) =>
+  window.dispatchEvent(new CustomEvent(OPEN_CONNECTION_MENU_EVENT, { detail }));
+
+it("opens the dialog of the requested type at the top level, or the menu without a type", async () => {
+  setState("groups", [{ id: "g", name: "team" }]);
+  render(() => <ToolWindow />);
+  requestConnection();
+  expect(document.querySelector(".add-conn-menu")).not.toBeNull();
+  fireEvent.mouseDown(document.body);
+  expect(document.querySelector(".add-conn-menu")).toBeNull();
+
+  await choose("team", "New Connection…");
+  fireEvent.mouseDown(document.body);
+  requestConnection("local");
+  expect(document.querySelector(".add-conn-menu")).toBeNull();
+  screen.getByText("New Local Connection");
+  requestConnection("kafka");
+  screen.getByText("New Local Connection");
+  fireEvent.input(field("Name"), { target: { value: "mac" } });
+  fireEvent.click(dialogButton("Save"));
+  await waitFor(() => expect(state.connections.map((c) => c.name)).toEqual(["mac"]));
+  expect(state.connections[0].groupId).toBeUndefined();
+});
+
+it("only ends the rename with a press on a different part of the same row", async () => {
+  setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue")] });
+  render(() => <ToolWindow />);
+  const press = (target: Element) => {
+    fireEvent.mouseDown(target, { button: 0 });
+    const input = document.querySelector(".tree-rename");
+    if (input) fireEvent.blur(input);
+    fireEvent.mouseUp(target);
+    fireEvent.click(target);
+  };
+  for (const name of ["queue", "team"]) {
+    fireEvent.keyDown(await row(name), { key: "Enter" });
+    fireEvent.input(document.querySelector(".tree-rename")!, { target: { value: `${name} 2` } });
+    press(document.querySelector(".tree-rename")!.closest(".tree-item")!.querySelector(".tree-ic")!);
+  }
+  expect(rowNames()).toEqual(["team 2", "queue 2"]);
+  expect(tabKeys()).toEqual([]);
+  const team = await row("team 2");
+  expect(team.getAttribute("aria-expanded")).toBe("true");
+
+  press(team);
+  press(await row("queue 2"));
+  expect(team.getAttribute("aria-expanded")).toBe("false");
+  expect(tabKeys()).toEqual(["conn:queue"]);
+});
+
+it("loads the notes when an open connection becomes enabled outside the tree, but not for a new connection", async () => {
+  zeppelinServer();
+  setState("connections", [{ ...zeppelin("lab"), enabled: false }]);
+  setSetting("treeExpanded", { lab: true, fresh: true });
+  render(() => <ToolWindow />);
+  await row("lab");
+  upsertConnection(zeppelin("fresh"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(call).not.toHaveBeenCalled();
+  upsertConnection(zeppelin("lab"));
+  await row("first");
+  expect(call.mock.calls.map(([method, , id]) => [method, id])).toEqual([["zeppelin.notes", "lab"]]);
+});
+
+it("moves the focus from a group to its parent with the left arrow during a filter", async () => {
+  setState({
+    groups: [{ id: "p", name: "parent" }, { id: "c", name: "child", parentId: "p" }],
+    connections: [kafka("queue", { groupId: "c" })],
+  });
+  render(() => <ToolWindow />);
+  fireEvent.input(screen.getByPlaceholderText("Filter connections"), { target: { value: "queue" } });
+  const child = await row("child") as HTMLElement;
+  child.focus();
+  fireEvent.keyDown(child, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(await row("parent"));
 });

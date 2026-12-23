@@ -4,7 +4,7 @@ import CircleX from "lucide-solid/icons/circle-x";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
 import Clock from "lucide-solid/icons/clock";
 import CircleDashed from "lucide-solid/icons/circle-dashed";
-import { statusTone, type StatusTone } from "../format";
+import { statusLabel, statusTone, type StatusTone } from "../format";
 
 const ICONS: Record<StatusTone, typeof CircleCheck> = {
   success: CircleCheck,
@@ -21,6 +21,16 @@ export default function StatusIcon(props: { status: string | null | undefined; t
   return (
     <span class={`status-icon ${tone()}`}>
       <Dynamic component={ICONS[tone()]} size={props.size ?? DEFAULT_SIZE} />
+    </span>
+  );
+}
+
+/** The icon of a status and its text. */
+export function StatusLabel(props: { status: string; tone?: StatusTone }) {
+  return (
+    <span class="status-cell">
+      <StatusIcon status={props.status} tone={props.tone} />
+      {statusLabel(props.status)}
     </span>
   );
 }

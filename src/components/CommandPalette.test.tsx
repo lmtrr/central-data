@@ -18,7 +18,7 @@ const NOTES_KEY = ["z", "zeppelin.notes"];
 
 beforeEach(() => {
   call.mockReset();
-  setState({ connections: [zeppelin, spark], tabs: [], activeTab: null });
+  setState({ connections: [zeppelin, spark], tabs: [], activeTab: null, settings: {} });
 });
 
 afterEach(() => {
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 const item = (label: string) => ({ label, hint: "Command" });
-const labels = () => [...document.querySelectorAll(".palette-item span:first-child")].map((e) => e.textContent);
+const labels = () => [...document.querySelectorAll(".palette-label")].map((e) => e.textContent);
 
 function openPalette() {
   render(() => <CommandPalette />);
@@ -49,7 +49,7 @@ it.each(["venue", "finance"])("finds a cached note by '%s' and opens it without 
   openPalette();
   search(text);
   expect(screen.getByText("Note · finance · lab")).toBeTruthy();
-  fireEvent.click(screen.getByText("Revenue"));
+  fireEvent.click(screen.getByRole("option"));
   expect(state.tabs).toMatchObject([{ key: "note:z:n1", kind: "note", title: "Revenue", connectionId: "z", noteId: "n1" }]);
   expect(call).not.toHaveBeenCalled();
 });
@@ -103,7 +103,7 @@ it("finds a cached Spark Standalone application and opens its connection with th
   openPalette();
   search("hourly");
   expect(screen.getByText(`Spark Standalone application · ${id} · standalone`)).toBeTruthy();
-  fireEvent.click(screen.getByText("Hourly load"));
+  fireEvent.click(screen.getByRole("option", { name: /Hourly load/ }));
   expect(state.activeTab).toBe("conn:m");
   expect(pendingAppSelection("m")).toBe(id);
   expect(call).not.toHaveBeenCalled();
@@ -119,7 +119,7 @@ it("finds a cluster of each cached EMR list and page one time, and opens its con
   search("nightly");
   expect(labels().sort()).toEqual(["Nightly j-1", "Nightly j-2", "Nightly j-3"]);
   expect(screen.getByText("EMR cluster · j-2 · aws")).toBeTruthy();
-  fireEvent.click(screen.getByText("Nightly j-2"));
+  fireEvent.click(screen.getByRole("option", { name: /Nightly j-2/ }));
   expect(state.activeTab).toBe("conn:e");
   expect(pendingAppSelection("e")).toBe("j-2");
   expect(call).not.toHaveBeenCalled();
@@ -166,4 +166,61 @@ it("does not run a result when Enter completes the text of an input method", () 
   openPalette();
   fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", isComposing: true });
   expect(screen.getByRole("combobox")).toBeTruthy();
+});
+
+const sectionLabels = (name: string) =>
+  [...screen.getByRole("group", { name }).querySelectorAll(".palette-label")].map((e) => e.textContent);
+
+it("starts with the open tabs, then the other connections with the recent ones first, then the commands", () => {
+  setState({
+    connections: [zeppelin, spark, yarn],
+    tabs: [{ key: "conn:s", kind: "connection", title: "history", connectionType: "spark-history" }],
+    settings: { recentConnections: ["y", "s"] },
+  });
+  openPalette();
+  expect(screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Open tabs", "Connections", "Commands"]);
+  expect(sectionLabels("Open tabs")).toEqual(["history"]);
+  expect(sectionLabels("Connections")).toEqual(["cluster", "lab"]);
+  search("history");
+  expect(screen.queryAllByRole("group")).toEqual([]);
+});
+
+it("goes from the first result to the last one with the arrow keys, and back", () => {
+  openPalette();
+  const input = screen.getByRole("combobox");
+  const options = screen.getAllByRole("option");
+  fireEvent.keyDown(input, { key: "ArrowUp" });
+  expect(options.at(-1)!.getAttribute("aria-selected")).toBe("true");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(options[0].getAttribute("aria-selected")).toBe("true");
+});
+
+it("scrolls to the selected option and not to a heading", () => {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+  openPalette();
+  for (let i = 0; i < 2; i++) fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+  expect(scrolled).toEqual(screen.getAllByRole("option").slice(1, 3));
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+});
+
+it("marks the letters of a match only when they are together", () => {
+  openPalette();
+  search("SIDE");
+  expect(document.querySelector("mark")?.textContent).toBe("side");
+  search("tgsb");
+  expect(labels()).toEqual(["Toggle sidebar"]);
+  expect(document.querySelector("mark")).toBeNull();
+});
+
+it("shows the keyboard shortcut of a command", () => {
+  openPalette();
+  expect(screen.getByRole("option", { name: /Toggle sidebar/ }).querySelector(".kbd")?.textContent).toBe("⌘B");
+});
+
+it("shows an icon for each result", () => {
+  openPalette();
+  for (const option of screen.getAllByRole("option")) {
+    expect(option.querySelector(".palette-icon")?.childElementCount).toBe(1);
+  }
 });

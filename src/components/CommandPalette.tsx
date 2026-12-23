@@ -1,28 +1,50 @@
 import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { InfiniteData } from "@tanstack/solid-query";
+import FolderOpen from "lucide-solid/icons/folder-open";
+import Import from "lucide-solid/icons/import";
+import PanelLeft from "lucide-solid/icons/panel-left";
+import Plus from "lucide-solid/icons/plus";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
+import RotateCcw from "lucide-solid/icons/rotate-ccw";
 import Search from "lucide-solid/icons/search";
+import SettingsIcon from "lucide-solid/icons/settings";
+import Upload from "lucide-solid/icons/upload";
+import X from "lucide-solid/icons/x";
 import {
-  activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, requestAppSelection, state, toggleSidebar,
+  activateTab, closeTab, connectionTabKey, openConnectionTab, openSettingsTab, recentConnections, reopenTab,
+  requestAppSelection, state, toggleSidebar, type OpenTab,
 } from "../store";
-import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
+import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { queryClient } from "../views/spark/query";
 import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
 import { requestRefresh } from "../refresh";
+import TypeIcon from "./TypeIcon";
 
 export const [paletteOpen, setPaletteOpen] = createSignal<false | "search" | "new">(false);
 
 interface PaletteItem {
   label: string;
   hint: string;
+  icon: () => JSX.Element;
+  shortcut?: string;
   run: () => void;
 }
 
+interface PaletteSection {
+  title?: string;
+  items: PaletteItem[];
+}
+
+const typeIcon = (type?: ConnectionType) => () => <TypeIcon type={type} />;
+
 const NO_MATCH = Infinity;
 const MAX_RESULTS = 50;
+const ICON_SIZE = 14;
 const ZEPPELIN_TRASH_FOLDER = "~Trash";
 
 /** A lower rank is a better match: the start of the text, the start of a word, a part of a word, then loose letters. */
@@ -51,7 +73,7 @@ function noteItems(conn: Connection): PaletteItem[] {
     const folders = (note.path ?? note.name).split("/").filter(Boolean).slice(0, -1);
     if (folders[0] === ZEPPELIN_TRASH_FOLDER) return [];
     const hint = ["Note", folders.join("/"), conn.name].filter(Boolean).join(" · ");
-    return [{ label: noteTitle(note), hint, run: () => openNote(conn, note) }];
+    return [{ label: noteTitle(note), hint, icon: typeIcon(conn.type), run: () => openNote(conn, note) }];
   });
 }
 
@@ -70,6 +92,7 @@ function applicationItems(conn: Connection, kind: string, apps: CachedApplicatio
   return [...unique.values()].map((app) => ({
     label: app.name || app.id,
     hint: `${kind} · ${app.id} · ${conn.name}`,
+    icon: typeIcon(conn.type),
     run: () => {
       requestAppSelection(conn.id, app.id);
       openConnectionTab(conn);
@@ -98,38 +121,80 @@ function cachedItems(conn: Connection): PaletteItem[] {
   return [];
 }
 
-function items(mode: "search" | "new", query: string): PaletteItem[] {
-  const list: PaletteItem[] = [];
-  if (mode === "new") {
-    list.push({ label: "Add connection", hint: "Command", run: requestAddConnection });
-    return list;
-  }
-  for (const conn of state.connections) {
-    list.push({
-      label: conn.name,
-      hint: CONNECTION_TYPE_LABELS[conn.type],
-      run: () => openConnectionTab(conn),
-    });
-  }
-  for (const tab of state.tabs) {
-    list.push({ label: tab.title, hint: "Open tab", run: () => activateTab(tab.key) });
-  }
-  list.push(
-    { label: "Add connection", hint: "Command", run: requestAddConnection },
-    { label: "Open file", hint: "Command", run: () => void openLocalFile() },
-    { label: "Import connections", hint: "Command", run: () => void runImport() },
-    { label: "Export connections", hint: "Command", run: () => void runExport() },
-    { label: "Toggle sidebar", hint: "Command", run: toggleSidebar },
-    {
-      label: "Refresh", hint: "Command",
-      run: () => { if (state.activeTab) requestRefresh(state.activeTab); },
-    },
-    { label: "Close tab", hint: "Command", run: () => { if (state.activeTab) closeTab(state.activeTab); } },
-    { label: "Reopen closed tab", hint: "Command", run: reopenTab },
-    { label: "Settings", hint: "Command", run: openSettingsTab },
+function connectionItem(conn: Connection): PaletteItem {
+  return {
+    label: conn.name,
+    hint: CONNECTION_TYPE_LABELS[conn.type],
+    icon: typeIcon(conn.type),
+    run: () => openConnectionTab(conn),
+  };
+}
+
+function tabItem(tab: OpenTab): PaletteItem {
+  return {
+    label: tab.title,
+    hint: "Open tab",
+    icon: tab.kind === "settings" ? () => <SettingsIcon size={ICON_SIZE} /> : typeIcon(tab.connectionType),
+    run: () => activateTab(tab.key),
+  };
+}
+
+function command(label: string, Icon: typeof Plus, run: () => void, shortcut?: string): PaletteItem {
+  return { label, hint: "Command", icon: () => <Icon size={ICON_SIZE} />, run, shortcut };
+}
+
+const ADD_CONNECTION = command("Add connection", Plus, () => requestAddConnection());
+
+const COMMANDS: PaletteItem[] = [
+  ADD_CONNECTION,
+  command("Open file", FolderOpen, () => void openLocalFile()),
+  command("Import connections", Import, () => void runImport()),
+  command("Export connections", Upload, () => void runExport()),
+  command("Toggle sidebar", PanelLeft, toggleSidebar, "⌘B"),
+  command("Refresh", RefreshCw, () => { if (state.activeTab) requestRefresh(state.activeTab); }, "⌘R"),
+  command("Close tab", X, () => { if (state.activeTab) closeTab(state.activeTab); }, "⌘W"),
+  command("Reopen closed tab", RotateCcw, reopenTab, "⇧⌘T"),
+  command("Settings", SettingsIcon, openSettingsTab, "⌘,"),
+];
+
+function startSections(): PaletteSection[] {
+  const openKeys = new Set(state.tabs.map((tab) => tab.key));
+  const connections = [...new Set([...recentConnections(), ...state.connections])]
+    .filter((conn) => !openKeys.has(connectionTabKey(conn.id)));
+  return [
+    { title: "Open tabs", items: state.tabs.map(tabItem) },
+    { title: "Connections", items: connections.map(connectionItem) },
+    { title: "Commands", items: COMMANDS },
+  ].filter((section) => section.items.length > 0);
+}
+
+function searchResults(query: string): PaletteItem[] {
+  const all = [
+    ...state.connections.map(connectionItem),
+    ...state.tabs.map(tabItem),
+    ...COMMANDS,
+    ...state.connections.flatMap(cachedItems),
+  ];
+  return rankItems(all, query).slice(0, MAX_RESULTS);
+}
+
+function paletteSections(mode: "search" | "new", query: string): PaletteSection[] {
+  if (mode === "new") return [{ items: rankItems([ADD_CONNECTION], query) }];
+  if (query.trim() === "") return startSections();
+  return [{ items: searchResults(query) }];
+}
+
+function MatchedLabel(props: { label: string; query: string }) {
+  const text = () => props.query.trim();
+  const start = () => (text() === "" ? -1 : props.label.toLowerCase().indexOf(text().toLowerCase()));
+  const end = () => start() + text().length;
+  return (
+    <span class="palette-label">
+      <Show when={start() >= 0} fallback={props.label}>
+        {props.label.slice(0, start())}<mark>{props.label.slice(start(), end())}</mark>{props.label.slice(end())}
+      </Show>
+    </span>
   );
-  if (query.trim() !== "") list.push(...state.connections.flatMap(cachedItems));
-  return list;
 }
 
 const LIST_ID = "palette-results";
@@ -141,11 +206,14 @@ export default function CommandPalette() {
   let input: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
 
-  const filtered = createMemo(() => {
+  const sections = createMemo(() => {
     const mode = paletteOpen();
     if (!mode) return [];
-    return rankItems(items(mode, query()), query()).slice(0, MAX_RESULTS);
+    let next = 0;
+    return paletteSections(mode, query())
+      .map(({ title, items }) => ({ title, rows: items.map((item) => ({ item, index: next++ })) }));
   });
+  const results = createMemo(() => sections().flatMap(({ rows }) => rows.map(({ item }) => item)));
 
   let previous: Element | null = null;
   createEffect(() => {
@@ -162,17 +230,27 @@ export default function CommandPalette() {
 
   function highlight(next: number) {
     setIndex(next);
-    list?.children[next]?.scrollIntoView?.({ block: "nearest" });
+    list?.querySelectorAll('[role="option"]')[next]?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function move(delta: 1 | -1) {
+    const count = results().length;
+    if (count > 0) highlight((index() + delta + count) % count);
+  }
+
+  function pick(item: PaletteItem) {
+    setPaletteOpen(false);
+    item.run();
   }
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.isComposing) return;
     if (e.key === "Escape") { setPaletteOpen(false); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); highlight(Math.min(index() + 1, filtered().length - 1)); return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); highlight(Math.max(index() - 1, 0)); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }
     if (e.key === "Enter") {
-      const item = filtered()[index()];
-      if (item) { setPaletteOpen(false); item.run(); }
+      const item = results()[index()];
+      if (item) pick(item);
     }
   }
 
@@ -188,7 +266,7 @@ export default function CommandPalette() {
               aria-label="Search"
               aria-expanded="true"
               aria-controls={LIST_ID}
-              aria-activedescendant={filtered().length > 0 ? optionId(index()) : undefined}
+              aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
               placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications, clusters"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); }}
@@ -196,24 +274,41 @@ export default function CommandPalette() {
             />
           </div>
           <div class="palette-list" ref={list} id={LIST_ID} role="listbox" aria-label="Results">
-            <For each={filtered()}>
-              {(item, i) => (
-                <div
-                  id={optionId(i())}
-                  role="option"
-                  aria-selected={i() === index()}
-                  class={`palette-item ${i() === index() ? "active" : ""}`}
-                  onMouseEnter={() => setIndex(i())}
-                  onClick={() => { setPaletteOpen(false); item.run(); }}
-                >
-                  <span>{item.label}</span>
-                  <span class="hint">{item.hint}</span>
+            <For each={sections()}>
+              {(section) => (
+                <div role={section.title ? "group" : "presentation"} aria-label={section.title}>
+                  <Show when={section.title}>
+                    <div class="palette-heading" aria-hidden="true">{section.title}</div>
+                  </Show>
+                  <For each={section.rows}>
+                    {({ item, index: row }) => (
+                      <div
+                        id={optionId(row)}
+                        role="option"
+                        aria-selected={row === index()}
+                        class={`palette-item ${row === index() ? "active" : ""}`}
+                        onMouseEnter={() => setIndex(row)}
+                        onClick={() => pick(item)}
+                      >
+                        <span class="palette-icon" aria-hidden="true"><Dynamic component={item.icon} /></span>
+                        <MatchedLabel label={item.label} query={query()} />
+                        <Show when={item.shortcut} fallback={<span class="hint">{item.hint}</span>}>
+                          <span class="kbd">{item.shortcut}</span>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
                 </div>
               )}
             </For>
-            <Show when={filtered().length === 0}>
+            <Show when={results().length === 0}>
               <div class="palette-empty">No results</div>
             </Show>
+          </div>
+          <div class="palette-footer">
+            <span><span class="kbd">↑↓</span> Select</span>
+            <span><span class="kbd">↩</span> Open</span>
+            <span><span class="kbd">esc</span> Close</span>
           </div>
         </div>
       </div>

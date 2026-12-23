@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import {
   createSolidTable,
   getCoreRowModel,
@@ -10,8 +11,9 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import { formatBytes, formatDuration, formatTime, statusLabel, type StatusTone } from "../format";
-import StatusIcon from "./StatusIcon";
+import { formatBytes, formatDuration, formatExactDuration, formatTime, type StatusTone } from "../format";
+import { StatusLabel } from "./StatusIcon";
+import { createRightEdge } from "./rightEdge";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
 import { compareSortKeys, sortKey, sortRows, type SortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
@@ -29,6 +31,10 @@ const VIRTUAL_OVERSCAN = 15;
 // The same value as --table-row-h in styles.css.
 const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 30;
+const CELL_ICON_SIZE = 14;
+const SKELETON_ROWS = 6;
+// Different widths make the bars look like text.
+const SKELETON_WIDTHS = ["72%", "48%", "60%", "36%", "54%"];
 
 export type CellKind =
   | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
@@ -45,6 +51,8 @@ export interface Col<T> {
   href?: (row: T) => string | null | undefined;
   /** The tone of a status that has a special meaning in one service. */
   tone?: (row: T) => StatusTone | undefined;
+  /** The icon before the text. A sort, a filter, a copy and an export use only the text. */
+  icon?: (row: T) => Component<{ size?: number }>;
   width?: number;
   /** The cell shows only the start of a longer text. A copy has the complete text. */
   maxChars?: number;
@@ -66,6 +74,8 @@ interface DataTableProps<T> extends RowSelectionProps {
   selectionSummary?: (cells: string[][]) => string;
   selectionActions?: (headers: string[], cells: string[][]) => JSX.Element;
   emptyText?: string;
+  /** The text when the filter hides all rows. */
+  noMatchText?: string;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -101,6 +111,12 @@ function cellText(kind: CellKind, raw: unknown): string {
   }
 }
 
+/** The text for a copy or an export. The table shows a shorter form of a long duration. */
+function exactText(kind: CellKind, raw: unknown): string {
+  const isDuration = kind === "duration" && raw != null && typeof raw !== "object";
+  return isDuration ? formatExactDuration(Number(raw)) : cellText(kind, raw);
+}
+
 const cellSortKey = <T,>(col: Col<T>, row: T) => sortKey(String((col.sortValue ?? col.accessor)(row) ?? ""));
 
 // A spreadsheet reads a quoted cell as one cell, also with a line break in it.
@@ -116,11 +132,15 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean;
   const title = () => {
     const v = raw();
     if (v == null) return undefined;
-    return typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (typeof v === "object") return JSON.stringify(v);
+    return kind() === "duration" ? exactText("duration", v) : String(v);
   };
   return (
     <td class={kind() === "number" ? "num" : ""} title={title()} colSpan={props.span}
       classList={{ frozen: props.offset !== undefined, marked: props.marked }} style={{ left: props.offset }}>
+      <Show when={props.col.icon?.(props.row)}>
+        {(icon) => <span class="cell-icon"><Dynamic component={icon()} size={CELL_ICON_SIZE} /></span>}
+      </Show>
       {renderCell(kind(), raw(), props)}
     </td>
   );
@@ -128,15 +148,8 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean;
 
 function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: T }): JSX.Element {
   switch (kind) {
-    case "status": {
-      const text = raw == null ? "—" : String(raw);
-      return (
-        <span class="status-cell">
-          <StatusIcon status={text} tone={props.col.tone?.(props.row)} />
-          {statusLabel(text)}
-        </span>
-      );
-    }
+    case "status":
+      return <StatusLabel status={raw == null ? "—" : String(raw)} tone={props.col.tone?.(props.row)} />;
     case "progress": {
       const done = Number(raw ?? 0);
       const total = props.col.progressTotal ? props.col.progressTotal(props.row) : 0;
@@ -157,6 +170,25 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
   }
 }
 
+function SkeletonRows(props: { columns: number; hasChooser: boolean }) {
+  const cells = () => Array.from({ length: Math.max(props.columns, 1) });
+  return (
+    <For each={Array.from({ length: SKELETON_ROWS })}>
+      {(_row, row) => (
+        <tr class="skeleton" aria-hidden="true">
+          <For each={cells()}>
+            {(_cell, column) => (
+              <td colSpan={props.hasChooser && column() === cells().length - 1 ? 2 : undefined}>
+                <span class="skeleton-bar" style={{ width: SKELETON_WIDTHS[(row() + column()) % SKELETON_WIDTHS.length] }} />
+              </td>
+            )}
+          </For>
+        </tr>
+      )}
+    </For>
+  );
+}
+
 export default function DataTable<T>(props: DataTableProps<T>) {
   const visibilityKey = () => `columns:${props.tableKey}`;
   const initialVisibility = (): VisibilityState => {
@@ -171,6 +203,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   const [widths, setWidths] = createSignal(setting<ColumnSizingState>(widthsKey(), {}));
   let wrap: HTMLDivElement | undefined;
   trackLoading(() => props.loading);
+  const rightEdge = createRightEdge(() => wrap);
 
   const columnDefs = createMemo<ColumnDef<T>[]>(
     () => props.columns.map((c) => {
@@ -253,6 +286,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   onCleanup(() => unregisterTable(props.tableKey));
 
   const flatRows = () => table.getRowModel().rows;
+  const isFirstLoad = () => !!props.loading && !props.error && props.data.length === 0 && flatRows().length === 0;
+  const emptyText = () => {
+    if (props.filter?.trim() && props.data.length > 0) return props.noMatchText ?? "No rows match the filter";
+    return props.emptyText ?? "No data";
+  };
   const selection = createRowSelection(props, () => flatRows().map((r) => r.id));
   const pages = () => props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1;
   const isLong = createMemo(() => !props.pageSize && flatRows().length > VIRTUAL_MIN_ROWS);
@@ -434,7 +472,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     if (props.onExport) return props.onExport(props.pageSize ? ordered() : exportRows(), cols);
     void exportCsv(exportRows(), cols.map((c) => ({
       header: c.header,
-      accessor: (row: T) => c.accessor(row) == null ? "" : cellText(c.kind ?? "text", c.accessor(row)),
+      accessor: (row: T) => c.accessor(row) == null ? "" : exactText(c.kind ?? "text", c.accessor(row)),
     })));
   }
 
@@ -448,13 +486,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const td = (e.target as HTMLElement).closest("td");
     const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
     const cols = visibleCols();
-    const tsv = (r: T) => tsvLine(cols.map((c) => cellText(c.kind ?? "text", c.accessor(r))));
+    const tsv = (r: T) => tsvLine(cols.map((c) => exactText(c.kind ?? "text", c.accessor(r))));
     const items: MenuItem[] = [];
     if (cellIndex >= 0 && cellIndex < cols.length) {
       const col = cols[cellIndex];
       items.push({
         label: `Copy "${col.header}"`,
-        onClick: () => void copyText(cellText(col.kind ?? "text", col.accessor(row))),
+        onClick: () => void copyText(exactText(col.kind ?? "text", col.accessor(row))),
       });
     }
     items.push(
@@ -474,7 +512,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <>
-      <div class="table-wrap" ref={wrap}>
+      <div class="table-wrap" classList={{ "more-right": rightEdge.hasMore() }} aria-busy={props.loading ? true : undefined} ref={wrap}>
+        <Show when={rightEdge.hasMore()}>
+          <div class="right-edge" aria-hidden="true"><div style={{ height: `${rightEdge.height()}px` }} /></div>
+        </Show>
+        <Show when={isFirstLoad()}><span class="visually-hidden">Loading…</span></Show>
         <Show when={props.error}>
           <div class="error-banner">
             <span class="msg">{props.error}</span>
@@ -559,6 +601,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             </Index>
           </thead>
           <tbody>
+            <Show when={isFirstLoad()}><SkeletonRows columns={visibleCols().length} hasChooser={!props.hideChooser} /></Show>
             <Show when={spaceAbove() > 0}><tr class="row-space" style={{ height: `${spaceAbove()}px` }} /></Show>
             <For each={displayed()}>
               {(row, rowIndex) => (
@@ -595,7 +638,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           </div>
         </Show>
         <Show when={!props.loading && flatRows().length === 0 && !props.error}>
-          <div class="empty-state">{props.emptyText ?? "No data"}</div>
+          <div class="empty-state">{emptyText()}</div>
         </Show>
       </div>
       <Show when={props.pageSize}>

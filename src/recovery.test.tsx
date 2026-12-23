@@ -30,3 +30,10 @@ it("does not write anything when the user keeps the unreadable settings", async 
   await flushState();
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("does not report damaged settings when only the start screen cannot show a connection", async () => {
+  store.get.mockResolvedValue({ connections: [{ id: "h", name: "Hive", type: "hive", authType: "none", hive: { uri: 5 } }], tabs: [] });
+  render(() => <App />);
+  await screen.findByText('"Home" cannot be shown');
+  expect(screen.queryByText("Start with new settings")).toBeNull();
+});

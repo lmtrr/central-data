@@ -1,4 +1,5 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
+import DetailGrid, { type Detail } from "../components/DetailGrid";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { formatBytes, formatTime } from "../format";
@@ -56,7 +57,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
     return current === "idle" ? idleNote(objectStore(props.conn().type).name) : NOTES[current];
   };
 
-  const rows = (): [string, string][] => [
+  const rows = (): Detail[] => [
     ["Objects", String(total().objects)],
     ["Size", formatBytes(total().bytes)],
     ["Last modified", formatTime(total().lastModified)],
@@ -89,7 +90,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
   }
 
   return (
-    <div class="kv-grid" style={{ flex: 1 }}>
+    <>
       <Show when={status() === "failed"}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void calculate()}>Continue</button></div>
       </Show>
@@ -103,11 +104,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
           </div>
         )}
       </Show>
-      <Show when={status() !== "idle"}>
-        <table>
-          <For each={rows()}>{([k, v]) => <tr><td class="k">{k}</td><td>{v}</td></tr>}</For>
-        </table>
-      </Show>
-    </div>
+      <Show when={status() !== "idle"}><DetailGrid rows={rows()} /></Show>
+    </>
   );
 }

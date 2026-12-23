@@ -39,10 +39,10 @@ it("updates the details of the selected stage after a refresh", async () => {
     ? [{ id: 7, attemptId: 0, name: "scan", status: "RUNNING", numTasks: 4, numCompleteTasks: 1, inputBytes }] : []));
   const { container } = render(() => <StagesPane conn={() => conn} app={app} />);
   fireEvent.click(await screen.findByText("scan"));
-  await waitFor(() => expect(container.querySelector(".kv-grid")?.textContent).toContain("1.0 KiB"));
+  await waitFor(() => expect(container.querySelector(".detail-grid")?.textContent).toContain("1.0 KiB"));
   inputBytes = 2048;
   await queryClient.invalidateQueries({ queryKey: ["s"] });
-  await waitFor(() => expect(container.querySelector(".kv-grid")?.textContent).toContain("2.0 KiB"));
+  await waitFor(() => expect(container.querySelector(".detail-grid")?.textContent).toContain("2.0 KiB"));
 });
 
 it("opens the Spark UI at the last attempt of the application", async () => {
@@ -87,7 +87,7 @@ it("selects the stage of a jump", async () => {
     ? [{ id: 7, attemptId: 0, name: "scan", status: "COMPLETE", numTasks: 4, numCompleteTasks: 4, inputBytes: 1024 }] : []));
   const onJumped = vi.fn();
   const { container } = render(() => <StagesPane conn={() => conn} app={app} jumpTo={() => 7} onJumped={onJumped} />);
-  await waitFor(() => expect(container.querySelector(".kv-grid")?.textContent).toContain("1.0 KiB"));
+  await waitFor(() => expect(container.querySelector(".detail-grid")?.textContent).toContain("1.0 KiB"));
   expect(onJumped).toHaveBeenCalled();
 });
 
@@ -407,4 +407,23 @@ it("opens the failed attempt of a stage from its insight", async () => {
   fireEvent.click(await screen.findByText("Insights"));
   fireEvent.click(await screen.findByText("Stage 5, attempt 0"));
   await waitFor(() => expect(container.querySelector('tr[data-row="5:0"]')?.classList).toContain("selected"));
+});
+
+it("shows an active stage as running", async () => {
+  call.mockImplementation(async (method: string) => (method === "spark.stages"
+    ? [{ id: 7, attemptId: 0, name: "scan", status: "ACTIVE", numTasks: 4, numCompleteTasks: 1 }] : []));
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  const status = await screen.findByText("Active");
+  expect(status.querySelector(".status-icon.running")).not.toBeNull();
+});
+
+it("marks the number of dead executors only when there are some", async () => {
+  let executors = [{ id: "1", active: true }];
+  call.mockImplementation(async () => executors);
+  const { container } = render(() => <ExecutorsPane conn={() => conn} app={app} />);
+  await screen.findByText("Yes");
+  expect(container.querySelector(".summary-strip .status-icon")).toBeNull();
+  executors = [...executors, { id: "2", active: false }];
+  await queryClient.invalidateQueries({ queryKey: ["s"] });
+  await waitFor(() => expect(container.querySelector(".summary-strip .status-icon.error")).not.toBeNull());
 });

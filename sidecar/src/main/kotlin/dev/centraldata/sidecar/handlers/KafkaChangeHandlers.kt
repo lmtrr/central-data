@@ -5,9 +5,13 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AlterConfigOp
 import org.apache.kafka.clients.admin.AlterConsumerGroupOffsetsOptions
+import org.apache.kafka.clients.admin.ConfigEntry
+import org.apache.kafka.clients.admin.NewPartitions
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.admin.OffsetSpec
+import org.apache.kafka.clients.admin.TopicDescription
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.Producer
@@ -16,7 +20,10 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.ConsumerGroupState
 import org.apache.kafka.common.KafkaFuture
 import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.errors.ApiException
+import org.apache.kafka.common.errors.GroupAuthorizationException
+import org.apache.kafka.common.errors.GroupIdNotFoundException
 import org.apache.kafka.common.errors.GroupNotEmptyException
 import org.apache.kafka.common.errors.NetworkException
 import org.apache.kafka.common.errors.NotEnoughReplicasAfterAppendException
@@ -35,7 +42,7 @@ import java.util.Optional
 private const val UNKNOWN_SEND_RESULT = "Kafka did not confirm the message. " +
     "The app does not know if Kafka stored it. Read the newest messages of the topic before you send it again."
 
-private const val MAX_NEW_PARTITIONS = 10_000L
+private const val MAX_PARTITIONS = 10_000L
 private const val MAX_REPLICATION = Short.MAX_VALUE.toLong()
 
 // This is not a data class, because an array has no useful equals().
@@ -161,9 +168,11 @@ private fun requireEmptyGroup(admin: Admin, groupId: String) {
     val state = admin.describeConsumerGroups(listOf(groupId)).describedGroups().getValue(groupId).await().state()
     if (state == ConsumerGroupState.EMPTY) return
     // Kafka gives this state for a group that it does not know.
-    if (state == ConsumerGroupState.DEAD) throw InvalidParamsException("The group $groupId does not exist")
+    if (state == ConsumerGroupState.DEAD) throw unknownGroup(groupId)
     throw activeGroup("$groupId is active ($state)")
 }
+
+private fun unknownGroup(groupId: String) = InvalidParamsException("The group $groupId does not exist")
 
 private fun activeGroup(status: String) =
     RuntimeException("The group $status. Stop its consumers, then try again.")
@@ -232,7 +241,7 @@ private fun describe(failures: Map<TopicPartition, ApiException>): String =
 
 /** An absent number of partitions or replicas means the default value of the broker. */
 internal fun newTopic(params: JsonNode?): NewTopic {
-    val partitions = params.optionalNumber("partitions", 1L..MAX_NEW_PARTITIONS)?.toInt()
+    val partitions = params.optionalNumber("partitions", 1L..MAX_PARTITIONS)?.toInt()
     val replication = params.optionalNumber("replication", 1L..MAX_REPLICATION)?.toShort()
     return NewTopic(params.requireText("topic"), Optional.ofNullable(partitions), Optional.ofNullable(replication))
         .configs(topicConfigs(params))
@@ -258,16 +267,74 @@ internal fun createTopic(admin: Admin, topic: NewTopic): Map<String, Any> {
     return emptyMap()
 }
 
+private fun requireOwnTopic(admin: Admin, name: String): TopicDescription {
+    val topic = describeTopic(admin, name)
+    if (topic.isInternal) throw InvalidParamsException("The topic $name is internal, and Kafka needs it")
+    return topic
+}
+
 internal fun deleteTopic(admin: Admin, name: String): Map<String, Any> {
-    if (describeTopic(admin, name).isInternal) {
-        throw InvalidParamsException("The topic $name is internal, and Kafka needs it")
-    }
+    requireOwnTopic(admin, name)
     try {
         admin.deleteTopics(listOf(name)).topicNameValues().getValue(name).await()
     } catch (e: TopicDeletionDisabledException) {
         throw RuntimeException("The Kafka brokers do not allow the deletion of topics (delete.topic.enable is false)")
     } catch (e: TopicAuthorizationException) {
         throw RuntimeException("Kafka does not let this user delete the topic $name")
+    }
+    return emptyMap()
+}
+
+/** A null [value] resets the setting to its default. */
+internal class TopicSetting(val topic: String, val name: String, val value: String?) {
+    companion object {
+        fun from(params: JsonNode?): TopicSetting = TopicSetting(
+            topic = params.requireText("topic"),
+            name = params.requireText("name").ifEmpty { throw InvalidParamsException("A setting needs a name") },
+            // An empty text is a valid value for some settings.
+            value = if (params == null || !params.hasNonNull("value")) null else params.requireText("value"),
+        )
+    }
+}
+
+internal fun setTopicConfig(admin: Admin, setting: TopicSetting): Map<String, Any> {
+    requireOwnTopic(admin, setting.topic)
+    val resource = ConfigResource(ConfigResource.Type.TOPIC, setting.topic)
+    val type = if (setting.value == null) AlterConfigOp.OpType.DELETE else AlterConfigOp.OpType.SET
+    val operation = AlterConfigOp(ConfigEntry(setting.name, setting.value), type)
+    try {
+        admin.incrementalAlterConfigs(mapOf(resource to listOf(operation))).values().getValue(resource).await()
+    } catch (e: TopicAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user change the settings of the topic ${setting.topic}")
+    }
+    return emptyMap()
+}
+
+internal fun newTotal(params: JsonNode?): Int = params.requireNumber("partitions", 1L..MAX_PARTITIONS).toInt()
+
+internal fun addPartitions(admin: Admin, name: String, total: Int): Map<String, Any> {
+    val present = requireOwnTopic(admin, name).partitions().size
+    if (total <= present) {
+        throw InvalidParamsException("The new number of partitions of $name must be more than $present, " +
+            "because Kafka cannot remove partitions.")
+    }
+    try {
+        admin.createPartitions(mapOf(name to NewPartitions.increaseTo(total))).values().getValue(name).await()
+    } catch (e: TopicAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user add partitions to the topic $name")
+    }
+    return emptyMap()
+}
+
+internal fun deleteGroup(admin: Admin, groupId: String): Map<String, Any> {
+    try {
+        admin.deleteConsumerGroups(listOf(groupId)).deletedGroups().getValue(groupId).await()
+    } catch (e: GroupNotEmptyException) {
+        throw activeGroup("$groupId is active")
+    } catch (e: GroupIdNotFoundException) {
+        throw unknownGroup(groupId)
+    } catch (e: GroupAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user delete the group $groupId")
     }
     return emptyMap()
 }

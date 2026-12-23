@@ -109,17 +109,32 @@ class KafkaHandlersTest {
             "bootstrapServers" to "127.0.0.1:$port", "timeoutSec" to 1,
             "saslMechanism" to "PLAIN", "username" to "u", "password" to SECRET)
         assertAll(listOf("kafka.topics", "kafka.topic", "kafka.groups", "kafka.group", "kafka.messages",
-            "kafka.produce", "kafka.group.resetOffsets", "kafka.topic.create", "kafka.topic.delete").map { method ->
+            "kafka.produce", "kafka.group.resetOffsets", "kafka.topic.create", "kafka.topic.delete",
+            "kafka.topic.setConfig", "kafka.topic.addPartitions", "kafka.group.delete").map { method ->
             {
                 assertTimeout(Duration.ofSeconds(10)) {
                     val response = call(method, *connection,
-                        "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1, "to" to "latest")
+                        "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1, "to" to "latest",
+                        "name" to "retention.ms", "partitions" to 3)
                     val message = response["error"]["message"].asText()
                     assertTrue(message.startsWith("Kafka at 127.0.0.1:$port did not answer"), "$method: $message")
                     assertFalse(response.toString().contains(SECRET))
                 }
             }
         })
+    }
+
+    @Test
+    fun `a new total of partitions that is absent or out of range is an invalid param`() {
+        for (params in listOf(emptyArray(), arrayOf("partitions" to 0), arrayOf("partitions" to 10_001))) {
+            val response = call("kafka.topic.addPartitions", "bootstrapServers" to "b:9092", "topic" to TOPIC, *params)
+            assertEquals(RpcErrorCodes.INVALID_PARAMS, response["error"]["code"].asInt(), response.toString())
+        }
+    }
+
+    @Test
+    fun `an open fetch does not delay the end of a read for long`() {
+        assertEquals(100, settings().consumerProperties()["fetch.max.wait.ms"])
     }
 
     @Test
@@ -155,10 +170,12 @@ class KafkaHandlersTest {
         val rows = configRows(Config(listOf(
             entry("secret.key", SECRET, ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG, sensitive = true),
             entry("cleanup.policy", "compact", ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG),
+            entry("max.message.bytes", "9", ConfigEntry.ConfigSource.STATIC_BROKER_CONFIG),
             entry("retention.ms", "1", ConfigEntry.ConfigSource.DEFAULT_CONFIG))))
         assertEquals(
-            listOf(mapOf("name" to "cleanup.policy", "value" to "compact"),
-                mapOf("name" to "secret.key", "value" to "[hidden]")),
+            listOf(mapOf("name" to "cleanup.policy", "value" to "compact", "ofTopic" to true),
+                mapOf("name" to "max.message.bytes", "value" to "9", "ofTopic" to false),
+                mapOf("name" to "secret.key", "value" to "[hidden]", "ofTopic" to true)),
             rows)
     }
 

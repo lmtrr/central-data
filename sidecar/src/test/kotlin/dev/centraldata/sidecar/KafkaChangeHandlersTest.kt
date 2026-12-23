@@ -4,22 +4,32 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.handlers.KafkaSettings
 import dev.centraldata.sidecar.handlers.OutgoingMessage
 import dev.centraldata.sidecar.handlers.ResetRequest
+import dev.centraldata.sidecar.handlers.TopicSetting
+import dev.centraldata.sidecar.handlers.addPartitions
 import dev.centraldata.sidecar.handlers.createTopic
+import dev.centraldata.sidecar.handlers.deleteGroup
 import dev.centraldata.sidecar.handlers.deleteTopic
 import dev.centraldata.sidecar.handlers.newTopic
 import dev.centraldata.sidecar.handlers.producerProperties
 import dev.centraldata.sidecar.handlers.requireTarget
 import dev.centraldata.sidecar.handlers.resetOffsets
 import dev.centraldata.sidecar.handlers.sendMessage
+import dev.centraldata.sidecar.handlers.setTopicConfig
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AlterConfigOp
+import org.apache.kafka.clients.admin.AlterConfigsResult
 import org.apache.kafka.clients.admin.AlterConsumerGroupOffsetsResult
+import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.admin.ConsumerGroupDescription
+import org.apache.kafka.clients.admin.CreatePartitionsResult
 import org.apache.kafka.clients.admin.CreateTopicsResult
+import org.apache.kafka.clients.admin.DeleteConsumerGroupsResult
 import org.apache.kafka.clients.admin.DeleteTopicsResult
 import org.apache.kafka.clients.admin.DescribeConsumerGroupsResult
 import org.apache.kafka.clients.admin.DescribeTopicsResult
 import org.apache.kafka.clients.admin.ListOffsetsResult
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
+import org.apache.kafka.clients.admin.NewPartitions
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.clients.admin.TopicDescription
@@ -33,6 +43,11 @@ import org.apache.kafka.common.KafkaFuture
 import org.apache.kafka.common.Node
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.TopicPartitionInfo
+import org.apache.kafka.common.config.ConfigResource
+import org.apache.kafka.common.errors.GroupAuthorizationException
+import org.apache.kafka.common.errors.GroupIdNotFoundException
+import org.apache.kafka.common.errors.GroupNotEmptyException
+import org.apache.kafka.common.errors.InvalidConfigurationException
 import org.apache.kafka.common.errors.InvalidReplicationFactorException
 import org.apache.kafka.common.errors.LeaderNotAvailableException
 import org.apache.kafka.common.errors.NetworkException
@@ -97,13 +112,19 @@ class KafkaChangeHandlersTest {
         val offsets: (TopicPartition, OffsetSpec) -> KafkaFuture<ListOffsetsResultInfo> = { _, _ -> offset(0) },
         val alterErrors: Map<Int, Errors> = emptyMap(),
         val internal: Boolean = false,
-        val topicChangeError: Exception? = null,
+        val changeError: Exception? = null,
     ) {
         var changed: Map<Int, Long>? = null
             private set
         var created: NewTopic? = null
             private set
         var deleted: String? = null
+            private set
+        var setting: Pair<ConfigResource, AlterConfigOp>? = null
+            private set
+        var newTotal: Int? = null
+            private set
+        var deletedGroup: String? = null
             private set
 
         val admin = Proxy.newProxyInstance(Admin::class.java.classLoader, arrayOf(Admin::class.java)) { _, method, args ->
@@ -116,6 +137,9 @@ class KafkaChangeHandlersTest {
                 "alterConsumerGroupOffsets" -> alter(typed(args[1]))
                 "createTopics" -> create((args[0] as Collection<*>).single() as NewTopic)
                 "deleteTopics" -> delete((args[0] as Collection<*>).single() as String)
+                "incrementalAlterConfigs" -> alterConfig(typed(args[0]))
+                "createPartitions" -> grow(typed(args[0]))
+                "deleteConsumerGroups" -> deleteGroup((args[0] as Collection<*>).single() as String)
                 else -> throw UnsupportedOperationException(method.name)
             }
         } as Admin
@@ -131,25 +155,44 @@ class KafkaChangeHandlersTest {
             return object : DescribeTopicsResult(null, mapOf(name to topic)) {}
         }
 
-        private fun <T> topicChange(): KafkaFuture<T> = topicChangeError?.let { failed(it) } ?: KafkaFuture.completedFuture(null)
+        private fun <T> change(): KafkaFuture<T> = changeError?.let { failed(it) } ?: KafkaFuture.completedFuture(null)
 
         private fun create(topic: NewTopic): CreateTopicsResult {
             created = topic
-            return object : CreateTopicsResult(mapOf(topic.name() to topicChange())) {}
+            return object : CreateTopicsResult(mapOf(topic.name() to change())) {}
         }
 
         private fun delete(name: String): DeleteTopicsResult {
             deleted = name
-            return object : DeleteTopicsResult(null, mapOf(name to topicChange())) {}
+            return object : DeleteTopicsResult(null, mapOf(name to change())) {}
         }
 
         private fun alter(offsets: Map<TopicPartition, OffsetAndMetadata>): AlterConsumerGroupOffsetsResult {
             changed = offsets.entries.associate { it.key.partition() to it.value.offset() }
             val results = offsets.keys.associateWith { alterErrors[it.partition()] ?: Errors.NONE }
-            val constructor = AlterConsumerGroupOffsetsResult::class.java.getDeclaredConstructor(KafkaFuture::class.java)
-            constructor.isAccessible = true
-            return constructor.newInstance(KafkaFuture.completedFuture(results))
+            return result<AlterConsumerGroupOffsetsResult, KafkaFuture<*>>(KafkaFuture.completedFuture(results))
         }
+
+        private fun alterConfig(configs: Map<ConfigResource, Collection<AlterConfigOp>>): AlterConfigsResult {
+            val (resource, operations) = configs.entries.single()
+            setting = resource to operations.single()
+            return result<AlterConfigsResult, Map<*, *>>(mapOf(resource to change<Void>()))
+        }
+
+        private fun grow(topics: Map<String, NewPartitions>): CreatePartitionsResult {
+            val (name, partitions) = topics.entries.single()
+            newTotal = partitions.totalCount()
+            return result<CreatePartitionsResult, Map<*, *>>(mapOf(name to change<Void>()))
+        }
+
+        private fun deleteGroup(groupId: String): DeleteConsumerGroupsResult {
+            deletedGroup = groupId
+            return result<DeleteConsumerGroupsResult, Map<*, *>>(mapOf(groupId to change<Void>()))
+        }
+
+        // The constructors of these results are not public.
+        private inline fun <reified R, reified A> result(argument: A): R =
+            R::class.java.getDeclaredConstructor(A::class.java).apply { isAccessible = true }.newInstance(argument)
     }
 
     private fun offset(value: Long): KafkaFuture<ListOffsetsResultInfo> =
@@ -309,7 +352,7 @@ class KafkaChangeHandlersTest {
         newTopic(mapper.valueToTree(mapOf("topic" to TOPIC) + params))
 
     private fun createError(error: Exception): String? = assertThrows(RuntimeException::class.java) {
-        settings.translateErrors { createTopic(FakeCluster(topicChangeError = error).admin, topicParams()) }
+        settings.translateErrors { createTopic(FakeCluster(changeError = error).admin, topicParams()) }
     }.message
 
     private fun deleteError(cluster: FakeCluster, name: String = TOPIC): String? =
@@ -357,8 +400,83 @@ class KafkaChangeHandlersTest {
     @Test
     fun `a topic that Kafka does not delete gives the reason`() {
         assertEquals("The Kafka brokers do not allow the deletion of topics (delete.topic.enable is false)",
-            deleteError(FakeCluster(topicChangeError = TopicDeletionDisabledException("disabled"))))
+            deleteError(FakeCluster(changeError = TopicDeletionDisabledException("disabled"))))
         assertEquals("Kafka does not let this user delete the topic $TOPIC",
-            deleteError(FakeCluster(topicChangeError = TopicAuthorizationException(setOf(TOPIC)))))
+            deleteError(FakeCluster(changeError = TopicAuthorizationException(setOf(TOPIC)))))
+    }
+
+    private fun setting(vararg params: Pair<String, Any?>) =
+        TopicSetting.from(mapper.valueToTree(mapOf("topic" to TOPIC, "name" to "retention.ms") + params))
+
+    private fun changeError(change: () -> Unit): String? =
+        assertThrows(Exception::class.java) { settings.translateErrors(change) }.message
+
+    @Test
+    fun `a topic setting gets the new value, and no value resets it to its default`() {
+        val resource = ConfigResource(ConfigResource.Type.TOPIC, TOPIC)
+        val cases = listOf(
+            setting("value" to "1000") to AlterConfigOp(ConfigEntry("retention.ms", "1000"), AlterConfigOp.OpType.SET),
+            setting("value" to "") to AlterConfigOp(ConfigEntry("retention.ms", ""), AlterConfigOp.OpType.SET),
+            setting("value" to null) to AlterConfigOp(ConfigEntry("retention.ms", null), AlterConfigOp.OpType.DELETE),
+            setting() to AlterConfigOp(ConfigEntry("retention.ms", null), AlterConfigOp.OpType.DELETE),
+        )
+        for ((setting, operation) in cases) {
+            val cluster = FakeCluster()
+            assertEquals(emptyMap<String, Any>(), setTopicConfig(cluster.admin, setting))
+            assertEquals(resource to operation, cluster.setting)
+        }
+    }
+
+    @Test
+    fun `a topic setting without a name or with a value that is not a text is an invalid param`() {
+        for (param in listOf("name" to "", "name" to null, "value" to 5)) {
+            assertThrows(InvalidParamsException::class.java, { setting(param) }, param.toString())
+        }
+    }
+
+    @Test
+    fun `a topic setting that Kafka refuses gives the reason`() {
+        fun error(cause: Exception) =
+            changeError { setTopicConfig(FakeCluster(changeError = cause).admin, setting("value" to "a")) }
+        assertEquals("Invalid value a", error(InvalidConfigurationException("Invalid value a")))
+        assertEquals("Kafka does not let this user change the settings of the topic $TOPIC",
+            error(TopicAuthorizationException(setOf(TOPIC))))
+    }
+
+    @Test
+    fun `a topic gets more partitions, but not the same number or fewer`() {
+        val cluster = FakeCluster()
+        for (total in listOf(1, 2)) {
+            assertEquals("The new number of partitions of $TOPIC must be more than 2, because Kafka cannot remove partitions.",
+                assertThrows(InvalidParamsException::class.java) { addPartitions(cluster.admin, TOPIC, total) }.message)
+        }
+        assertNull(cluster.newTotal)
+        assertEquals(emptyMap<String, Any>(), addPartitions(cluster.admin, TOPIC, 3))
+        assertEquals(3, cluster.newTotal)
+        assertEquals("Kafka does not let this user add partitions to the topic $TOPIC", changeError {
+            addPartitions(FakeCluster(changeError = TopicAuthorizationException(setOf(TOPIC))).admin, TOPIC, 3)
+        })
+    }
+
+    @Test
+    fun `the settings and the partitions of an internal topic do not change`() {
+        val internal = FakeCluster(internal = true)
+        val message = "The topic $TOPIC is internal, and Kafka needs it"
+        assertEquals(message, changeError { setTopicConfig(internal.admin, setting("value" to "1000")) })
+        assertEquals(message, changeError { addPartitions(internal.admin, TOPIC, 3) })
+        assertNull(internal.setting)
+        assertNull(internal.newTotal)
+    }
+
+    @Test
+    fun `a group is deleted, or the error gives the reason`() {
+        val cluster = FakeCluster()
+        assertEquals(emptyMap<String, Any>(), deleteGroup(cluster.admin, GROUP))
+        assertEquals(GROUP, cluster.deletedGroup)
+
+        fun error(cause: Exception) = changeError { deleteGroup(FakeCluster(changeError = cause).admin, GROUP) }
+        assertEquals("The group $GROUP is active. Stop its consumers, then try again.", error(GroupNotEmptyException("not empty")))
+        assertEquals("The group $GROUP does not exist", error(GroupIdNotFoundException("not found")))
+        assertEquals("Kafka does not let this user delete the group $GROUP", error(GroupAuthorizationException(GROUP)))
     }
 }

@@ -39,7 +39,7 @@ const results: Record<string, unknown> = {
       { partition: 0, leader: 1, replicas: [1, 2], isr: [1], beginOffset: 5, endOffset: 42 },
       { partition: 1, leader: null, replicas: [2], isr: [], beginOffset: null, endOffset: null },
     ],
-    configs: [{ name: "cleanup.policy", value: "compact" }],
+    configs: [{ name: "cleanup.policy", value: "compact", ofTopic: true }],
   },
   "kafka.groups": { groups: [{ groupId: "billing", state: "Stable", members: 2, lag: 7 }], complete: true },
   "kafka.group": {
@@ -529,6 +529,183 @@ it("does not offer to delete an internal topic", async () => {
   await topicCell("orders");
   fireEvent.click(screen.getByLabelText("Show internal topics"));
   expect(menuItem(screen.getByText("__consumer_offsets"), "Delete Topic…")).toBeUndefined();
+});
+
+it("adds partitions to a topic, tells the effect, and reads the topic again", async () => {
+  overrides["kafka.topic.addPartitions"] = {};
+  await openTopic("Partitions");
+  await screen.findByText("42");
+  menuItem(await topicCell("orders"), "Add Partitions…")!.onClick!();
+  expect(screen.getByRole("dialog").textContent).toMatch(/same key can go to a different partition.*cannot remove partitions/);
+  for (const invalid of ["", "2", "2.5", "10001"]) {
+    fill("New total", invalid);
+    expect(dialogButton("Add partitions").disabled).toBe(true);
+  }
+  fill("New total", "6");
+  fireEvent.click(dialogButton("Add partitions"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.addPartitions")).toEqual([{ ...connectionParams, topic: "orders", partitions: 6 }]);
+  expect(statusMessages()).toMatchObject([{ kind: "success", text: "The topic orders has 6 partitions now" }]);
+  await waitFor(() => expect(callsOf("kafka.topics")).toHaveLength(2));
+  await waitFor(() => expect(callsOf("kafka.topic")).toHaveLength(2));
+});
+
+it("keeps the partitions dialog open after an error", async () => {
+  overrides["kafka.topic.addPartitions"] = new Error("Kafka does not let this user add partitions");
+  mount();
+  menuItem(await topicCell("orders"), "Add Partitions…")!.onClick!();
+  fill("New total", "3");
+  fireEvent.click(dialogButton("Add partitions"));
+  expect((await screen.findByRole("alert")).textContent).toContain("does not let this user add partitions");
+  expect(dialogButton("Add partitions").disabled).toBe(false);
+});
+
+const settingCell = (name = "cleanup.policy") => screen.findByText(name, { selector: "td" });
+
+it("adds a topic setting and reads the config again", async () => {
+  overrides["kafka.topic.setConfig"] = {};
+  await openTopic("Config");
+  await settingCell();
+  fireEvent.click(screen.getByText("Add setting…"));
+  expect(dialogButton("Save").disabled).toBe(true);
+  fill("Name", " retention.ms ");
+  fill("Value", "1000");
+  fireEvent.click(dialogButton("Save"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.setConfig")).toEqual([
+    { ...connectionParams, topic: "orders", name: "retention.ms", value: "1000" },
+  ]);
+  await waitFor(() => expect(callsOf("kafka.topic")).toHaveLength(2));
+});
+
+it.each<[string, (cell: HTMLElement) => void]>([
+  ["a double-click", (cell) => fireEvent.dblClick(cell)],
+  ["the menu", (cell) => menuItem(cell, "Edit…")!.onClick!()],
+])("edits a topic setting with %s, and keeps the dialog open when Kafka refuses the value", async (_action, edit) => {
+  overrides["kafka.topic.setConfig"] = new Error("Invalid value x");
+  await openTopic("Config");
+  edit(await settingCell());
+  expect(screen.getByLabelText<HTMLInputElement>("Name").readOnly).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("compact");
+  fill("Value", "x");
+  fireEvent.click(dialogButton("Save"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Invalid value x");
+  expect(callsOf("kafka.topic.setConfig")).toEqual([
+    { ...connectionParams, topic: "orders", name: "cleanup.policy", value: "x" },
+  ]);
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("x");
+  expect(dialogButton("Save").disabled).toBe(false);
+});
+
+it("does not put the placeholder of a sensitive value in the field", async () => {
+  overrides["kafka.topic"] = { partitions: [], configs: [{ name: "secret.setting", value: "[hidden]", ofTopic: true }] };
+  await openTopic("Config");
+  fireEvent.dblClick(await settingCell("secret.setting"));
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("");
+  expect(dialogButton("Save").disabled).toBe(true);
+});
+
+it("resets a topic setting only after a confirmation, and reads the config again", async () => {
+  overrides["kafka.topic.setConfig"] = {};
+  await openTopic("Config");
+  menuItem(await settingCell(), "Reset to Default…")!.onClick!();
+  resolveDialog(null);
+  await Promise.resolve();
+  expect(callsOf("kafka.topic.setConfig")).toHaveLength(0);
+
+  menuItem(await settingCell(), "Reset to Default…")!.onClick!();
+  resolveDialog(true);
+  await waitFor(() => expect(callsOf("kafka.topic.setConfig")).toEqual([
+    { ...connectionParams, topic: "orders", name: "cleanup.policy" },
+  ]));
+  await waitFor(() => expect(callsOf("kafka.topic")).toHaveLength(2));
+});
+
+it("does not offer to reset a setting that comes from the broker", async () => {
+  overrides["kafka.topic"] = { partitions: [], configs: [{ name: "max.message.bytes", value: "9", ofTopic: false }] };
+  await openTopic("Config");
+  const cell = await settingCell("max.message.bytes");
+  expect(cell.closest("tr")!.textContent).toContain("Broker");
+  expect(menuItem(cell, "Edit…")).toBeDefined();
+  expect(menuItem(cell, "Reset to Default…")).toBeUndefined();
+});
+
+it("does not offer to change an internal topic", async () => {
+  mount();
+  await topicCell("orders");
+  fireEvent.click(screen.getByLabelText("Show internal topics"));
+  const cell = screen.getByText("__consumer_offsets");
+  expect(menuItem(cell, "Add Partitions…")).toBeUndefined();
+  fireEvent.click(cell);
+  fireEvent.click(await screen.findByText("Config", { selector: ".subtab-label" }));
+  const setting = await settingCell();
+  expect(screen.queryByText("Add setting…")).toBeNull();
+  expect(menuItem(setting, "Edit…")).toBeUndefined();
+  expect(menuItem(setting, "Reset to Default…")).toBeUndefined();
+  fireEvent.dblClick(setting);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const groupCell = () => screen.findByText("billing", { selector: "td" });
+const GROUP_HINT = "Select a consumer group to see its lag";
+
+it.each<[string, () => Promise<void>]>([
+  ["the menu", async () => { menuItem(await groupCell(), "Delete Group…")!.onClick!(); }],
+  ["the header", async () => { fireEvent.click(screen.getByText("Delete group…")); }],
+])("deletes a group with %s after a confirmation, clears its selection and reads the list again", async (_place, remove) => {
+  overrides["kafka.group"] = emptyGroup;
+  overrides["kafka.group.delete"] = {};
+  await openGroup();
+  await remove();
+  expect(dialogRequest()).toMatchObject({ danger: true, message: expect.stringMatching(/committed offsets.*default position/) });
+  resolveDialog(null);
+  await Promise.resolve();
+  expect(callsOf("kafka.group.delete")).toHaveLength(0);
+
+  await remove();
+  overrides["kafka.groups"] = { groups: [], complete: true };
+  resolveDialog(true);
+  await screen.findByText(GROUP_HINT);
+  expect(callsOf("kafka.group.delete")).toEqual([{ ...connectionParams, groupId: "billing" }]);
+  await screen.findByText("No consumer groups");
+});
+
+it("keeps the group selected and reads it again when Kafka does not delete it", async () => {
+  overrides["kafka.group.delete"] = new Error("The group billing is active");
+  await openGroup();
+  fireEvent.click(screen.getByText("Delete group…"));
+  resolveDialog(true);
+  await waitFor(() => expect(statusMessages()).toMatchObject([{ kind: "error", text: expect.stringContaining("billing is active") }]));
+  await waitFor(() => expect(callsOf("kafka.group")).toHaveLength(2));
+  await waitFor(() => expect(callsOf("kafka.groups")).toHaveLength(2));
+  expect((await groupCell()).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+});
+
+it("keeps the selection on the new servers when a group of the old servers is deleted late", async () => {
+  const deletion = Promise.withResolvers<unknown>();
+  overrides["kafka.group.delete"] = deletion.promise;
+  const [edited, setEdited] = createStore<Connection>({ ...conn });
+  render(() => <KafkaView conn={edited} tabKey="conn:k" />);
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await groupCell());
+  fireEvent.click(await screen.findByText("Delete group…"));
+  resolveDialog(true);
+  await waitFor(() => expect(callsOf("kafka.group.delete")).toMatchObject([{ bootstrapServers: "broker:9093" }]));
+  setEdited({ kafka: otherCluster.kafka });
+  await screen.findByText(GROUP_HINT);
+  fireEvent.click(await groupCell());
+  deletion.resolve({});
+  await waitFor(() => expect(statusMessages()).toHaveLength(1));
+  expect((await groupCell()).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+});
+
+it("closes the partitions dialog when the servers change", async () => {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <KafkaView conn={edited()} tabKey="conn:k" />);
+  menuItem(await topicCell("orders"), "Add Partitions…")!.onClick!();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  setEdited(otherCluster);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("refreshes at the chosen interval but does not load the messages again, and has no web link", async () => {

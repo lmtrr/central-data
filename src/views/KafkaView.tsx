@@ -14,10 +14,12 @@ import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone 
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { onAppSelection, pendingAppSelection, state } from "../store";
+import KafkaPartitionsDialog from "./KafkaPartitionsDialog";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
+import KafkaSettingDialog, { type KafkaConfig } from "./KafkaSettingDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
-import { createServerSignal } from "./serverSignal";
+import { createServerSignal, serverAddress } from "./serverSignal";
 import { type Query, queryClient, sparkQuery } from "./spark/query";
 
 type ViewTab = "Topics" | "Consumer groups" | "Schemas";
@@ -56,8 +58,6 @@ interface KafkaPartition {
   beginOffset: number | null;
   endOffset: number | null;
 }
-
-interface KafkaConfig { name: string; value: string | null }
 
 interface KafkaTopicDetail {
   partitions: KafkaPartition[];
@@ -118,6 +118,7 @@ const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
   { id: "name", header: "Name", accessor: (c) => c.name, width: 280 },
   { id: "value", header: "Value", accessor: (c) => c.value, width: 280 },
+  { id: "origin", header: "Set by", accessor: (c) => (c.ofTopic ? "Topic" : "Broker"), width: 90 },
 ];
 
 const GROUP_TONES: Record<string, StatusTone> = {
@@ -236,6 +237,7 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
   const [selected, setSelected] = createServerSignal<string | null>(props.conn, null);
+  const [growing, setGrowing] = createServerSignal<KafkaTopic | null>(props.conn, null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
@@ -288,6 +290,13 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
       <Show when={createOpen()}>
         <KafkaTopicDialog conn={props.conn()} onCreated={showTopic} onClose={() => setCreateOpen(false)} />
       </Show>
+      <Show when={growing()} keyed>
+        {(topic) => (
+          <KafkaPartitionsDialog conn={props.conn()} topic={topic.name} partitions={topic.partitions}
+            // A late answer of the old servers must not close a dialog of the new servers.
+            onClose={() => setGrowing((open) => (open === topic ? null : open))} />
+        )}
+      </Show>
       <SplitPane
         direction="horizontal"
         persistKey={`kafka-topics:${props.conn().id}`}
@@ -306,6 +315,7 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
             selectedKey={selected()}
             onSelect={(t) => setSelected(t.name)}
             rowMenu={(t) => t.internal ? [] : [
+              { label: "Add Partitions…", onClick: () => setGrowing(t) },
               { label: "Delete Topic…", danger: true, onClick: () => void deleteTopic(t.name) },
             ]}
           />
@@ -374,25 +384,70 @@ function TopicDetail(props: TopicDetailProps) {
         <TopicConsumers conn={props.conn} topic={props.topic} onOpenGroup={props.onOpenGroup} />
       </Show>
       <Show when={tab() === "Config"}>
-        <ConfigPane conn={props.conn} detail={detail} />
+        <ConfigPane conn={props.conn} topic={props.topic} internal={props.internal} detail={detail} />
       </Show>
     </div>
   );
 }
 
-function ConfigPane(props: { conn: () => Connection; detail: Query<KafkaTopicDetail> }) {
+interface ConfigPaneProps {
+  conn: () => Connection;
+  topic: string;
+  internal: boolean;
+  detail: Query<KafkaTopicDetail>;
+}
+
+function ConfigPane(props: ConfigPaneProps) {
+  const [addOpen, setAddOpen] = createSignal(false);
+  const [editing, setEditing] = createSignal<KafkaConfig | null>(null);
   const configError = () => props.detail.data()?.configError;
+
+  async function resetSetting(name: string) {
+    const { topic } = props;
+    const conn = props.conn();
+    const params = { ...connExtras(conn), topic, name };
+    const confirmed = await confirmDialog({
+      title: `Reset the setting "${name}"?`,
+      message: `The topic ${topic} then uses the default value of the broker.`,
+      confirmLabel: "Reset setting",
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Resetting the setting ${name}…`, () => callSidecar("kafka.topic.setConfig", params, conn.id));
+      reportSuccess(`Reset the setting ${name} of the topic ${topic}`);
+    } catch (e) {
+      reportError(e);
+    }
+    void queryClient.invalidateQueries({ queryKey: [conn.id, "kafka.topic", { topic }] });
+  }
+
   return (
-    <DataTable
-      tableKey={`kafka-config:${props.conn().id}`}
-      data={props.detail.data()?.configs ?? []}
-      columns={CONFIG_COLUMNS}
-      rowKey={(c) => c.name}
-      loading={props.detail.loading()}
-      error={props.detail.error() ?? (configError() ? `Cannot read the config: ${configError()}` : null)}
-      onRetry={props.detail.reload}
-      emptyText="All settings have their default values"
-    />
+    <>
+      <Show when={!props.internal}>
+        <div class="toolbar"><button onClick={() => setAddOpen(true)}>Add setting…</button></div>
+      </Show>
+      <Show when={addOpen()}>
+        <KafkaSettingDialog conn={props.conn()} topic={props.topic} onClose={() => setAddOpen(false)} />
+      </Show>
+      <Show when={editing()} keyed>
+        {(setting) => <KafkaSettingDialog conn={props.conn()} topic={props.topic} setting={setting} onClose={() => setEditing(null)} />}
+      </Show>
+      <DataTable
+        tableKey={`kafka-config:${props.conn().id}`}
+        data={props.detail.data()?.configs ?? []}
+        columns={CONFIG_COLUMNS}
+        rowKey={(c) => c.name}
+        loading={props.detail.loading()}
+        error={props.detail.error() ?? (configError() ? `Cannot read the config: ${configError()}` : null)}
+        onRetry={props.detail.reload}
+        emptyText="All settings have their default values"
+        onOpen={props.internal ? undefined : setEditing}
+        rowMenu={(c) => props.internal ? [] : [
+          { label: "Edit…", onClick: () => setEditing(c) },
+          ...(c.ofTopic ? [{ label: "Reset to Default…", onClick: () => void resetSetting(c.name) }] : []),
+        ]}
+      />
+    </>
   );
 }
 
@@ -661,10 +716,38 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
   );
 }
 
-function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string) => void }) {
+function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string | null) => void }) {
   const [filter, setFilter] = createSignal("");
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
   const members = (groupId: string) => groups.data()?.groups.find((g) => g.groupId === groupId)?.members;
+
+  async function deleteGroup(groupId: string) {
+    const conn = props.conn();
+    const address = serverAddress(conn);
+    const server = connectionParams(conn);
+    const params = { ...connExtras(conn), groupId };
+    const confirmed = await confirmDialog({
+      title: `Delete the group "${groupId}"?`,
+      message: "Kafka deletes the committed offsets of the group. " +
+        "Consumers with this group ID then start from their default position. You cannot undo this.",
+      confirmLabel: "Delete group",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Deleting the group ${groupId}…`, () => callSidecar("kafka.group.delete", params, conn.id));
+      reportSuccess(`Deleted the group ${groupId}`);
+      // An edit of the connection can select a group with the same name on other servers.
+      if (props.selected === groupId && serverAddress(props.conn()) === address) props.onSelect(null);
+      // A new group with the same name must not show the offsets of the old one.
+      queryClient.removeQueries({ queryKey: [conn.id, "kafka.group", { ...server, groupId }] });
+    } catch (e) {
+      reportError(e);
+    }
+    for (const method of ["kafka.group", "kafka.groups"]) {
+      void queryClient.invalidateQueries({ queryKey: [conn.id, method] });
+    }
+  }
 
   return (
     <>
@@ -689,11 +772,12 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
             filter={filter()}
             selectedKey={props.selected}
             onSelect={(g) => props.onSelect(g.groupId)}
+            rowMenu={(g) => [{ label: "Delete Group…", danger: true, onClick: () => void deleteGroup(g.groupId) }]}
           />
         }
         second={
           <Show when={props.selected} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
-            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)} />}
+            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)} onDelete={() => void deleteGroup(groupId)} />}
           </Show>
         }
       />
@@ -780,8 +864,15 @@ function groupMetrics(group: KafkaGroupDetail, members: number | null | undefine
   ];
 }
 
-// The list of groups has the number of members, and the detail does not.
-function GroupDetail(props: { conn: () => Connection; groupId: string; members: number | null | undefined }) {
+interface GroupDetailProps {
+  conn: () => Connection;
+  groupId: string;
+  // The list of groups has the number of members, and the detail does not.
+  members: number | null | undefined;
+  onDelete: () => void;
+}
+
+function GroupDetail(props: GroupDetailProps) {
   const detail = sparkQuery<KafkaGroupDetail>(props.conn, "kafka.group", () => ({
     ...connectionParams(props.conn()), groupId: props.groupId,
   }));
@@ -799,9 +890,12 @@ function GroupDetail(props: { conn: () => Connection; groupId: string; members: 
       <div class="detail-header">
         <span class="app-name">{props.groupId}</span>
         <Show when={detail.data()?.coordinator}>{(address) => <span class="app-id" title="Coordinator">{address()}</span>}</Show>
-        {/* A disabled button gets no pointer events, so the hint is on its parent. */}
-        <span class="detail-actions" title={resetBlock()}>
-          <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset offsets…</button>
+        <span class="detail-actions">
+          {/* A disabled button gets no pointer events, so the hint is on its parent. */}
+          <span title={resetBlock()}>
+            <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset offsets…</button>
+          </span>
+          <button class="danger" onClick={() => props.onDelete()}>Delete group…</button>
         </span>
       </div>
       <Show when={resetOpen()}>

@@ -9,6 +9,7 @@ import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.Config
+import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.admin.ConsumerGroupDescription
 import org.apache.kafka.clients.admin.ConsumerGroupListing
 import org.apache.kafka.clients.admin.DescribeClusterOptions
@@ -64,6 +65,8 @@ private val SEARCH_TIME_LIMIT = Duration.ofSeconds(20)
 private val POLL_TIME = Duration.ofMillis(250)
 private const val FETCH_MAX_BYTES = 16 * 1024 * 1024
 private const val WINDOW_GROWTH = 4L
+// close() waits for the open prefetch, so the default of 500 ms makes each read slower.
+private const val FETCH_MAX_WAIT_MS = 100
 
 private const val MAX_VALUE_BYTES = 64 * 1024
 private const val MAX_KEY_BYTES = 4 * 1024
@@ -110,6 +113,19 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
         val topic = params.requireText("topic")
         settings.withAdmin { deleteTopic(it, topic) }
     }
+    register("kafka.topic.setConfig") { settings, params ->
+        val setting = TopicSetting.from(params)
+        settings.withAdmin { setTopicConfig(it, setting) }
+    }
+    register("kafka.topic.addPartitions") { settings, params ->
+        val topic = params.requireText("topic")
+        val total = newTotal(params)
+        settings.withAdmin { addPartitions(it, topic, total) }
+    }
+    register("kafka.group.delete") { settings, params ->
+        val groupId = params.requireText("groupId")
+        settings.withAdmin { deleteGroup(it, groupId) }
+    }
     dispatcher.register("kafka.subjects", registry)
     dispatcher.register("kafka.schema", RpcHandler { params -> mapper.valueToTree(registry.schema(params)) })
 }
@@ -154,6 +170,7 @@ internal class KafkaSettings(
         // A read of an unknown topic must not create the topic.
         ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG to false,
         ConsumerConfig.FETCH_MAX_BYTES_CONFIG to FETCH_MAX_BYTES,
+        ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG to FETCH_MAX_WAIT_MS,
     )
 
     fun <T> withAdmin(read: (Admin) -> T): T = translateErrors {
@@ -312,9 +329,13 @@ private fun readConfigs(admin: Admin, topic: String): Map<String, Any> {
     }
 }
 
-internal fun configRows(config: Config): List<Map<String, String?>> =
+internal fun configRows(config: Config): List<Map<String, Any?>> =
     config.entries().filter { !it.isDefault }.sortedBy { it.name() }.map {
-        mapOf("name" to it.name(), "value" to if (it.isSensitive) HIDDEN_VALUE else it.value())
+        mapOf(
+            "name" to it.name(),
+            "value" to if (it.isSensitive) HIDDEN_VALUE else it.value(),
+            "ofTopic" to (it.source() == ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG),
+        )
     }
 
 /** Returns false when a broker did not list its groups. An error of all brokers is an error of the request. */

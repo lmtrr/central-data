@@ -7,7 +7,7 @@ import { reportSuccess, runTask } from "../status";
 import KafkaPairRows, { type KafkaPair } from "./KafkaPairRows";
 import { queryClient } from "./spark/query";
 
-const MAX_PARTITIONS = 10_000;
+export const MAX_PARTITIONS = 10_000;
 const MAX_REPLICATION = 32_767;
 
 interface Props {

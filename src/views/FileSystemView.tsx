@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, For, onCleanup, Show, untrack } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
@@ -23,7 +23,8 @@ import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeade
 import { onFolderRequest } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
 import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
-import { queryClient, sparkQuery } from "./spark/query";
+import { createServerSignal, serverAddress } from "./serverSignal";
+import { cachedQuery, queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const LIST_STALE_MS = 10_000;
@@ -75,18 +76,24 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   // A second try can stop the sidecar again if the first one stopped it, and a local read has no network failure.
   if (props.service === "local") queryClient.setQueryDefaults([props.conn.id], { retry: false });
   // No path means that the server did not tell the home folder yet.
-  const [path, setPath] = createSignal<string | null>(fs().startsInHome ? null : ROOT);
-  const [draft, setDraft] = createSignal(path() ?? "");
-  const [filter, setFilter] = createSignal("");
-  const [selectedPaths, setSelectedPaths] = createSignal<ReadonlySet<string>>(new Set());
+  const [path, setPath] = createServerSignal<string | null>(conn, fs().startsInHome ? null : ROOT);
+  const [draft, setDraft] = createServerSignal(conn, path() ?? "");
+  const [filter, setFilter] = createServerSignal(conn, "");
+  const [selectedPaths, setSelectedPaths] = createServerSignal<ReadonlySet<string>>(conn, new Set());
   // The settings of the connection are in the parameters, so a change of them does not use the old answer.
-  const home = sparkQuery<{ path: string }>(conn, method("home"), () => connExtras(conn()), LIST_STALE_MS, () => path() === null);
+  const home = cachedQuery(() => [conn().id, method("home"), connExtras(conn())], readHome, LIST_STALE_MS, () => path() === null);
   const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
   const shown = () => (path() === null ? home : entries);
   const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
   // The pane of an item keeps its state when the list loads again.
   const selectedPath = createMemo(() => selected()?.path ?? null);
+
+  async function readHome() {
+    const server = serverAddress(conn());
+    const folder = await callSidecar<{ path: string }>(method("home"), connExtras(conn()), conn().id);
+    return { path: folder.path, server };
+  }
 
   function go(next: string) {
     const clean = normalizePath(next);
@@ -110,8 +117,9 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
 
   onFolderRequest(conn().id, go);
   createEffect(() => {
-    const folder = home.data()?.path;
-    if (path() === null && folder !== undefined) go(folder);
+    const folder = home.data();
+    // After an edit of the address, the query shows the answer of the old server for a moment.
+    if (path() === null && folder?.server === serverAddress(conn())) go(folder.path);
   });
 
   const service = untrack(() => props.service);

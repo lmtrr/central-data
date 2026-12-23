@@ -43,16 +43,34 @@ function pad(n: number): string {
 
 export const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+export const showsUtc = () => setting<string>("timeZone", "local") === "utc";
+
+// An input of the type datetime-local accepts only years with four digits or more.
+const padYear = (year: number) => String(year).padStart(4, "0");
+
 export function formatTime(value: string | number | Date | null | undefined): string {
   if (value == null || value === "") return "—";
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return "—";
-  if (setting<string>("timeZone", "local") === "utc") {
-    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+  if (showsUtc()) {
+    return `${padYear(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
       `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
   }
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+  return `${padYear(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** The value of a datetime-local input in the time zone of the settings. */
+export function toDateTimeInput(ms: number | null): string {
+  if (ms == null) return "";
+  // The browser also removes seconds that are zero. An equal value keeps the cursor of the user.
+  return formatTime(ms).replace(" ", "T").replace(/(T\d\d:\d\d):00$/, "$1");
+}
+
+/** Reads the value of a datetime-local input in the time zone of the settings. */
+export function parseDateTimeInput(value: string): number | null {
+  const ms = Date.parse(showsUtc() ? `${value}Z` : value);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 export function statusLabel(status: string): string {

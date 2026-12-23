@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery } from "@tanstack/solid-query";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
@@ -25,6 +25,7 @@ import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeade
 import { onFolderRequest } from "../store";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
+import { createServerSignal } from "./serverSignal";
 import { queryClient } from "./spark/query";
 import ObjectFolderSize from "./ObjectFolderSize";
 import { objectStore, objectUri, type ObjectPage } from "./objectStores";
@@ -95,12 +96,12 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const cols = columns(store.classLabel);
   const listMethod = `${service}.list`;
   const root = () => store.root(conn());
-  const [prefix, setPrefix] = createSignal(ROOT);
-  const [draft, setDraft] = createSignal(ROOT);
-  const [filter, setFilter] = createSignal("");
+  const [prefix, setPrefix] = createServerSignal<string>(conn, ROOT);
+  const [draft, setDraft] = createServerSignal<string>(conn, ROOT);
+  const [filter, setFilter] = createServerSignal(conn, "");
   // The server finds the names that start with this text. The filter finds a text in the loaded items only.
-  const [startsWith, setStartsWith] = createSignal("");
-  const [selectedKeys, setSelectedKeys] = createSignal<ReadonlySet<string>>(new Set());
+  const [startsWith, setStartsWith] = createServerSignal(conn, "");
+  const [selectedKeys, setSelectedKeys] = createServerSignal<ReadonlySet<string>>(conn, new Set());
 
   // The prefix is a part of the query key, so a late answer for a different folder does not show.
   const listing = createInfiniteQuery(() => {

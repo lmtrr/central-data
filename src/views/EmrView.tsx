@@ -15,6 +15,7 @@ import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, trackLoading } from "../status";
 import { clearAppSelection, pendingAppSelection } from "../store";
+import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";
 
 const STATE_FILTERS = ["Active", "Terminated", "Failed", "All"] as const;
@@ -235,7 +236,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [stateFilter, setStateFilter] = createSignal<StateFilter>("Active");
   const [filter, setFilter] = createSignal("");
-  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Details");
 
   const list = emrPages<ClusterPage>(conn, CLUSTERS_METHOD, () => clusterParams(stateFilter()));

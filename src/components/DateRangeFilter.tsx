@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { PRESET_LABELS, presetRange, rangeLabel, type DatePreset, type DateRange } from "../daterange";
+import { parseDateTimeInput, showsUtc, toDateTimeInput } from "../format";
 import { setSetting, setting } from "../store";
 
 const PRESETS: DatePreset[] = ["any", "hour", "day", "week", "month"];
@@ -9,13 +10,6 @@ interface Props {
   label: "Started" | "Finished";
   settingKey: string;
   onChange: (range: DateRange) => void;
-}
-
-function toInputValue(ms: number | null): string {
-  if (ms == null) return "";
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export default function DateRangeFilter(props: Props) {
@@ -88,16 +82,17 @@ export default function DateRangeFilter(props: Props) {
                 type="datetime-local"
                 aria-label="From"
                 aria-invalid={customReversed()}
-                value={toInputValue(customFrom())}
-                onInput={(e) => { setCustomFrom(e.currentTarget.value ? new Date(e.currentTarget.value).getTime() : null); apply("custom"); }}
+                value={toDateTimeInput(customFrom())}
+                onInput={(e) => { setCustomFrom(parseDateTimeInput(e.currentTarget.value)); apply("custom"); }}
               />
               <input
                 type="datetime-local"
                 aria-label="To"
                 aria-invalid={customReversed()}
-                value={toInputValue(customTo())}
-                onInput={(e) => { setCustomTo(e.currentTarget.value ? new Date(e.currentTarget.value).getTime() : null); apply("custom"); }}
+                value={toDateTimeInput(customTo())}
+                onInput={(e) => { setCustomTo(parseDateTimeInput(e.currentTarget.value)); apply("custom"); }}
               />
+              <Show when={showsUtc()}><span class="cf-hint">UTC</span></Show>
               <Show when={customReversed()}>
                 <span class="error" role="alert">The start is after the end.</span>
               </Show>

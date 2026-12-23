@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import Modal from "../../components/Modal";
 import { confirmDialog } from "../../dialogs";
+import { formatTime } from "../../format";
 import { reportError } from "../../status";
 import { clearRevisions, revisions } from "../../zeppelin/history";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
@@ -44,7 +45,7 @@ export default function CellHistory(props: Props) {
         <Show when={!entries.error} fallback={<p>Local history is unavailable.</p>}>
           <Show when={current()} fallback={<p>{entries.loading ? "Loading..." : "No saved revisions for this cell."}</p>}>
             <select aria-label="Revision" value={index()} onChange={e => setIndex(Number(e.currentTarget.value))}>
-              <For each={entries()}>{(entry, i) => <option value={i()}>{new Date(entry.replacedAt).toLocaleString()} - {entry.title || "Untitled"}</option>}</For>
+              <For each={entries()}>{(entry, i) => <option value={i()}>{formatTime(entry.replacedAt)} - {entry.title || "Untitled"}</option>}</For>
             </select>
             <select aria-label="Restore fields" value={part()} onChange={e => setPart(e.currentTarget.value)}>
               <option value="both">Code and title</option><option value="code">Code only</option><option value="title">Title only</option>

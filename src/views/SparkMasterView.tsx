@@ -11,6 +11,7 @@ import { formatBytes, statusLabel } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
+import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -138,9 +139,9 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   const [tab, setTab] = createSignal<Tab>("Applications");
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
-  const [selectedAppId, setSelectedAppId] = createSignal<string | null>(null);
-  const [selectedDriverId, setSelectedDriverId] = createSignal<string | null>(null);
-  const [selectedWorkerId, setSelectedWorkerId] = createSignal<string | null>(null);
+  const [selectedAppId, setSelectedAppId] = createServerSignal<string | null>(conn, null);
+  const [selectedDriverId, setSelectedDriverId] = createServerSignal<string | null>(conn, null);
+  const [selectedWorkerId, setSelectedWorkerId] = createServerSignal<string | null>(conn, null);
 
   const master = sparkQuery<MasterState>(conn, "sparkMaster.state", () => ({}), APPS_STALE_MS);
   const applications = () => master.data()?.applications ?? [];

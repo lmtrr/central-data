@@ -12,6 +12,7 @@ import { liveBounds, presetRange, type DatePreset, type DateRange } from "../../
 import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
+import { createServerSignal, serverAddress } from "../serverSignal";
 import { APPS_STALE_MS, appDetailCached, appParams, cachedQuery, DETAIL_PREFETCH_METHODS, invalidateConnection, PREFETCH_CAP, prefetchAppDetail, prefetchPlan, queryClient, sparkUiUrl } from "./query";
 import { clearAppSelection, pendingAppSelection, setSetting, setting } from "../../store";
 import { reportError } from "../../status";
@@ -64,7 +65,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     presetRange(savedRange(`finished:${conn().id}`).preset, Date.now(),
       savedRange(`finished:${conn().id}`).from, savedRange(`finished:${conn().id}`).to),
   );
-  const [selected, setSelected] = createSignal<SparkApplication | null>(null);
+  const [selected, setSelected] = createServerSignal<SparkApplication | null>(conn, null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Info");
   const [jumpStage, setJumpStage] = createSignal<number | null>(null);
   const [jumpJob, setJumpJob] = createSignal<number | null>(null);
@@ -120,14 +121,16 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
 
   async function findAndSelect(appId: string) {
     const gen = ++selectionGen;
+    const server = serverAddress(conn());
+    const outdated = () => gen !== selectionGen || server !== serverAddress(conn());
     try {
       const app = await callSidecar<SparkApplication | null>(
         "spark.application", { baseUrl: conn().url, ...connExtras(conn()), appId }, conn().id);
-      if (gen !== selectionGen) return;
+      if (outdated()) return;
       if (app) select(app);
       else reportError(`Spark History has no application ${appId}. A new application can take some time to show.`);
     } catch (e) {
-      if (gen === selectionGen) reportError(e);
+      if (!outdated()) reportError(e);
     }
   }
 
@@ -175,10 +178,10 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
   let prefetchGen = 0;
   createEffect(() => {
     prefetchSig();
+    const gen = ++prefetchGen;
     const app = selected();
     if (!app) return;
     recount();
-    const gen = ++prefetchGen;
     const alive = () => gen === prefetchGen;
     void (async () => {
       const c = conn();

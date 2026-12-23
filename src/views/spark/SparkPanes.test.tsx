@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
@@ -313,4 +314,34 @@ it("does not use a jump to a missing job in the next application", async () => {
   fireEvent.click(screen.getByText("other job"));
   await screen.findByText("count");
   expect(screen.getByText(LABELS.nothingSelected)).toBeTruthy();
+});
+
+const appIdShown = () => document.querySelector(".detail-header .app-id")?.textContent;
+
+it("closes the application after an edit of the URL, but not after a rename", async () => {
+  call.mockImplementation(async (method: string, params: { baseUrl: string }) =>
+    (method === "spark.applications" && params.baseUrl === conn.url ? [app] : []));
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <SparkConnectionView conn={edited()} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  setEdited({ ...conn, name: "new name" });
+  expect(appIdShown()).toBe("app-1");
+  setEdited({ ...conn, url: "http://new" });
+  expect(appIdShown()).toBeUndefined();
+  await queryClient.resetQueries({ queryKey: ["s"] });
+  await screen.findByText("No applications");
+  expect(call.mock.calls.filter(([, params]) => params.baseUrl === "http://new" && params.appId)).toEqual([]);
+});
+
+it("ignores a late search answer of the old server after an edit of the URL", async () => {
+  const search = Promise.withResolvers<SparkApplication>();
+  call.mockImplementation((method: string) => (method === "spark.application" ? search.promise : Promise.resolve([])));
+  const [edited, setEdited] = createSignal(conn);
+  requestAppSelection("s", "app-1");
+  render(() => <SparkConnectionView conn={edited()} tabKey="t" />);
+  await waitFor(() => expect(call.mock.calls.map(([method]) => method)).toContain("spark.application"));
+  setEdited({ ...conn, url: "http://new" });
+  search.resolve(app);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(appIdShown()).toBeUndefined();
 });

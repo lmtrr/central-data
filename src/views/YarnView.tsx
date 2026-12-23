@@ -15,6 +15,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
+import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -200,7 +201,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Details");
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
-  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
 
   const apps = sparkQuery<YarnApp[]>(conn, "yarn.applications", () => ({}), APPS_STALE_MS);
   const metrics = sparkQuery<YarnMetrics>(conn, "yarn.metrics", () => ({}), APPS_STALE_MS);

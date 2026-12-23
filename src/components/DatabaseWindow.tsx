@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { formatTime } from "../format";
 import { state } from "../store";
 import { shareSnapshot, snapshots } from "../zeppelin/workspace";
 
@@ -17,7 +18,7 @@ export default function DatabaseWindow() {
         <summary>{connection.name}</summary>
         <For each={saved()} fallback={<p>Use Data explorer &gt; Workspace &gt; Save metadata in a notebook.</p>}>{snapshot =>
           <details open={!!filter()}>
-            <summary>Note {snapshot.note} · {new Date(snapshot.saved).toLocaleString()}</summary>
+            <summary>Note {snapshot.note} · {formatTime(snapshot.saved)}</summary>
             <label><input type="checkbox" checked={snapshot.shared === true}
               onChange={e => shareSnapshot(connection.id, snapshot.note, e.currentTarget.checked)} /> Share for completion</label>
             <For each={snapshot.tables.filter(t => t.path.toLowerCase().includes(filter()) ||

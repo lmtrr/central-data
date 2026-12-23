@@ -15,6 +15,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import FlinkLogs from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
+import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const TABS = ["Jobs", "Task managers", "Logs"] as const;
@@ -240,7 +241,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const [tab, setTab] = createSignal<Tab>("Jobs");
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<JobStateFilter>("All");
-  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
   const overview = sparkQuery<FlinkOverview>(conn, "flink.overview", () => ({}), APPS_STALE_MS);
   const jobs = sparkQuery<FlinkJob[]>(conn, "flink.jobs", () => ({}), APPS_STALE_MS);
   const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() !== "Jobs");

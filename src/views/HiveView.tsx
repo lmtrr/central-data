@@ -12,6 +12,7 @@ import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { reportError, trackLoading } from "../status";
+import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
 import { LABELS } from "../spark/labels";
 import { createTable, ddlGap, type DdlTable, quoted } from "./tableDdl";
@@ -61,8 +62,8 @@ const copy = (text: string) => void copyText(text).catch(reportError);
 
 export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
-  const [database, setDatabase] = createSignal<string | null>(null);
-  const [table, setTable] = createSignal<string | null>(null);
+  const [database, setDatabase] = createServerSignal<string | null>(conn, null);
+  const [table, setTable] = createServerSignal<string | null>(conn, null);
   const [filter, setFilter] = createSignal("");
   const databases = sparkQuery<string[]>(conn, method(conn, "databases"), () => ({}));
   const rows = createMemo(() => (databases.data() ?? []).map(toRow));

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import FileSystemView from "./FileSystemView";
@@ -58,4 +59,28 @@ it("tells that a table preview is partial, and reads more rows on request", asyn
   larger.resolve();
   await waitFor(() => expect(screen.queryByText(/rows are shown/)).toBeNull());
   expect(call.mock.calls.filter(([m]) => m === "hdfs.preview").map(([, p]) => p.limit)).toEqual([200, 1000]);
+});
+
+it("closes the folder and the selection of the old server after an edit of the address, not after a rename", async () => {
+  const home: Record<string, string> = { "old-host": "/home/old", "new-host": "/home/new" };
+  call.mockImplementation(async (method: string, params: { sshHost: string; path: string }) =>
+    method === "sftp.home" ? { path: home[params.sshHost] }
+      : method === "sftp.list" ? [{ ...file("a.log"), path: `${params.path}/a.log` }] : answers["hdfs.read"]);
+  const sftp = { id: "s", name: "s", type: "sftp", authType: "none", sftp: { sshHost: "old-host" } } as Connection;
+  const [current, setCurrent] = createSignal(sftp);
+  const { container } = render(() => <FileSystemView conn={current()} service="sftp" tabKey="conn:s" />);
+  const path = () => container.querySelector<HTMLInputElement>(".hdfs-path")!.value;
+  const selectedRows = () => container.querySelectorAll(".row.selected").length;
+  fireEvent.click(await screen.findByText("a.log"));
+  expect(selectedRows()).toBe(1);
+
+  setCurrent({ ...sftp, name: "renamed" });
+  expect([path(), selectedRows()]).toEqual(["/home/old", 1]);
+
+  call.mockClear();
+  setCurrent({ ...sftp, sftp: { sshHost: "new-host" } });
+  await waitFor(() => expect(path()).toBe("/home/new"));
+  await screen.findByText("a.log");
+  expect(selectedRows()).toBe(0);
+  expect(pathsOf("sftp.list")).toEqual(["/home/new"]);
 });

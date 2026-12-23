@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { statusTone } from "../format";
@@ -197,4 +198,15 @@ it("reports a requested cluster that no loaded list has", async () => {
   await waitFor(() => expect(messages()).toMatchObject([
     { kind: "info", text: "The loaded EMR lists do not have cluster j-gone." }]));
   expect(pendingAppSelection("c")).toBeUndefined();
+});
+
+it("closes the cluster after an edit of the region, but not after a rename", async () => {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <EmrView conn={edited()} tabKey="conn:c" />);
+  await click("name of j-1");
+  await screen.findByText("Copy ID");
+  setEdited({ ...conn, name: "new name" });
+  expect(screen.getByText("Copy ID")).toBeTruthy();
+  setEdited({ ...conn, emr: { region: "eu-west-1" } });
+  expect(screen.queryByText("Copy ID")).toBeNull();
 });

@@ -1,3 +1,5 @@
+import { formatTime } from "./format";
+
 export type DatePreset = "any" | "hour" | "day" | "week" | "month" | "custom";
 
 export interface DateRange {
@@ -47,11 +49,6 @@ export const PRESET_LABELS: Record<DatePreset, string> = {
 
 export function rangeLabel(range: DateRange): string {
   if (range.preset !== "custom") return PRESET_LABELS[range.preset];
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const fmt = (ms: number | null) => {
-    if (ms == null) return "…";
-    const d = new Date(ms);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  };
+  const fmt = (ms: number | null) => (ms == null ? "…" : formatTime(ms).split(" ")[0]);
   return `${fmt(range.from)} – ${fmt(range.to)}`;
 }

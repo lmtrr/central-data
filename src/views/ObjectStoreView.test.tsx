@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
-import { Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import BreadcrumbTrail from "../components/BreadcrumbTrail";
 import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
@@ -610,4 +610,23 @@ it("deletes several objects and folders only after a confirmation", async () => 
   expect(callsOf("s3.deleteFolder").map((p) => p.prefix)).toEqual(["data/"]);
   expect(callsOf("s3.delete").map((p) => p.key)).toEqual(["a.txt", "t.csv", "empty.txt"]);
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
+});
+
+it("closes the folder and the selection of the old bucket after an edit, not after a rename", async () => {
+  const [current, setCurrent] = createSignal(conn);
+  const { container } = render(() => <ObjectStoreView conn={current()} tabKey="conn:c" />);
+  await screen.findByText("a.txt");
+  fireEvent.input(pathInput(), { target: { value: "data/" } });
+  fireEvent.keyDown(pathInput(), { key: "Enter" });
+  fireEvent.click(await screen.findByText("inner.txt"));
+  const selectedRows = () => container.querySelectorAll(".row.selected").length;
+
+  setCurrent({ ...conn, name: "renamed" });
+  expect([pathInput().value, selectedRows()]).toEqual(["data/", 1]);
+
+  call.mockClear();
+  setCurrent({ ...conn, s3: { bucket: "other", region: "r" } });
+  await screen.findByText("a.txt");
+  expect([pathInput().value, selectedRows()]).toEqual(["", 0]);
+  expect(callsOf("s3.list").map(({ prefix }) => prefix)).toEqual([""]);
 });

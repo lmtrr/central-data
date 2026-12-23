@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createRoot } from "solid-js";
-import { afterEach, expect, it } from "vitest";
-import { setState } from "../store";
+import { afterEach, expect, it, vi } from "vitest";
+import { setSetting, setState } from "../store";
 import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
 import DatabaseWindow from "./DatabaseWindow";
 
@@ -41,4 +41,21 @@ it("keeps the sharing when the user saves the metadata of the note again", () =>
     expect(snapshots("a")[0].shared).toBe(true);
     dispose();
   });
+});
+
+it("shows the time of a snapshot in the time zone of the settings", () => {
+  setSetting("timeZone", "utc");
+  setState("connections", [{ id: "a", name: "Local", type: "zeppelin", authType: "none" }]);
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 2, 3, 4, 5) });
+  try {
+    createRoot(dispose => {
+      sparkWorkspace("note:a:source", () => [], () => null).save();
+      dispose();
+    });
+    const { getByText } = render(() => <DatabaseWindow />);
+    expect(getByText("Note source · 2026-01-02 03:04:05")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    setSetting("timeZone", "local");
+  }
 });

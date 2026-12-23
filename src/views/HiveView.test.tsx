@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
@@ -198,4 +199,17 @@ it("reads the catalog of an AWS Glue connection with the Glue methods", async ()
   await screen.findByText("day=2");
   expect(methods()).toEqual(["glue.databases", "glue.tables", "glue.table", "glue.partitions"]);
   expect(call.mock.calls[0][1]).toMatchObject({ region: "eu-west-1", profile: "etl" });
+});
+
+it("closes the database and the table after an edit of the address, but not after a rename", async () => {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <HiveView conn={edited()} tabKey="conn:c" />);
+  await click("sales");
+  await click("orders");
+  await screen.findByText("Copy SELECT");
+  setEdited({ ...conn, name: "new name" });
+  expect(screen.getByText("Copy SELECT")).toBeTruthy();
+  setEdited({ ...conn, hive: { uri: "thrift://new:9083" } });
+  expect(screen.queryByText("Copy SELECT")).toBeNull();
+  expect(screen.queryByText(/tables in/)).toBeNull();
 });

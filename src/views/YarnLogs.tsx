@@ -67,12 +67,18 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
   });
   const error = () => attempts.error() ?? running.error() ?? files.error();
 
+  function retry() {
+    attempts.reload();
+    if (attemptId()) running.reload();
+    files.reload();
+  }
+
   return (
     <>
       <Show when={error()}>
         <div class="error-banner">
           <span class="msg">{error()}</span>
-          <button onClick={() => { attempts.reload(); files.reload(); }}>Retry</button>
+          <button onClick={retry}>Retry</button>
         </div>
       </Show>
       <LogViewer

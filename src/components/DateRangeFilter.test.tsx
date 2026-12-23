@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { setSetting } from "../store";
 import DateRangeFilter from "./DateRangeFilter";
 
@@ -43,4 +43,21 @@ it("tells when the custom start is after the end and keeps the old range", () =>
   fireEvent.input(getByLabelText("To"), { target: { value: "2026-12-01T10:00" } });
   expect(getByRole("alert").textContent).toBe("The start is after the end.");
   expect(onChange).toHaveBeenCalledTimes(calls);
+});
+
+it("reads and shows a custom range in UTC when the settings show UTC", () => {
+  const systemZone = process.env.TZ;
+  process.env.TZ = "Asia/Ho_Chi_Minh";
+  setSetting("timeZone", "utc");
+  onTestFinished(() => {
+    if (systemZone === undefined) delete process.env.TZ;
+    else process.env.TZ = systemZone;
+    setSetting("timeZone", "local");
+  });
+  const { getByRole, getByLabelText, toggle, onChange } = openFilter();
+  fireEvent.click(getByRole("button", { name: "Custom range" }));
+  fireEvent.input(getByLabelText("From"), { target: { value: "2026-12-01T20:00" } });
+  expect(onChange).toHaveBeenLastCalledWith({ preset: "custom", from: Date.UTC(2026, 11, 1, 20), to: null });
+  expect((getByLabelText("From") as HTMLInputElement).value).toBe("2026-12-01T20:00");
+  expect(toggle.textContent).toContain("2026-12-01 –");
 });

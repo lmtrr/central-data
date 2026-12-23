@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import { copyText } from "../../contextmenu";
 import { reportError } from "../../status";
-import { formatDuration } from "../../format";
+import { formatDuration, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinNote } from "../../zeppelin/types";
@@ -156,7 +156,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
     <div class="workspace-tree">
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
-          <summary>{new Date(q.finished).toLocaleString()} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
+          <summary>{formatTime(q.finished)} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
           <pre>{q.sql}</pre>
           <button onClick={() => void copyText(q.sql).catch(reportError)}>Copy SQL</button>
         </details>
@@ -184,7 +184,7 @@ function Workspace(props: Props & { workspace: SparkWorkspace }) {
       <input type="search" aria-label="Find tables or columns" placeholder="Find tables or columns" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
       <button disabled={!props.workspace.tables().length} onClick={props.workspace.save}>Save metadata</button>
       <Show when={props.workspace.savedAt()}>{at => <>
-        <span>Local copy: {new Date(at()).toLocaleString()}</span>
+        <span>Local copy: {formatTime(at())}</span>
         <button onClick={props.workspace.clear}>Clear local copy</button>
       </>}</Show>
     </div>

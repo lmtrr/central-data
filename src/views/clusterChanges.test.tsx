@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
@@ -9,6 +10,7 @@ import { clearMessages, messages } from "../status";
 import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
+import YarnLogs from "./YarnLogs";
 import YarnView from "./YarnView";
 
 const call = vi.hoisted(() => vi.fn());
@@ -149,6 +151,23 @@ it("reads the logs of a YARN application, also of its running containers", async
   expect(screen.getByText("Container 7 on other:1")).toBeTruthy();
 });
 
+it("reads the containers of a YARN application again with Retry", async () => {
+  let fail = true;
+  call.mockImplementation(async (method: string) => {
+    if (method === "yarn.application.attempts") return [{ id: 1, appAttemptId: "a1", containerId: "c_1", logsLink: "http://n:8042/x" }];
+    if (method === "yarn.log.files") return { source: "NODE", files: [] };
+    if (method !== "yarn.containers") return null;
+    if (fail) throw "HTTP 500";
+    return [];
+  });
+  queryClient.setQueryDefaults(["y"], { retry: false });
+  render(() => <YarnLogs conn={() => ({ ...conn, id: "y", type: "yarn" })} appId="run" active />);
+  await screen.findByText("HTTP 500");
+  fail = false;
+  fireEvent.click(screen.getByText("Retry"));
+  await waitFor(() => expect(screen.queryByText("HTTP 500")).toBeNull());
+});
+
 it("opens the logs of a YARN application attempt", async () => {
   answer({
     "yarn.applications": [app("bad", "FINISHED", "FAILED")],
@@ -223,4 +242,17 @@ it("reports a requested YARN application that is not in the list", async () => {
   render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
   await waitFor(() => expect(messages()).toMatchObject([{ kind: "info", text: "YARN does not list application gone." }]));
   expect(pendingAppSelection("c")).toBeUndefined();
+});
+
+it("closes the YARN application after an edit of the URL, but not after a rename", async () => {
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED")] });
+  const yarn: Connection = { ...conn, type: "yarn" };
+  const [edited, setEdited] = createSignal(yarn);
+  render(() => <YarnView conn={edited()} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=run]")).not.toBeNull());
+  fireEvent.click(document.querySelector("tr[data-row=run]")!);
+  setEdited({ ...yarn, name: "new name" });
+  expect(document.querySelector(".detail-header .app-id")?.textContent).toBe("run");
+  setEdited({ ...yarn, url: "http://new" });
+  expect(document.querySelector(".detail-header")).toBeNull();
 });

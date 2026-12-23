@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
@@ -160,4 +161,14 @@ it("reports a requested application that the master does not list", async () => 
   await waitFor(() => expect(messages()).toMatchObject([
     { kind: "info", text: "The Spark master does not list application gone." }]));
   expect(pendingAppSelection("m")).toBeUndefined();
+});
+
+it("closes the application after an edit of the URL, but not after a rename", async () => {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <SparkMasterView conn={edited()} tabKey="conn:m" />);
+  await click("name of run");
+  setEdited({ ...conn, name: "new name" });
+  expect(document.querySelector(".detail-header .app-id")?.textContent).toBe("run");
+  setEdited({ ...conn, url: "http://new:8080" });
+  expect(document.querySelector(".detail-header")).toBeNull();
 });

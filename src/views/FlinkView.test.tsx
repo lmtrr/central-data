@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
@@ -173,4 +174,15 @@ it("reads the log of the JobManager first, and the log of a task manager after a
   await screen.findByText("Task manager host:1-a");
   fireEvent.change(screen.getByLabelText("Log source"), { target: { value: "host:1-a" } });
   await waitFor(() => expect(calls("flink.log").at(-1)).toMatchObject({ taskManagerId: "host:1-a", file: "flink.log" }));
+});
+
+it("closes the job after an edit of the SSH tunnel, but not after a rename", async () => {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <FlinkView conn={edited()} tabKey="conn:f" />);
+  await click("Orders");
+  await screen.findByText("Open in Flink");
+  setEdited({ ...conn, name: "new name" });
+  expect(screen.getByText("Open in Flink")).toBeTruthy();
+  setEdited({ ...conn, tunnel: { sshHost: "bastion" } });
+  expect(screen.queryByText("Open in Flink")).toBeNull();
 });

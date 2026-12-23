@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { headerActions } from "../breadcrumb";
 import type { Connection } from "../connections/types";
 import { dialogRequest, resolveDialog } from "../dialogs";
@@ -512,4 +513,90 @@ it.each<[string, (cell: HTMLElement) => void]>([
   expect(await screen.findByText("Coordinator: broker:9093")).toBeTruthy();
   expect(screen.getByPlaceholderText("Filter groups")).toBeTruthy();
   expect((await screen.findByText("billing", { selector: "td" })).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+});
+
+// The computer that runs the tests can be in UTC, so the tests set another zone.
+function useLocalZone(zone: string) {
+  const systemZone = process.env.TZ;
+  process.env.TZ = zone;
+  onTestFinished(() => {
+    if (systemZone === undefined) delete process.env.TZ;
+    else process.env.TZ = systemZone;
+  });
+}
+
+it("reads the start time of a reset and of a search in UTC when the settings show UTC", async () => {
+  useLocalZone("Asia/Ho_Chi_Minh");
+  setSetting("timeZone", "utc");
+  onTestFinished(() => setSetting("timeZone", "local"));
+  const time = Date.UTC(2026, 0, 10, 12);
+  overrides["kafka.group"] = emptyGroup;
+  fireEvent.click(await openGroup());
+  fireEvent.change(screen.getByLabelText("Position"), { target: { value: "time" } });
+  fireEvent.input(document.querySelector("input[type=datetime-local]")!, { target: { value: "2026-01-10T12:00:00" } });
+  fireEvent.click(dialogButton("Reset"));
+  await waitFor(() => expect(callsOf("kafka.group.resetOffsets")).toEqual([expect.objectContaining({ time })]));
+  cleanup();
+
+  await openMessages();
+  fireEvent.change(screen.getByLabelText("Start position"), { target: { value: "time" } });
+  fireEvent.input(screen.getByLabelText("Start time"), { target: { value: "2026-01-10T12:00:00" } });
+  fireEvent.click(screen.getByText("Load"));
+  await waitFor(() => expect(callsOf("kafka.messages")).toEqual([expect.objectContaining({ time })]));
+});
+
+async function openMessagesOfEditableConnection() {
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <KafkaView conn={edited()} tabKey="conn:k" />);
+  fireEvent.click(await screen.findByText("orders"));
+  fireEvent.click(await screen.findByText("Messages", { selector: ".subtab-label" }));
+  await screen.findByText("Partition 1");
+  return setEdited;
+}
+
+const otherCluster: Connection = { ...conn, kafka: { ...conn.kafka!, bootstrapServers: "other:9093" } };
+
+it("removes the loaded messages after an edit of the servers, but not after a rename", async () => {
+  const edit = await openMessagesOfEditableConnection();
+  fireEvent.click(screen.getByText("Load"));
+  await screen.findByText("key-41");
+  edit({ ...conn, name: "new name", kafka: { ...conn.kafka! } });
+  expect(screen.getByText("key-41")).toBeTruthy();
+  edit(otherCluster);
+  expect(screen.queryByText("key-41")).toBeNull();
+  await screen.findByText("Select a topic to see its details");
+  const topicCalls = callsOf("kafka.topic").filter((p) => p.bootstrapServers === "other:9093");
+  expect(topicCalls).toEqual([]);
+});
+
+it.each([
+  ["answer", (load: PromiseWithResolvers<unknown>) => load.resolve({ messages: [message(41, "old")], complete: true })],
+  ["error", (load: PromiseWithResolvers<unknown>) => load.reject("old cluster failed")],
+])("ignores a late %s of the old servers and can load again", async (_case, finish) => {
+  const edit = await openMessagesOfEditableConnection();
+  const load = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = load.promise;
+  fireEvent.click(screen.getByText("Load"));
+  await screen.findByText("Loading...");
+  edit(otherCluster);
+  fireEvent.click(await screen.findByText("orders"));
+  fireEvent.click(await screen.findByText("Messages", { selector: ".subtab-label" }));
+  finish(load);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByText("key-41")).toBeNull();
+  expect(screen.queryByText(/old cluster failed/)).toBeNull();
+  expect((screen.getByText("Load") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("ignores a late answer for the topic that was open before", async () => {
+  await openMessages();
+  const load = Promise.withResolvers<unknown>();
+  overrides["kafka.messages"] = load.promise;
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(screen.getByText("payments"));
+  fireEvent.click(await screen.findByText("Messages", { selector: ".subtab-label" }));
+  load.resolve({ messages: [message(41, "old")], complete: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByText("key-41")).toBeNull();
+  expect(screen.getByText("Load")).toBeTruthy();
 });

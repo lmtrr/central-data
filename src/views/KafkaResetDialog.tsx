@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import Modal from "../components/Modal";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
+import { parseDateTimeInput, showsUtc } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportSuccess, runTask } from "../status";
 import { queryClient } from "./spark/query";
@@ -27,7 +28,7 @@ export default function KafkaResetDialog(props: Props) {
   const [time, setTime] = createSignal("");
   const [resetting, setResetting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const positionValid = () => to() !== "time" || !Number.isNaN(Date.parse(time()));
+  const positionValid = () => to() !== "time" || parseDateTimeInput(time()) !== null;
 
   // A closed dialog cannot show the error of a reset that is on its way.
   const close = () => { if (!resetting()) props.onClose(); };
@@ -39,7 +40,7 @@ export default function KafkaResetDialog(props: Props) {
       groupId,
       topic: topic(),
       to: to(),
-      ...(to() === "time" ? { time: Date.parse(time()) } : {}),
+      ...(to() === "time" ? { time: parseDateTimeInput(time()) } : {}),
     };
     setResetting(true);
     setError(null);
@@ -88,6 +89,7 @@ export default function KafkaResetDialog(props: Props) {
             <span class="cf-label">Start time</span>
             <span class="cf-field">
               <input type="datetime-local" step="1" value={time()} onInput={(e) => setTime(e.currentTarget.value)} />
+              <Show when={showsUtc()}><span class="cf-hint">UTC</span></Show>
               <span class="cf-hint cf-hint-wrap">A partition without a message at or after this time goes to its end.</span>
             </span>
           </label>

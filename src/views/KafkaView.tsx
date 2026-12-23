@@ -8,12 +8,13 @@ import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
 import { confirmDialog } from "../dialogs";
-import { formatTime } from "../format";
+import { formatTime, parseDateTimeInput, showsUtc } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
+import { createServerSignal } from "./serverSignal";
 import { type Query, queryClient, sparkQuery } from "./spark/query";
 
 type ViewTab = "Topics" | "Consumer groups" | "Schemas";
@@ -196,7 +197,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
 
   useMonitorActions(props.tabKey, () => conn().id);
 
-  const [selectedGroup, setSelectedGroup] = createSignal<string | null>(null);
+  const [selectedGroup, setSelectedGroup] = createServerSignal<string | null>(conn, null);
   // The groups tab mounts again with an empty filter, so its filter cannot hide the group.
   function openGroup(groupId: string) {
     setSelectedGroup(groupId);
@@ -217,7 +218,7 @@ function TopicsTab(props: { conn: () => Connection; onOpenGroup: (groupId: strin
   const [filter, setFilter] = createSignal("");
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
-  const [selected, setSelected] = createSignal<string | null>(null);
+  const [selected, setSelected] = createServerSignal<string | null>(props.conn, null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
@@ -425,7 +426,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
   const selected = createMemo(() => messages().find((m) => messageKey(m) === selectedKey()));
   const startValid = () => {
     if (from() === "offset") return /^\d+$/.test(offset().trim());
-    return from() !== "time" || !Number.isNaN(Date.parse(time()));
+    return from() !== "time" || parseDateTimeInput(time()) !== null;
   };
   const note = () => {
     const loaded = page();
@@ -448,7 +449,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         ...(partition() === ALL_PARTITIONS ? {} : { partition: Number(partition()) }),
         from: from(),
         ...(from() === "offset" ? { offset: Number(offset()) } : {}),
-        ...(from() === "time" ? { time: Date.parse(time()) } : {}),
+        ...(from() === "time" ? { time: parseDateTimeInput(time()) } : {}),
         ...(text ? { contains: text } : {}),
         limit: limit(),
       }, props.conn().id));
@@ -476,6 +477,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         </Show>
         <Show when={from() === "time"}>
           <input aria-label="Start time" type="datetime-local" step="1" value={time()} onInput={(e) => setTime(e.currentTarget.value)} />
+          <Show when={showsUtc()}><span class="cf-hint">UTC</span></Show>
         </Show>
         <input aria-label="Contains" placeholder="Key or value contains" value={contains()} onInput={(e) => setContains(e.currentTarget.value)} />
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
@@ -614,7 +616,7 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
 
 function SchemasTab(props: { conn: () => Connection }) {
   const [filter, setFilter] = createSignal("");
-  const [selected, setSelected] = createSignal<string | null>(null);
+  const [selected, setSelected] = createServerSignal<string | null>(props.conn, null);
   const subjects = sparkQuery<string[]>(props.conn, "kafka.subjects", () => registryParams(props.conn()));
 
   return (

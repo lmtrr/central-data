@@ -1716,7 +1716,7 @@ export default function ZeppelinView(props: Props) {
       void addParagraph(i === -1 ? undefined : i + 1);
       return;
     }
-    if (e.key === "M" && e.shiftKey && e.metaKey) {
+    if (e.key.toLowerCase() === "m" && e.shiftKey && e.metaKey) {
       e.preventDefault();
       if (pid) void joinWithNext(pid);
       return;

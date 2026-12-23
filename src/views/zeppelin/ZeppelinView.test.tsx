@@ -957,7 +957,7 @@ it.each([true, false])("checks the server copy before a join deletes the second 
       return original(method, params);
     }
   });
-  fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "M", shiftKey: true, metaKey: true });
+  fireEvent.keyDown(container.querySelector(".zeppelin-view")!, { key: "m", shiftKey: true, metaKey: true });
   await refreshed.promise;
   if (changed) expect(remove).not.toHaveBeenCalled();
   else expect(remove).toHaveBeenCalledExactlyOnceWith("b");

@@ -37,6 +37,12 @@ it("reads the start folder of a local connection from its own export", () => {
   expect(parseConnections(serializeConnections({ connections: [local], groups: [] })).connections).toEqual([local]);
 });
 
+it("reads the container and the account of an Azure connection from its own export", () => {
+  const { url: _url, ...rest } = spark;
+  const azure: Connection = { ...rest, type: "azure", authType: "basic", username: "acct", azure: { container: "data" } };
+  expect(parseConnections(serializeConnections({ connections: [azure], groups: [] })).connections).toEqual([azure]);
+});
+
 it("keeps a connection that is already in the app", async () => {
   invoke.mockResolvedValue(serializeConnections({ connections: [{ ...spark, name: "Old name" }], groups: [group] }));
   setState({ connections: [spark], groups: [group] });

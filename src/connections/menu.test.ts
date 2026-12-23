@@ -18,7 +18,7 @@ describe("connectionMenu", () => {
     expect(groups[0].items.map((i) => i.label)).toEqual(["AWS EMR", "Google Cloud Dataproc", "Custom Spark Cluster"]);
     expect(groups[1].items.map((i) => i.label)).toEqual(["Local", "SFTP", "HDFS"]);
     expect(groups[2].items.map((i) => i.label)).toEqual([
-      "Tencent COS", "Alibaba OSS", "AWS S3", "Azure", "Cloudflare R2", "DigitalOcean Spaces",
+      "Tencent COS", "Alibaba OSS", "AWS S3", "Azure Blob Storage", "Cloudflare R2", "DigitalOcean Spaces",
       "Google Cloud Storage", "Linode", "MinIO", "Yandex Object Storage",
     ]);
     expect(groups[3].items.map((i) => i.label)).toEqual(
@@ -28,6 +28,6 @@ describe("connectionMenu", () => {
 
   it("enables each connection type and S3 provider that the app supports", () => {
     const enabled = groups.flatMap((g) => g.items).filter((i) => i.enabled).map((i) => i.id);
-    expect(enabled).toEqual(["local", "sftp", "hdfs", "cos", "oss", "s3", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "glue", "flink", "spark-history", "zeppelin"]);
+    expect(enabled).toEqual(["local", "sftp", "hdfs", "cos", "oss", "s3", "azure", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "glue", "flink", "spark-history", "zeppelin"]);
   });
 });

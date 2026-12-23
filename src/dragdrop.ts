@@ -1,6 +1,6 @@
 import { callSidecar } from "./sidecar";
 import { connExtras } from "./connections/params";
-import type { Connection, WritableFileSystemType } from "./connections/types";
+import type { Connection, ObjectStoreType, WritableFileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
@@ -8,21 +8,22 @@ import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask,
 import {
   createTransferRunner, reportStopped, stoppedFrom, transferState, TransferStopped, type TransferCall, type TransferProgress,
 } from "./transfer";
+import { isObjectStore, objectUri } from "./views/objectStores";
 import { queryClient } from "./views/spark/query";
 
 export interface DropTarget {
-  kind: "zeppelin" | WritableFileSystemType | "s3";
+  kind: "zeppelin" | WritableFileSystemType | ObjectStoreType;
   connId: string;
   path: string;
 }
 
 export const NOTES_CHANGED_EVENT = "zeppelin-notes-changed";
-const DROP_KINDS: readonly string[] = ["zeppelin", "hdfs", "sftp", "s3"] satisfies DropTarget["kind"][];
+const DROP_KINDS: readonly string[] = ["zeppelin", "hdfs", "sftp", "s3", "azure"] satisfies DropTarget["kind"][];
 const TARGET_SELECTOR = "[data-drop-kind]";
 const TARGET_CLASS = "drop-target";
 const ROOT = "/";
 const FILE_EXISTS = /already exists/i;
-const NO_TARGET_HINT = "Drop the files on a Zeppelin folder, an HDFS folder, an SFTP folder or an S3 folder.";
+const NO_TARGET_HINT = "Drop the files on a Zeppelin folder, an HDFS folder, an SFTP folder, an S3 folder or an Azure folder.";
 
 export function isDropKind(kind: string | undefined): kind is DropTarget["kind"] {
   return kind !== undefined && DROP_KINDS.includes(kind);
@@ -85,12 +86,12 @@ function uploadToFileSystem(
   }));
 }
 
-const s3Place = (conn: Connection, prefix: string) => `s3://${conn.s3?.bucket ?? ""}/${prefix}`;
-
-function uploadToS3(conn: Connection, source: string, prefix: string, run: RunUpload): Promise<boolean> {
+function uploadToObjectStore(
+  service: ObjectStoreType, conn: Connection, source: string, prefix: string, run: RunUpload,
+): Promise<boolean> {
   const name = baseName(source);
-  return uploadFile(name, s3Place(conn, prefix), (overwrite) => run({
-    method: "s3.upload",
+  return uploadFile(name, objectUri(conn, prefix), (overwrite) => run({
+    method: `${service}.upload`,
     params: { ...connExtras(conn), key: `${prefix}${name}`, source, overwrite },
     connectionId: conn.id,
   }));
@@ -116,10 +117,10 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
     noun: "file",
     inProgress: "Uploading",
     done: "Uploaded",
-    place: `to ${kind === "s3" ? s3Place(conn, path) : path}`,
+    place: `to ${isObjectStore(kind) ? objectUri(conn, path) : path}`,
     stoppable: true,
     send: (source, run) =>
-      (kind === "s3" ? uploadToS3(conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
+      (isObjectStore(kind) ? uploadToObjectStore(kind, conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
     refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] }),
   };
 }

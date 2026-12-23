@@ -6,7 +6,7 @@ import type { Connection } from "../connections/types";
 import { requestRefresh } from "../refresh";
 import HiveView from "./HiveView";
 import KafkaView from "./KafkaView";
-import S3View from "./S3View";
+import ObjectStoreView from "./ObjectStoreView";
 import { queryClient } from "./spark/query";
 import ZeppelinNotesView from "./zeppelin/ZeppelinNotesView";
 
@@ -25,11 +25,12 @@ const methods = () => call.mock.calls.map(([method]) => method);
 it.each<[string, Component<{ conn: Connection; tabKey: string }>]>([
   ["hive.databases", HiveView],
   ["kafka.topics", KafkaView],
-  ["s3.list", S3View],
+  ["s3.list", ObjectStoreView],
   ["zeppelin.notes", ZeppelinNotesView],
 ])("reads %s again when the user refreshes the tab", async (method, View) => {
   call.mockResolvedValue(method === "s3.list" ? { folders: [], objects: [], nextToken: null } : []);
-  render(() => <View conn={conn} tabKey="conn:c" />);
+  const type = method.split(".")[0] as Connection["type"];
+  render(() => <View conn={{ ...conn, type }} tabKey="conn:c" />);
   await waitFor(() => expect(methods()).toContain(method));
   await new Promise(resolve => setTimeout(resolve, 0));
   call.mockClear();

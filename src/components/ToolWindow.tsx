@@ -21,6 +21,7 @@ import Hash from "lucide-solid/icons/hash";
 import Upload from "lucide-solid/icons/upload";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
+import Cloud from "lucide-solid/icons/cloud";
 import FolderLock from "lucide-solid/icons/folder-lock";
 import House from "lucide-solid/icons/house";
 import FolderInput from "lucide-solid/icons/folder-input";
@@ -83,7 +84,7 @@ export function refreshConnectionStatus(id: string): void {
     .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
 }
 
-const TYPE_ICONS: Partial<Record<ConnectionType, typeof FileIcon>> = { sftp: FolderLock, local: House };
+const TYPE_ICONS: Partial<Record<ConnectionType, typeof FileIcon>> = { sftp: FolderLock, local: House, azure: Cloud };
 
 function TypeIcon(props: { type?: ConnectionType }) {
   return (

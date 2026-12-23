@@ -169,6 +169,31 @@ it("saves the proxy of an S3 connection and requires its host and port", async (
   expect(onSaved.mock.calls[0][0].proxy).toEqual({ mode: "http", host: "proxy.local", port: 3128 });
 });
 
+it("saves an Azure connection with its key only in the keychain", async () => {
+  const onSaved = open({ type: "azure" });
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("Storage account is required");
+  await screen.findByText("Container is required");
+  type(/^Storage account/, "acct");
+  type(/^Container/, "data");
+  type("Account key or SAS token", "?sv=1&sig=hidden");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const saved = onSaved.mock.calls[0][0];
+  expect(saved).toMatchObject({ username: "acct", authType: "basic", azure: { container: "data" } });
+  expect(JSON.stringify(saved)).not.toContain("hidden");
+  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1", password: "?sv=1&sig=hidden" });
+});
+
+it("refuses an Azure endpoint with a SAS token", async () => {
+  const onSaved = open({ type: "azure", authType: "basic", username: "acct", azure: { container: "data" } });
+  type(/^Endpoint/, "https://acct.blob.core.windows.net/?sv=1&sig=hidden");
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/The endpoint cannot contain a SAS token/);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(JSON.stringify(invoke.mock.calls)).not.toContain("hidden");
+});
+
 it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
   const onSaved = open({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864", proxy: { mode: "http", host: "proxy", port: 70000 } });
   fireEvent.click(screen.getByText("OK"));

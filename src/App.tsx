@@ -40,6 +40,7 @@ import BreadcrumbTrail from "./components/BreadcrumbTrail";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
 import type { Connection } from "./connections/types";
+import { isObjectStore } from "./views/objectStores";
 
 const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
 const ZeppelinNotesView = lazy(() => import("./views/zeppelin/ZeppelinNotesView"));
@@ -49,7 +50,7 @@ const YarnView = lazy(() => import("./views/YarnView"));
 const FileSystemView = lazy(() => import("./views/FileSystemView"));
 const HiveView = lazy(() => import("./views/HiveView"));
 const KafkaView = lazy(() => import("./views/KafkaView"));
-const S3View = lazy(() => import("./views/S3View"));
+const ObjectStoreView = lazy(() => import("./views/ObjectStoreView"));
 const FileView = lazy(() => import("./views/FileView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
 const README_URL = "https://github.com/lmtrr/central-data";
@@ -87,7 +88,7 @@ function EditorPane(props: { tab: OpenTab }) {
             <Show when={c().type === "local"}><FileSystemView conn={c()} service="local" tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hive" || c().type === "glue"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "kafka"}><KafkaView conn={c()} tabKey={props.tab.key} /></Show>
-            <Show when={c().type === "s3"}><S3View conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={isObjectStore(c().type)}><ObjectStoreView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "zeppelin"}>
               <ZeppelinNotesView conn={c()} tabKey={props.tab.key} />
             </Show>
@@ -393,7 +394,7 @@ export default function App() {
               <div class="welcome">
                 <div class="welcome-title">Central Data</div>
                 <div class="welcome-hint">
-                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, Kafka, S3 and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
+                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, Kafka, S3, Azure and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
                 </div>
                 <div class="welcome-actions">
                   <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>

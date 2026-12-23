@@ -7,6 +7,9 @@
   </appender>
   <!-- While a broker is down, the client writes a warning each second. The request itself returns the error. -->
   <logger name="org.apache.kafka" level="ERROR"/>
+  <!-- The Azure SDK writes each failure with its URL, and the URL can contain a SAS token. The request itself returns the error. -->
+  <logger name="com.azure" level="OFF"/>
+  <logger name="reactor" level="OFF"/>
   <root level="WARN">
     <appender-ref ref="STDERR"/>
   </root>

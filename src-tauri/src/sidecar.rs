@@ -40,7 +40,7 @@ fn certificates_flag(path: &Path) -> std::ffi::OsString {
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 // The sidecar stops an HDFS upload after 1 hour. This limit is longer, so that its error arrives first.
 const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
-const LONG_METHODS: [&str; 9] = [
+const LONG_METHODS: [&str; 13] = [
     "hdfs.download",
     "hdfs.upload",
     "sftp.download",
@@ -50,6 +50,10 @@ const LONG_METHODS: [&str; 9] = [
     "s3.upload",
     "s3.rename",
     "s3.deleteFolder",
+    "azure.download",
+    "azure.upload",
+    "azure.rename",
+    "azure.deleteFolder",
 ];
 const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
 const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
@@ -598,6 +602,10 @@ echo '{"id":1,"result":"pong"}'
             "s3.upload",
             "s3.rename",
             "s3.deleteFolder",
+            "azure.download",
+            "azure.upload",
+            "azure.rename",
+            "azure.deleteFolder",
         ];
         for method in methods {
             assert_eq!(slow_call(method, json!({})).await, Ok(json!(1)), "{method}");

@@ -12,7 +12,7 @@ import { formatTime } from "../format";
 import { messages } from "../status";
 import { openFolder, setState } from "../store";
 import { queryClient } from "./spark/query";
-import S3View, { normalizePrefix, parentPrefix } from "./S3View";
+import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
 
 const call = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());
@@ -36,10 +36,10 @@ const page = (folders: unknown[], objects: unknown[], nextToken: string | null =
 type Params = Record<string, unknown>;
 let answers: Record<string, (params: Params) => unknown>;
 const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Params);
-const show = () => render(() => <S3View conn={conn} tabKey="conn:c" />);
+const show = () => render(() => <ObjectStoreView conn={conn} tabKey="conn:c" />);
 const showWithMenus = () => render(() => (
   <>
-    <S3View conn={conn} tabKey="conn:c" />
+    <ObjectStoreView conn={conn} tabKey="conn:c" />
     <DialogHost />
     <Show when={fallbackMenu()}>{(menu) => <PopupMenu {...menu()} onClose={() => setFallbackMenu(null)} />}</Show>
   </>
@@ -61,7 +61,7 @@ afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); vi.clea
 
 it("opens a folder above the current one from the header", async () => {
   setState({ activeTab: "conn:c" });
-  render(() => <><BreadcrumbTrail /><S3View conn={conn} tabKey="conn:c" /></>);
+  render(() => <><BreadcrumbTrail /><ObjectStoreView conn={conn} tabKey="conn:c" /></>);
   await screen.findByText("a.txt");
   fireEvent.input(pathInput(), { target: { value: "data/2024//01/" } });
   fireEvent.keyDown(pathInput(), { key: "Enter" });
@@ -222,7 +222,7 @@ it("copies the S3 URI and the key", async () => {
 });
 
 it("changes a typed path to a folder prefix", () => {
-  expect(["", "/", "s3://b", "s3://b/x", "/x/y", "x/"].map((p) => normalizePrefix(p, "b")))
+  expect(["", "/", "s3://b", "s3://b/x", "/x/y", "x/"].map((p) => normalizePrefix(p, "s3://b/")))
     .toEqual(["", "", "", "x/", "x/y/", "x/"]);
 });
 
@@ -424,4 +424,47 @@ it("stops the size calculation when the selection changes or the view closes", a
   waiting[1](sizePart(9, 9, null, "t1"));
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(callsOf("s3.folderSize").map((p) => p.prefix)).toEqual(["data/", "logs/"]);
+});
+
+const AZURE_ROOT = "abfss://box@acct.dfs.core.windows.net";
+const azure = { id: "a", name: "a", type: "azure", authType: "basic", username: "acct", azure: { container: "box" } } as Connection;
+
+/** The Azure methods give the same answers as the S3 methods. */
+function showAzure(change: Partial<Connection> = {}) {
+  const connection = { ...azure, ...change };
+  setState("connections", [connection]);
+  call.mockImplementation(async (method: string, params: Params) => answers[method.replace("azure.", "s3.")](params));
+  render(() => <><ObjectStoreView conn={connection} tabKey="conn:a" /><DialogHost /></>);
+}
+
+it("shows an Azure container with its own methods, URI and names", async () => {
+  showAzure();
+  fireEvent.click(await screen.findByText("a.txt"));
+  await screen.findByText("hello");
+  screen.getByText("Access Tier");
+  fireEvent.click(screen.getByText("Copy ABFS URI"));
+  expect(copyText).toHaveBeenCalledWith(`${AZURE_ROOT}/a.txt`);
+  fireEvent.input(pathInput(), { target: { value: `${AZURE_ROOT}/logs` } });
+  fireEvent.keyDown(pathInput(), { key: "Enter" });
+  await screen.findByText("inner.txt");
+  expect(callsOf("azure.list").at(-1)).toMatchObject({ container: "box", username: "acct", prefix: "logs/" });
+  expect(call.mock.calls.every(([method]) => method.startsWith("azure."))).toBe(true);
+});
+
+it("uploads files to the open Azure folder", async () => {
+  answers["s3.upload"] = () => ({ bytes: 5 });
+  open.mockResolvedValue(["/tmp/new.txt"]);
+  showAzure();
+  fireEvent.dblClick(await screen.findByText("data"));
+  expect(dropTargetOf(await screen.findByText("inner.txt"))).toEqual({ kind: "azure", connId: "a", path: "data/" });
+  fireEvent.click(screen.getByText("Upload"));
+  await waitFor(() => expect(callsOf("azure.upload")).toEqual([
+    expect.objectContaining({ container: "box", key: "data/new.txt", source: "/tmp/new.txt", overwrite: false }),
+  ]));
+});
+
+it("makes the ABFS URI from the endpoint of a national cloud", async () => {
+  showAzure({ azure: { container: "box", endpoint: "https://acct.blob.core.chinacloudapi.cn" } });
+  fireEvent.click(await screen.findByText("a.txt"));
+  await screen.findByText("abfss://box@acct.dfs.core.chinacloudapi.cn/a.txt");
 });

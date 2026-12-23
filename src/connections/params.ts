@@ -29,6 +29,7 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(conn.glue ?? {}),
     ...(conn.kafka ?? {}),
     ...(conn.s3 ?? {}),
+    ...(conn.azure ?? {}),
     ...(s3Provider(conn.s3?.provider)?.bucketInHost ? { bucketInHost: true } : {}),
     ...(conn.dataNodeUrl ? { dataNodeUrl: conn.dataNodeUrl } : {}),
   };

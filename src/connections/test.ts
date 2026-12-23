@@ -69,8 +69,9 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       );
       return { text: `Connected. Zeppelin ${v.version}`, version: v.version };
     }
-    case "s3": {
-      await callSidecar("s3.list", extras, conn.id);
+    case "s3":
+    case "azure": {
+      await callSidecar(`${conn.type}.list`, extras, conn.id);
       return { text: "Connected." };
     }
   }

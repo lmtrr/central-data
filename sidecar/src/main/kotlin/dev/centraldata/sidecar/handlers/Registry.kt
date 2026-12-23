@@ -122,6 +122,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     registerHive(dispatcher, mapper)
     registerKafka(dispatcher, mapper)
     registerS3(dispatcher, mapper, transfers)
+    registerAzure(dispatcher, mapper, transfers)
     registerSftp(dispatcher, mapper, transfers)
     registerLocal(dispatcher, mapper)
     registerGlue(dispatcher, mapper)

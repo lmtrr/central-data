@@ -2,7 +2,6 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.commons.io.input.BoundedInputStream
 import software.amazon.awssdk.awscore.exception.AwsServiceException
@@ -21,10 +20,6 @@ import java.nio.file.Path
 private val CONDITION_FAILURES = setOf(HttpURLConnection.HTTP_PRECON_FAILED, HttpURLConnection.HTTP_CONFLICT)
 
 abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
-    // Without a key, the path of a request is the path of the bucket itself.
-    protected fun objectKey(params: JsonNode): String =
-        params.requireText("key").ifEmpty { throw InvalidParamsException("key must not be empty") }
-
     // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
     protected fun supportsConditions(params: JsonNode): Boolean = optionalText(params, "endpoint") == null
 
@@ -35,7 +30,7 @@ abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
             if (e.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return
             throw e
         }
-        throw RuntimeException("$key already exists.")
+        throw alreadyExists(key)
     }
 }
 
@@ -74,7 +69,7 @@ class S3UploadHandler(
                 else transfer.interruptible(s3::close) { uploadAtOnce(s3, target, source.path) }
             } catch (e: AwsServiceException) {
                 if (target.ifNoneMatch == null || e.statusCode() !in CONDITION_FAILURES) throw e
-                throw RuntimeException("${target.key} already exists.", e)
+                throw alreadyExists(target.key, e)
             }
         }
 
@@ -84,7 +79,7 @@ class S3UploadHandler(
     }
 
     private fun uploadInParts(s3: S3Client, params: JsonNode, target: ObjectTarget, source: LocalFile, transfer: Transfer) {
-        val contentType = RequestBody.fromFile(source.path).contentType()
+        val contentType = contentType(source.path)
         val uploadId = transfer.interruptible(s3::close) {
             s3.createMultipartUpload { it.bucket(target.bucket).key(target.key).contentType(contentType) }.uploadId()
         }
@@ -167,8 +162,7 @@ class S3MkdirHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
-        val key = objectKey(params)
-        if (!key.endsWith(DELIMITER)) throw InvalidParamsException("key must end with $DELIMITER")
+        val key = newFolderKey(params)
         withS3(params, metadataLimit(params)) { s3 ->
             refuseExisting(s3, bucket, key)
             s3.putObject({ it.bucket(bucket).key(key) }, RequestBody.empty())
@@ -183,8 +177,7 @@ class S3RenameHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val key = objectKey(params)
-        val destination = params.requireText("destination")
-        if (destination.isEmpty() || destination == key) throw InvalidParamsException("destination must be a new key")
+        val destination = renameDestination(params, key)
         // The server can need a long time to copy a large object.
         withS3(params, limit = null) { s3 ->
             refuseExisting(s3, bucket, destination)
@@ -219,7 +212,7 @@ class S3RenameHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
 
     /** Deletes the old object only when it is still the version with [etag], which the copy has. */
     private fun deleteSource(s3: S3Client, bucket: String, key: String, destination: String, etag: String?, conditional: Boolean) {
-        val stays = "The copy $destination is complete, but the old object $key"
+        val stays = oldObjectStays(key, destination)
         val changed = "$stays changed in that time and stays."
         try {
             if (!conditional && s3.headObject { it.bucket(bucket).key(key) }.eTag() != etag) throw RuntimeException(changed)
@@ -258,7 +251,7 @@ class S3DeleteFolderHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
     }
 
     private fun deleteAll(s3: S3Client, bucket: String, prefix: String): Long {
-        val pages = s3.listObjectsV2Paginator { it.bucket(bucket).prefix(prefix).maxKeys(S3ListHandler.MAX_KEYS) }
+        val pages = s3.listObjectsV2Paginator { it.bucket(bucket).prefix(prefix).maxKeys(MAX_KEYS) }
         return pages.fold(0L) { deleted, page -> deleted + deletePage(s3, bucket, page.contents().map { it.key() }, deleted) }
     }
 

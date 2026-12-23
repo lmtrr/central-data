@@ -31,6 +31,11 @@ dependencies {
     runtimeOnly("software.amazon.awssdk:sso:2.29.52")
     runtimeOnly("software.amazon.awssdk:ssooidc:2.29.52")
     runtimeOnly("software.amazon.awssdk:sts:2.29.52")
+    // The JDK HTTP client replaces Netty, which is large and is not in use.
+    implementation("com.azure:azure-storage-blob:12.37.3") {
+        exclude(group = "com.azure", module = "azure-core-http-netty")
+    }
+    implementation("com.azure:azure-core-http-jdk-httpclient:1.4.0")
     // Only the SFTP client is in use. The ssh program does the encryption, so the crypto libraries are not necessary.
     implementation("com.hierynomus:sshj:0.50.0") {
         exclude(group = "org.bouncycastle")
@@ -62,7 +67,10 @@ val fatJar = tasks.register<Jar>("fatJar") {
     }
     isZip64 = true
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
+    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) }) {
+        // Java does not start a jar that has the signature of a different jar.
+        exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
+    }
     with(tasks.jar.get() as Jar)
 }
 

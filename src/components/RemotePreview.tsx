@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import type { Connection, FileSystemType } from "../connections/types";
+import type { Connection, FileSystemType, ObjectStoreType } from "../connections/types";
 import { isTextTableName, opensAsTable } from "../fileNames";
 import { sparkQuery } from "../views/spark/query";
 import PreviewTable, { type PreviewResult } from "./PreviewTable";
@@ -11,7 +11,7 @@ const STALE_MS = 10_000;
 const PREVIEW_DELAY_MS = 250;
 const KINDS = ["Table", "Text"] as const;
 
-type Service = FileSystemType | "s3";
+type Service = FileSystemType | ObjectStoreType;
 
 interface Props {
   conn: () => Connection;

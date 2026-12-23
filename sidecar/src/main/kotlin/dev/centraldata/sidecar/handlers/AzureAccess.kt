@@ -1,0 +1,190 @@
+package dev.centraldata.sidecar.handlers
+
+import com.azure.core.http.HttpClient
+import com.azure.core.http.HttpProtocolVersion
+import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder
+import com.azure.core.util.Configuration
+import com.azure.storage.blob.BlobClient
+import com.azure.storage.blob.BlobContainerClient
+import com.azure.storage.blob.BlobContainerClientBuilder
+import com.azure.storage.blob.BlobServiceVersion
+import com.azure.storage.blob.implementation.models.BlobStorageError
+import com.azure.storage.blob.models.BlobErrorCode
+import com.azure.storage.blob.models.BlobStorageException
+import com.azure.storage.common.StorageSharedKeyCredential
+import com.azure.storage.common.policy.RequestRetryOptions
+import com.azure.storage.common.policy.RetryPolicyType
+import com.fasterxml.jackson.databind.JsonNode
+import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.RpcException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLDecoder
+import java.net.http.HttpTimeoutException
+import java.nio.channels.UnresolvedAddressException
+import java.time.Duration
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+
+private const val SAS_SIGNATURE = "sig="
+private const val HIDDEN = "***"
+private val SAS_SIGNATURE_VALUE = Regex("(?i)\\bsig=[^&\\s\"'<>]+")
+private val BASE64_KEY = Regex("[A-Za-z0-9+/]+={0,2}")
+
+// Azurite and the national clouds do not know the newest versions.
+internal val AZURE_SERVICE_VERSION = BlobServiceVersion.V2021_12_02
+
+private const val MAX_TRIES = 3
+private val RETRY_DELAY = Duration.ofMillis(200)
+private val MAX_RETRY_DELAY = Duration.ofSeconds(2)
+private val DEFAULT_ANSWER_TIME = Duration.ofSeconds(60)
+private const val DEFAULT_HOST = "blob.core.windows.net"
+private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
+
+/** A failure of a request to Azure. The message has no secret. */
+internal class AzureException(message: String, val code: BlobErrorCode?, val status: Int?, cause: Throwable) :
+    RuntimeException(message, cause)
+
+internal class AzureLogin(params: JsonNode) {
+    val account: String = required(params, "username", "storage account")
+    private val secret: String = required(params, "password", "account key or the SAS token")
+
+    /** The query of a shared access signature, or null when the login has the account key. */
+    val sas: String? = secret.takeIf { SAS_SIGNATURE in it }?.substringAfter('?', secret)
+
+    val key: StorageSharedKeyCredential?
+        get() {
+            if (sas != null) return null
+            // The SDK decodes the key only for the first request, and its message then has no reason.
+            if (!isBase64(secret)) throw InvalidParamsException("The account key is not valid. Enter an account key or a SAS token.")
+            return StorageSharedKeyCredential(account, secret)
+        }
+
+    fun hideSecret(text: String): String {
+        val signature = sas?.split("&")?.firstOrNull { it.startsWith(SAS_SIGNATURE) }?.removePrefix(SAS_SIGNATURE)
+        val decoded = signature?.let { runCatching { URLDecoder.decode(it, Charsets.UTF_8) }.getOrNull() }
+        return listOfNotNull(sas, signature, decoded, secret).filter { it.isNotEmpty() }
+            .fold(text) { shown, value -> shown.replace(value, HIDDEN) }
+            .replace(SAS_SIGNATURE_VALUE, SAS_SIGNATURE + HIDDEN)
+    }
+
+    private fun isBase64(text: String): Boolean =
+        BASE64_KEY.matches(text) && runCatching { Base64.getDecoder().decode(text) }.isSuccess
+}
+
+private fun required(params: JsonNode, name: String, label: String): String =
+    optionalText(params, name)?.trim() ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
+
+/** One connection to a container. [limit] is the time for one call with its retries, and null means no limit. */
+internal class AzureAccess(
+    private val container: BlobContainerClient,
+    val login: AzureLogin,
+    private val endpoint: URI,
+    private val proxy: URI?,
+    private val limit: Duration?,
+) {
+    fun blob(key: String): BlobClient = container.getBlobClient(key)
+
+    fun <T> call(limit: Duration? = this.limit, action: (BlobContainerClient) -> T): T {
+        if (limit == null) return withShortMessage(action)
+        return withDeadline(limit, "Azure did not answer in ${limit.seconds} s${throughProxy(proxy)}") { withShortMessage(action) }
+    }
+
+    private fun <T> withShortMessage(action: (BlobContainerClient) -> T): T = try {
+        action(container)
+    } catch (e: RpcException) {
+        throw e
+    } catch (e: Exception) {
+        val causes = generateSequence<Throwable>(e) { it.cause }
+        val refusal = causes.filterIsInstance<BlobStorageException>().firstOrNull()
+        val message = if (refusal != null) serviceMessage(refusal) else clientMessage(e, causes)
+        throw AzureException(login.hideSecret(message), refusal?.errorCode, refusal?.statusCode, e)
+    }
+
+    private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
+        val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
+        return when {
+            causes.any { it is HttpTimeoutException } -> "Azure did not answer in time${throughProxy(proxy)}"
+            causes.any { it is UnresolvedAddressException } -> "The Azure request failed: The host ${(proxy ?: endpoint).host} was not found"
+            // The JDK ConnectException can have no message.
+            causes.any { it is ConnectException } -> "The Azure request failed: Cannot connect to ${endpoint.authority}${throughProxy(proxy)}"
+            else -> "The Azure request failed: ${cause.message ?: cause.javaClass.simpleName}"
+        }
+    }
+}
+
+private val CODE_MESSAGES = mapOf(
+    BlobErrorCode.AUTHENTICATION_FAILED to "The server refused the login. Check the storage account and the account key, or make a new SAS token.",
+    BlobErrorCode.SNAPSHOTS_PRESENT to "The object has snapshots, and the app does not delete them. Delete the snapshots first.",
+)
+
+// The answer to a HEAD request has only the code.
+private val MISSING_MESSAGES = mapOf(
+    BlobErrorCode.BLOB_NOT_FOUND to "The specified blob does not exist.",
+    BlobErrorCode.CONTAINER_NOT_FOUND to "The specified container does not exist.",
+)
+
+private fun serviceMessage(e: BlobStorageException): String {
+    val code = e.errorCode?.takeIf { it.toString().isNotBlank() }
+    // The next lines of the message have only the request ID and the time.
+    val message = CODE_MESSAGES[code]
+        ?: (e.value as? BlobStorageError)?.message?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+        ?: MISSING_MESSAGES[code]
+        ?: "The login does not give access".takeIf { e.statusCode == HttpURLConnection.HTTP_FORBIDDEN }
+        ?: "Azure answered with HTTP ${e.statusCode}"
+    return listOfNotNull(code, message).joinToString(": ")
+}
+
+/** Reads the container and the login of a connection. Each request must go through [AzureAccess.call]. */
+internal fun <T> withAzure(params: JsonNode, limit: Duration?, action: (AzureAccess) -> T): T {
+    val container = required(params, "container", "container")
+    val login = AzureLogin(params)
+    val endpoint = azureEndpoint(params, login.account)
+    val builder = BlobContainerClientBuilder()
+        .endpoint(endpoint.toString()).containerName(container)
+        .serviceVersion(AZURE_SERVICE_VERSION)
+        // The setting of the connection is complete, so the environment must not change it.
+        .configuration(Configuration.NONE)
+        .httpClient(httpClient(params))
+        .retryOptions(RequestRetryOptions(RetryPolicyType.EXPONENTIAL, MAX_TRIES, null, RETRY_DELAY, MAX_RETRY_DELAY, null))
+    login.key?.let { builder.credential(it) }
+    login.sas?.let { builder.sasToken(it) }
+    return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit))
+}
+
+private val httpClients = ConcurrentHashMap<String, HttpClient>()
+
+private fun httpClient(params: JsonNode): HttpClient {
+    val answerTime = maxOf(metadataLimit(params), DEFAULT_ANSWER_TIME)
+    return httpClients.computeIfAbsent("${params.get("proxy")}|$answerTime") {
+        // Without an explicit selector the client uses the system proxy.
+        val proxy = HttpGetHandler.proxySelector(params) ?: java.net.http.HttpClient.Builder.NO_PROXY
+        JdkHttpClientBuilder(java.net.http.HttpClient.newBuilder().proxy(proxy))
+            .configuration(Configuration.NONE)
+            .maximumHttpVersion(HttpProtocolVersion.HTTP_1_1)
+            .connectionTimeout(Duration.ofSeconds(HttpGetHandler.CONNECT_TIMEOUT_SECONDS))
+            .responseTimeout(answerTime)
+            .build()
+    }
+}
+
+/**
+ * The SDK takes the account from the path only when the URL has a port. Without a port, it takes the first part of the
+ * path as the container.
+ */
+private fun azureEndpoint(params: JsonNode, account: String): URI {
+    val uri = endpoint(params) ?: return URI("https://$account.$DEFAULT_HOST")
+    if (uri.rawQuery != null || uri.rawUserInfo != null) {
+        throw InvalidParamsException("The endpoint must not contain a login. Enter the SAS token as the password.")
+    }
+    val path = uri.path.orEmpty().trim('/')
+    val port = uri.port.takeIf { it != -1 && it != DEFAULT_PORTS[uri.scheme] }
+    if (path.isEmpty() && port == null) return URI("${uri.scheme}://${uri.host}")
+    if (path.isEmpty()) throw InvalidParamsException("An endpoint with a port must end with /$account")
+    if (path != account || uri.host.startsWith("$account.")) {
+        throw InvalidParamsException("The endpoint must not contain the container or a different path")
+    }
+    return URI("${uri.scheme}://${uri.host}:${port ?: DEFAULT_PORTS[uri.scheme]}/$account")
+}

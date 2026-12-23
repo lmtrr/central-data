@@ -463,7 +463,7 @@ async fn secret_reveal(
     reveal_password(&state.vault, connection_id, device_confirms(&reason)).await
 }
 
-const DRAG_TRANSFER_METHODS: [&str; 3] = ["hdfs.download", "sftp.download", "s3.download"];
+const DRAG_TRANSFER_METHODS: [&str; 4] = ["hdfs.download", "sftp.download", "s3.download", "azure.download"];
 const DRAG_NOTE_EXPORT_METHOD: &str = "zeppelin.note.export";
 const DRAG_DOWNLOAD_EVENT: &str = "drag-download";
 const DEST_PARAM: &str = "dest";
@@ -990,7 +990,7 @@ mod tests {
             let id = drag_transfer_id(method, 7);
             promised_download_params(method, json!({}), dest, id.as_deref()).unwrap()
         };
-        for method in ["hdfs.download", "sftp.download", "s3.download"] {
+        for method in ["hdfs.download", "sftp.download", "s3.download", "azure.download"] {
             assert_eq!(sent(method), json!({"dest": "/tmp/a", "transferId": "drag-7"}));
         }
         assert_eq!(sent("zeppelin.note.export"), json!({"dest": "/tmp/a"}));

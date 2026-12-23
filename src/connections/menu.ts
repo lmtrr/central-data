@@ -63,7 +63,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
         item("cos", "Tencent COS", "cloud", true),
         item("oss", "Alibaba OSS", "alibabacloud", true),
         item("s3", "AWS S3", "s3", true),
-        item("azure", "Azure", "cloud"),
+        item("azure", "Azure Blob Storage", "cloud", true),
         item("r2", "Cloudflare R2", "cloudflare", true),
         item("spaces", "DigitalOcean Spaces", "digitalocean", true),
         item("gcs", "Google Cloud Storage", "googlecloudstorage", true),

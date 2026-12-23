@@ -5,11 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.AzureUploadHandler
 import dev.centraldata.sidecar.handlers.HdfsDownloadHandler
 import dev.centraldata.sidecar.handlers.HdfsUploadHandler
 import dev.centraldata.sidecar.handlers.S3UploadHandler
 import dev.centraldata.sidecar.handlers.SftpPool
 import dev.centraldata.sidecar.handlers.Transfers
+import dev.centraldata.sidecar.handlers.registerAzure
 import dev.centraldata.sidecar.handlers.registerS3
 import dev.centraldata.sidecar.handlers.registerSftp
 import dev.centraldata.sidecar.handlers.registerTransfers
@@ -75,8 +77,10 @@ class TransfersTest {
         return Dispatcher(mapper).also {
             registerTransfers(it, mapper, transfers)
             registerS3(it, mapper, transfers)
+            registerAzure(it, mapper, transfers)
             registerSftp(it, mapper, transfers, sftpPool)
             it.register("s3.upload", S3UploadHandler(mapper, transfers, PART_BYTES.toLong(), PART_BYTES.toLong()))
+            it.register("azure.upload", AzureUploadHandler(mapper, transfers, PART_BYTES.toLong(), PART_BYTES.toLong()))
             it.register("hdfs.download", HdfsDownloadHandler(mapper, transfers))
             it.register("hdfs.upload", HdfsUploadHandler(mapper, transfers))
         }
@@ -153,6 +157,9 @@ class TransfersTest {
     private fun s3(base: String) = mapOf("endpoint" to base, "bucket" to "b", "region" to "us-east-1", "key" to "remote",
         "username" to "AKIDTEST", "password" to "secret")
 
+    private fun azure(base: String) = mapOf("endpoint" to "$base/account", "container" to "b", "key" to "remote",
+        "username" to "account", "password" to "c2VjcmV0")
+
     private fun sftp(path: File) = mapOf("sshHost" to HOST, "path" to path.path)
 
     private fun source() = File(dir, "source").apply { writeBytes(content) }
@@ -212,6 +219,55 @@ class TransfersTest {
         assertProgress("s3.download", s3(base) + ("dest" to dest.path))
         assertArrayEquals(content, dest.readBytes())
         assertProgress("s3.upload", s3(base) + mapOf("source" to source().path, "overwrite" to true))
+    }
+
+    private fun HttpExchange.sendBlobRange() {
+        val (first, last) = requestHeaders.getFirst("x-ms-range").removePrefix("bytes=").split("-").map { it.toInt() }
+        responseHeaders.add("Content-Range", "bytes $first-$last/$FILE_BYTES")
+        responseHeaders.add("ETag", "tag")
+        reply(206, content.copyOfRange(first, last + 1))
+    }
+
+    @Test
+    fun `the progress of an Azure transfer goes up to the total`() {
+        val base = serve {
+            it.requestBody.readBytes()
+            if (it.requestMethod == "GET") it.sendBlobRange() else it.reply(201)
+        }
+        val dest = File(dir, "dest")
+        assertProgress("azure.download", azure(base) + ("dest" to dest.path))
+        assertArrayEquals(content, dest.readBytes())
+        assertProgress("azure.upload", azure(base) + mapOf("source" to source().path, "overwrite" to true))
+    }
+
+    @Test
+    fun `a stopped Azure download from a silent server keeps the old file`() {
+        val ready = CountDownLatch(1)
+        val base = serve {
+            if (requests.size == 1) return@serve it.sendBlobRange()
+            ready.countDown()
+            it.sendHalf()
+        }
+        val dest = File(dir, "dest").apply { writeText("old") }
+        assertEquals(STOPPED, stopAfter(ready, start("azure.download", azure(base) + ("dest" to dest.path))))
+        assertEquals("old", dest.readText())
+        assertEquals(listOf("dest"), dir.list()?.toList())
+    }
+
+    @Test
+    fun `a stopped Azure upload does not commit its blocks`() {
+        val secondBlock = CountDownLatch(1)
+        val base = serve {
+            if (requests.size == 2) {
+                secondBlock.countDown()
+                testEnd.await()
+            }
+            it.requestBody.readBytes()
+            it.reply(201)
+        }
+        val upload = start("azure.upload", azure(base) + mapOf("source" to source().path, "overwrite" to true))
+        assertEquals(STOPPED, stopAfter(secondBlock, upload))
+        assertTrue(requests.none { "blocklist" in it }, requests.toString())
     }
 
     @Test

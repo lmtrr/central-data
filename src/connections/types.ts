@@ -1,8 +1,11 @@
-export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "kafka" | "s3" | "zeppelin";
+export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "kafka" | "s3" | "azure" | "zeppelin";
 
 /** The types that show a tree of files and folders with paths. */
 export type FileSystemType = Extract<ConnectionType, "hdfs" | "sftp" | "local">;
 export type WritableFileSystemType = Exclude<FileSystemType, "local">;
+
+/** The types that show the objects of one bucket or container. */
+export type ObjectStoreType = Extract<ConnectionType, "s3" | "azure">;
 
 export const SASL_MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const;
 export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
@@ -49,6 +52,8 @@ export interface Connection {
     schemaRegistryUrl?: string; registryUsername?: string;
   };
   s3?: AwsSettings & { bucket: string; provider?: S3ProviderId };
+  // The storage account is in username, and the account key or the SAS token is in the keychain.
+  azure?: { container: string; endpoint?: string };
 }
 
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
@@ -62,5 +67,6 @@ export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   glue: "AWS Glue",
   kafka: "Kafka",
   s3: "S3",
+  azure: "Azure Blob Storage",
   zeppelin: "Zeppelin",
 };

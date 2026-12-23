@@ -8,20 +8,20 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
+Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, Kafka, S3, Azure Blob Storage or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.
 
-Downloads and uploads of HDFS, SFTP and S3 files show their progress in the status bar. The X next to the progress stops the transfer.
+Downloads and uploads of HDFS, SFTP, S3 and Azure files show their progress in the status bar. The X next to the progress stops the transfer.
 After a stop, an upload of more than one file starts no other file.
 
 - **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
-  HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
+  HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
   A preview of a Parquet, ORC or Avro file stops when its rows have 32 MB of text and binary values. A note tells you when rows are missing.
 - **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
@@ -39,11 +39,11 @@ After a stop, an upload of more than one file starts no other file.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
   **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement. This view is read-only.
-  It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS or S3 connection.
+  It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS, S3 or Azure connection.
   Kerberos, TLS and HTTP transport are not supported.
 - **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
-  Glue and S3 connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
+  Glue, S3 and Azure connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
   **New Topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
@@ -61,6 +61,11 @@ After a stop, an upload of more than one file starts no other file.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
+- **Azure Blob Storage:** Browse, preview and change the blobs of one container in the same view as S3.
+  Enter the storage account, the container, and an account key or a SAS token. A login with Microsoft Entra ID is not possible yet.
+  The endpoint is optional. Enter it for a national cloud or for Azurite, without a SAS token.
+  A SAS token can do only what its permissions allow, and only until its end time. **Copy Temporary Link** needs the account key.
+  **Rename** works for one blob. Azure copies the blob, and then the app deletes the old one.
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
   The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
@@ -406,9 +411,13 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `s3.folderSize` | Count the objects of an S3 folder and add up their sizes, with up to 20 list requests in one call |
 | `s3.upload`, `s3.mkdir`, `s3.rename`, `s3.delete`, `s3.deleteFolder` | Upload and rename S3 objects, create folders, and delete objects and folders |
 | `s3.link` | Sign a link that reads one S3 object for one hour |
+| `azure.list`, `azure.read`, `azure.preview`, `azure.download` | Browse, preview, and download the blobs of an Azure container |
+| `azure.folderSize` | Count the blobs of an Azure folder and add up their sizes, with up to 20 list requests in one call |
+| `azure.upload`, `azure.mkdir`, `azure.rename`, `azure.delete`, `azure.deleteFolder` | Upload and rename Azure blobs, create folders, and delete blobs and folders |
+| `azure.link` | Sign a link that reads one Azure blob for one hour |
 | `cloud.*` | Reserved. Returns not implemented |
 
-The `download` and `upload` methods of `hdfs`, `sftp` and `s3` accept an optional `transferId`. With it, they send `transfer.progress`, and `transfer.cancel` can stop them.
+The `download` and `upload` methods of `hdfs`, `sftp`, `s3` and `azure` accept an optional `transferId`. With it, they send `transfer.progress`, and `transfer.cancel` can stop them.
 A stopped transfer fails with the error code -32011.
 
 ## Development setup

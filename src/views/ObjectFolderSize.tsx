@@ -3,6 +3,7 @@ import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { formatBytes, formatTime } from "../format";
 import { callSidecar } from "../sidecar";
+import { objectStore } from "./objectStores";
 
 interface FolderSize { objects: number; bytes: number; lastModified: string | null; nextToken: string | null }
 
@@ -12,13 +13,15 @@ const EMPTY: FolderSize = { objects: 0, bytes: 0, lastModified: null, nextToken:
 
 const PARTIAL_NOTE = "The calculation is not complete. These values are partial.";
 
-const NOTES: Record<Status, string | null> = {
-  idle: "To calculate the size, S3 lists all objects of the folder. A large folder can need many requests. S3 can charge for list requests.",
+const NOTES: Record<Exclude<Status, "idle">, string | null> = {
   running: "The calculation is in progress. The table shows the values so far.",
   stopped: PARTIAL_NOTE,
   failed: PARTIAL_NOTE,
   done: null,
 };
+
+const idleNote = (service: string) =>
+  `To calculate the size, ${service} lists all objects of the folder. A large folder can need many requests. ${service} can charge for list requests.`;
 
 function newest(a: string | null, b: string | null): string | null {
   if (!a || !b) return a ?? b;
@@ -34,13 +37,18 @@ function addPart(total: FolderSize, part: FolderSize): FolderSize {
   };
 }
 
-export default function S3FolderSize(props: { conn: () => Connection; prefix: string }) {
+export default function ObjectFolderSize(props: { conn: () => Connection; prefix: string }) {
   const [status, setStatus] = createSignal<Status>("idle");
   const [total, setTotal] = createSignal(EMPTY);
   const [error, setError] = createSignal("");
   const running = () => status() === "running";
   const stop = () => setStatus("stopped");
   onCleanup(stop);
+
+  const note = () => {
+    const current = status();
+    return current === "idle" ? idleNote(objectStore(props.conn().type).name) : NOTES[current];
+  };
 
   const rows = (): [string, string][] => [
     ["Objects", String(total().objects)],
@@ -51,7 +59,7 @@ export default function S3FolderSize(props: { conn: () => Connection; prefix: st
   function nextPart(): Promise<FolderSize> {
     const token = total().nextToken;
     return callSidecar<FolderSize>(
-      "s3.folderSize",
+      `${props.conn().type}.folderSize`,
       { ...connExtras(props.conn()), prefix: props.prefix, ...(token ? { continuationToken: token } : {}) },
       props.conn().id,
     );
@@ -78,10 +86,10 @@ export default function S3FolderSize(props: { conn: () => Connection; prefix: st
       <Show when={status() === "failed"}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void calculate()}>Continue</button></div>
       </Show>
-      <Show when={NOTES[status()]}>
-        {(note) => (
+      <Show when={note()}>
+        {(text) => (
           <div class="console-note info">
-            <span>{note()}</span>
+            <span>{text()}</span>
             <Show when={status() === "idle"}><button onClick={() => void calculate()}>Calculate Size</button></Show>
             <Show when={running()}><button onClick={stop}>Stop</button></Show>
           </div>

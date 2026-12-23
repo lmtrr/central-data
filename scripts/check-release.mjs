@@ -88,9 +88,11 @@ try {
     }],
     ["yarn.metrics", { baseUrl }, result => assert.equal(result.appsRunning, 2)],
     ["hdfs.list", { baseUrl, path: "/test data", hdfsUser: "local" }, result => assert.equal(result[0].path, "/test data/a.csv")],
-    // The AWS library loads its classes by name, so a missing Java module shows only here.
+    // The AWS and Azure libraries load their classes by name, so a missing Java module shows only here.
     ["s3.link", { region: "us-east-1", bucket: "check", key: "a.csv", username: "check", password: "check" },
       result => assert.match(JSON.stringify(result), /X-Amz-Signature=/)],
+    ["azure.link", { container: "check", key: "a.csv", username: "check", password: "Y2hlY2s=" },
+      result => assert.match(result.url, /^https:\/\/check\.blob\.core\.windows\.net\/check\/a\.csv\?.*sig=/)],
   ];
   for (const file of process.argv.slice(2)) {
     checks.push(["file.preview", { path: resolve(file) }, result => assert.ok(result.schema.length && Array.isArray(result.rows))]);

@@ -3,7 +3,6 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
-import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.awscore.exception.AwsServiceException
@@ -18,8 +17,6 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.HttpURLConnection
 import java.nio.file.Path
 import java.time.Duration
-
-internal const val DELIMITER = "/"
 
 internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers) {
     dispatcher.register("s3.list", S3ListHandler(mapper))
@@ -36,8 +33,6 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers:
 }
 
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
-    protected fun metadataLimit(params: JsonNode): Duration = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
-
     protected fun <T> withS3(params: JsonNode, limit: Duration?, action: (S3Client) -> T): T =
         withAws(params, "S3", limit) { aws ->
             val builder = S3Client.builder().region(aws.region).credentialsProvider(aws.credentials)
@@ -51,13 +46,6 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
 
     // A private server often has no DNS name for each bucket, so the path is the default place for the bucket name.
     protected fun pathStyle(params: JsonNode): Boolean = params.get("bucketInHost")?.asBoolean() != true
-
-    protected fun folderPrefix(params: JsonNode): String {
-        val prefix = params.requireText("prefix")
-        // An empty prefix selects the full bucket, and "data" also selects "database/".
-        if (!prefix.endsWith(DELIMITER)) throw InvalidParamsException("prefix must not be empty and must end with $DELIMITER")
-        return prefix
-    }
 
     protected fun download(s3: S3Client, params: JsonNode, key: String, dest: Path, transfer: Transfer = Transfer()): Long =
         replaceFile(dest) { temp ->
@@ -83,54 +71,41 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         GetObjectRequest.builder().bucket(params.requireText("bucket")).key(key)
 }
 
-data class S3Folder(val name: String, val path: String)
-data class S3ObjectEntry(val name: String, val key: String, val size: Long, val lastModified: String?, val storageClass: String?)
-data class S3Page(val folders: List<S3Folder>, val objects: List<S3ObjectEntry>, val nextToken: String?)
-
 class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
-        val prefix = params.get("prefix")?.takeIf { it.isTextual }?.asText().orEmpty()
-        val search = prefix + params.get("startsWith")?.takeIf { it.isTextual }?.asText().orEmpty()
+        val prefix = listPrefix(params)
+        val search = searchPrefix(params)
         val response = withS3(params, metadataLimit(params)) { s3 ->
             s3.listObjectsV2 {
                 it.bucket(bucket).prefix(search.ifEmpty { null }).delimiter(DELIMITER).maxKeys(MAX_KEYS)
                     .continuationToken(optionalText(params, "continuationToken"))
             }
         }
-        val folders = response.commonPrefixes().map {
-            // Two slashes in sequence give a folder with an empty name.
-            S3Folder(it.prefix().removePrefix(prefix).removeSuffix(DELIMITER).ifEmpty { DELIMITER }, it.prefix())
-        }
+        val folders = response.commonPrefixes().map { objectFolder(prefix, it.prefix()) }
         val objects = response.contents().filter { it.key() != prefix }.map {
-            S3ObjectEntry(it.key().removePrefix(prefix), it.key(), it.size() ?: 0L,
+            ObjectEntry(it.key().removePrefix(prefix), it.key(), it.size() ?: 0L,
                 it.lastModified()?.toString(), it.storageClassAsString())
         }
-        return mapper.valueToTree(S3Page(folders, objects, response.nextContinuationToken()))
-    }
-
-    companion object {
-        const val MAX_KEYS = 1000
+        return mapper.valueToTree(ObjectPage(folders, objects, response.nextContinuationToken()))
     }
 }
 
-data class S3FolderSize(val objects: Int, val bytes: Long, val lastModified: String?, val nextToken: String?)
-
 /** Adds up the objects of a limited number of pages in a limited time. The caller continues with the token and adds the parts. */
-class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration = TIME_LIMIT) : S3Handler(mapper) {
+class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration = PAGES_TIME_LIMIT) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val prefix = folderPrefix(params)
         val pages = withS3(params, metadataLimit(params)) { s3 ->
             readPages(s3.listObjectsV2Paginator {
-                it.bucket(bucket).prefix(prefix).maxKeys(S3ListHandler.MAX_KEYS)
+                it.bucket(bucket).prefix(prefix).maxKeys(MAX_KEYS)
                     .continuationToken(optionalText(params, "continuationToken"))
             })
         }
         val objects = pages.flatMap { it.contents() }.filter { it.key() != prefix }
-        return mapper.valueToTree(S3FolderSize(objects.size, objects.sumOf { it.size() ?: 0L },
+        return mapper.valueToTree(FolderSize(objects.size, objects.sumOf { it.size() ?: 0L },
             objects.mapNotNull { it.lastModified() }.maxOrNull()?.toString(), pages.last().nextContinuationToken()))
     }
 
@@ -142,13 +117,6 @@ class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration 
             if (pages.size == PAGES_PER_CALL || System.nanoTime() - start >= timeLimit.toNanos()) break
         }
         return pages
-    }
-
-    companion object {
-        const val PAGES_PER_CALL = 20
-
-        // The Rust shell stops the call at 120 s plus timeoutSec, and one more page can need timeoutSec.
-        private val TIME_LIMIT = Duration.ofSeconds(60)
     }
 }
 
@@ -212,8 +180,6 @@ class S3DownloadHandler(mapper: ObjectMapper, private val transfers: Transfers =
         return mapper.createObjectNode().put("bytes", bytes)
     }
 }
-
-private val LINK_TIME = Duration.ofHours(1)
 
 /** Makes a link that gives read access to one object for one hour, without a request to S3. */
 class S3LinkHandler(mapper: ObjectMapper) : S3Handler(mapper) {

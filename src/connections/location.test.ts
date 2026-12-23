@@ -6,6 +6,8 @@ const conn = (id: string, type: string, extra = {}) => ({ id, type, name: id, ..
 const connections = [
   conn("cluster-a", "hdfs"), conn("cluster-b", "hdfs"), conn("off", "hdfs", { enabled: false }),
   conn("lake", "s3", { s3: { bucket: "lake", region: "r" } }), conn("other", "s3", { s3: { bucket: "other", region: "r" } }),
+  conn("blobs", "azure", { username: "acct", azure: { container: "data" } }),
+  conn("same-container", "azure", { username: "other", azure: { container: "data" } }),
 ];
 const places = (location: string | null) => storagePlaces(location, connections).map((p) => [p.conn.id, p.folder]);
 
@@ -19,6 +21,12 @@ it("offers only the connection with the bucket of an S3 location", () => {
   expect(places("s3a://lake/db/orders")).toEqual([["lake", "db/orders/"]]);
   expect(places("gs://lake/db")).toEqual([["lake", "db/"]]);
   expect(places("s3://lake")).toEqual([["lake", ""]]);
+});
+
+it("offers only the connection with the container and the account of an Azure location", () => {
+  expect(places("abfss://data@acct.dfs.core.windows.net/db/orders")).toEqual([["blobs", "db/orders/"]]);
+  expect(places("wasb://data@acct.blob.core.windows.net")).toEqual([["blobs", ""]]);
+  expect(places("abfs://logs@acct.dfs.core.windows.net/db")).toEqual([]);
 });
 
 it("offers nothing for a different storage or no location", () => {

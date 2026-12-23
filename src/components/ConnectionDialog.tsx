@@ -55,6 +55,7 @@ interface FormState {
   region: string;
   awsProfile: string;
   bucket: string;
+  container: string;
   endpoint: string;
 }
 
@@ -66,7 +67,8 @@ function formFrom(conn: Connection): FormState {
     url: conn.url ?? "",
     tunneling: conn.tunnel !== undefined,
     sshHost: conn.sftp?.sshHost ?? conn.tunnel?.sshHost ?? "",
-    basicAuth: conn.authType === "basic",
+    // Azure has no connection without a login.
+    basicAuth: conn.authType === "basic" || conn.type === "azure",
     username: conn.username ?? "",
     password: "",
     proxyMode: conn.proxy?.mode ?? "none",
@@ -94,7 +96,8 @@ function formFrom(conn: Connection): FormState {
     registryPassword: "",
     region: aws?.region ?? "",
     bucket: conn.s3?.bucket ?? "",
-    endpoint: aws?.endpoint ?? "",
+    container: conn.azure?.container ?? "",
+    endpoint: aws?.endpoint ?? conn.azure?.endpoint ?? "",
     awsProfile: aws?.profile ?? "",
   };
 }
@@ -118,10 +121,13 @@ const AWS_CREDENTIALS: CredentialLabels = {
 const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> = {
   kafka: { enable: "Enable SASL authentication", user: "User name", password: "Password" },
   s3: AWS_CREDENTIALS,
+  azure: { enable: "", user: "Storage account", password: "Account key or SAS token" },
   glue: AWS_CREDENTIALS,
 };
 
 const HTTP_URL = /^https?:\/\/[^/]/i;
+// A SAS token is the query of a URL. The app saves URLs without encryption.
+const URL_WITH_LOGIN = /[?#@]/;
 const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const;
 const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"];
 const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort"];
@@ -141,6 +147,7 @@ export default function ConnectionDialog(props: Props) {
   const isHdfs = () => type() === "hdfs";
   const isSftp = () => type() === "sftp";
   const isLocal = () => type() === "local";
+  const isAzure = () => type() === "azure";
   const isAws = () => type() === "s3" || type() === "glue";
   const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
@@ -234,6 +241,7 @@ export default function ConnectionDialog(props: Props) {
       } : undefined,
       glue: type() === "glue" ? aws : undefined,
       s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
+      azure: isAzure() ? { container: f.container.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
     };
   }
 
@@ -249,6 +257,10 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
     if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
+    if (isAzure() && !f.container.trim()) errs.container = "Container is required";
+    if (isAzure() && URL_WITH_LOGIN.test(f.endpoint)) {
+      errs.endpoint = "The endpoint cannot contain a SAS token or a login. Enter the SAS token in its own field.";
+    }
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if ((f.tunneling || isSftp()) && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
@@ -411,6 +423,28 @@ export default function ConnectionDialog(props: Props) {
     );
   }
 
+  function UserField() {
+    return (
+      <Field label={credentials().user} error={errors().username}>
+        <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
+      </Field>
+    );
+  }
+
+  function LoginPasswordField() {
+    return (
+      <Field label={credentials().password}>
+        <PasswordField
+          value={form().password}
+          onInput={(password) => patch({ password })}
+          stored={storedPasswords().http}
+          account={props.conn.id}
+          owner={props.conn.name}
+        />
+      </Field>
+    );
+  }
+
   function BasicAuthFields() {
     return (
       <>
@@ -424,18 +458,8 @@ export default function ConnectionDialog(props: Props) {
           </span>
         </div>
         <Show when={form().basicAuth}>
-          <Field label={credentials().user} error={errors().username}>
-            <input value={form().username} onInput={(e) => patch({ username: e.currentTarget.value })} />
-          </Field>
-          <Field label={credentials().password}>
-            <PasswordField
-              value={form().password}
-              onInput={(password) => patch({ password })}
-              stored={storedPasswords().http}
-              account={props.conn.id}
-              owner={props.conn.name}
-            />
-          </Field>
+          <UserField />
+          <LoginPasswordField />
         </Show>
       </>
     );
@@ -618,6 +642,19 @@ export default function ConnectionDialog(props: Props) {
               <span class="cf-hint cf-hint-wrap">A profile of ~/.aws/config or ~/.aws/credentials, SSO profiles included. Without a name, the app uses the default AWS login of this Mac.</span>
             </Field>
           </Show>
+          <ProxyFields />
+        </Show>
+        <Show when={isAzure()}>
+          <UserField />
+          <Field label="Container" error={errors().container}>
+            <input value={form().container} onInput={(e) => patch({ container: e.currentTarget.value })} />
+          </Field>
+          <LoginPasswordField />
+          <Field label="Endpoint (optional)" error={errors().endpoint}>
+            <input value={form().endpoint} placeholder="https://account.blob.core.windows.net"
+              onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
+            <span class="cf-hint cf-hint-wrap">Only for a national cloud or for Azurite, for example http://127.0.0.1:10000/devstoreaccount1.</span>
+          </Field>
           <ProxyFields />
         </Show>
         <Show when={isHttpService()}>

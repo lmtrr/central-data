@@ -53,6 +53,8 @@ export const s3Provider = (id?: string): S3Provider | undefined =>
 
 /** An item of the connection menu is a connection type or an S3 provider. */
 export function s3Defaults(menuId: string) {
+  // Azure always has a login.
+  if (menuId === "azure") return { type: "azure" as const, authType: "basic" as const };
   if (!isS3Provider(menuId)) return { type: menuId as ConnectionType, authType: "none" as const };
   const { region, endpoint } = S3_PROVIDERS[menuId];
   return { type: "s3" as const, authType: "basic" as const, s3: { provider: menuId, region, bucket: "", endpoint } };

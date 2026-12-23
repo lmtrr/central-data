@@ -41,7 +41,7 @@ internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials
 internal fun <T> withAws(params: JsonNode, service: String, limit: Duration?, action: (AwsAccess) -> T): T {
     val region = Region.of(params.requireText("region"))
     val endpoint = endpoint(params)
-    val proxy = proxy(params, endpoint ?: defaultEndpoint(service, region))
+    val proxy = httpProxy(params, endpoint ?: defaultEndpoint(service, region))
     val access = AwsAccess(region, endpoint, credentials(params), proxy)
     try {
         return action(access)
@@ -56,7 +56,7 @@ internal fun <T> withAws(params: JsonNode, service: String, limit: Duration?, ac
 internal fun optionalText(params: JsonNode, name: String): String? =
     params.get(name)?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
 
-private fun endpoint(params: JsonNode): URI? {
+internal fun endpoint(params: JsonNode): URI? {
     val text = optionalText(params, "endpoint")?.trim() ?: return null
     return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
@@ -65,7 +65,8 @@ private fun endpoint(params: JsonNode): URI? {
 private fun defaultEndpoint(service: String, region: Region): URI =
     URI("https://${ServiceMetadata.of(service.lowercase()).endpointFor(region)}")
 
-private fun proxy(params: JsonNode, target: URI): URI? {
+/** The address of the HTTP proxy that the connection uses for [target]. */
+internal fun httpProxy(params: JsonNode, target: URI): URI? {
     val selector = HttpGetHandler.proxySelector(params) ?: return null
     val address = selector.select(target).firstOrNull { it.type() == Proxy.Type.HTTP }?.address() as? InetSocketAddress
         ?: return null
@@ -96,10 +97,12 @@ private fun profileCredentials(name: String): AwsCredentialsProvider {
     }
 }
 
+internal fun throughProxy(proxy: URI?): String = proxy?.let { " through the proxy ${it.authority}" }.orEmpty()
+
 private fun failureMessage(e: SdkException, service: String, limit: Duration?, proxy: URI?): String = when (e) {
     is AwsServiceException -> serviceMessage(e, service)
     is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
-        proxy?.let { " through the proxy ${it.authority}" }.orEmpty()
+        throughProxy(proxy)
     is SdkClientException -> clientMessage(e, service)
     else -> e.message ?: e.javaClass.simpleName
 }

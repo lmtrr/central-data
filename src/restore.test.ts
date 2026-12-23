@@ -114,3 +114,15 @@ it("does not save when the settings file is not readable", async () => {
   await flushState();
   expect(set).not.toHaveBeenCalled();
 });
+
+it("makes a safety copy only of a state that it accepts", async () => {
+  load.mockResolvedValue({ get, set, save: vi.fn() });
+  const copies = () => invoke.mock.calls.filter(([command]) => command === "back_up_saved_state");
+  invoke.mockClear();
+  get.mockResolvedValue({ schemaVersion: 999 });
+  expect(await loadState()).toBe("invalid");
+  expect(copies()).toHaveLength(0);
+  get.mockResolvedValue({ connections: [] });
+  expect(await loadState()).toBe("loaded");
+  expect(copies()).toHaveLength(1);
+});

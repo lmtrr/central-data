@@ -766,6 +766,7 @@ pub fn run() {
             sidecar_call,
             export_result_csv,
             saved_state::saved_state_problem,
+            saved_state::back_up_saved_state,
             connection_files::save_json,
             connection_files::open_json,
             result_files::start_csv,

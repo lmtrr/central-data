@@ -4,7 +4,7 @@ import { batch, createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { withHdfsUrls } from "./connections/hdfsAddress";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
-import { reportError } from "./status";
+import { reportError, reportInfo } from "./status";
 import { forgetWorkspaces } from "./zeppelin/workspace";
 
 export type TabKind = "connection" | "file" | "settings" | "note";
@@ -121,6 +121,11 @@ async function savedStateProblem(): Promise<SavedStateProblem | null> {
   catch { return null; }
 }
 
+async function backUpSavedState() {
+  try { await invoke("back_up_saved_state"); }
+  catch { reportInfo("Could not write the safety copy of the settings."); }
+}
+
 export type LoadResult = "loaded" | "failed" | "invalid";
 
 let unreadable: unknown;
@@ -133,12 +138,15 @@ export async function loadState(): Promise<LoadResult> {
     reportError(`Could not read saved connections: ${problem.reason}. Settings will not be saved.`);
     return "failed";
   }
+  if (problem) reportError(damageMessage(problem));
   let saved: unknown;
   try {
     saved = await (await persistentStore()).get(STATE_KEY);
-    if (saved != null) restoreState(saved);
+    if (saved != null) {
+      restoreState(saved);
+      await backUpSavedState();
+    }
     canSave = true;
-    if (problem) reportError(damageMessage(problem));
     return "loaded";
   } catch {
     reportError("Could not read saved connections. Restart the app before making changes. Settings will not be saved.");

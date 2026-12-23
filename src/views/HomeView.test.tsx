@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import type { Connection } from "../connections/types";
-import { setState, state } from "../store";
+import { setState, state, type OpenTab } from "../store";
 import HomeView from "./HomeView";
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
@@ -44,9 +44,9 @@ it("offers eight services and the import only without connections", () => {
 it("shows the recent connections that still exist, and no section without them", () => {
   setState("connections", [connection("a"), connection("b")]);
   render(() => <HomeView />);
-  expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Recent connections" })).toBeNull();
   setState("settings", { recentConnections: ["b", "gone", "a"] });
-  expect(names("Recent")).toEqual(["b", "a"]);
+  expect(names("Recent connections")).toEqual(["b", "a"]);
 });
 
 it("shows the connections in the groups and in the order of the tree", () => {
@@ -111,4 +111,45 @@ it("shows the state of each connection after a click on 'Check connections', and
   expect(texts()).toEqual(["Connected. Hadoop YARN 3.3.6", "-32000: Connection refused", ""]);
   expect(cells()[1].title).toBe("-32000: Connection refused");
   expect(cells().map((cell) => cell.querySelector(".status-icon")?.classList[1])).toEqual(["success", "error", undefined]);
+});
+
+const zeppelin = connection("lab", { type: "zeppelin" });
+const note: OpenTab =
+  { key: "note:lab:n1", kind: "note", title: "Revenue", connectionType: "zeppelin", connectionId: "lab", noteId: "n1" };
+const file: OpenTab = { key: "file:/Users/me/data/a.csv", kind: "file", title: "a.csv", filePath: "/Users/me/data/a.csv" };
+const RECENT_ITEMS = "Recent notes and files";
+
+it("shows the recent notes and files between the recent connections and all connections", () => {
+  setState({ connections: [zeppelin], settings: { recentConnections: ["lab"], recentItems: [note, file] } });
+  render(() => <HomeView />);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent))
+    .toEqual(["Recent connections", RECENT_ITEMS, "All connections"]);
+  const rows = [...screen.getByRole("region", { name: RECENT_ITEMS }).querySelectorAll(".conn-row")];
+  expect(rows.map((row) => [".conn-name-text", ".conn-service", ".conn-location"].map((cell) => row.querySelector(cell)!.textContent)))
+    .toEqual([["Revenue", "Note", "lab"], ["a.csv", "File", "/Users/me/data"]]);
+});
+
+it.each([note, file])("opens a recent $kind with a click", (item) => {
+  setState({ connections: [zeppelin], settings: { recentItems: [note, file] } });
+  render(() => <HomeView />);
+  fireEvent.click(within(screen.getByRole("region", { name: RECENT_ITEMS })).getByText(item.title));
+  expect(state.activeTab).toBe(item.key);
+  expect(state.tabs).toEqual([item]);
+});
+
+it("removes the section of the recent notes and files with 'Clear'", () => {
+  setState({ connections: [zeppelin], settings: { recentItems: [note] } });
+  render(() => <HomeView />);
+  expect(screen.getByRole("heading", { name: "All connections" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear recent notes and files" }));
+  expect(screen.queryByRole("region", { name: RECENT_ITEMS })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "All connections" })).toBeNull();
+});
+
+it("shows the recent files below the services when there are no connections", () => {
+  render(() => <HomeView />);
+  expect(screen.queryByRole("region", { name: RECENT_ITEMS })).toBeNull();
+  setState("settings", { recentItems: [file] });
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Services", RECENT_ITEMS]);
+  expect(names(RECENT_ITEMS)).toEqual(["a.csv"]);
 });

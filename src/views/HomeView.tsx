@@ -1,4 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
 import PlugZap from "lucide-solid/icons/plug-zap";
@@ -13,8 +14,12 @@ import { flatMenu } from "../connections/menu";
 import { checkConnections, connectionCheck, isChecking } from "../connections/status";
 import { runImport } from "../connections/transferActions";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
+import { itemIcon } from "../fileIcons";
 import { openLocalFile } from "../openFile";
-import { openConnectionTab, recentConnections, setting, state } from "../store";
+import {
+  clearRecentItems, connectionById, openConnectionTab, openTab, recentConnections, recentItems, setting, state, type OpenTab,
+} from "../store";
+import { parentPath } from "./fileSystemChanges";
 
 const POPULAR_SERVICES = ["spark-history", "zeppelin", "yarn", "hdfs", "hive", "kafka", "s3", "flink"];
 
@@ -63,6 +68,40 @@ function ConnectionRow(props: { conn: Connection }) {
   );
 }
 
+function RecentItemRow(props: { item: OpenTab }) {
+  const isNote = () => props.item.kind === "note";
+  const location = () =>
+    isNote() ? connectionById(props.item.connectionId!)?.name : parentPath(props.item.filePath!);
+  return (
+    <button class="conn-row" onClick={() => openTab(props.item)}>
+      <span class="conn-name">
+        <span class="conn-icon" aria-hidden="true">
+          <Show when={isNote()} fallback={<Dynamic component={itemIcon(props.item.title, false)} size={14} />}>
+            <TypeIcon type="zeppelin" />
+          </Show>
+        </span>
+        <span class="conn-name-text" title={props.item.title}>{props.item.title}</span>
+      </span>
+      <span class="conn-service">{isNote() ? "Note" : "File"}</span>
+      <span class="conn-location" classList={{ "conn-address": !isNote() }} title={location()}>{location()}</span>
+    </button>
+  );
+}
+
+function RecentItems() {
+  return (
+    <Show when={recentItems().length > 0}>
+      <section class="recent-items" aria-label="Recent notes and files">
+        <div class="conn-section-header">
+          <h2 class="conn-section">Recent notes and files</h2>
+          <button class="link-button" aria-label="Clear recent notes and files" onClick={clearRecentItems}>Clear</button>
+        </div>
+        <For each={recentItems()}>{(item) => <RecentItemRow item={item} />}</For>
+      </section>
+    </Show>
+  );
+}
+
 function Actions() {
   return (
     <div class="home-actions">
@@ -101,6 +140,7 @@ function Welcome() {
           </For>
         </div>
       </section>
+      <RecentItems />
     </div>
   );
 }
@@ -111,7 +151,7 @@ function ConnectionsPage() {
     const topLevel: Section = { connections: childConnections(state.connections, state.groups, null, sort) };
     return [topLevel, ...groupSections(null, sort)].filter(({ connections }) => connections.length > 0);
   });
-  const hasRecent = () => recentConnections().length > 0;
+  const hasRecentConnections = () => recentConnections().length > 0;
   return (
     <div class="home">
       <div class="home-header">
@@ -121,14 +161,15 @@ function ConnectionsPage() {
       <div class="conn-columns" aria-hidden="true">
         <span>Name</span><span>Service</span><span>Address</span><span>Status</span>
       </div>
-      <Show when={hasRecent()}>
-        <section aria-label="Recent">
-          <h2 class="conn-section">Recent</h2>
+      <Show when={hasRecentConnections()}>
+        <section aria-label="Recent connections">
+          <h2 class="conn-section">Recent connections</h2>
           <For each={recentConnections()}>{(conn) => <ConnectionRow conn={conn} />}</For>
         </section>
       </Show>
+      <RecentItems />
       <section aria-label="All connections">
-        <Show when={hasRecent()}><h2 class="conn-section">All connections</h2></Show>
+        <Show when={hasRecentConnections() || recentItems().length > 0}><h2 class="conn-section">All connections</h2></Show>
         <For each={sections()}>
           {(section) => (
             <>

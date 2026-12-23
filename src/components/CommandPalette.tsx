@@ -16,11 +16,13 @@ import SettingsIcon from "lucide-solid/icons/settings";
 import Upload from "lucide-solid/icons/upload";
 import X from "lucide-solid/icons/x";
 import {
-  activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, recentConnections, reopenTab,
-  requestAppSelection, requestTableSelection, state, toggleSidebar, type OpenTab,
+  activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, openTab, recentConnections, recentItems,
+  reopenTab, requestAppSelection, requestTableSelection, state, toggleSidebar, type OpenTab,
 } from "../store";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
+import { itemIcon } from "../fileIcons";
 import { folderLabel, pinnedFolders } from "../pinnedFolders";
+import { parentPath } from "../views/fileSystemChanges";
 import { queryClient } from "../views/spark/query";
 import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
@@ -209,6 +211,17 @@ function tabItem(tab: OpenTab): PaletteItem {
   };
 }
 
+/** An open file is in the list as a tab, and a note comes from the note list of its connection. */
+function recentFileItems(): PaletteItem[] {
+  const openKeys = new Set(state.tabs.map((tab) => tab.key));
+  return recentItems().filter((item) => item.kind === "file" && !openKeys.has(item.key)).map((file) => ({
+    label: file.title,
+    hint: `File · ${parentPath(file.filePath!)}`,
+    icon: () => <Dynamic component={itemIcon(file.title, false)} size={ICON_SIZE} />,
+    run: () => openTab(file),
+  }));
+}
+
 function command(label: string, Icon: typeof Plus, run: () => void, shortcut?: string): PaletteItem {
   return { label, hint: "Command", icon: () => <Icon size={ICON_SIZE} />, run, shortcut };
 }
@@ -243,6 +256,7 @@ function searchResults(query: string): PaletteItem[] {
   const all = [
     ...state.connections.map(connectionItem),
     ...state.tabs.map(tabItem),
+    ...recentFileItems(),
     ...COMMANDS,
     ...state.connections.flatMap(pinnedFolderItems),
     ...state.connections.flatMap(cachedItems),

@@ -356,3 +356,18 @@ it("finds a pinned folder by its path and opens it, but not of a disabled connec
   expect(state.activeTab).toBe("conn:h");
   expect(opened).toEqual(["/warehouse/sales"]);
 });
+
+it("finds a recent file by its folder and opens it, and shows an open file only as a tab", () => {
+  const file = { key: "file:/warehouse/orders.csv", kind: "file" as const, title: "orders.csv", filePath: "/warehouse/orders.csv" };
+  setState("settings", { recentItems: [file] });
+  openPalette();
+  search("warehouse");
+  expect(labels()).toEqual(["orders.csv"]);
+  expect(screen.getByText("File · /warehouse")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(state.activeTab).toBe(file.key);
+  setPaletteOpen("search");
+  search("orders");
+  expect(labels()).toEqual(["orders.csv"]);
+  expect(screen.getByText("Open tab")).toBeTruthy();
+});

@@ -66,6 +66,10 @@ let canSave = true;
 /** Goes up each time connections come from the saved state or from an import. */
 export const [connectionLoads, setConnectionLoads] = createSignal(0);
 
+const isFilled = (value: unknown) => typeof value === "string" && value.trim() !== "";
+
+const hasNoteFields = (tab: OpenTab) => isFilled(tab.noteId) && tab.key === `note:${tab.connectionId}:${tab.noteId}`;
+
 function restoreState(saved: unknown) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state");
   const s = saved as Partial<UiState> & { schemaVersion?: number };
@@ -87,7 +91,7 @@ function restoreState(saved: unknown) {
   const tabs = (s.tabs ?? []).filter(tab => {
     if (!tab || typeof tab.key !== "string" || typeof tab.title !== "string" || seen.has(tab.key)) return false;
     if (tab.kind === "note") {
-      if (typeof tab.noteId !== "string" || !tab.noteId.trim() || tab.key !== `note:${tab.connectionId}:${tab.noteId}`) return false;
+      if (!hasNoteFields(tab)) return false;
       if (!connections.some(c => c.id === tab.connectionId && c.type === "zeppelin")) return false;
     }
     if (tab.kind === "connection" && !connections.some(c => connectionTabKey(c.id) === tab.key)) return false;
@@ -260,6 +264,56 @@ function removeRecentConnection(id: string): void {
   setSetting(RECENT_CONNECTIONS_KEY, ids.filter((other) => other !== id));
 }
 
+const RECENT_ITEMS_KEY = "recentItems";
+const MAX_RECENT_ITEMS = 8;
+
+function isRecentItem(tab: OpenTab | null | undefined): tab is OpenTab {
+  if (!tab || typeof tab.key !== "string" || typeof tab.title !== "string") return false;
+  if (tab.kind === "note") return hasNoteFields(tab);
+  return tab.kind === "file" && isFilled(tab.filePath);
+}
+
+function savedRecentItems(): OpenTab[] {
+  const saved = setting<unknown>(RECENT_ITEMS_KEY, []);
+  if (!Array.isArray(saved)) return [];
+  const byKey = new Map(saved.filter(isRecentItem).map((item) => [item.key, item]));
+  return [...byKey.values()];
+}
+
+function canOpen(item: OpenTab): boolean {
+  if (item.kind === "file") return true;
+  const conn = connectionById(item.connectionId!);
+  return conn?.type === "zeppelin" && conn.enabled !== false;
+}
+
+/** The last opened notes and files, the newest first. The notes of a disabled connection stay in the saved list. */
+export function recentItems(): OpenTab[] {
+  return savedRecentItems().filter(canOpen);
+}
+
+function addRecentItem(tab: OpenTab): void {
+  if (!isRecentItem(tab)) return;
+  const items = savedRecentItems();
+  if (items[0]?.key === tab.key && items[0].title === tab.title) return;
+  setSetting(RECENT_ITEMS_KEY, [{ ...tab }, ...items.filter((item) => item.key !== tab.key)].slice(0, MAX_RECENT_ITEMS));
+}
+
+function removeRecentItems(isRemoved: (item: OpenTab) => boolean): void {
+  const items = savedRecentItems();
+  if (!items.some(isRemoved)) return;
+  setSetting(RECENT_ITEMS_KEY, items.filter((item) => !isRemoved(item)));
+}
+
+export function clearRecentItems(): void {
+  removeRecentItems(() => true);
+}
+
+function setRecentItemTitle(key: string, title: string): void {
+  const items = savedRecentItems();
+  if (!items.some((item) => item.key === key && item.title !== title)) return;
+  setSetting(RECENT_ITEMS_KEY, items.map((item) => (item.key === key ? { ...item, title } : item)));
+}
+
 export const TREE_EXPANDED_KEY = "treeExpanded";
 const PINNED_FOLDERS_KEY = "pinnedFolders";
 
@@ -383,6 +437,7 @@ export function removeConnection(id: string): void {
   batch(() => {
     setState("connections", state.connections.filter((c) => c.id !== id));
     removeRecentConnection(id);
+    removeRecentItems((item) => item.connectionId === id);
     if (id in savedPins()) setPins(id, []);
     const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
     for (const t of owned) closeTab(t.key);
@@ -434,6 +489,7 @@ export function openTab(tab: OpenTab): void {
   if (!state.tabs.some((t) => t.key === tab.key)) {
     setState("tabs", state.tabs.length, tab);
   }
+  addRecentItem(tab);
   activateTab(tab.key);
 }
 
@@ -535,9 +591,10 @@ export function reopenTab(): void {
   else openTab(tab);
 }
 
-/** Also changes the title of a closed tab, because the user can open it again. */
+/** Also changes the title of a closed tab and of a recent item, because the user can open them again. */
 export function setTabTitle(key: string, title: string): void {
   closedTabs = closedTabs.map((tab) => (tab.key === key ? { ...tab, title } : tab));
+  setRecentItemTitle(key, title);
   if (!state.tabs.some((tab) => tab.key === key && tab.title !== title)) return;
   setState("tabs", (tab) => tab.key === key, "title", title);
   saveState();
@@ -564,6 +621,7 @@ export function closeTab(key: string): void {
 export function discardTab(key: string): void {
   closeTab(key);
   closedTabs = closedTabs.filter((tab) => tab.key !== key);
+  removeRecentItems((item) => item.key === key);
 }
 
 export function closeOtherTabs(key: string): void {

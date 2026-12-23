@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
-import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setTabTitle, setting, state, upsertConnection } from "./store";
+import { activateTab, clearRecentItems, closeTab, discardTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, recentItems, removeConnection, renameConnection, reopenTab, setSetting, setState, setTabTitle, setting, state, upsertConnection, type OpenTab } from "./store";
 
 const saved = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
@@ -162,4 +162,97 @@ it("saves a move only when the order changes", async () => {
   moveTab("b", 0);
   await flushState();
   expect(saved).toHaveBeenCalledOnce();
+});
+
+const fileTab = (name: string): OpenTab => ({ key: `file:/data/${name}`, kind: "file", title: name, filePath: `/data/${name}` });
+const noteTab = (connectionId: string, noteId: string): OpenTab =>
+  ({ key: `note:${connectionId}:${noteId}`, kind: "note", title: noteId, connectionType: "zeppelin", connectionId, noteId });
+const zeppelin = (id: string): Connection => ({ id, name: id, type: "zeppelin", authType: "none" });
+const recentTitles = () => recentItems().map((item) => item.title);
+
+it("keeps the last eight opened notes and files, the newest first and each one time", () => {
+  setState("connections", [zeppelin("z")]);
+  openTab(noteTab("z", "n1"));
+  for (const name of ["a", "b", "c", "d", "e", "f", "g", "h"]) openTab(fileTab(name));
+  openTab({ key: "settings", kind: "settings", title: "Settings" });
+  expect(recentTitles()).toEqual(["h", "g", "f", "e", "d", "c", "b", "a"]);
+  openTab(fileTab("c"));
+  openTab(noteTab("z", "n1"));
+  expect(recentTitles()).toEqual(["n1", "c", "h", "g", "f", "e", "d", "b"]);
+});
+
+it("does not save the recent items again when nothing changes", async () => {
+  openTab(fileTab("a"));
+  await flushState();
+  saved.mockClear();
+  openTab(fileTab("a"));
+  setTabTitle("file:/data/a", "a");
+  discardTab("file:/data/other");
+  await flushState();
+  expect(saved).not.toHaveBeenCalled();
+  clearRecentItems();
+  expect(recentItems()).toEqual([]);
+  await flushState();
+  expect(saved).toHaveBeenCalledOnce();
+  clearRecentItems();
+  await flushState();
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("changes the title of a recent note, also when its tab is closed", () => {
+  setState("connections", [zeppelin("z")]);
+  openTab(noteTab("z", "n1"));
+  closeTab("note:z:n1");
+  setTabTitle("note:z:n1", "Report");
+  expect(recentTitles()).toEqual(["Report"]);
+});
+
+it("removes a deleted note from the recent items, also when its tab is closed", () => {
+  setState("connections", [zeppelin("z")]);
+  openTab(noteTab("z", "n1"));
+  openTab(noteTab("z", "n2"));
+  closeTab("note:z:n1");
+  discardTab("note:z:n1");
+  expect(recentTitles()).toEqual(["n2"]);
+});
+
+it("removes the notes of a removed connection from the saved recent items", () => {
+  setState("connections", [zeppelin("z"), zeppelin("y")]);
+  for (const tab of [noteTab("z", "n1"), noteTab("y", "n2"), fileTab("a")]) openTab(tab);
+  removeConnection("z");
+  expect(setting<OpenTab[]>("recentItems", []).map((item) => item.title)).toEqual(["a", "n2"]);
+});
+
+it("hides the recent notes of a disabled connection until the connection is enabled again", () => {
+  setState("connections", [{ ...zeppelin("z"), enabled: false }]);
+  setSetting("recentItems", [noteTab("z", "n1"), fileTab("a")]);
+  expect(recentTitles()).toEqual(["a"]);
+  openTab(fileTab("b"));
+  setState("connections", 0, "enabled", true);
+  expect(recentTitles()).toEqual(["b", "n1", "a"]);
+});
+
+it.each<[string, unknown]>([
+  ["a text", "a"],
+  ["null", null],
+  ["an object", { key: "file:/a" }],
+  ["an empty item", [null]],
+  ["a file without a path", [{ key: "file:/a", kind: "file", title: "a" }]],
+  ["a file without a title", [{ key: "file:/a", kind: "file", filePath: "/a" }]],
+  ["a note without an ID", [{ ...noteTab("z", "n1"), noteId: undefined }]],
+  ["a note with a different key", [{ ...noteTab("z", "n1"), key: "note:z:n2" }]],
+  ["a note without its connection", [noteTab("gone", "n1")]],
+  ["a note of a connection with a different type", [noteTab("k", "n1")]],
+  ["a different kind", [{ key: "settings", kind: "settings", title: "Settings" }]],
+])("ignores damaged recent items: %s", (_, damaged) => {
+  setState("connections", [zeppelin("z"), { id: "k", name: "k", type: "kafka", authType: "none" }]);
+  setSetting("recentItems", damaged);
+  expect(recentItems()).toEqual([]);
+  openTab(fileTab("a"));
+  expect(recentTitles()).toEqual(["a"]);
+});
+
+it("shows a recent item one time when the saved list has it two times", () => {
+  setSetting("recentItems", [fileTab("a"), fileTab("a")]);
+  expect(recentTitles()).toEqual(["a"]);
 });

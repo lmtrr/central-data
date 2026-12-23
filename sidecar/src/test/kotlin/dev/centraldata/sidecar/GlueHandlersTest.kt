@@ -67,6 +67,16 @@ class GlueHandlersTest {
     }
 
     @Test
+    fun `a filter applies to the partitions before the limit`() {
+        serve { action, _ ->
+            200 to if (action == "GetTable") """{"Table":{"Name":"orders","DatabaseName":"shop","PartitionKeys":[{"Name":"country"}]}}"""
+            else """{"Partitions":[{"Values":["DE"]},{"Values":["VN"]}]}"""
+        }
+        val result = call("glue.partitions", "table" to "orders", "limit" to 1, "filter" to "de")["result"]
+        assertEquals("""{"names":["country=DE"],"total":1}""", result.toString())
+    }
+
+    @Test
     fun `an Athena view shows its SQL`() {
         val view = Base64.getEncoder().encodeToString("""{"originalSql":"SELECT 1"}""".toByteArray())
         serveTable("""{"Name":"v","DatabaseName":"shop","TableType":"VIRTUAL_VIEW","ViewOriginalText":"/* Presto View: $view */"}""")

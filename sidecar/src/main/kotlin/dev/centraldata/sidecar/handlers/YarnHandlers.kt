@@ -76,11 +76,17 @@ internal fun flattenQueues(info: JsonNode): List<YarnQueue> {
     val rows = mutableListOf<YarnQueue>()
     fun visit(queue: JsonNode, depth: Int) {
         rows.add(queueRow(queue, depth))
-        val children = queue.get("queues")?.get("queue") ?: queue.get("childQueues")?.get("queue")
-        children?.forEach { visit(it, depth + 1) }
+        childQueues(queue).forEach { visit(it, depth + 1) }
     }
     visit(info.get("rootQueue") ?: info, 0)
     return rows
+}
+
+// Hadoop 2.7 gives "childQueues" as a plain array. Newer versions put the queues in "queue".
+private fun childQueues(queue: JsonNode): List<JsonNode> {
+    val children = queue.get("queues") ?: queue.get("childQueues") ?: return emptyList()
+    val list = children.get("queue") ?: children
+    return (if (list.isArray) list.toList() else listOf(list)).filter { it.has("queueName") }
 }
 
 private fun queueRow(queue: JsonNode, depth: Int): YarnQueue {

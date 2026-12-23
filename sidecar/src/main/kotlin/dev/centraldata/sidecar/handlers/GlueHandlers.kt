@@ -73,7 +73,7 @@ private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
             "Glue did not send all partitions in ${ALL_PARTITIONS_LIMIT.toMinutes()} minutes. It sent ${names.size} partitions."
         }
     }
-    return newestPartitions(names, partitionLimit(params))
+    return newestPartitions(names, params)
 }
 
 private fun asHiveTable(table: Table, mapper: ObjectMapper) = HiveTable().apply {

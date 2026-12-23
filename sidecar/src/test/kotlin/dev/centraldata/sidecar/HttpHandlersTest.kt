@@ -125,6 +125,18 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `yarn scheduler reads the fair queues of old and new Hadoop versions`() {
+        val leaf = """{"queueName":"root.etl","numActiveApps":2}"""
+        for (children in listOf("[$leaf]", """{"queue":[$leaf]}""", """{"queue":$leaf}""")) {
+            val base = stub("/ws/v1/cluster/scheduler",
+                """{"scheduler":{"schedulerInfo":{"type":"fairScheduler","rootQueue":{"queueName":"root","childQueues":$children}}}}""")
+            val queues = call("yarn.scheduler", base).get("result").get("queues")
+            stop()
+            assertEquals(listOf("root", "root.etl"), queues.map { it.get("name").asText() }, children)
+        }
+    }
+
+    @Test
     fun `spark applications decodes gzip response`() {
         val body = """[{"id":"app-1","name":"job","attempts":[]}]"""
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

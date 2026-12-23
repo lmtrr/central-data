@@ -175,6 +175,29 @@ class SchemaRegistryTest {
     }
 
     @Test
+    fun `a Protobuf message shows the default value of a field only when the field has no presence`() {
+        val proto3 = """syntax = "proto3";
+            message Order {
+              enum State { NEW = 0; PAID = 1; }
+              message Item { int32 count = 1; }
+              int32 quantity = 1;
+              State state = 2;
+              repeated Item items = 3;
+              optional string note = 4;
+              oneof payment { string card = 5; string cash = 6; }
+              Item gift = 7;
+            }"""
+        val proto2 = """syntax = "proto2"; message Order { optional int32 quantity = 1; optional string note = 2 [default = "x"]; }"""
+        val decoder = decoder(mapOf(
+            "/schemas/ids/1" to mapOf("schema" to proto3, "schemaType" to "PROTOBUF"),
+            "/schemas/ids/2" to mapOf("schema" to proto2, "schemaType" to "PROTOBUF")))
+        assertEquals("""{"quantity":0,"state":"NEW","items":[]}""", decoder.decode(framed(1, byteArrayOf(0)))?.text)
+        assertEquals("""{"quantity":0,"state":"NEW","items":[{"count":0}],"cash":""}""",
+            decoder.decode(framed(1, byteArrayOf(0, 26, 0, 50, 0)))?.text)
+        assertEquals("{}", decoder.decode(framed(2, byteArrayOf(0)))?.text)
+    }
+
+    @Test
     fun `a schema that the app cannot read does not stop the other schemas`() {
         val decoder = decoder(mapOf(
             "/schemas/ids/1" to mapOf("schema" to "syntax = \"proto3\"; import \"gone.proto\";", "schemaType" to "PROTOBUF"),

@@ -232,6 +232,38 @@ class HiveHandlersTest {
     }
 
     @Test
+    fun `the order of partition names uses the value of their numbers`() {
+        val orders = table("orders", listOf(id), partitionKeys = listOf(day))
+        val newestFirst = listOf(
+            "day=__HIVE_DEFAULT_PARTITION__",
+            "day=1${"0".repeat(40)}",
+            "day=${"9".repeat(40)}",
+            "day=12000",
+            "day=2026-01-10/hour=9",
+            "day=2026-01-05/hour=10",
+            "day=2026-01-05/hour=9",
+            "day=2",
+            "day=02",
+            "day=1/hour=5",
+            "day=1")
+        val uri = metastoreWith(orders, partitions = newestFirst.shuffled())
+        val partitions = result("hive.partitions", uri, "database" to "sales", "table" to "orders")
+        assertEquals(newestFirst, texts(partitions.get("names")))
+    }
+
+    @Test
+    fun `a filter applies before the limit and to the total`() {
+        val orders = table("orders", listOf(id), partitionKeys = listOf(day))
+        val uri = metastoreWith(orders, partitions = listOf("country=DE/day=1", "country=DE/day=2", "country=vn/day=3"))
+        val read = { filter: String ->
+            result("hive.partitions", uri, "database" to "sales", "table" to "orders", "limit" to 1, "filter" to filter).toString()
+        }
+        assertEquals("""{"names":["country=DE/day=2"],"total":2}""", read(" =de/ "))
+        assertEquals("""{"names":["country=vn/day=3"],"total":3}""", read(" "))
+        assertEquals("""{"names":[],"total":0}""", read("fr"))
+    }
+
+    @Test
     fun `does not ask for the partition names of a table with too many partitions`() {
         val orders = table("orders", listOf(id), partitionKeys = listOf(day))
         val uri = metastore(mapOf(

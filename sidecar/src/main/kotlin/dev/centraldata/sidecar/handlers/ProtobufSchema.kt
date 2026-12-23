@@ -3,6 +3,7 @@ package dev.centraldata.sidecar.handlers
 import com.google.protobuf.CodedInputStream
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto
 import com.google.protobuf.Descriptors.Descriptor
+import com.google.protobuf.Descriptors.FieldDescriptor
 import com.google.protobuf.Descriptors.FileDescriptor
 import com.google.protobuf.DynamicMessage
 import com.google.protobuf.util.JsonFormat
@@ -35,8 +36,12 @@ internal class ProtobufSchema(text: String, imports: Map<String, String>) {
             FileDescriptor.buildFrom(descriptor, descriptor.dependencyList.map(::build).toTypedArray())
         }
         file = build(MAIN_FILE)
-        val types = JsonFormat.TypeRegistry.newBuilder().add(built.values.flatMap { it.messageTypes }).build()
-        printer = JsonFormat.printer().usingTypeRegistry(types).preservingProtoFieldNames().omittingInsignificantWhitespace()
+        val messageTypes = built.values.flatMap { it.messageTypes }
+        val types = JsonFormat.TypeRegistry.newBuilder().add(messageTypes).build()
+        val plain = JsonFormat.printer().usingTypeRegistry(types).preservingProtoFieldNames().omittingInsignificantWhitespace()
+        // Without a set, the printer also shows the unset optional fields of proto2. It does not accept an empty set.
+        val alwaysShown = messageTypes.flatMap(::fieldsWithoutPresence).toSet()
+        printer = if (alwaysShown.isEmpty()) plain else plain.includingDefaultValueFields(alwaysShown)
     }
 
     fun json(body: ByteArray): String {
@@ -53,6 +58,9 @@ internal class ProtobufSchema(text: String, imports: Map<String, String>) {
         return path.drop(1).fold(file.messageTypes[path.first()]) { type, index -> type.nestedTypes[index] }
     }
 }
+
+private fun fieldsWithoutPresence(type: Descriptor): List<FieldDescriptor> =
+    type.fields.filterNot { it.hasPresence() } + type.nestedTypes.flatMap(::fieldsWithoutPresence)
 
 /** Wire has the files of Google, for example the timestamp. The registry does not list them. */
 private class ImportLoader(private val imports: Map<String, String>) : Loader {

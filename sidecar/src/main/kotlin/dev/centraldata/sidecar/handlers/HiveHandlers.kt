@@ -53,7 +53,7 @@ internal fun registerHive(dispatcher: Dispatcher, mapper: ObjectMapper) {
         describeTable(metastore.table(params.requireText("database"), params.requireText("table")), mapper)
     }
     register("hive.partitions") { metastore, params ->
-        readPartitions(metastore, params.requireText("database"), params.requireText("table"), partitionLimit(params))
+        readPartitions(metastore, params.requireText("database"), params.requireText("table"), params)
     }
 }
 
@@ -84,15 +84,15 @@ data class HiveTableInfo(
     val viewText: String?
 )
 
-internal fun partitionLimit(params: JsonNode?): Int =
+private fun partitionLimit(params: JsonNode?): Int =
     params?.get("limit")?.takeIf { it.isNumber }?.asInt()?.coerceIn(1, MAX_PARTITIONS) ?: MAX_PARTITIONS
 
-private fun readPartitions(metastore: HiveMetastore, database: String, table: String, limit: Int): HivePartitions {
+private fun readPartitions(metastore: HiveMetastore, database: String, table: String, params: JsonNode?): HivePartitions {
     if (metastore.table(database, table).partitionKeys.isNullOrEmpty()) return HivePartitions(emptyList(), 0)
     metastore.partitionCount(database, table)?.let(::checkPartitionCount)
     // A limit in the request gives the oldest names, for example the first days. The newest names are more useful.
     val names = metastore.partitionNames(database, table)
-    return newestPartitions(names, limit)
+    return newestPartitions(names, params)
 }
 
 internal fun checkPartitionCount(count: Int) = check(count <= MAX_LISTED_PARTITIONS) {
@@ -100,8 +100,11 @@ internal fun checkPartitionCount(count: Int) = check(count <= MAX_LISTED_PARTITI
         "The app can list the partitions of a table with a maximum of ${"%,d".format(Locale.ROOT, MAX_LISTED_PARTITIONS)}."
 }
 
-internal fun newestPartitions(names: List<String>, limit: Int) =
-    HivePartitions(names.sortedDescending().take(limit), names.size)
+internal fun newestPartitions(names: List<String>, params: JsonNode?): HivePartitions {
+    val filter = params.optionalText("filter")?.trim().orEmpty()
+    val matches = names.filter { it.contains(filter, ignoreCase = true) }
+    return HivePartitions(matches.sortedWith(PartitionNameOrder.reversed()).take(partitionLimit(params)), matches.size)
+}
 
 // ---------- connection ----------
 

@@ -68,7 +68,7 @@ private fun startFolder(folder: String?, home: Path): String {
     return path.toString()
 }
 
-private fun <T> explainLocal(action: String, path: String, call: () -> T): T = try {
+internal fun <T> explainLocal(action: String, path: String, call: () -> T): T = try {
     call()
 } catch (e: DirectoryIteratorException) {
     throw localFailure(action, path, e.cause ?: e)
@@ -121,7 +121,7 @@ private fun readEntry(path: Path): FileEntry {
 }
 
 /** Gives null for a link without a target that the app can read. */
-private fun linkTarget(link: Path): BasicFileAttributes? = try {
+internal fun linkTarget(link: Path): BasicFileAttributes? = try {
     Files.readAttributes(link, BasicFileAttributes::class.java)
 } catch (_: IOException) {
     null

@@ -41,6 +41,7 @@ object Methods {
     const val HDFS_DELETE = "hdfs.delete"
     const val HDFS_SET_PERMISSION = "hdfs.setPermission"
     const val TRANSFER_CANCEL = "transfer.cancel"
+    const val TRANSFER_LOCAL_FILES = "transfer.localFiles"
     const val TRANSFER_CREATE_FOLDER = "transfer.createFolder"
     const val YARN_APPLICATION_ATTEMPTS = "yarn.application.attempts"
     const val YARN_APPLICATION_KILL = "yarn.application.kill"

@@ -90,6 +90,13 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         Files.copy(body, temp)
     }
 
+    /** Gives null when nothing exists at [path]. */
+    protected fun status(params: JsonNode, path: String): JsonNode? {
+        val response = bytes(params, opUrl(params, "GETFILESTATUS", path = path))
+        if (response.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return null
+        return content(response).get("FileStatus")
+    }
+
     // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
     protected fun change(params: JsonNode, op: String, method: String, extra: String, refused: String): JsonNode {
         refuseRoot(fsPath(params))
@@ -249,13 +256,6 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
         return true
     }
 
-    /** Gives null when nothing exists at [path]. */
-    private fun status(params: JsonNode, path: String): JsonNode? {
-        val response = bytes(params, opUrl(params, "GETFILESTATUS", path = path))
-        if (response.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return null
-        return content(response).get("FileStatus")
-    }
-
     private fun moveToTarget(params: JsonNode, temp: String, path: String, overwrite: Boolean) {
         if (replacesFile(params, path, overwrite)) {
             if (renameOver(params, temp, path)) return
@@ -338,6 +338,9 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
 class HdfsMkdirHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
+        val path = fsPath(params)
+        // MKDIRS also succeeds for a folder that exists.
+        if (status(params, path) != null) throw RuntimeException("$path already exists.")
         return change(params, "MKDIRS", "PUT", "", "HDFS did not create the folder.")
     }
 }

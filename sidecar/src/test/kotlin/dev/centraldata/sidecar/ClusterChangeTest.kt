@@ -42,11 +42,20 @@ class ClusterChangeTest {
 
     @Test
     fun `a new folder and a delete reach the NameNode with an encoded path`() {
+        answer = { if (it.contains("GETFILESTATUS")) 404 to "{}" else 200 to """{"boolean":true}""" }
         assertNull(call("hdfs.mkdir", "path" to "/a b/new", "hdfsUser" to "etl").get("error"))
         assertNull(call("hdfs.delete", "path" to "/a b/old", "recursive" to true).get("error"))
         assertEquals(listOf(
+            "GET /webhdfs/v1/a%20b/new?op=GETFILESTATUS&user.name=etl",
             "PUT /webhdfs/v1/a%20b/new?op=MKDIRS&user.name=etl",
             "DELETE /webhdfs/v1/a%20b/old?op=DELETE&recursive=true"), requests)
+    }
+
+    @Test
+    fun `a new folder does not take the name of an existing item`() {
+        answer = { 200 to """{"FileStatus":{"type":"DIRECTORY"}}""" }
+        assertEquals("/data/x already exists.", error(call("hdfs.mkdir", "path" to "/data/x")))
+        assertTrue(requests.none { it.contains("op=MKDIRS") }, requests.toString())
     }
 
     @Test

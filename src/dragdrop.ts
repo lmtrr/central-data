@@ -3,6 +3,7 @@ import { connExtras } from "./connections/params";
 import type { Connection, ObjectStoreType, WritableFileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
+import { uploadFolder, type LocalFolder } from "./folderUpload";
 import { uiZoom } from "./appearance";
 import { counted } from "./format";
 import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
@@ -125,9 +126,10 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
   };
 }
 
-export async function uploadDroppedFiles(files: string[], target: DropTarget): Promise<void> {
+/** The result is false after a stop. */
+async function uploadFiles(files: string[], target: DropTarget): Promise<boolean> {
   const conn = connectionById(target.connId);
-  if (!conn || files.length === 0) return;
+  if (!conn || files.length === 0) return true;
   const transfer = transferFor(conn, target);
   const label = `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`;
   const runner = createTransferRunner();
@@ -153,13 +155,37 @@ export async function uploadDroppedFiles(files: string[], target: DropTarget): P
   if (sent > 0) reportSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
   if (stopped) reportStopped(`upload of "${stoppedFile}"`, stopped);
   failures.forEach(reportError);
+  return !stopped;
+}
+
+/** Sends the plain files first, and then the folders. */
+export async function uploadDroppedFiles(sources: string[], target: DropTarget): Promise<void> {
+  const conn = connectionById(target.connId);
+  if (!conn) return;
+  const { kind, path } = target;
+  if (kind === "zeppelin") { await uploadFiles(sources, target); return; }
+  const files: string[] = [];
+  const folders: { name: string; local: LocalFolder }[] = [];
+  for (const source of sources) {
+    try {
+      const local = await callSidecar<LocalFolder | { folder: false }>("transfer.localFiles", { source });
+      if (local.folder) folders.push({ name: baseName(source), local });
+      else files.push(source);
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  if (!await uploadFiles(files, target)) return;
+  for (const { name, local } of folders) {
+    if (!await uploadFolder(kind, conn, path, name, local)) return;
+  }
 }
 
 export async function pickAndUpload(target: DropTarget): Promise<void> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({ multiple: true });
   const files = Array.isArray(picked) ? picked : picked ? [picked] : [];
-  await uploadDroppedFiles(files, target);
+  await uploadFiles(files, target);
 }
 
 interface Point { x: number; y: number }

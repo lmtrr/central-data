@@ -19,17 +19,24 @@ const FILES = ["/tmp/a", "/tmp/b", "/tmp/c"];
 
 type Params = Record<string, unknown>;
 let upload: (params: Params) => unknown;
+let answers: Record<string, (params: Params) => unknown>;
+let folders: Record<string, unknown>;
 const refresh = vi.spyOn(queryClient, "invalidateQueries");
 
 beforeEach(() => {
   setState("connections", [
     { id: "h", name: "h", type: "hdfs", url: "http://h", authType: "none" },
+    { id: "b", name: "b", type: "s3", s3: { bucket: "b", region: "r" }, authType: "none" },
     { id: "z", name: "z", type: "zeppelin", url: "http://z", authType: "none" },
   ] as Connection[]);
-  call.mockImplementation(async (method: string, params: Params) =>
-    (method === "transfer.cancel" ? { stopped: true } : upload(params)));
+  answers = {
+    "transfer.cancel": () => ({ stopped: true }),
+    "transfer.localFiles": ({ source }) => folders[String(source)] ?? { folder: false },
+  };
+  folders = {};
+  call.mockImplementation(async (method: string, params: Params) => (answers[method] ?? upload)(params));
 });
-afterEach(() => { clearMessages(); vi.clearAllMocks(); });
+afterEach(() => { clearMessages(); vi.clearAllMocks(); confirmDialog.mockReset(); });
 
 const uploads = () => call.mock.calls.filter(([m]) => m === "hdfs.upload").map(([, params]) => params as Params);
 const stop = () => stopTask(tasks()[0].id);
@@ -86,4 +93,122 @@ it("imports notes without a stop and without a transfer id", async () => {
   };
   await uploadDroppedFiles(["/tmp/n.zpln"], { kind: "zeppelin", connId: "z", path: "f" });
   expect(reported()).toEqual([["success", "Imported 1 note into /f"]]);
+});
+
+const localFolder = (path: string, files: string[], subfolders: string[] = [], skipped = 0) => ({
+  folder: true,
+  folders: subfolders.map((name) => name.split("/")),
+  files: files.map((name) => ({ path: `${path}/${name}`, relativePath: name.split("/"), size: 512 })),
+  skipped,
+});
+const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Params);
+const s3Target: DropTarget = { kind: "s3", connId: "b", path: "data/" };
+
+it("sends the plain files first, and then a folder with its subfolders after a confirmation", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", ["a", "x/b"], ["x", "x/empty"], 2);
+  answers["hdfs.mkdir"] = () => ({});
+  upload = () => ({ bytes: 512 });
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/out", "/tmp/plain"], target);
+  expect(confirmDialog.mock.calls).toEqual([[{
+    title: 'Upload the folder "out"?', message: "The app uploads 2 files (1.0 KiB) to /x/out.", confirmLabel: "Upload",
+  }]]);
+  expect(calls("hdfs.mkdir").map((p) => [p.baseUrl, p.path])).toEqual(
+    ["/x/out", "/x/out/x", "/x/out/x/empty"].map((path) => ["http://h", path]));
+  expect(uploads().map((p) => [p.source, p.path, p.overwrite])).toEqual([
+    ["/tmp/plain", "/x/plain", false], ["/tmp/out/a", "/x/out/a", false], ["/tmp/out/x/b", "/x/out/x/b", false],
+  ]);
+  expect(reported()).toEqual([
+    ["success", "Uploaded 1 file to /x"],
+    ["success", "Uploaded 2 files to /x/out. The app did not upload 2 links or special items."],
+  ]);
+  expect(refresh).toHaveBeenLastCalledWith({ queryKey: ["h", "hdfs.list"] });
+  expect(tasks()).toEqual([]);
+});
+
+it("creates an empty folder on a file system, but not in an object store", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", [], ["x"]);
+  answers["hdfs.mkdir"] = () => ({});
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/out"], target);
+  await uploadDroppedFiles(["/tmp/out"], s3Target);
+  expect(calls("hdfs.mkdir")).toHaveLength(2);
+  expect(calls("s3.list")).toEqual([]);
+  expect(reported()).toEqual([
+    ["success", "Uploaded 0 files to /x/out"],
+    ["info", 'The folder "out" has no files, so the app uploaded nothing.'],
+  ]);
+});
+
+it("uploads the files of a folder to S3 keys only when no key of the folder exists", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", ["a", "x/b"], ["x"]);
+  confirmDialog.mockResolvedValue(true);
+  // The marker of an empty folder is also an existing folder.
+  answers["s3.list"] = () => ({ folders: [], objects: [{ name: "out/", key: "data/out/" }], nextToken: null });
+  answers["s3.upload"] = () => ({ bytes: 512 });
+  await uploadDroppedFiles(["/tmp/out"], s3Target);
+  expect(calls("s3.upload")).toEqual([]);
+  answers["s3.list"] = () => ({ folders: [], objects: [], nextToken: null });
+  await uploadDroppedFiles(["/tmp/out"], s3Target);
+  expect(calls("s3.list")[0]).toMatchObject({ bucket: "b", prefix: "data/", startsWith: "out/" });
+  expect(calls("s3.upload").map((p) => [p.bucket, p.key, p.source, p.overwrite])).toEqual([
+    ["b", "data/out/a", "/tmp/out/a", false], ["b", "data/out/x/b", "/tmp/out/x/b", false],
+  ]);
+  expect(reported()).toEqual([
+    ["error", "s3://b/data/out already exists."], ["success", "Uploaded 2 files to s3://b/data/out"],
+  ]);
+});
+
+it("sends nothing of a folder that the user refuses, that exists or that the app cannot read, and continues", async () => {
+  for (const name of ["no", "old", "new"]) folders[`/tmp/${name}`] = localFolder(`/tmp/${name}`, ["a"]);
+  const { "transfer.localFiles": localFiles } = answers;
+  answers["transfer.localFiles"] = (params) => { if (params.source === "/tmp/secret") throw "denied"; return localFiles(params); };
+  answers["hdfs.mkdir"] = ({ path }) => { if (path === "/x/old") throw "-32000: /x/old already exists."; return {}; };
+  upload = () => ({ bytes: 512 });
+  confirmDialog.mockResolvedValueOnce(false).mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/secret", "/tmp/no", "/tmp/old", "/tmp/new"], target);
+  expect(uploads().map((p) => p.path)).toEqual(["/x/new/a"]);
+  expect(reported()).toEqual([
+    ["error", "denied"], ["error", "-32000: /x/old already exists."], ["success", "Uploaded 1 file to /x/new"],
+  ]);
+});
+
+it("ends all folders after a stop and gives the number of the complete files", async () => {
+  for (const name of ["one", "two"]) folders[`/tmp/${name}`] = localFolder(`/tmp/${name}`, ["a", "b", "c"]);
+  answers["hdfs.mkdir"] = () => ({});
+  upload = ({ source }) => {
+    if (source !== "/tmp/one/b") return { bytes: 512 };
+    stop();
+    throw STOPPED;
+  };
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/one", "/tmp/two"], target);
+  expect(uploads().map((p) => p.source)).toEqual(["/tmp/one/a", "/tmp/one/b"]);
+  expect(confirmDialog).toHaveBeenCalledTimes(1);
+  expect(reported()).toEqual([["info", 'Stopped the upload of "one". Uploaded 1 file to /x/one']]);
+  expect(refresh).toHaveBeenLastCalledWith({ queryKey: ["h", "hdfs.list"] });
+});
+
+it("starts no folder after a stop of the plain files or of the new subfolders", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", ["a"], ["x"]);
+  upload = () => { stop(); throw STOPPED; };
+  await uploadDroppedFiles(["/tmp/plain", "/tmp/out"], target);
+  expect(confirmDialog).not.toHaveBeenCalled();
+  answers["hdfs.mkdir"] = () => { stop(); return {}; };
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/out"], target);
+  expect(calls("hdfs.mkdir")).toHaveLength(1);
+  expect(uploads().map((p) => p.source)).toEqual(["/tmp/plain"]);
+});
+
+it("does not ask about a file of a new folder that exists, and ends after 5 failures in a row", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", ["1", "2", "3", "4", "5", "6"]);
+  answers["hdfs.mkdir"] = () => ({});
+  upload = ({ path }) => { throw `-32000: ${String(path)} already exists.`; };
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles(["/tmp/out"], target);
+  expect(confirmDialog).toHaveBeenCalledTimes(1);
+  expect(uploads()).toHaveLength(5);
+  expect(reported()).toEqual([["error", 'Could not upload 5 of 6 files from "out". The app stopped after 5 failures in a row '
+    + "and did not try 1 file. The first failure is 1: -32000: /x/out/1 already exists."]]);
 });

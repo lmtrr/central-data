@@ -11,6 +11,7 @@ import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import org.apache.commons.io.input.ProxyInputStream
 import java.io.InputStream
+import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
@@ -26,6 +27,10 @@ internal fun registerTransfers(dispatcher: Dispatcher, mapper: ObjectMapper, tra
         requireNotNull(params) { "params are required" }
         createLocalFolder(params)
         mapper.createObjectNode()
+    })
+    dispatcher.register(Methods.TRANSFER_LOCAL_FILES, RpcHandler { params ->
+        requireNotNull(params) { "params are required" }
+        mapper.valueToTree(localFiles(Path.of(absolutePath(params, "source"))))
     })
 }
 

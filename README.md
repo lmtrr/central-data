@@ -23,6 +23,9 @@ After a stop, an upload of more than one file starts no other file.
 The app downloads one file after the other. A file that fails does not stop the other files, but the download ends after 5 failures in a row. After a stop, the complete files stay.
 The app does not save links to folders, broken links and special items such as sockets. The message at the end gives their number. The app does not create empty folders.
 
+You can also drop a folder of this Mac on an open HDFS, SFTP, S3 or Azure folder. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.
+The rules for failures, stops and links are the same as for a download. S3 and Azure do not get empty folders. The limit is 10,000 files for each folder, and the app leaves out `.DS_Store` files.
+
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 
@@ -381,6 +384,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `transfer.cancel` | Stop the download, upload or folder delete with the given `id`. The result tells if the sidecar stopped it |
 | `transfer.createFolder` | Create the local `folder` for the download of a remote folder. It fails when the folder exists |
+| `transfer.localFiles` | List the subfolders and files of the local folder `source` for an upload. For a file, the result has only `folder: false` |
 | `transfer.progress` | Notification with the transfer id, the bytes that are done, and the total bytes or null. For a folder delete, it has the number of deleted items and null |
 | `file.preview` | Preview parquet, avro, orc, csv, tsv, or JSON Lines files |
 | `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |

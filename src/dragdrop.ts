@@ -1,3 +1,4 @@
+import { errorText } from "./errorText";
 import { callSidecar } from "./sidecar";
 import { connExtras } from "./connections/params";
 import type { Connection, ObjectStoreType, WritableFileSystemType } from "./connections/types";
@@ -147,7 +148,7 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
       stopped = stoppedFrom(e);
       stoppedFile = baseName(source);
       if (stopped) break;
-      failures.push(`${baseName(source)}: ${String(e)}`);
+      failures.push(`${baseName(source)}: ${errorText(e)}`);
     }
   }
   endTask(task);

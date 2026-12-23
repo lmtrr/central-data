@@ -16,7 +16,7 @@ it("shows a promise that no code handles", () => {
 it("shows an error that no code catches, but not a harmless layout message", () => {
   window.dispatchEvent(new ErrorEvent("error", { message: "ResizeObserver loop completed with undelivered notifications." }));
   window.dispatchEvent(new ErrorEvent("error", { message: "x", error: new Error("broken") }));
-  expect(shown()).toEqual(["error: Error: broken"]);
+  expect(shown()).toEqual(["error: broken"]);
 });
 
 it("tells the user that the app cannot start", () => {

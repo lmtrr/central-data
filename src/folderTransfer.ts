@@ -1,3 +1,4 @@
+import { errorText } from "./errorText";
 import { counted } from "./format";
 import { reportError, reportSuccess, updateTask } from "./status";
 import {
@@ -58,7 +59,7 @@ export async function transferFiles<File extends { relativePath: string[] }>(
   function countFailure(file: File, reason: unknown) {
     parts.delete(file);
     outcome.failed++;
-    outcome.firstFailure ||= reasonOf(file, String(reason));
+    outcome.firstFailure ||= reasonOf(file, errorText(reason));
     if (++failuresInARow === MAX_FAILURES_IN_A_ROW) startsFiles = false;
   }
 

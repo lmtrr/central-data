@@ -1,3 +1,4 @@
+import { errorText } from "../errorText";
 import { createEffect, createMemo, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery } from "@tanstack/solid-query";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
@@ -314,7 +315,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               columns={cols}
               rowKey={(e) => e.key}
               loading={loading()}
-              error={listing.error ? String(listing.error) : null}
+              error={listing.error ? errorText(listing.error) : null}
               onRetry={retry}
               emptyText="This folder is empty"
               noMatchText="No loaded items match the filter"

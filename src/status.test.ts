@@ -17,12 +17,12 @@ describe("messages", () => {
   it("an error stays in the status bar until the user reads it", () => {
     reportError(new Error("HTTP 500"));
     vi.advanceTimersByTime(60_000);
-    expect(currentMessage()).toMatchObject({ kind: "error", text: "Error: HTTP 500" });
+    expect(currentMessage()).toMatchObject({ kind: "error", text: "HTTP 500" });
     expect(unreadErrorCount()).toBe(1);
     acknowledgeMessage(currentMessage()!.id);
     expect(currentMessage()).toBeUndefined();
     expect(unreadErrorCount()).toBe(0);
-    expect(messages().map((m) => m.text)).toEqual(["Error: HTTP 500"]);
+    expect(messages().map((m) => m.text)).toEqual(["HTTP 500"]);
   });
 
   it("a success message leaves the status bar after a short time and stays in the list", () => {

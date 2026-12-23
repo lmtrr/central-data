@@ -35,5 +35,5 @@ it("shows a dragged note without a stop, and reports its failure as an error", (
   vi.advanceTimersByTime(SHOW_DELAY_MS);
   expect(tasks()).toMatchObject([{ label: 'Downloading "a.csv"…', stop: undefined }]);
   handleDragDownloadEvent({ ...file, state: "failed", error: "-32000: HTTP 403" });
-  expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", 'Could not download "a.csv": -32000: HTTP 403']]);
+  expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", 'Could not download "a.csv": HTTP 403']]);
 });

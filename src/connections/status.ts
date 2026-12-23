@@ -1,3 +1,4 @@
+import { errorText } from "../errorText";
 import { createSignal } from "solid-js";
 import { counted } from "../format";
 import { endTask, report, startTask, updateTask } from "../status";
@@ -62,7 +63,7 @@ function startCheck(id: string): ConnectionCheck | undefined {
 const resultOf = (conn: Connection): Promise<CheckResult> =>
   testConnection(conn).then(
     ({ text }) => ({ state: "success", text }),
-    (reason) => ({ state: "error", text: String(reason) }),
+    (reason) => ({ state: "error", text: errorText(reason) }),
   );
 
 /** Tests the connection of a started check. There is no result if the check does not apply after the test. */

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ObjectStoreType, WritableFileSystemType } from "./connections/types";
+import { withoutProtocolCode } from "./errorText";
 import { endTask, reportError, startTask, updateTask, type TaskState } from "./status";
 import { followTransfer, reportStopped, stoppedFrom, transferState, type FollowedTransfer } from "./transfer";
 
@@ -60,7 +61,7 @@ function clearProgress(id: number): void {
 function reportFailure(name: string, error: string): void {
   const stopped = stoppedFrom(error);
   if (stopped) reportStopped(`download of "${name}"`, stopped);
-  else reportError(`Could not download "${name}": ${error}`);
+  else reportError(`Could not download "${name}": ${withoutProtocolCode(error)}`);
 }
 
 export function handleDragDownloadEvent(event: DragDownloadEvent): void {

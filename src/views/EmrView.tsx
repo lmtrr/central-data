@@ -1,3 +1,4 @@
+import { errorText } from "../errorText";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
@@ -163,7 +164,7 @@ function emrPages<P extends Page>(conn: () => Connection, method: string, params
     loadedAt: () => query.dataUpdatedAt,
     loading: () => query.isLoading || query.isFetchingNextPage,
     fetching: () => query.isFetching,
-    error: () => (query.error ? String(query.error) : null),
+    error: () => (query.error ? errorText(query.error) : null),
     hasMore: () => query.hasNextPage,
     loadMore,
     retry: () => (query.isFetchNextPageError ? loadMore() : void query.refetch()),

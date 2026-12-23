@@ -1,3 +1,4 @@
+import { errorText } from "../errorText";
 import { accountsToDelete, registryAccount, secretAccounts, zeppelinAccount } from "../connections/secrets";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
@@ -357,7 +358,7 @@ export default function ConnectionDialog(props: Props) {
       if (isZeppelin() && r.version) patch({ zeppelinVersion: r.version });
       setTestResult({ ok: true, text: r.text + tunnelNote });
     } catch (e) {
-      if (!isOutdated()) setTestResult({ ok: false, text: String(e) });
+      if (!isOutdated()) setTestResult({ ok: false, text: errorText(e) });
     } finally {
       setTesting(false);
       // After a cancel, a request of the test can open its tunnel again.

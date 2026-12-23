@@ -1,3 +1,4 @@
+import { errorText } from "./errorText";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 
 export type MessageKind = "error" | "success" | "info";
@@ -69,7 +70,7 @@ export function report(kind: MessageKind, text: string): number {
   return id;
 }
 
-export const reportError = (reason: unknown): void => { report("error", String(reason)); };
+export const reportError = (reason: unknown): void => { report("error", errorText(reason)); };
 export const reportSuccess = (text: string): void => { report("success", text); };
 export const reportInfo = (text: string): void => { report("info", text); };
 

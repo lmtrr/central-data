@@ -285,7 +285,7 @@ it("copies the selected row of a table with one selected row, and reports a refu
   copyText.mockRejectedValueOnce(new Error("Clipboard refused"));
   fireEvent.keyDown(document.querySelector("table")!, { key: "c", metaKey: true });
   expect(copyText).toHaveBeenLastCalledWith("row-2");
-  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Error: Clipboard refused"]));
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Clipboard refused"]));
 });
 
 it("removes the rows that are not displayed from the selection", () => {

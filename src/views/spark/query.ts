@@ -1,3 +1,4 @@
+import { errorText } from "../../errorText";
 import { createEffect, onCleanup } from "solid-js";
 import { createQuery, QueryClient, type UndefinedInitialDataOptions } from "@tanstack/solid-query";
 import { connExtras } from "../../connections/params";
@@ -53,7 +54,7 @@ export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> 
   return {
     data: () => (q.data ?? null),
     loading: () => q.isLoading,
-    error: () => (q.error ? String(q.error) : null),
+    error: () => (q.error ? errorText(q.error) : null),
     reload: () => void q.refetch(),
     poll: () => void q.refetch({ cancelRefetch: false }),
   };

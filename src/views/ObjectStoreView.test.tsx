@@ -388,7 +388,7 @@ it("reports a failed folder delete as an error and loads the list again", async 
   await askToDelete("data");
   confirmDelete();
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
-  expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", "Error: AccessDenied"]]);
+  expect(messages().map((m) => [m.kind, m.text])).toEqual([["error", "AccessDenied"]]);
   expect(pinnedFolders("c")).toEqual(["data/"]);
   expect(tasks()).toEqual([]);
 });

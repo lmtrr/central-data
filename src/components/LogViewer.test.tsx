@@ -82,3 +82,15 @@ it("keeps the current match when earlier lines load", async () => {
   await screen.findByText("error 0");
   expect(current()).toBe("error 2");
 });
+
+it("goes to the end when the follow starts, also after the user scrolled up", async () => {
+  mount(async ({ offset }) => (offset === undefined ? chunk(0, "one\ntwo\n") : chunk(offset, "three\n")));
+  const scroller = (await screen.findByText("one")).parentElement!;
+  Object.defineProperty(scroller, "scrollHeight", { value: 1000 });
+  await waitFor(() => expect(scroller.scrollTop).toBe(1000));
+  scroller.scrollTop = 30;
+  fireEvent.scroll(scroller);
+  fireEvent.click(screen.getByText("Follow"));
+  await screen.findByText("three");
+  await waitFor(() => expect(scroller.scrollTop).toBe(1000));
+});

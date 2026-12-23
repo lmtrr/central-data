@@ -37,6 +37,10 @@ export default function LogViewer(props: Props) {
   let stickToBottom = true;
   let followTimer: ReturnType<typeof setInterval> | undefined;
 
+  function scrollToEnd() {
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
   async function load(byteLength = DEFAULT_BYTE_LENGTH, offset?: number) {
     const requested = props.target();
     if (requested == null) return;
@@ -57,7 +61,7 @@ export default function LogViewer(props: Props) {
       setLog((s) => appendChunk(s, chunk));
       if (earlier) setMatchIndex((index) => index + matches().length - matchesBefore);
       if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
-      else if (stickToBottom) requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scroller.scrollHeight; });
+      else if (stickToBottom) requestAnimationFrame(scrollToEnd);
     } catch (e) {
       if (requested !== props.target()) return;
       const msg = String(e);
@@ -84,6 +88,8 @@ export default function LogViewer(props: Props) {
     setFollow(on);
     clearInterval(followTimer);
     if (!on) return;
+    stickToBottom = true;
+    scrollToEnd();
     followTimer = setInterval(loadNew, FOLLOW_INTERVAL_MS);
     loadNew();
   }

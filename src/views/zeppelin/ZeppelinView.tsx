@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, untrack } from "solid-js";
+import { batch as inOneUpdate, createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -27,7 +27,7 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, type ParagraphRevState } from "../../zeppelin/helpers";
+import { columnWidth, FULL_WIDTH_COLUMNS, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
@@ -38,6 +38,7 @@ import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } fro
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyText, openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
+import ResizeHandle from "./ResizeHandle";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
 import { formatTime, formatDuration } from "../../format";
@@ -55,6 +56,9 @@ const COPY_LIMIT = 10;
 const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
+// In a view that is not wider than this, each cell has the full width.
+const NARROW_VIEW_PX = 700;
+const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3", 4], ["1/4", 3]] as const;
 // Each notebook tab gets the same refusal. One message for each address is enough.
 const toldOrigins = new Set<string>();
 const CellHistory = lazy(() => import("./CellHistory"));
@@ -63,6 +67,11 @@ const SparkActivity = lazy(() => import("./SparkActivity"));
 const DataExplorer = lazy(() => import("./DataExplorer"));
 const TemplatePanel = lazy(() => import("./TemplatePanel"));
 const RunHistory = lazy(() => import("./RunHistory"));
+
+interface ConfigChange {
+  pid: string;
+  apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
+}
 
 interface Props {
   conn: Connection;
@@ -102,6 +111,13 @@ export default function ZeppelinView(props: Props) {
       else if (entry.boundingClientRect.height) recycle.get(entry.target)?.(entry.boundingClientRect.height);
     }
   }, { rootMargin: PREFETCH_MARGIN });
+  // A container query needs layout containment in older WebKit. Then the completion list of an editor is cut off.
+  const [narrow, setNarrow] = createSignal(false);
+  const widthObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([entry]) => {
+    const { width } = entry.contentRect;
+    // A hidden tab has no width.
+    if (width) setNarrow(width <= NARROW_VIEW_PX);
+  });
   let syncTimer: ReturnType<typeof setInterval> | undefined;
   let syncInFlight = false;
   let needsSnapshot = false;
@@ -218,7 +234,7 @@ export default function ZeppelinView(props: Props) {
       setBack(items => [...items, current].slice(-HISTORY_LIMIT));
       setForward([]);
     }
-    if (isCollapsed(p.config ?? undefined)) void setCollapsed(p, false);
+    if (isCollapsed(p.config ?? undefined)) setCollapsed(p, false);
     if (hidden()[id]?.code) toggleHiddenOne(id, "code");
     selectParagraph(id);
   }
@@ -426,7 +442,12 @@ export default function ZeppelinView(props: Props) {
 
   createEffect(() => {
     const res = noteQuery.data();
-    if (res && (!untrack(note) || res.revision === liveRevision)) {
+    if (res && untrack(note) && res.revision !== liveRevision) {
+      // The next sync tick reads the note again. With a live connection, the events bring the changes.
+      needsSnapshot = true;
+      return;
+    }
+    if (res) {
       const d = res.d;
       if (!d || d.id !== props.noteId || !Array.isArray(d.paragraphs)) {
         setError("The server did not return the requested notebook.");
@@ -462,6 +483,7 @@ export default function ZeppelinView(props: Props) {
     disposed = true;
     clearTimeout(runningRetry);
     observer?.disconnect();
+    widthObserver?.disconnect();
     stopping = true;
     watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
@@ -477,7 +499,36 @@ export default function ZeppelinView(props: Props) {
     unregisterHeaderChrome(props.tabKey);
   });
 
-  const paragraphs = () => note()?.paragraphs ?? [];
+  // These changes show at once. A server copy that arrives before their save ends must not hide them.
+  const [configChanges, setConfigChanges] = createSignal<ConfigChange[]>([]);
+  const configSaves = new Map<string, Promise<void>>();
+
+  const changesByCell = createMemo(() => {
+    const groups = new Map<string, ConfigChange[]>();
+    for (const change of configChanges()) {
+      const group = groups.get(change.pid);
+      if (group) group.push(change);
+      else groups.set(change.pid, [change]);
+    }
+    return groups;
+  });
+  // A new object makes the view of a cell update, so a cell with the same changes keeps its object.
+  const changedCells = new WeakMap<ZeppelinParagraph, { changes: ConfigChange[]; cell: ZeppelinParagraph }>();
+
+  function withConfigChanges(p: ZeppelinParagraph): ZeppelinParagraph {
+    const changes = changesByCell().get(p.id);
+    if (!changes) return p;
+    const last = changedCells.get(p);
+    if (last?.changes.length === changes.length && changes.every((change, i) => change === last.changes[i])) return last.cell;
+    const cell = { ...p, config: changes.reduce((config, change) => change.apply(config), p.config ?? {}) };
+    changedCells.set(p, { changes, cell });
+    return cell;
+  }
+
+  const paragraphs = createMemo(() => {
+    const cells = note()?.paragraphs ?? [];
+    return changesByCell().size ? cells.map(withConfigChanges) : cells;
+  });
   registerSymbols({
     get defaultInterpreter() { return note()?.defaultInterpreterGroup; },
     connection: props.conn.id,
@@ -548,6 +599,7 @@ export default function ZeppelinView(props: Props) {
       if (disposed || revision !== liveRevision || fresh.id !== props.noteId) return;
       if (!note()) return;
       setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
+      setError(null);
       needsSnapshot = false;
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
@@ -1065,11 +1117,12 @@ export default function ZeppelinView(props: Props) {
     await editText(pid, parts.first);
   }
 
-  function dragOver(e: DragEvent, index: number) {
+  function dragOver(e: DragEvent, index: number, beside: boolean) {
     if (!dragged) return;
     e.preventDefault();
     const bounds = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setDropIndex(index + Number(e.clientY > bounds.top + bounds.height / 2));
+    const after = beside ? e.clientX > bounds.left + bounds.width / 2 : e.clientY > bounds.top + bounds.height / 2;
+    setDropIndex(index + Number(after));
   }
 
   function dropCell(e: DragEvent) {
@@ -1164,15 +1217,52 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  async function setCollapsed(p: ZeppelinParagraph, collapsed: boolean) {
-    const config: ZeppelinParagraphConfig = { ...(p.config ?? {}), editorHide: collapsed, tableHide: collapsed };
-    patchParagraph({ id: p.id, config });
+  const collapse = (collapsed: boolean): ConfigChange["apply"] =>
+    config => ({ ...config, editorHide: collapsed, tableHide: collapsed });
+
+  function setCollapsed(p: ZeppelinParagraph, collapsed: boolean) {
+    changeConfig([p.id], collapse(collapsed));
+  }
+
+  function setColumns(pid: string, columns: number) {
+    if (columnWidth(byId().get(pid)?.config) === columns) return;
+    changeConfig([pid], config => ({ ...config, colWidth: columns }));
+  }
+
+  function changeConfig(pids: string[], apply: ConfigChange["apply"]) {
+    const added = pids.map(pid => ({ pid, apply }));
+    setConfigChanges(changes => [...changes, ...added]);
+    added.forEach(queueConfigSave);
+  }
+
+  function queueConfigSave(change: ConfigChange) {
+    // Each request has the full config, so the requests of one cell must arrive in order.
+    const previous = configSaves.get(change.pid);
+    configSaves.set(change.pid, previous ? previous.then(() => saveConfigChange(change)) : saveConfigChange(change));
+  }
+
+  async function saveConfigChange(change: ConfigChange) {
+    const { pid, apply } = change;
+    // The newest config without the later changes. Each of them has its own request.
+    const changed = () => {
+      const cell = note()?.paragraphs.find(p => p.id === pid);
+      return cell && apply(cell.config ?? {});
+    };
+    let saved = false;
     try {
-      await api("zeppelin.paragraph.config", {
-        noteId: props.noteId, paragraphId: p.id, config,
-      });
+      const config = changed();
+      if (!config) return;
+      await api("zeppelin.paragraph.config", { noteId: props.noteId, paragraphId: pid, config });
+      saved = true;
+      // A read that started before the end of the save can have the old config.
+      liveRevision++;
     } catch (e) {
-      reportError(e);
+      if (!handleParagraphError(pid, e)) reportError(e);
+    } finally {
+      inOneUpdate(() => {
+        if (saved) patchParagraph({ id: pid, config: changed() });
+        setConfigChanges(changes => changes.filter(item => item !== change));
+      });
     }
   }
 
@@ -1216,7 +1306,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function collapseAll(collapsed: boolean) {
-    for (const p of paragraphs()) void setCollapsed(p, collapsed);
+    changeConfig(ids(), collapse(collapsed));
   }
 
   async function runCells(cells: ZeppelinParagraph[]) {
@@ -1346,6 +1436,9 @@ export default function ZeppelinView(props: Props) {
         onClick: () => toggleHiddenOne(p.id, "code") },
       { label: hidden()[p.id]?.result ? "Show result" : "Hide result",
         onClick: () => toggleHiddenOne(p.id, "result") },
+      { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
+        label, checked: columnWidth(p.config) === columns, onClick: () => setColumns(p.id, columns),
+      })) },
       { label: "Local history", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
       { label: "Delete", danger: true, onClick: () => void deleteParagraph(p.id) },
@@ -1532,7 +1625,7 @@ export default function ZeppelinView(props: Props) {
       e.preventDefault();
       if (!onCollapsed) return void handles.get(pid)?.focus("end");
       const cell = byId().get(pid);
-      if (cell) void setCollapsed(cell, false);
+      if (cell) setCollapsed(cell, false);
       focusBlock(pid);
     }
   }
@@ -1700,7 +1793,7 @@ export default function ZeppelinView(props: Props) {
       </For>
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         {(n) => (
-          <div class="pg-scroll" ref={scrollEl}>
+          <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
             <div class="pblocks">
               <For each={ids()}>
                 {(pid, i) => {
@@ -1711,7 +1804,20 @@ export default function ZeppelinView(props: Props) {
                   const mount = () => setMounted(true);
                   mountCells.set(pid, mount);
                   onCleanup(() => { mountCells.delete(pid); blockEls.delete(pid); });
-                  return <Show when={mounted()} fallback={
+                  const [previewColumns, setPreviewColumns] = createSignal<number>();
+                  const columns = createMemo(() => previewColumns() ?? columnWidth(byId().get(pid)?.config));
+                  const shownColumns = () => narrow() ? FULL_WIDTH_COLUMNS : columns();
+                  const beside = () => shownColumns() < FULL_WIDTH_COLUMNS;
+                  let wrapper!: HTMLDivElement;
+                  const widthHandle = () => <Show when={!narrow()}>
+                    <ResizeHandle orientation="vertical" label={`Width of cell ${i() + 1}`}
+                      value={columns()} min={1} max={FULL_WIDTH_COLUMNS} step={1}
+                      measure={() => ({ value: columns(), pxPerUnit: wrapper.getBoundingClientRect().width / columns() })}
+                      preview={setPreviewColumns} save={value => setColumns(pid, value)} />
+                  </Show>;
+                  return <div class="pcell" classList={{ beside: beside() }} ref={wrapper}
+                    style={{ width: `${shownColumns() / FULL_WIDTH_COLUMNS * PERCENT_MAX}%` }}>
+                  <Show when={mounted()} fallback={
                     <div data-cell={pid} class="cell-placeholder" style={{ height }} ref={el => {
                       observer?.observe(el);
                       onCleanup(() => observer?.unobserve(el));
@@ -1748,20 +1854,21 @@ export default function ZeppelinView(props: Props) {
                             <button
                               class="pg-chevron"
                               title="Expand"
-                              onClick={() => { setSelected(p().id); void setCollapsed(p(), false); }}
+                              onClick={() => { setSelected(p().id); setCollapsed(p(), false); }}
                             ><ChevronRight size={12} /></button>
                           </div>
                           <div
                             class="pg-collapsed"
-                            onClick={() => { setSelected(p().id); void setCollapsed(p(), false); }}
+                            onClick={() => { setSelected(p().id); setCollapsed(p(), false); }}
                           >Collapsed paragraph {i() + 1} <span class="pg-preview">{preview(p())}</span></div>
+                          {widthHandle()}
                         </div>
                       }
                     >
                       <div
                         class={`pblock ${selected() === p().id ? "selected" : ""} ${glyph(p()) === "running" || glyph(p()) === "pending" ? "running" : ""}`}
                         classList={{ "drop-before": dropIndex() === i(), "drop-after": dropIndex() === i() + 1 }}
-                        onDragOver={e => dragOver(e, i())}
+                        onDragOver={e => dragOver(e, i(), beside())}
                         onDrop={dropCell}
                         ref={el => {
                           blockEls.set(pid, el);
@@ -1796,7 +1903,7 @@ export default function ZeppelinView(props: Props) {
                               <button
                                 class="pg-chevron"
                                 title="Collapse"
-                                onClick={(e) => { e.stopPropagation(); void setCollapsed(p(), true); }}
+                                onClick={(e) => { e.stopPropagation(); setCollapsed(p(), true); }}
                               ><ChevronDown size={12} /></button>
                             </div>
                             <input
@@ -1886,6 +1993,8 @@ export default function ZeppelinView(props: Props) {
                                   resultHeight = untrack(() => isExecuting(p().status)) ? el.offsetHeight : 0;
                                 })}>
                                   <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
+                                    config={p().config}
+                                    setHeight={(index, height) => changeConfig([pid], config => withOutputHeight(config, index, height))}
                                     source={p().text ?? ""} select={async (from, to, source) => {
                                       reveal(pid);
                                       if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");
@@ -1898,11 +2007,13 @@ export default function ZeppelinView(props: Props) {
                             <div class="pfooter">{footerText(p())}</div>
                           </Show>
                         </div>
+                        {widthHandle()}
                       </div>
                     </Show>
                   </>
                 );
-                }}</Show>;
+                }}</Show>
+                  </div>;
                 }}
               </For>
               <div class={`pg-gap ${gapVisible(n().paragraphs.length) ? "visible" : ""}`}

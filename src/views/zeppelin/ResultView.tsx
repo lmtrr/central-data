@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type JSX } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
 import type { SortingState } from "@tanstack/solid-table";
@@ -11,9 +11,10 @@ import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
-import { parseTsv } from "../../zeppelin/helpers";
+import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
+import ResizeHandle from "./ResizeHandle";
 import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
-import type { ZeppelinResults } from "../../zeppelin/types";
+import type { ZeppelinParagraphConfig, ZeppelinResults } from "../../zeppelin/types";
 import { themeName, type ThemeName } from "../../appearance";
 
 const ANSI_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
@@ -66,6 +67,8 @@ interface Props {
   select?: (from: number, to: number, source: string) => void;
   noteKey: string;
   paragraphId: string;
+  config?: ZeppelinParagraphConfig | null;
+  setHeight?: (index: number, height: number) => void;
 }
 
 type ChartMode = (typeof CHART_MODES)[number];
@@ -439,6 +442,35 @@ function HtmlFrame(props: { doc: string }) {
     onLoad={(e) => { sendLinksToBrowser(e.currentTarget); fitFrame(e.currentTarget); }} />;
 }
 
+const MIN_OUTPUT_HEIGHT = 80;
+const MAX_OUTPUT_HEIGHT = 4000;
+const HEIGHT_KEY_STEP = 20;
+const RESIZABLE_TYPES = ["TEXT", "TABLE", "HTML"];
+
+function OutputBox(props: {
+  label: string; resizable: boolean; height?: number; setHeight: (height: number) => void; children: JSX.Element;
+}) {
+  let box!: HTMLDivElement;
+  const [preview, setPreview] = createSignal<number>();
+  const height = () => props.resizable ? preview() ?? props.height : undefined;
+  return <>
+    <div ref={box} class="output-box" classList={{ sized: height() !== undefined }}
+      style={{ height: height() === undefined ? undefined : `${height()}px` }}>
+      {props.children}
+    </div>
+    <Show when={props.resizable}>
+      <ResizeHandle orientation="horizontal" label={props.label}
+        value={height() ?? DEFAULT_OUTPUT_HEIGHT} valueText={height() === undefined ? "Automatic" : undefined}
+        min={MIN_OUTPUT_HEIGHT} max={MAX_OUTPUT_HEIGHT} step={HEIGHT_KEY_STEP}
+        measure={() => ({ value: box.getBoundingClientRect().height, pxPerUnit: 1 })}
+        preview={setPreview}
+        // Zeppelin uses the default height for "no choice", so a chosen height must be different.
+        save={chosen => props.setHeight(chosen === DEFAULT_OUTPUT_HEIGHT ? chosen + 1 : chosen)}
+        onReset={() => props.setHeight(DEFAULT_OUTPUT_HEIGHT)} />
+    </Show>
+  </>;
+}
+
 export default function ResultView(props: Props) {
   const code = () => props.results?.code;
   const msgs = () => props.results?.msg ?? [];
@@ -479,27 +511,37 @@ export default function ResultView(props: Props) {
           </Show>
         </aside>
       }</Show>
-      <For each={msgs()}>
-        {(msg, i) => (
-          <div>
-            <Show when={(msg.type ?? "TEXT") === "TEXT"}>
-              <TextOutput data={msg.data ?? ""} />
+      {/* The box stays when an output changes, so a drag of its handle continues. */}
+      <Index each={msgs()}>
+        {(output, i) => (
+          <OutputBox
+            label={`Height of output ${i + 1}`}
+            resizable={!!props.setHeight && RESIZABLE_TYPES.includes(output().type ?? "TEXT")}
+            height={outputHeight(props.config, i)}
+            setHeight={height => props.setHeight?.(i, height)}
+          >
+            <Show when={output()} keyed>
+              {msg => <>
+                <Show when={(msg.type ?? "TEXT") === "TEXT"}>
+                  <TextOutput data={msg.data ?? ""} />
+                </Show>
+                <Show when={msg.type === "TABLE"}>
+                  <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`} />
+                </Show>
+                <Show when={msg.type === "HTML"}>
+                  <HtmlFrame doc={htmlDoc(msg.data ?? "")} />
+                </Show>
+                <Show when={msg.type === "IMG"}>
+                  <img class="result-img" src={`data:image/png;base64,${msg.data ?? ""}`} alt="" />
+                </Show>
+                <Show when={!["TEXT", "TABLE", "HTML", "IMG"].includes(msg.type ?? "TEXT")}>
+                  <pre class="result-text">{msg.data}</pre>
+                </Show>
+              </>}
             </Show>
-            <Show when={msg.type === "TABLE"}>
-              <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i()}`} />
-            </Show>
-            <Show when={msg.type === "HTML"}>
-              <HtmlFrame doc={htmlDoc(msg.data ?? "")} />
-            </Show>
-            <Show when={msg.type === "IMG"}>
-              <img class="result-img" src={`data:image/png;base64,${msg.data ?? ""}`} alt="" />
-            </Show>
-            <Show when={!["TEXT", "TABLE", "HTML", "IMG"].includes(msg.type ?? "TEXT")}>
-              <pre class="result-text">{msg.data}</pre>
-            </Show>
-          </div>
+          </OutputBox>
         )}
-      </For>
+      </Index>
       <Show when={code() === "ERROR" && msgs().length === 0}>
         <pre class="result-text error">Execution failed</pre>
       </Show>

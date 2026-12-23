@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glyphIcons, isCollapsed, isExecuting, isTerminal, noteStatus, joinParagraphText, reconcileNote, takeServerText, languageFor, notesTree, parseInterpreter, parseTsv, parseZeppelinDate } from "./helpers";
+import { columnWidth, glyphIcons, isCollapsed, isExecuting, isTerminal, noteStatus, joinParagraphText, reconcileNote, takeServerText, languageFor, notesTree, outputHeight, parseInterpreter, parseTsv, parseZeppelinDate, withOutputHeight } from "./helpers";
 import type { ZeppelinNoteInfo } from "./types";
 
 const n = (id: string, path: string): ZeppelinNoteInfo => ({ id, name: path, path });
@@ -212,5 +212,46 @@ describe("isCollapsed", () => {
     expect(isCollapsed({ editorHide: true })).toBe(false);
     expect(isCollapsed({})).toBe(false);
     expect(isCollapsed(undefined)).toBe(false);
+  });
+});
+
+describe("columnWidth", () => {
+  it.each([[6, 6], ["4", 4], [12.0, 12], ["3.0", 3]])("reads %j as %i columns", (colWidth, columns) => {
+    expect(columnWidth({ colWidth })).toBe(columns);
+  });
+
+  it.each([undefined, null, "", "wide", 0, -2, 13, NaN])("gives a full width for %j", (colWidth) => {
+    expect(columnWidth({ colWidth } as never)).toBe(12);
+  });
+});
+
+describe("output height", () => {
+  it("reads the object form and the array form", () => {
+    expect(outputHeight({ results: { "1": { graph: { height: 420 } } } }, 1)).toBe(420);
+    expect(outputHeight({ results: [{}, { graph: { height: "250.0" } }] }, 1)).toBe(250);
+  });
+
+  it.each([300, "300", undefined, null, "tall", 0, -5])("gives an automatic height for %j", (height) => {
+    expect(outputHeight({ results: { "0": { graph: { height } } } } as never, 0)).toBeUndefined();
+  });
+
+  it("changes one output of the object form and keeps all other fields", () => {
+    const config = {
+      colWidth: 6, fontSize: 9,
+      results: { "0": { graph: { mode: "table", height: 300 }, helium: { a: 1 } }, "1": { graph: { mode: "pieChart" } } },
+    };
+    expect(withOutputHeight(config, 0, 500)).toEqual({
+      ...config,
+      results: { ...config.results, "0": { graph: { mode: "table", height: 500 }, helium: { a: 1 } } },
+    });
+  });
+
+  it("keeps the array form and fills the outputs before a new one", () => {
+    const first = { graph: { mode: "table" }, helium: {} };
+    expect(withOutputHeight({ results: [first] }, 2, 500).results).toEqual([first, {}, { graph: { height: 500 } }]);
+  });
+
+  it("starts from a config without results", () => {
+    expect(withOutputHeight({ enabled: true }, 1, 90)).toEqual({ enabled: true, results: { "1": { graph: { height: 90 } } } });
   });
 });

@@ -50,9 +50,17 @@ export interface ZeppelinNoteJobs {
   paragraphs: ZeppelinParagraphJob[];
 }
 
+export interface ZeppelinOutputConfig {
+  graph?: { height?: number | string; [key: string]: unknown } | null;
+  [key: string]: unknown;
+}
+
 export interface ZeppelinParagraphConfig {
   editorHide?: boolean;
   tableHide?: boolean;
+  colWidth?: number | string;
+  /** The key is the index of the output. An older note has an array. */
+  results?: Record<string, ZeppelinOutputConfig> | ZeppelinOutputConfig[];
   [key: string]: unknown;
 }
 

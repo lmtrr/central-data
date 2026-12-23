@@ -1,4 +1,4 @@
-import type { ZeppelinParagraph, ZeppelinParagraphJob } from "./types";
+import type { ZeppelinParagraph, ZeppelinParagraphConfig, ZeppelinParagraphJob } from "./types";
 import type { ZeppelinNoteInfo } from "./types";
 
 export interface NoteNode {
@@ -139,6 +139,36 @@ export function splitParagraph(text: string, cursor: number) {
 
 export function isCollapsed(config: { editorHide?: boolean; tableHide?: boolean } | undefined): boolean {
   return config?.editorHide === true && config?.tableHide === true;
+}
+
+export const FULL_WIDTH_COLUMNS = 12;
+
+/** The width of a paragraph in Zeppelin columns, from 1 to 12. */
+export function columnWidth(config: ZeppelinParagraphConfig | null | undefined): number {
+  const columns = Math.round(Number(config?.colWidth));
+  return columns >= 1 && columns <= FULL_WIDTH_COLUMNS ? columns : FULL_WIDTH_COLUMNS;
+}
+
+// Zeppelin writes this height for each output, so it does not show a choice of the user.
+export const DEFAULT_OUTPUT_HEIGHT = 300;
+
+/** The height in pixels that the user set for an output. Undefined means an automatic height. */
+export function outputHeight(config: ZeppelinParagraphConfig | null | undefined, index: number): number | undefined {
+  const outputs = config?.results as Record<number, { graph?: { height?: unknown } | null } | null> | null | undefined;
+  const height = Number(outputs?.[index]?.graph?.height);
+  return Number.isFinite(height) && height > 0 && height !== DEFAULT_OUTPUT_HEIGHT ? height : undefined;
+}
+
+export function withOutputHeight(config: ZeppelinParagraphConfig, index: number, height: number): ZeppelinParagraphConfig {
+  const { results } = config;
+  if (!Array.isArray(results)) {
+    const output = results?.[index];
+    return { ...config, results: { ...results, [index]: { ...output, graph: { ...output?.graph, height } } } };
+  }
+  const outputs = [...results];
+  while (outputs.length <= index) outputs.push({});
+  outputs[index] = { ...outputs[index], graph: { ...outputs[index]?.graph, height } };
+  return { ...config, results: outputs };
 }
 
 export type GlyphIcon = "check" | "x" | "spin" | "clock" | "play" | "stop";

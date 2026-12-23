@@ -1533,6 +1533,10 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .result-table { display: flex; flex-direction: column; min-height: 0; }
 .result-table table.data th:first-child, .result-table table.data td:first-child { padding-left: var(--s-3); }
 .chart { width: 100%; height: 260px; }
+.output-box.sized { overflow: auto; }
+.output-box.sized > .result-table { height: 100%; }
+.output-box.sized .table-wrap { max-height: none; }
+.output-box.sized .chart { flex: 1; height: auto; min-height: 0; }
 
 .pane { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 
@@ -1663,7 +1667,10 @@ img.menu-icon { object-fit: contain; }
 .template-panel small { color: var(--muted); }
 .spark-summary { flex-basis: 100%; max-height: 20vh; overflow: auto; line-height: 1.7; color: var(--text); user-select: text; }
 .para-head-row input[type=checkbox] { cursor: pointer; accent-color: var(--accent); }
-.pblocks { display: flex; flex-direction: column; padding: 0 calc(var(--page-inset) + var(--s-3)) var(--s-8) var(--page-inset); }
+.pblocks { display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0 calc(var(--page-inset) + var(--s-1)) var(--s-8) var(--page-inset); }
+.pblocks > .pg-gap { flex: 0 0 100%; }
+/* No position here: a cell needs .pg-scroll as its offset parent for the scroll to a cell. */
+.pcell { flex: none; min-width: 0; padding-right: var(--s-2); }
 .cell-placeholder { flex: none; height: 155px; }
 .pblock { position: relative; border-left: 2px solid transparent; transition: border-color var(--dur-snap) var(--ease-out); }
 .pblock.selected { border-left-color: var(--accent); }
@@ -1699,7 +1706,7 @@ img.menu-icon { object-fit: contain; }
   height: var(--para-title-h);
   position: relative;
 }
-.pcollapsed-row { display: flex; align-items: center; border-left: 2px solid transparent; }
+.pcollapsed-row { position: relative; display: flex; align-items: center; border-left: 2px solid transparent; }
 .pcollapsed-row.selected { border-left-color: var(--accent); }
 .pg-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .pg-glyph {
@@ -1761,6 +1768,26 @@ img.menu-icon { object-fit: contain; }
 .cell-grip:hover { color: var(--text); }
 .pblock.drop-before { box-shadow: 0 -2px var(--accent); }
 .pblock.drop-after { box-shadow: 0 2px var(--accent); }
+.beside > .pblock.drop-before { box-shadow: -2px 0 var(--accent); }
+.beside > .pblock.drop-after { box-shadow: 2px 0 var(--accent); }
+.resize-handle { position: relative; touch-action: none; user-select: none; }
+.resize-handle:focus-visible { outline: none; }
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  border-radius: 1px;
+  background: transparent;
+  transition: background var(--dur-snap) var(--ease-out);
+}
+.resize-handle.vertical { position: absolute; top: 0; bottom: 0; right: var(--s-2-neg); width: var(--s-2); cursor: col-resize; z-index: 2; }
+.resize-handle.vertical::after { left: 3px; top: 0; bottom: 0; width: 2px; }
+.resize-handle.horizontal { height: var(--s-2); cursor: row-resize; }
+.resize-handle.horizontal::after { left: 0; right: 0; top: 3px; height: 2px; }
+.pblock:hover > .resize-handle::after, .pblock.selected > .resize-handle::after,
+.pcollapsed-row:hover > .resize-handle::after, .pcollapsed-row.selected > .resize-handle::after { background: var(--border); }
+.pblock .resize-handle:hover::after, .pcollapsed-row .resize-handle:hover::after,
+.pblock .resize-handle:focus-visible::after, .pcollapsed-row .resize-handle:focus-visible::after,
+.pblock .resize-handle.dragging::after, .pcollapsed-row .resize-handle.dragging::after { background: var(--accent); }
 .para-menu-btn {
   width: var(--s-5); height: var(--s-5);
 }
@@ -1787,8 +1814,8 @@ img.menu-icon { object-fit: contain; }
 }
 .pg-collapsed:hover { background: var(--fill-hover); color: var(--text); }
 .pg-gap { height: var(--s-5); position: relative; }
-.pg-gap:first-child { height: var(--s-3); }
 .pg-pill {
+  width: max-content; max-width: 100%;
   position: absolute;
   left: 50%; top: 50%; transform: translate(-50%, -50%);
   display: flex; gap: 2px;
@@ -1804,6 +1831,7 @@ img.menu-icon { object-fit: contain; }
   animation: fade-in var(--dur-snap) var(--ease-out);
 }
 .pg-pill button {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
   height: 20px;
   border: none; background: none; color: var(--muted);
   font-size: 11.5px; font-weight: 400; padding: 0 var(--s-2); border-radius: 9px;

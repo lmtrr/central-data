@@ -32,7 +32,7 @@ The rules for failures, stops and links are the same as for a download. S3 and A
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 
-- **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
+- **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster. The URL of a connection can be an address without a scheme, for example `namenode:9870`.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
   HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
@@ -292,6 +292,8 @@ Closing the tab drops the queue but does not cancel a job already on the server.
 
 Drag the grip in a cell header to reorder cells. **Paragraph actions** also has **Move up**, **Move down**,
 **Duplicate cell**, and **Split at cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
+Drag the right edge of a cell, or use **Paragraph actions > Width**, to put cells next to each other.
+Drag the line below an output to set its height, and double-click the line for the automatic height. Zeppelin stores both sizes.
 Check cells and choose **Copy selected**, then **Paste below** in the same notebook.
 Copies include code and titles, not results. They stay in the tab until you copy again or close it.
 

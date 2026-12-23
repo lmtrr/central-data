@@ -57,7 +57,7 @@ async function notebook() {
       }
     }
   });
-  if (passes > 1) observer.observe(root.querySelector(".pblocks"), { childList: true });
+  if (passes > 1) observer.observe(root.querySelector(".pblocks"), { childList: true, subtree: true });
   for (let pass = 0; pass < passes; pass++) {
     for (let step = 0; step <= 200; step++) {
       const t = performance.now();

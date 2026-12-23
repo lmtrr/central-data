@@ -19,6 +19,9 @@ Downloads and uploads of HDFS, SFTP, S3 and Azure files show their progress in t
 The delete of an SFTP, S3 or Azure folder shows the number of deleted items, and the X stops it. The deleted items stay deleted.
 After a stop, an upload of more than one file starts no other file.
 
+Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
+The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
+
 - **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
@@ -64,6 +67,8 @@ After a stop, an upload of more than one file starts no other file.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.
 - **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
+  With an SSH tunnel, enter the endpoint as the SSH host sees it, for example `http://minio.internal:9000`. The connection then does not use its proxy setting.
+  A temporary link has this endpoint and does not use the tunnel.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
   **Rename** works for one object of up to 5 GB. S3 copies the object, and then the app deletes the old one. The copy gets the default access list (ACL).
   On AWS, the delete stops if a different program changed the old object. On other servers, a change directly before the delete can be lost.

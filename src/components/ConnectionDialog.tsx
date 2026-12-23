@@ -7,7 +7,7 @@ import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
 import { s3Provider } from "../connections/s3Providers";
 import { testConnection } from "../connections/test";
-import { urlHostPort } from "../connections/params";
+import { tunnelTarget } from "../connections/params";
 import { setSecretsLeft, upsertConnection } from "../store";
 import { reportError } from "../status";
 import Modal from "./Modal";
@@ -274,6 +274,7 @@ export default function ConnectionDialog(props: Props) {
     if (isAzure() && URL_WITH_LOGIN.test(f.endpoint)) {
       errs.endpoint = "The endpoint cannot contain a SAS token or a login. Enter the SAS token in its own field.";
     }
+    if (type() === "s3" && f.tunneling && !f.endpoint.trim()) errs.endpoint = "An SSH tunnel needs an endpoint";
     if (provider() && !f.endpoint.trim()) errs.endpoint = "Endpoint is required";
     if (f.basicAuth && !f.username.trim()) errs.username = `${credentials().user} is required`;
     if ((f.tunneling || isSftp()) && !f.sshHost.trim()) errs.sshHost = "SSH host is required";
@@ -321,7 +322,7 @@ export default function ConnectionDialog(props: Props) {
         // The views of the connection can use its own tunnel now, so a test must not replace or close that one.
         testTunnelId = crypto.randomUUID();
         conn.tunnel = { ...conn.tunnel, id: testTunnelId };
-        const hp = urlHostPort(conn.url ?? "");
+        const hp = tunnelTarget(conn);
         if (!hp) throw new Error("Cannot parse the URL to tunnel to");
         await invoke<number>("tunnel_open", {
           connectionId: testTunnelId,
@@ -430,7 +431,7 @@ export default function ConnectionDialog(props: Props) {
           </span>
         </div>
         <Show when={form().tunneling}>
-          <SshHostField hint="Forwards the URL's host:port through SSH to a local port." />
+          <SshHostField hint="Forwards the host:port of the server through SSH to a local port." />
         </Show>
       </>
     );
@@ -648,6 +649,7 @@ export default function ConnectionDialog(props: Props) {
             <input value={form().endpoint} placeholder={endpointHelp().example} onInput={(e) => patch({ endpoint: e.currentTarget.value })} />
             <span class="cf-hint">{endpointHelp().hint}</span>
           </Field>
+          <Show when={type() === "s3"}><TunnelFields /></Show>
           <BasicAuthFields />
           <Show when={!form().basicAuth && !provider()}>
             <Field label="AWS profile (optional)">

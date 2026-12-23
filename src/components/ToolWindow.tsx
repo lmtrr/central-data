@@ -51,7 +51,7 @@ import {
 import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
-import { connExtras, urlHostPort } from "../connections/params";
+import { connExtras, tunnelTarget } from "../connections/params";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
 import { notesTree, type NoteNode } from "../zeppelin/helpers";
 import { noteListQuery, openNote } from "../zeppelin/noteList";
@@ -182,7 +182,7 @@ export default function ToolWindow() {
 
   function ensureTunnel(conn: Connection) {
     if (conn.enabled === false || !conn.tunnel) return;
-    const hp = urlHostPort(conn.url ?? "");
+    const hp = tunnelTarget(conn);
     if (!hp) return;
     void invoke<number>("tunnel_open", {
       connectionId: conn.id,

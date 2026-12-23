@@ -68,7 +68,7 @@ private fun <T> withEmr(params: JsonNode, action: (EmrClient) -> T): T {
         val builder = EmrClient.builder().region(aws.region).credentialsProvider(aws.credentials)
             .overrideConfiguration { it.apiCallTimeout(limit) }
         aws.endpoint?.let { builder.endpointOverride(it) }
-        aws.proxyHttpClient()?.let { builder.httpClientBuilder(it) }
+        aws.httpClient()?.let { builder.httpClientBuilder(it) }
         builder.build().use(action)
     }
 }

@@ -3,6 +3,9 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import org.apache.http.HttpHost
+import org.apache.http.conn.routing.HttpRoute
+import org.apache.http.conn.routing.HttpRoutePlanner
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
@@ -18,23 +21,34 @@ import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.regions.ServiceMetadata
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
 import java.time.Duration
 
-private val ENDPOINT_SCHEMES = setOf("http", "https")
+private const val HTTPS = "https"
+private val ENDPOINT_SCHEMES = setOf("http", HTTPS)
 private const val NO_CREDENTIALS = "Unable to load credentials"
 
-internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider, val proxy: URI?) {
-    /** Gives null without a proxy, and then the service client uses its default HTTP client. */
-    fun proxyHttpClient(): ApacheHttpClient.Builder? {
-        if (proxy == null) return null
+internal class AwsAccess(
+    val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider, val proxy: URI?, val tunnelPort: Int?,
+) {
+    /** Gives null without a tunnel and a proxy, and then the service client uses its default HTTP client. */
+    fun httpClient(): ApacheHttpClient.Builder? {
+        if (tunnelPort == null && proxy == null) return null
         // The setting of the connection is complete, so the JVM properties and the environment must not change it.
         val configuration = ProxyConfiguration.builder().endpoint(proxy)
             .useSystemPropertyValues(false).useEnvironmentVariableValues(false).build()
-        return ApacheHttpClient.builder().proxyConfiguration(configuration)
+        val client = ApacheHttpClient.builder().proxyConfiguration(configuration)
+        return if (tunnelPort == null) client else client.httpRoutePlanner(tunnelRoute(tunnelPort))
     }
+}
+
+/** Connects to the local port of an SSH tunnel. The target keeps its name for the check of the TLS certificate. */
+private fun tunnelRoute(port: Int) = HttpRoutePlanner { target, _, _ ->
+    val local = HttpHost(InetAddress.getLoopbackAddress(), target.hostName, port, target.schemeName)
+    HttpRoute(local, null, target.schemeName == HTTPS)
 }
 
 /**
@@ -46,8 +60,9 @@ internal fun <T> withAws(
 ): T {
     val region = Region.of(params.requireText("region"))
     val endpoint = endpoint(params)
-    val proxy = httpProxy(params, endpoint ?: defaultEndpoint(hostPrefix, region))
-    val access = AwsAccess(region, endpoint, credentials(params), proxy)
+    val tunnelPort = params.get("tunnelPort")?.takeIf { it.isInt }?.asInt()
+    val proxy = if (tunnelPort == null) httpProxy(params, endpoint ?: defaultEndpoint(hostPrefix, region)) else null
+    val access = AwsAccess(region, endpoint, credentials(params), proxy, tunnelPort)
     try {
         return action(access)
     } catch (e: SdkException) {

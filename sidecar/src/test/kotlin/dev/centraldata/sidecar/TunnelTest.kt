@@ -31,6 +31,8 @@ class TunnelTest {
     fun stop() {
         server?.stop(0)
         SSLContext.setDefault(defaultContext)
+        System.clearProperty("javax.net.ssl.trustStore")
+        System.clearProperty("javax.net.ssl.trustStorePassword")
     }
 
     private fun tlsContextFor(host: String, dir: Path): SSLContext {
@@ -80,6 +82,35 @@ class TunnelTest {
 
         val reply = applications("https", port, "resourcemanager.test:8090")
         assertEquals("resourcemanager.test:8090", reply.at("/result/0/user").asText(), reply.toString())
+    }
+
+    private fun objects(port: Int, host: String): JsonNode {
+        val params = mapOf("bucket" to "b", "region" to "us-east-1", "endpoint" to "https://$host:9000", "tunnelPort" to port,
+            "username" to "key", "password" to "secret")
+        val request = mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "s3.list", "params" to params)
+        return mapper.valueToTree(dispatcher.dispatch(mapper.writeValueAsString(request)))
+    }
+
+    @Test
+    fun `an https S3 server behind a tunnel is checked against its own name`(@TempDir dir: Path) {
+        val context = tlsContextFor("minio.invalid", dir)
+        // The HTTP client of AWS reads these properties and not the default context.
+        System.setProperty("javax.net.ssl.trustStore", dir.resolve("server.p12").toString())
+        System.setProperty("javax.net.ssl.trustStorePassword", KEY_PASSWORD)
+        val port = start(HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            httpsConfigurator = HttpsConfigurator(context)
+            createContext("/b") { exchange ->
+                val body = "<ListBucketResult><Contents><Key>a.txt</Key><Size>3</Size></Contents></ListBucketResult>".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+        })
+
+        val refused = objects(port, "other.invalid").at("/error/message").asText()
+        assertTrue(refused.contains("other.invalid") && refused.contains("certificate", ignoreCase = true), refused)
+
+        val reply = objects(port, "minio.invalid")
+        assertEquals("a.txt", reply.at("/result/objects/0/name").asText(), reply.toString())
     }
 
     @Test

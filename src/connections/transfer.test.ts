@@ -43,6 +43,14 @@ it("reads the container and the account of an Azure connection from its own expo
   expect(parseConnections(serializeConnections({ connections: [azure], groups: [] })).connections).toEqual([azure]);
 });
 
+it("reads the endpoint and the tunnel of an S3 connection from its own export", () => {
+  const { url: _url, ...rest } = spark;
+  const s3: Connection = {
+    ...rest, type: "s3", tunnel: { sshHost: "jump" }, s3: { region: "us-east-1", bucket: "logs", endpoint: "http://minio:9000" },
+  };
+  expect(parseConnections(serializeConnections({ connections: [s3], groups: [] })).connections).toEqual([s3]);
+});
+
 it("keeps a connection that is already in the app", async () => {
   invoke.mockResolvedValue(serializeConnections({ connections: [{ ...spark, name: "Old name" }], groups: [group] }));
   setState({ connections: [spark], groups: [group] });

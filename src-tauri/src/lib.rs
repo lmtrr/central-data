@@ -219,6 +219,8 @@ const SECOND_HOSTS: [SecondHost; 3] = [
     SecondHost { url_key: "historyUrl", tunnel_kind: "history" },
 ];
 const TUNNEL_HOSTS_KEY: &str = "tunnelHosts";
+const ENDPOINT_KEY: &str = "endpoint";
+const TUNNEL_PORT_KEY: &str = "tunnelPort";
 
 fn rewrite_url_param(params: Value, key: &str, local_port: u16) -> Value {
     let Value::Object(mut map) = params else {
@@ -259,6 +261,12 @@ fn through_tunnel(params: Value, keys: &[&str], local_port: u16) -> Value {
     if let Some(authority) = authority {
         params[TUNNEL_HOSTS_KEY][local_port.to_string()] = Value::String(authority);
     }
+    params
+}
+
+// The endpoint does not change, because the S3 signature, the Host header and the temporary links use it.
+fn with_tunnel_port(mut params: Value, local_port: u16) -> Value {
+    params[TUNNEL_PORT_KEY] = Value::from(local_port);
     params
 }
 
@@ -356,6 +364,9 @@ async fn call_sidecar(
     if let Some(conn_id) = connection_id {
         if let Some(lease) = ensure_tunnel(state, conn_id, None, &params, &PRIMARY_URL_KEYS)? {
             params = through_tunnel(params, &PRIMARY_URL_KEYS, lease.local_port);
+            leases.push(lease);
+        } else if let Some(lease) = ensure_tunnel(state, conn_id, None, &params, &[ENDPOINT_KEY])? {
+            params = with_tunnel_port(params, lease.local_port);
             leases.push(lease);
         }
         for SecondHost { url_key, tunnel_kind } in SECOND_HOSTS {
@@ -1037,6 +1048,28 @@ mod tests {
             params["tunnelHosts"],
             json!({"50001": "namenode:9870", "50002": "datanode:9864"})
         );
+    }
+
+    #[test]
+    fn an_s3_endpoint_gets_a_tunnel_port_and_keeps_its_address() {
+        let params = json!({"endpoint": "https://minio.internal", "bucket": "logs"});
+        assert_eq!(tunnel_target(&params, &PRIMARY_URL_KEYS).unwrap(), None);
+        assert_eq!(
+            tunnel_target(&params, &[ENDPOINT_KEY]).unwrap(),
+            Some(("minio.internal".to_string(), 443))
+        );
+        assert_eq!(
+            with_tunnel_port(params, 50001),
+            json!({"endpoint": "https://minio.internal", "bucket": "logs", "tunnelPort": 50001})
+        );
+    }
+
+    #[test]
+    fn a_dragged_s3_file_keeps_the_tunnel_of_its_connection() {
+        let params = json!({"endpoint": "http://minio:9000", "tunnel": {"sshHost": "jump"}});
+        let sent = promised_download_params("s3.download", params, std::path::Path::new("/tmp/a"), None).unwrap();
+        assert_eq!(sent["tunnel"]["sshHost"], "jump");
+        assert_eq!(tunnel_target(&sent, &[ENDPOINT_KEY]).unwrap(), Some(("minio".to_string(), 9000)));
     }
 
     #[test]

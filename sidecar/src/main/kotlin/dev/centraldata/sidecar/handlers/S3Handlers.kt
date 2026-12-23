@@ -40,7 +40,7 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
                 // Some S3-compatible servers, for example GCS, refuse the aws-chunked encoding.
                 .serviceConfiguration(S3Configuration.builder().chunkedEncodingEnabled(false).build())
             aws.endpoint?.let { builder.endpointOverride(it).forcePathStyle(pathStyle(params)) }
-            aws.proxyHttpClient()?.let { builder.httpClientBuilder(it) }
+            aws.httpClient()?.let { builder.httpClientBuilder(it) }
             builder.build().use(action)
         }
 

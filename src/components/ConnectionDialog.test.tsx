@@ -242,6 +242,34 @@ it("uses a separate tunnel for a test, and closes only this tunnel", async () =>
   expect(callsOf("tunnel_close")).toHaveLength(1);
 });
 
+it("saves the tunnel of an S3 connection and requires its endpoint", async () => {
+  const onSaved = open({ s3: { region: "us-east-1", bucket: "logs" } });
+  fireEvent.click(screen.getByLabelText("Enable tunneling"));
+  type(/^SSH host/, "jump");
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText("An SSH tunnel needs an endpoint");
+  expect(onSaved).not.toHaveBeenCalled();
+
+  type(/^Endpoint/, "http://minio:9000");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toMatchObject({ tunnel: { sshHost: "jump" }, s3: { endpoint: "http://minio:9000" } });
+});
+
+it.each([
+  ["http://minio:9000", 9000],
+  ["https://minio", 443],
+])("tests an S3 connection through a tunnel to its endpoint %s", async (endpoint, remotePort) => {
+  open({ s3: { region: "us-east-1", bucket: "logs", endpoint }, tunnel: { sshHost: "jump" } });
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("Connected. via an SSH tunnel to jump");
+  const [{ connectionId, ...target }] = callsOf("tunnel_open");
+  expect(target).toEqual({ sshHost: "jump", remoteHost: "minio", remotePort });
+  expect(callsOf("sidecar_call")).toEqual([expect.objectContaining({
+    method: "s3.list", params: expect.objectContaining({ endpoint, tunnel: { sshHost: "jump", id: connectionId } }),
+  })]);
+});
+
 it.each([
   ["ALIVE", "Connected. The master is alive."],
   ["STANDBY", "Connected. This master is in standby."],

@@ -1,7 +1,7 @@
 import { s3Provider } from "./s3Providers";
 import type { Connection } from "./types";
 
-export function urlHostPort(url: string): { host: string; port: number } | null {
+function urlHostPort(url: string): { host: string; port: number } | null {
   try {
     const u = new URL(url.includes("://") ? url : `http://${url}`);
     const port = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
@@ -9,6 +9,11 @@ export function urlHostPort(url: string): { host: string; port: number } | null 
   } catch {
     return null;
   }
+}
+
+/** The host and port that the SSH tunnel of a connection must reach. */
+export function tunnelTarget(conn: Connection): { host: string; port: number } | null {
+  return urlHostPort((conn.type === "s3" ? conn.s3?.endpoint : conn.url) ?? "");
 }
 
 export function connExtras(conn: Connection): Record<string, unknown> {

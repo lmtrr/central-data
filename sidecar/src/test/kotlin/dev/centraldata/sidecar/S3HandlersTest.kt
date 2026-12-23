@@ -306,6 +306,36 @@ class S3HandlersTest {
             failure("s3.list", "endpoint" to "http://s3.invalid", "timeoutSec" to 1, httpProxy()))
     }
 
+    private fun tunnel() = "tunnelPort" to server!!.address.port
+
+    @Test
+    fun `a tunnel gets the requests, and they keep the name of the endpoint`() {
+        serve { it.reply(200, if (it.requestURI.query == null) "content" else listing("<Contents><Key>a.txt</Key><Size>3</Size></Contents>")) }
+        val endpoint = "endpoint" to "http://minio.invalid:9000"
+        val dest = File(dir, "a.txt")
+        assertEquals("a.txt", result("s3.list", endpoint, tunnel())["objects"][0]["name"].asText())
+        result("s3.download", "key" to "a.txt", "dest" to dest.path, endpoint, tunnel())
+        assertEquals("content", dest.readText())
+        result("s3.list", endpoint, tunnel(), "bucketInHost" to true)
+        assertEquals(listOf("minio.invalid:9000", "minio.invalid:9000", "my-bucket.minio.invalid:9000"),
+            requests.map { it.headers.getFirst("Host") })
+        assertEquals(listOf("/my-bucket", "/my-bucket/a.txt", "/"), requests.map { it.path })
+    }
+
+    @Test
+    fun `a tunnel does not use the proxy of the connection`() {
+        serve { it.reply(200, listing("")) }
+        val proxy = "proxy" to mapOf("mode" to "http", "host" to "127.0.0.1", "port" to 1)
+        result("s3.list", "endpoint" to "http://minio.invalid:9000", tunnel(), proxy)
+        assertTrue(requests.single().uri.startsWith("/my-bucket?"), requests.single().uri)
+    }
+
+    @Test
+    fun `a temporary link has the real endpoint and not the tunnel`() {
+        val url = result("s3.link", "key" to "a.txt", "endpoint" to "http://minio.invalid:9000", "tunnelPort" to 1)["url"].asText()
+        assertTrue(url.startsWith("http://minio.invalid:9000/my-bucket/a.txt?"), url)
+    }
+
     @Test
     fun `read asks for a range and does not cut a character`() {
         serve { it.reply(206, "abé".toByteArray().copyOf(3)) }

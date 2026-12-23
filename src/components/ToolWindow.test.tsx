@@ -235,3 +235,14 @@ it("asks a server for the content of the tree only when its connection is enable
   await choose("lab", "Enable Connection");
   await row("first");
 });
+
+it("opens the tunnel of an S3 connection to its endpoint and shows the SSH host", async () => {
+  setState("connections", [{
+    id: "store", name: "store", type: "s3", authType: "none", enabled: true, tunnel: { sshHost: "jump" },
+    s3: { region: "us-east-1", bucket: "logs", endpoint: "http://minio:9000" },
+  }]);
+  render(() => <ToolWindow />);
+  fireEvent.dblClick(await row("store"));
+  await screen.findByTitle("via SSH jump");
+  expect(invoke).toHaveBeenCalledWith("tunnel_open", { connectionId: "store", sshHost: "jump", remoteHost: "minio", remotePort: 9000 });
+});

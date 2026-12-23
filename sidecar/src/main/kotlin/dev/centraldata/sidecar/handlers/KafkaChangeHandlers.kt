@@ -5,6 +5,7 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AlterConsumerGroupOffsetsOptions
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
@@ -18,6 +19,7 @@ import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.ApiException
 import org.apache.kafka.common.errors.GroupNotEmptyException
 import org.apache.kafka.common.errors.NetworkException
+import org.apache.kafka.common.errors.NotEnoughReplicasAfterAppendException
 import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.errors.TimeoutException
 import org.apache.kafka.common.errors.TopicAuthorizationException
@@ -27,6 +29,7 @@ import org.apache.kafka.common.errors.UnknownMemberIdException
 import org.apache.kafka.common.header.Header
 import org.apache.kafka.common.header.internals.RecordHeader
 import org.apache.kafka.common.serialization.ByteArraySerializer
+import java.time.Duration
 import java.util.Optional
 
 private const val UNKNOWN_SEND_RESULT = "Kafka did not confirm the message. " +
@@ -111,6 +114,9 @@ internal fun sendMessage(producer: Producer<ByteArray, ByteArray>, message: Outg
     } catch (e: NetworkException) {
         // The connection can end after the broker stored the message and before its answer arrives.
         throw RuntimeException(UNKNOWN_SEND_RESULT)
+    } catch (e: NotEnoughReplicasAfterAppendException) {
+        // The leader stored the message, but too few replicas confirmed it.
+        throw RuntimeException(UNKNOWN_SEND_RESULT)
     } catch (e: RecordTooLargeException) {
         throw RuntimeException("The message is too large. ${e.message}")
     } catch (e: TopicAuthorizationException) {
@@ -136,10 +142,16 @@ internal class ResetRequest(val groupId: String, val topic: String, val to: Rese
     }
 }
 
-internal fun resetOffsets(admin: Admin, request: ResetRequest): Map<String, Any> {
+/** Starts no change after [timeout], because the Rust shell then tells the user that the reset failed. */
+internal fun resetOffsets(admin: Admin, request: ResetRequest, timeout: Duration): Map<String, Any> {
+    val deadline = System.nanoTime() + timeout.toNanos()
     requireEmptyGroup(admin, request.groupId)
     val offsets = targetOffsets(admin, request)
-    changeOffsets(admin, request, offsets)
+    val remaining = Duration.ofNanos(deadline - System.nanoTime())
+    if (!remaining.isPositive) {
+        throw RuntimeException("Kafka took too long to answer (more than ${timeout.seconds} s). No offset changed.")
+    }
+    changeOffsets(admin, request, offsets, remaining)
     val rows = offsets.entries.sortedBy { it.key.partition() }
         .map { (key, offset) -> mapOf("partition" to key.partition(), "offset" to offset) }
     return mapOf("offsets" to rows)
@@ -189,8 +201,10 @@ private fun requireOffsets(admin: Admin, partitions: List<TopicPartition>, spec:
     return partitions.associateWith { result.partitionResult(it).await().offset() }
 }
 
-private fun changeOffsets(admin: Admin, request: ResetRequest, offsets: Map<TopicPartition, Long>) {
-    val result = admin.alterConsumerGroupOffsets(request.groupId, offsets.mapValues { OffsetAndMetadata(it.value) })
+private fun changeOffsets(admin: Admin, request: ResetRequest, offsets: Map<TopicPartition, Long>, timeout: Duration) {
+    val options = AlterConsumerGroupOffsetsOptions().timeoutMs(timeout.toMillis().toInt().coerceAtLeast(1))
+    val result = admin.alterConsumerGroupOffsets(
+        request.groupId, offsets.mapValues { OffsetAndMetadata(it.value) }, options)
     val failures = failures(offsets.keys) { result.partitionResult(it) }
     if (failures.isEmpty()) return
     // A consumer can join the group after the check of its state.

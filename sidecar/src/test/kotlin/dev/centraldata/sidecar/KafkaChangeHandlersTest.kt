@@ -36,6 +36,7 @@ import org.apache.kafka.common.TopicPartitionInfo
 import org.apache.kafka.common.errors.InvalidReplicationFactorException
 import org.apache.kafka.common.errors.LeaderNotAvailableException
 import org.apache.kafka.common.errors.NetworkException
+import org.apache.kafka.common.errors.NotEnoughReplicasAfterAppendException
 import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.errors.TimeoutException
 import org.apache.kafka.common.errors.TopicAuthorizationException
@@ -52,6 +53,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.time.Duration
 import java.util.Optional
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Future
@@ -59,6 +61,7 @@ import java.util.concurrent.Future
 private const val TOPIC = "orders"
 private const val GROUP = "billing"
 private const val NO_OFFSET = -1L
+private val TIMEOUT = Duration.ofSeconds(15)
 
 class KafkaChangeHandlersTest {
     private val mapper = ObjectMapper()
@@ -153,7 +156,7 @@ class KafkaChangeHandlersTest {
         KafkaFuture.completedFuture(ListOffsetsResultInfo(value, 0, Optional.empty()))
 
     private fun resetError(cluster: FakeCluster, to: String = "latest"): String =
-        assertThrows(Exception::class.java) { resetOffsets(cluster.admin, request(to)) }.message!!
+        assertThrows(Exception::class.java) { resetOffsets(cluster.admin, request(to), TIMEOUT) }.message!!
 
     @Test
     fun `a message is sent as UTF-8 text with its headers, and the result has its position`() {
@@ -212,7 +215,8 @@ class KafkaChangeHandlersTest {
 
     @Test
     fun `a send without an answer tells that the result is not known`() {
-        for (error in listOf(TimeoutException("expired"), NetworkException("disconnected"))) {
+        for (error in listOf(TimeoutException("expired"), NetworkException("disconnected"),
+            NotEnoughReplicasAfterAppendException("stored on too few replicas"))) {
             val message = assertThrows(RuntimeException::class.java) { sendMessage(failingProducer(error), message()) }.message!!
             assertTrue(message.contains("does not know if Kafka stored it"), message)
         }
@@ -234,7 +238,7 @@ class KafkaChangeHandlersTest {
                 offset(if (spec.isInstance(asked)) 10L + key.partition() else 99)
             })
             val rows = (0..1).map { mapOf("partition" to it, "offset" to 10L + it) }
-            assertEquals(mapOf("offsets" to rows), resetOffsets(cluster.admin, request(to)))
+            assertEquals(mapOf("offsets" to rows), resetOffsets(cluster.admin, request(to), TIMEOUT))
             assertEquals(mapOf(0 to 10L, 1 to 11L), cluster.changed)
         }
     }
@@ -248,7 +252,7 @@ class KafkaChangeHandlersTest {
                 else -> offset(NO_OFFSET)
             }
         })
-        resetOffsets(cluster.admin, request("time", "time" to 1000))
+        resetOffsets(cluster.admin, request("time", "time" to 1000), TIMEOUT)
         assertEquals(mapOf(0 to 7L, 1 to 50L), cluster.changed)
         assertThrows(InvalidParamsException::class.java) { request("time") }
     }
@@ -281,6 +285,16 @@ class KafkaChangeHandlersTest {
             assertEquals("The group $GROUP is active. Stop its consumers, then try again.",
                 resetError(FakeCluster(alterErrors = mapOf(0 to error, 1 to error))))
         }
+    }
+
+    @Test
+    fun `a reset that is late does not change the offsets`() {
+        val slow = FakeCluster(offsets = { _, _ -> Thread.sleep(20); offset(3) })
+        val message = assertThrows(RuntimeException::class.java) {
+            resetOffsets(slow.admin, request("latest"), Duration.ofMillis(10))
+        }.message!!
+        assertTrue(message.endsWith("No offset changed."), message)
+        assertNull(slow.changed)
     }
 
     @Test

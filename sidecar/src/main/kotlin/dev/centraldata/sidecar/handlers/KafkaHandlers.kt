@@ -100,7 +100,7 @@ internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {
     }
     register("kafka.group.resetOffsets") { settings, params ->
         val request = ResetRequest.from(params)
-        settings.withAdmin { resetOffsets(it, request) }
+        settings.withAdmin { resetOffsets(it, request, settings.timeout) }
     }
     register("kafka.topic.create") { settings, params ->
         val topic = newTopic(params)

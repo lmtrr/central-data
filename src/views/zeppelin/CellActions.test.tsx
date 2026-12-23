@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { EditorView } from "@codemirror/view";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Connection } from "../../connections/types";
+import { headerActions } from "../../breadcrumb";
+import { setState, setSetting } from "../../store";
+import { dispatchSidecarNotification } from "../../sidecarEvents";
+import { queryClient } from "../spark/query";
+import { exportCsv } from "../../csv";
+import ZeppelinView from "./ZeppelinView";
+
+const api = vi.hoisted(() => vi.fn());
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("../../sidecar", () => ({ callSidecar: api }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("@tauri-apps/api/core", async original => ({ ...await original<object>(), invoke }));
+
+afterEach(() => { vi.unstubAllEnvs(); cleanup(); queryClient.clear(); localStorage.clear(); api.mockReset(); invoke.mockReset(); setSetting("timeZone", "local"); });
+
+const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function open(cells: Record<string, unknown>[], live = true) {
+  const calls = (method: string) => api.mock.calls.filter(([m]) => m === method).map(([, p]) => p);
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: cells };
+    if (method === "zeppelin.live.open") return live ? { sessionId: "s" } : null;
+    if (method === "zeppelin.paragraph.get") return cells.find(c => c.id === params.paragraphId);
+    return null;
+  });
+  setState({ activeTab: "test:n" });
+  const ui = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  await waitFor(() => expect(ui.container.querySelectorAll(".cm-content")).toHaveLength(cells.length));
+  const event = (op: string, data: unknown) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "s", op, data } });
+  return { ui, calls, event };
+}
+const abc = () => ["a", "b", "c"].map(id => ({ id, status: "READY", text: id }));
+
+it("runs the cell of the title field with Shift+Enter", async () => {
+  const { ui, calls } = await open(abc());
+  const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[2];
+  title.focus();
+  fireEvent.pointerDown(title); fireEvent.mouseDown(title); fireEvent.click(title);
+  fireEvent.keyDown(title, { key: "Enter", shiftKey: true });
+  await waitFor(() => expect(calls("zeppelin.paragraph.run")).toHaveLength(1));
+  expect(calls("zeppelin.paragraph.run")[0].paragraphId).toBe("c");
+});
+
+it("moves the cell of the title field with Option+Command+Arrow", async () => {
+  const { ui, calls } = await open(abc());
+  const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[1];
+  title.focus(); fireEvent.click(title);
+  fireEvent.keyDown(title, { key: "ArrowDown", altKey: true, metaKey: true });
+  await sleep(20);
+  expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]);
+});
+
+it("exports a negative number in scientific notation as a number", async () => {
+  invoke.mockResolvedValue(true);
+  await exportCsv([["-1.2345678E7"], ["1.2345678E7"], ["-5"]], [{ header: "v", accessor: (r: string[]) => r[0] }]);
+  expect(invoke.mock.calls[0][1].csv).toBe("v\r\n-1.2345678E7\r\n1.2345678E7\r\n-5");
+});
+
+it("goes to the next match after a replacement that contains the search text", async () => {
+  const { ui } = await open([{ id: "a", text: "df df" }]);
+  const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;
+  fireEvent.click(ui.getByTitle("Find in notebook"));
+  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.input(ui.getByLabelText("Replacement"), { target: { value: "df2" } });
+  fireEvent.click(ui.getByText("Replace selected"));
+  await waitFor(() => expect(editor.state.doc.toString()).toBe("df2 df"));
+  await waitFor(() => expect(ui.container.querySelectorAll(".note-hit")[1].classList).toContain("active"));
+  fireEvent.click(ui.getByText("Replace selected"));
+  await waitFor(() => expect(editor.state.doc.toString()).toBe("df2 df2"));
+});
+
+it("does not send a cell without code, because the server does not report its end", async () => {
+  const { ui, calls } = await open([
+    { id: "a", text: "a", status: "FINISHED" }, { id: "b", text: "%md\n ", status: "FINISHED" }, { id: "c", text: "", status: "FINISHED" },
+  ]);
+  for (const button of ui.getAllByTitle("Run paragraph").slice(1)) fireEvent.click(button);
+  for (const i of [1, 2, 3]) fireEvent.click(ui.getByLabelText(`Select cell ${i} for execution`));
+  fireEvent.click(ui.getByText("Run selected (3)"));
+  await ui.findByText("Queue 1 / 1");
+  await waitFor(() => expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual(["a"]));
+});
+
+it("does not warn about a lost queue after the user stopped it", async () => {
+  const { ui, calls } = await open(abc());
+  fireEvent.click(ui.getByLabelText("Select cell 1 for execution"));
+  fireEvent.click(ui.getByText("Run selected (1)"));
+  await waitFor(() => expect(calls("zeppelin.paragraph.run")).toHaveLength(1));
+  fireEvent.click(ui.getByText("Stop queue"));
+  await waitFor(() => expect(calls("zeppelin.paragraph.cancel")).toHaveLength(1));
+  await waitFor(() => expect(ui.queryByText("Stop queue")).toBeNull());
+  ui.unmount(); queryClient.clear();
+  const again = await open(abc());
+  expect(again.ui.queryByText("Review last submission")).toBeNull();
+});
+
+it.each(["Run below", "Run above"])("%s runs nothing when the cell of the open menu is gone", async label => {
+  const { ui, calls, event } = await open(abc());
+  await sleep(50);
+  fireEvent.click(ui.container.querySelectorAll(".para-menu-btn")[2]);
+  event("PARAGRAPH_REMOVED", { id: "c" });
+  await waitFor(() => expect(ui.container.querySelectorAll(".pblock")).toHaveLength(2));
+  fireEvent.click(ui.getByText(label));
+  await sleep(100);
+  expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual([]);
+});
+
+it("shows the clock of the server in the footer when the setting is UTC", async () => {
+  setSetting("timeZone", "utc");
+  vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
+  const { ui } = await open([{ id: "a", text: "a", status: "FINISHED", dateStarted: "Dec 23, 2026, 2:03:50 PM", dateFinished: "Dec 23, 2026, 2:03:54 PM" }]);
+  expect(ui.container.querySelector(".pfooter")?.textContent).toContain("2026-12-23 14:03:54");
+});

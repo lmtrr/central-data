@@ -56,9 +56,15 @@ export function formatTime(value: string | number | Date | null | undefined): st
     return `${padYear(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
       `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
   }
-  return `${padYear(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return localClock(date);
 }
+
+const localClock = (date: Date) =>
+  `${padYear(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+  `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+
+/** Shows a time of parseZeppelinDate as the server wrote it. Its time zone is not known. */
+export const formatServerClock = (ms: number) => localClock(new Date(ms));
 
 /** The value of a datetime-local input in the time zone of the settings. */
 export function toDateTimeInput(ms: number | null): string {

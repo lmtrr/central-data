@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import { copyText } from "../../contextmenu";
 import { reportError } from "../../status";
-import { formatDuration, formatTime } from "../../format";
+import { formatDuration, formatServerClock, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinNote } from "../../zeppelin/types";
@@ -156,7 +156,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
     <div class="workspace-tree">
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
-          <summary>{formatTime(q.finished)} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
+          <summary>{formatServerClock(q.finished)} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
           <pre>{q.sql}</pre>
           <button onClick={() => void copyText(q.sql).catch(reportError)}>Copy SQL</button>
         </details>

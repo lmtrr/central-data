@@ -27,7 +27,7 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { columnWidth, FULL_WIDTH_COLUMNS, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
+import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
@@ -41,7 +41,7 @@ import ResultView from "./ResultView";
 import ResizeHandle from "./ResizeHandle";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
-import { formatTime, formatDuration } from "../../format";
+import { formatDuration, formatServerClock } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
 import { activateTab, setting, setSetting } from "../../store";
@@ -1045,6 +1045,7 @@ export default function ZeppelinView(props: Props) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
     const requested = handles.get(pid)?.text() ?? p.text ?? "";
+    if (!hasCode(requested)) return reportInfo("The cell is empty.");
     const beforeStop = stopRevision;
     submitting.add(pid);
     const started = Date.now();
@@ -1097,6 +1098,7 @@ export default function ZeppelinView(props: Props) {
         if (stoppingAll) return;
       }
       await api("zeppelin.paragraph.cancel", { noteId: props.noteId, paragraphId: pid });
+      if (batch()?.id === pid) checkpoint();
       void load();
     } catch (e) {
       if (handleParagraphError(pid, e)) return;
@@ -1389,8 +1391,8 @@ export default function ZeppelinView(props: Props) {
     if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
     const plan = cells.filter(p => p.config?.enabled !== false).map(p => ({
       id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "",
-    }));
-    if (!plan.length) return reportInfo("No enabled cells to run.");
+    })).filter(p => hasCode(p.text));
+    if (!plan.length) return reportInfo("No enabled cells with code to run.");
     if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
     const layout = ids();
     const started = Date.now();
@@ -1492,19 +1494,21 @@ export default function ZeppelinView(props: Props) {
   }
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
+    // Another user can remove the cell while its menu is open.
+    const atCell = (action: (index: number) => unknown) => () => {
+      const index = ids().indexOf(p.id);
+      if (index >= 0) void action(index);
+    };
     return [
-      { label: "Run above", onClick: () => void runCells(paragraphs().slice(0, ids().indexOf(p.id))) },
-      { label: "Run through this cell", onClick: () => {
-        const end = ids().indexOf(p.id);
-        if (end >= 0) void runCells(paragraphs().slice(0, end + 1));
-      } },
-      { label: "Run below", onClick: () => void runCells(paragraphs().slice(ids().indexOf(p.id) + 1)) },
+      { label: "Run above", onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
+      { label: "Run through this cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
+      { label: "Run below", onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
       { label: "", separator: true },
-      { label: "Duplicate cell", onClick: () => void insertCells([copyCell(p)], ids().indexOf(p.id) + 1) },
+      { label: "Duplicate cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
       { label: "Split at cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
         onClick: () => void splitCell(p.id) },
       { label: `Paste below (${copies().length})`, disabled: !copies().length,
-        onClick: () => void insertCells(copies(), ids().indexOf(p.id) + 1) },
+        onClick: atCell(index => insertCells(copies(), index + 1)) },
       { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move down", onClick: () => void moveParagraph(p.id, 1) },
       { label: "", separator: true },
@@ -1571,6 +1575,7 @@ export default function ZeppelinView(props: Props) {
       if (submission) await submission.catch(() => undefined);
       if (cellPosts.size) await Promise.allSettled(cellPosts.values());
       await api("zeppelin.note.stopAll", { noteId: props.noteId });
+      if (batch()) checkpoint();
       void syncTick();
       void load();
     } catch (e) {
@@ -1724,7 +1729,7 @@ export default function ZeppelinView(props: Props) {
     if (p.status === "RUNNING") return "Running";
     const elapsed = executionTime(p);
     const time = parseZeppelinDate(elapsed == null ? p.dateUpdated : p.dateFinished);
-    return [elapsed == null ? "" : formatRunTime(elapsed), p.user, time ? formatTime(time) : ""].filter(Boolean).join(" · ");
+    return [elapsed == null ? "" : formatRunTime(elapsed), p.user, time ? formatServerClock(time) : ""].filter(Boolean).join(" · ");
   }
 
   function rulerMarks() {
@@ -1811,11 +1816,15 @@ export default function ZeppelinView(props: Props) {
           symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
           navigate={async (hit, replacement) => {
-            if (replacement !== undefined && drafts.reviews().has(hit.id)) return reportInfo("Resolve the draft before replacing text.");
+            if (replacement !== undefined && drafts.reviews().has(hit.id)) {
+              reportInfo("Resolve the draft before replacing text.");
+              return false;
+            }
             reveal(hit.id);
             const ok = await handles.get(hit.id)?.select(hit.from, hit.to, hit.text, replacement);
-            if (!ok) return reportInfo("The cell changed. Search again.");
-            if (replacement === undefined) setNavigator(undefined);
+            if (!ok) reportInfo("The cell changed. Search again.");
+            else if (replacement === undefined) setNavigator(undefined);
+            return ok === true;
           }} />
       }</Show>
       <Show when={error()}>
@@ -1988,6 +1997,7 @@ export default function ZeppelinView(props: Props) {
                               placeholder="Add title"
                               onInput={(e) => editTitle(pid, e.currentTarget.value)}
                               onBlur={() => void flushTitle(pid)}
+                              onFocus={() => setSelected(pid)}
                               onClick={(e) => e.stopPropagation()}
                             />
                             <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>

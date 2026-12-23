@@ -38,7 +38,8 @@ interface Props {
   recent: string[];
   revision: number;
   handles: Map<string, EditorHandle>;
-  navigate: (hit: Hit, replacement?: string) => void;
+  /** Tells if the cell still had the text of the hit. */
+  navigate: (hit: Hit, replacement?: string) => Promise<boolean>;
   close: () => void;
 }
 
@@ -129,14 +130,23 @@ export default function NotebookNavigator(props: Props) {
   });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
-  function visit(hit: Hit, replacement?: string) {
-    if (!hit.open) return props.navigate(hit, replacement);
+  function visit(hit: Hit) {
+    if (!hit.open) return void props.navigate(hit);
     props.close();
     hit.open();
   }
-  function go(replace = false) {
+  // The new text can contain the search text, so the next match starts after it.
+  async function replaceActive() {
     const hit = active();
-    if (hit) visit(hit, replace ? replacement() : undefined);
+    const text = replacement();
+    if (!hit || !await props.navigate(hit, text)) return;
+    const next = visible().findIndex(h => h.index > hit.index || (h.index === hit.index && h.from >= hit.from + text.length));
+    setSelected(Math.max(next, 0));
+  }
+  function go(replace = false) {
+    if (replace) return void replaceActive();
+    const hit = active();
+    if (hit) visit(hit);
   }
   return (
     <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {

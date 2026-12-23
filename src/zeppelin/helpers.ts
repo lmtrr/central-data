@@ -111,6 +111,9 @@ export function parseZeppelinDate(value: string | null | undefined): number | nu
 // A quoted option value can contain a parenthesis.
 const DIRECTIVE = /^\s*%([\w.-]+)(\((?:"(?:\\.|[^"\\\n])*"|[^")\n])*\))?[ \t]*(\n|$)?/;
 
+/** Zeppelin does not run a cell that has only an interpreter name, and it sends no event for that cell. */
+export const hasCode = (text: string) => text.replace(DIRECTIVE, "").trim() !== "";
+
 /** Returns null if the two paragraphs use different interpreters or interpreter options. */
 export function joinParagraphText(a: string, b: string, defaultInterpreter?: string | null): string | null {
   if (!b.trim()) return a.trimEnd();

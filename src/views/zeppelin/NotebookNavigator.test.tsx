@@ -15,7 +15,7 @@ it.each([
   fireEvent.change(nav.getByLabelText("Usage language"), { target: { value: language } });
   await waitFor(() => expect(nav.container.querySelectorAll(".note-hit")).toHaveLength(1));
   fireEvent.click(nav.container.querySelector(".note-hit")!);
-  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ id: "a", from: text.toLowerCase().lastIndexOf("total") }), undefined);
+  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ id: "a", from: text.toLowerCase().lastIndexOf("total") }));
   nav.unmount();
 });
 

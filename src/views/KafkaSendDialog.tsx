@@ -55,7 +55,7 @@ export default function KafkaSendDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label="Send message" onClose={close}
+    <Modal class="conn-form" label="Send message" onClose={close} busy={sending()}
       hasChanges={() => key() !== "" || value() !== "" || headers().length > 0}>
       <div class="modal-title">Send a message to {props.topic}</div>
       <div class="modal-body">

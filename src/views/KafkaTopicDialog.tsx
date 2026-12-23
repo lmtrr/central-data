@@ -54,7 +54,8 @@ export default function KafkaTopicDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label="New topic" onClose={close}>
+    <Modal class="conn-form" label="New topic" onClose={close} busy={creating()}
+      hasChanges={() => [name(), partitions(), replication()].some(Boolean) || settings().length > 0}>
       <div class="modal-title">Create a topic</div>
       <div class="modal-body">
         <label class="cf-row">

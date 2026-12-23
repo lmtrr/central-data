@@ -13,6 +13,8 @@ interface Props {
   onClose: () => void;
   /** Asks before Escape or a click outside the dialog closes it. */
   hasChanges?: () => boolean;
+  /** Keeps the dialog open while it saves or sends. */
+  busy?: boolean;
   /** Runs when the user presses Enter in a field. */
   onEnter?: () => void;
   children: JSX.Element;
@@ -30,6 +32,7 @@ export default function Modal(props: Props) {
   });
 
   async function leave() {
+    if (props.busy) return;
     if (props.hasChanges?.() && !await confirmDiscard()) return;
     props.onClose();
   }
@@ -58,7 +61,12 @@ export default function Modal(props: Props) {
 
   return (
     <div class={`modal-overlay ${props.top ? "top" : ""}`} onKeyDown={onKeyDown}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) void leave(); }}>
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        // The browser would take the focus away from the question.
+        e.preventDefault();
+        void leave();
+      }}>
       <div ref={modal} class={`modal ${props.class ?? ""}`} role={props.role ?? "dialog"} aria-modal="true" aria-label={props.label} tabIndex={-1}>
         {props.children}
       </div>

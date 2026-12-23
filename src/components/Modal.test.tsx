@@ -78,11 +78,22 @@ it.each([
     <Modal label="Test" onClose={onClose} hasChanges={() => true}><input aria-label="Name" /></Modal>
     <DialogHost />
   </>);
-  leave();
+  // The browser keeps the focus in the question only when the page stops the default action.
+  expect(leave()).toBe(false);
   fireEvent.click(await screen.findByText("Cancel"));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(onClose).not.toHaveBeenCalled();
   leave();
   fireEvent.click(await screen.findByText("Discard"));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});
+
+it("does not close and does not ask while it is busy", () => {
+  render(() => <>
+    <Modal label="Test" busy onClose={onClose} hasChanges={() => true}><input aria-label="Name" /></Modal>
+    <DialogHost />
+  </>);
+  press("Escape");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
 });

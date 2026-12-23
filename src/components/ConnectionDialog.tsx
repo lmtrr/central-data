@@ -140,7 +140,9 @@ const MAX_PORT = 65535;
 
 export default function ConnectionDialog(props: Props) {
   const [form, setForm] = createSignal<FormState>(formFrom(props.conn));
-  const formAtStart = JSON.stringify(form());
+  // A test fills in the version. That is not a change of the user.
+  const typedForm = () => JSON.stringify({ ...form(), zeppelinVersion: "" });
+  const formAtStart = typedForm();
   const [extended, setExtended] = createSignal(false);
   const [notifications, setNotifications] = createSignal(false);
   const [sshHosts, setSshHosts] = createSignal<string[]>([]);
@@ -546,7 +548,8 @@ export default function ConnectionDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label={title()} onClose={cancel} hasChanges={() => JSON.stringify(form()) !== formAtStart} onEnter={() => void onOk()}>
+    <Modal class="conn-form" label={title()} onClose={cancel} busy={saving()}
+      hasChanges={() => typedForm() !== formAtStart} onEnter={() => void onOk()}>
       <div class="modal-title">
         {title()}
       </div>

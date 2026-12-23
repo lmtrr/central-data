@@ -323,7 +323,8 @@ export default function ZeppelinSettingsDialog(props: Props) {
   ];
 
   return (
-    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose} hasChanges={hasChanges}>
+    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose}
+      busy={busy()} hasChanges={hasChanges}>
       <div class="zs-tabs">
         <For each={TABS}>
           {(t) => (
@@ -393,7 +394,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const s = current();
@@ -533,7 +534,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const r = currentRepo();
@@ -606,7 +607,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
           </div>
         </Show>
         <span class="zs-spacer" />
-        <button onClick={() => props.onClose()}>Cancel</button>
+        <button disabled={busy()} onClick={() => props.onClose()}>Cancel</button>
         <button class="primary" disabled={busy()} onClick={() => void onOk()}>OK</button>
       </div>
     </Modal>

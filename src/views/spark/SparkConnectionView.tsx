@@ -135,7 +135,8 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     const found = isUnlisted() && unlisted.data();
     if (!found) return;
     if (found.app) setSelected(found.app);
-    else untrack(() => select(null));
+    // Not select: a search for a different application can run now, and its answer must stay valid.
+    else setSelected(null);
   });
 
   // A new selection makes the answer of an earlier search out of date.

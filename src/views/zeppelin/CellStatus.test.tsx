@@ -244,3 +244,8 @@ it.each([
   // waitFor needs a real setInterval.
   await vi.waitFor(() => expect(callsOf(method)).toHaveLength(1));
 });
+
+it("shows the run state of a cell that another client disables while it runs", async () => {
+  const { state } = await open({ ...disabled, status: "RUNNING", dateFinished: undefined });
+  expect(state()).toMatch(/^Running/);
+});

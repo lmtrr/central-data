@@ -29,9 +29,9 @@ const END_LABELS: Record<string, string> = { ERROR: "Failed", ABORT: "Stopped" }
 interface Part { text: string; class?: string }
 
 function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
-  if (isDisabled(p)) return [{ text: "Disabled" }];
   if (p.status === "PENDING") return [{ text: "Waiting to run" }];
   if (p.status === "RUNNING") return [{ text: elapsed === null ? "Running" : `Running ${formatElapsed(elapsed)}` }];
+  if (isDisabled(p)) return [{ text: "Disabled" }];
   const duration = executionTime(p);
   const time = parseZeppelinDate(duration == null ? p.dateUpdated : p.dateFinished);
   const neverRan = !isTerminal(p.status) && !p.dateFinished;

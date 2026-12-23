@@ -1,7 +1,7 @@
 import { batch, createSignal, onCleanup } from "solid-js";
 
-/** The time in which a second click makes a double-click. */
-export const DOUBLE_CLICK_MS = 400;
+/** The usual time in which macOS takes a second click as a double-click. */
+export const DOUBLE_CLICK_MS = 500;
 
 /**
  * The state of a pane that a selection opens. A click on a row that a double-click opens keeps a closed pane closed for

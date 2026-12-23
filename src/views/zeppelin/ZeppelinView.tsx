@@ -1547,28 +1547,28 @@ export default function ZeppelinView(props: Props) {
       if (index >= 0) void action(index);
     };
     return [
-      { label: "Run above", onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
-      { label: "Run through this cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
-      { label: "Run below", onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
+      { label: "Run Above", onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
+      { label: "Run Through This Cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
+      { label: "Run Below", onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
       { label: "", separator: true },
-      { label: "Duplicate cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
-      { label: "Split at cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
+      { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
+      { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
         onClick: () => void splitCell(p.id) },
-      { label: `Paste below (${copies().length})`, disabled: !copies().length,
+      { label: `Paste Below (${copies().length})`, disabled: !copies().length,
         onClick: atCell(index => insertCells(copies(), index + 1)) },
-      { label: "Move up", onClick: () => void moveParagraph(p.id, -1) },
-      { label: "Move down", onClick: () => void moveParagraph(p.id, 1) },
+      { label: "Move Up", onClick: () => void moveParagraph(p.id, -1) },
+      { label: "Move Down", onClick: () => void moveParagraph(p.id, 1) },
       { label: "", separator: true },
-      { label: hidden()[p.id]?.code ? "Show code" : "Hide code",
+      { label: hidden()[p.id]?.code ? "Show Code" : "Hide Code",
         onClick: () => toggleHiddenOne(p.id, "code") },
-      { label: hidden()[p.id]?.result ? "Show result" : "Hide result",
+      { label: hidden()[p.id]?.result ? "Show Result" : "Hide Result",
         onClick: () => toggleHiddenOne(p.id, "result") },
-      { label: isDisabled(p) ? "Enable cell" : "Disable cell", disabled: isExecuting(p.status),
+      { label: isDisabled(p) ? "Enable Cell" : "Disable Cell", disabled: isExecuting(p.status),
         onClick: () => setEnabled(p.id, isDisabled(p)) },
       { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
         label, checked: columnWidth(p.config) === columns, onClick: () => setColumns(p.id, columns),
       })) },
-      { label: "Local history", onClick: () => setHistoryCell(p.id) },
+      { label: "Local History", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
       { label: "Delete", danger: true, onClick: () => void deleteParagraph(p.id) },
     ];
@@ -1641,25 +1641,25 @@ export default function ZeppelinView(props: Props) {
     const allResult = paragraphs().every((p) => hidden()[p.id]?.result);
     const allCollapsed = paragraphs().every((p) => isCollapsed(p.config ?? undefined));
     return [
-      { label: "Data explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
-      { label: "Run history", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
-      { label: "Spark activity", checked: activity(), onClick: () => setActivity(!activity()) },
+      { label: "Data Explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
+      { label: "Run History", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
+      { label: "Spark Activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "", separator: true },
-      { label: allCode ? "Show all code" : "Hide all code", onClick: () => toggleAllHidden("code", !allCode) },
-      { label: allResult ? "Show all output" : "Hide all output", onClick: () => toggleAllHidden("result", !allResult) },
-      { label: allCollapsed ? "Expand all" : "Collapse all", onClick: () => collapseAll(!allCollapsed) },
+      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => toggleAllHidden("code", !allCode) },
+      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => toggleAllHidden("result", !allResult) },
+      { label: allCollapsed ? "Expand All" : "Collapse All", onClick: () => collapseAll(!allCollapsed) },
       { label: "", separator: true },
-      { label: "Cell templates", checked: templates(), onClick: () => setTemplates(!templates()) },
-      { label: "Copied text", disabled: !clips().length, submenu: [
+      { label: "Cell Templates", checked: templates(), onClick: () => setTemplates(!templates()) },
+      { label: "Copied Text", disabled: !clips().length, submenu: [
         ...clips().map(text => ({
           label: text.replace(/\s+/g, " ").slice(0, 64),
           onClick: () => copyOrReport(text),
         })),
-        { label: "Clear copied text", onClick: () => setClips([]) },
+        { label: "Clear Copied Text", onClick: () => setClips([]) },
       ] },
-      { label: "Language servers", submenu: intelligence.menu() },
+      { label: "Language Servers", submenu: intelligence.menu() },
       { label: "", separator: true },
-      { label: "Open in browser", onClick: () => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/#/notebook/${props.noteId}`) },
+      { label: "Open in Browser", onClick: () => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/#/notebook/${props.noteId}`) },
     ];
   }
 
@@ -1827,7 +1827,7 @@ export default function ZeppelinView(props: Props) {
           <Show when={marked().size}>
             <button onClick={() => {
               setCopies(checkedCells().map(copyCell));
-              reportInfo(`Copied ${copies().length} cells. Choose Paste below in this notebook.`);
+              reportInfo(`Copied ${copies().length} cells. Choose Paste Below in this notebook.`);
             }}>Copy selected</button>
             <button onClick={() => setMarked(new Set<string>())}>Clear selection</button>
           </Show>

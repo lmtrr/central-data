@@ -16,6 +16,7 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 **Import** adds the new connections of such a file. It does not change the connections that you have.
 **Check connections** on the start page tests all enabled connections, at most 4 at the same time, and shows the result next to each connection.
 The app starts this check only when you select it, because a check can cause a keychain prompt.
+The start page also shows the notes and local files that you opened last. **Clear** empties this list.
 
 Downloads and uploads of HDFS, SFTP, S3 and Azure files show their progress in the status bar. The X next to the progress stops the transfer.
 The delete of an SFTP, S3 or Azure folder shows the number of deleted items, and the X stops it. The deleted items stay deleted.
@@ -142,7 +143,7 @@ the editor parser. SQL code matches either case. The other modes preserve case.
 These searches do not distinguish different variables with the same name.
 
 To read saved results without loading an editor, right-click a notebook and select
-**Inspect saved tables on disk**. The app stores the tables in temporary files without encryption.
+**Inspect Saved Tables on Disk**. The app stores the tables in temporary files without encryption.
 Choose a table, enter a page number or select **Next**. The app reads up to 100 rows at a time.
 Use **Apply** to filter one column or all columns across all pages. Check the number of matching rows.
 Text order is the default. **Exact number** compares decimal digits without rounding to floating point.
@@ -154,7 +155,7 @@ Closing the inspector requests cancellation during scans, sorting and export.
 The JVM and Rust still decode the notebook. The WebView receives headers and requested pages only.
 Sorting holds the keys and matching offsets in native memory.
 
-Under **More > Data explorer**, use **Compare** to check two local schemas by exact column
+Under **More > Data Explorer**, use **Compare** to check two local schemas by exact column
 name, type and partition flag. **Queries** shows up to 50 successful Spark SQL runs with
 finish times and at most 32,768 characters each. This history stays in the open tab.
 In **Catalog**, **Definition** prepares `SHOW CREATE TABLE`. **Plan** explains the 20-row
@@ -197,16 +198,16 @@ For results with at least one million characters, a worker indexes the text and 
 row positions. The grid reads the visible page from the original text. Charts and clipboard exports
 can still use the full result. CSV export converts batches of rows, then writes one file.
 
-Open a notebook and select **More > Language servers** to set up Python / PySpark or Scala / Spark.
+Open a notebook and select **More > Language Servers** to set up Python / PySpark or Scala / Spark.
 The app downloads the tools to its data folder. It starts a server when you focus a cell of that language.
 Python uses basedpyright. Scala uses Metals with Scala CLI and JDK 21.
 The first Scala build downloads Spark dependencies. This can take several minutes.
-The local type information uses Spark 4.3.0 by default. Use **More > Language servers > Spark version**
+The local type information uses Spark 4.3.0 by default. Use **More > Language Servers > Spark Version**
 to match a Spark 3 or 4 cluster. This changes local analysis for all open notes, not the cluster.
-Each release has a separate Python environment. Select **Set up Python** once for each release.
+Each release has a separate Python environment. Select **Set Up Python** once for each release.
 The same menu shows server status and lets you restart a server without closing the notebook.
 If an active server exits, the app tries once after 30 seconds while a notebook still uses it.
-After an interrupted installation, run **Set up** again to finish the installation.
+After an interrupted installation, run **Set Up** again to finish the installation.
 Use Scala analysis only with trusted notes. Metals compiles a local copy in the app cache.
 
 - Press Control+Space to get suggestions from the live Zeppelin interpreter and local sources.
@@ -216,7 +217,7 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   SQL: `zselect` previews rows, `zgroup` counts by key, and `zcte` creates a common table expression.
   PySpark and Scala: `zread` reads a Spark table, `zshow` previews a DataFrame, `zgroup` counts by key,
   and `zview` registers a temporary view. Inserting a template does not run the cell.
-  Open **More > Cell templates** to create, edit or delete local templates. Use lowercase shortcuts
+  Open **More > Cell Templates** to create, edit or delete local templates. Use lowercase shortcuts
   that start with `z`. Use `${1:name}` for a field and `${0}` for the final cursor.
   Templates are shared across notebooks on this device. Do not put secrets in them.
 - In Python, PySpark or Scala, select one expression and press Command+Option+V to extract it
@@ -227,7 +228,7 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Run `SHOW DATABASES`, `SHOW TABLES`, `SHOW VIEWS`, `SHOW FUNCTIONS`, `SHOW COLUMNS` or `DESCRIBE` in a SQL cell
   to add those names to completion. For example, after `DESCRIBE db.orders`, type `o.` in `SELECT o. FROM db.orders AS o`.
   The editor reads results in this note. It does not run hidden catalog queries.
-  Open **More > Data explorer** to browse these results. The `SHOW` buttons and **Add and run** each
+  Open **More > Data Explorer** to browse these results. The `SHOW` buttons and **Add and run** each
   append a visible `%spark.sql` cell and execute it. Choose a catalog, database and table to inspect
   its schema, list partitions or preview 20 rows. Generated cells remain in the notebook and participate in Run All.
   Open **Workspace** to search tables and columns from completed `%spark.sql` metadata queries.
@@ -259,8 +260,8 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   the last rename in that language workspace if all target cells still match.
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
-  In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
-  **Disable cell** in the menu of a cell keeps it out of all runs.
+  In the cell menu, **Run Through This Cell** runs enabled cells from the start through the selected cell.
+  **Disable Cell** in the menu of a cell keeps it out of all runs.
   The queue retries status checks, not submissions. It stops after three consecutive failed checks.
   If the queue cannot confirm a start within 60 seconds, check the server before submitting again.
   This time limit does not stop a job that is already running.
@@ -269,7 +270,7 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   If a previous queue lost confirmation, check the server status before submitting another run.
   Command+Shift+D selects the next occurrence. Command+Shift+E expands a syntax selection.
   Command+Option+J toggles a code fold. Add Shift to unfold all blocks. Folding depends on the language parser.
-  **More > Copied text** copies a previous editor selection again. It keeps up to ten selections of
+  **More > Copied Text** copies a previous editor selection again. It keeps up to ten selections of
   at most 32,768 characters in this tab only. Clear the list from the same menu.
   Use Command+F to search the cell. Use the up and down arrows at a cell boundary to move between cells.
 - Use Command+Shift+F to search the whole notebook, or Command+Shift+O for common declarations.
@@ -308,26 +309,26 @@ If the app cannot confirm a save, use **View draft** to inspect the current code
 **Retry save** checks the server copy and saves the current draft. It does not run the cell.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
-Check cells and select **Run selected** to run them in notebook order. **Run above** and **Run below**
+Check cells and select **Run selected** to run them in notebook order. **Run Above** and **Run Below**
 in the cell menu exclude the current cell. Queues skip disabled cells and stop on errors, edits to queued code,
 or unconfirmed execution. **Stop queue** cancels the current cell and drops the remaining work.
 Closing the tab drops the queue but does not cancel a job already on the server.
 
-Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move up**, **Move down**,
-**Duplicate cell**, and **Split at cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
+Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move Up**, **Move Down**,
+**Duplicate Cell**, and **Split at Cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
 Drag the right edge of a cell, or use **Cell actions > Width**, to put cells next to each other.
 Drag the line below an output to set its height, and double-click the line for the automatic height. Zeppelin stores both sizes.
-Check cells and choose **Copy selected**, then **Paste below** in the same notebook.
+Check cells and choose **Copy selected**, then **Paste Below** in the same notebook.
 Copies include code and titles, not results. They stay in the tab until you copy again or close it.
 
-Open **Cell actions > Local history** to enable revision history for a notebook.
+Open **Cell actions > Local History** to enable revision history for a notebook.
 After a successful cell edit, the app keeps the previous code and title in local IndexedDB, up to 20 revisions per cell.
 History is off by default. It is not encrypted by the app. Disabling history stops new entries but retains existing ones.
 Compare a revision and restore the title, the code, or both as a draft. **Clear cell history** removes that cell's revisions.
 
 For failed Spark cells, the notebook shows the last reported cause above the original output.
 When the text includes one application ID, use the links for the matching Spark History server to open jobs and stages.
-Open **More > Spark activity** and choose a Spark History server and a running application.
+Open **More > Spark Activity** and choose a Spark History server and a running application.
 The panel refreshes every 10 seconds while the notebook tab is active. It shows data for the whole application,
 not only this notebook. **This note** filters jobs by the Zeppelin job group. Select a cell number to jump to its code.
 Jobs without a matching note and cell ID do not appear in this filter. Updates depend on the event logs available to the History server.
@@ -341,7 +342,7 @@ Rank stages by GC time, shuffle fetch wait or shuffle write time to inspect dela
 Use **Removed only** to read reported removal reasons. A removal does not always mean a failure.
 Storage use is the share of Spark storage capacity, not total JVM heap use.
 
-Open **More > Run history** to see recent, slow or failed runs. Select a run to go to the cell.
+Open **More > Run History** to see recent, slow or failed runs. Select a run to go to the cell.
 **Timeline** shows overlapping runs. **By cell** shows success counts and durations.
 **Above median** compares each success with at least three earlier successes in that cell.
 Enter a cell number to filter the list. Select **Stopped** to see cancelled attempts.

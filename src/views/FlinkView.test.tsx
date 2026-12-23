@@ -91,7 +91,7 @@ const lastMessage = () => messages().at(-1);
 
 it("reports the location of a savepoint when it completes", async () => {
   results["flink.job.savepoint.status"] = status({ completed: false });
-  await startSavepoint("Make a savepoint…", " s3://b/sp ");
+  await startSavepoint("Make a Savepoint…", " s3://b/sp ");
   expect(calls("flink.job.savepoint")).toEqual([expect.objectContaining({ jobId: job.id, stop: false, targetDirectory: "s3://b/sp" })]);
   await vi.advanceTimersByTimeAsync(POLL_MS);
   expect(tasks().map((t) => t.label)).toEqual(["Making a savepoint of Orders…"]);
@@ -104,14 +104,14 @@ it("reports the location of a savepoint when it completes", async () => {
 
 it("reports the cause of a failed stop with a savepoint", async () => {
   results["flink.job.savepoint.status"] = status({ failure: "java.io.IOException: disk full" });
-  await startSavepoint("Stop with a savepoint…", "");
+  await startSavepoint("Stop with a Savepoint…", "");
   await vi.advanceTimersByTimeAsync(POLL_MS);
   expect(lastMessage()).toMatchObject({ kind: "error", text: expect.stringContaining("java.io.IOException: disk full") });
 });
 
 it("starts a savepoint without a target directory when the folder is empty", async () => {
   results["flink.job.savepoint.status"] = status({});
-  await startSavepoint("Stop with a savepoint…", "");
+  await startSavepoint("Stop with a Savepoint…", "");
   expect(calls("flink.job.savepoint")).toEqual([expect.objectContaining({ stop: true })]);
   expect(calls("flink.job.savepoint")[0]).not.toHaveProperty("targetDirectory");
   await vi.advanceTimersByTimeAsync(POLL_MS);
@@ -121,7 +121,7 @@ it("does not start a savepoint when the user cancels the prompt", async () => {
   open();
   await click("Orders");
   await click("Savepoint…");
-  await click("Stop with a savepoint…");
+  await click("Stop with a Savepoint…");
   await screen.findByText(/Flink stops the job after the savepoint completes/);
   await click("Cancel");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -130,7 +130,7 @@ it("does not start a savepoint when the user cancels the prompt", async () => {
 
 it("stops the polling after 3 failed status requests in a row", async () => {
   const outcomes = ["fail", "fail", "ok", "fail", "fail", "fail"];
-  await startSavepoint("Make a savepoint…", "");
+  await startSavepoint("Make a Savepoint…", "");
   call.mockImplementation(async (method: string) => {
     if (method !== "flink.job.savepoint.status") return results[method];
     if (outcomes.shift() === "ok") return status({ completed: false });
@@ -145,7 +145,7 @@ it("stops the polling after 3 failed status requests in a row", async () => {
 
 it("stops the polling after 10 minutes and says that Flink continues", async () => {
   results["flink.job.savepoint.status"] = status({ completed: false });
-  await startSavepoint("Make a savepoint…", "");
+  await startSavepoint("Make a Savepoint…", "");
   await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
   expect(lastMessage()).toMatchObject({ kind: "error", text: expect.stringContaining("Flink continues the savepoint") });
   const polls = calls("flink.job.savepoint.status").length;
@@ -155,7 +155,7 @@ it("stops the polling after 10 minutes and says that Flink continues", async () 
 
 it("stops the polling when the view is removed", async () => {
   results["flink.job.savepoint.status"] = status({ completed: false });
-  const view = await startSavepoint("Make a savepoint…", "");
+  const view = await startSavepoint("Make a Savepoint…", "");
   await vi.advanceTimersByTimeAsync(POLL_MS);
   view.unmount();
   await vi.advanceTimersByTimeAsync(5 * POLL_MS);

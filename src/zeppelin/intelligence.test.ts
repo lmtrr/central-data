@@ -209,7 +209,7 @@ it("starts the replacement server with the selected Spark release", async () => 
   try {
     editor.focus();
     await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
-    menu().find(item => item.label.startsWith("Spark version"))!.onClick();
+    menu().find(item => item.label.startsWith("Spark Version"))!.onClick();
     resolveDialog("3.5.5");
     await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
     expect(ipc.mock.calls.filter(([cmd]) => cmd === "lsp_start").at(-1)?.[1].version).toBe("3.5.5");

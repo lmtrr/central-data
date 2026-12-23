@@ -195,8 +195,8 @@ function SavepointButton(props: { onSavepoint: (stop: boolean) => void }) {
             x={at().x} y={at().y}
             onClose={() => setMenuAt(null)}
             items={[
-              { label: "Make a savepoint…", onClick: () => props.onSavepoint(false) },
-              { label: "Stop with a savepoint…", onClick: () => props.onSavepoint(true) },
+              { label: "Make a Savepoint…", onClick: () => props.onSavepoint(false) },
+              { label: "Stop with a Savepoint…", onClick: () => props.onSavepoint(true) },
             ]}
           />
         )}

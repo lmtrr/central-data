@@ -63,7 +63,7 @@ it.each([true, false])("checks the generated query before submitting an explorer
   setState({ activeTab: "test:n" });
   const { getByTitle, findByText } = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
   fireEvent.click(getByTitle("More"));
-  fireEvent.click(await findByText("Data explorer"));
+  fireEvent.click(await findByText("Data Explorer"));
   fireEvent.click(await findByText("Load catalogs"));
   await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.get", expect.objectContaining({ paragraphId: "added" }), "local"));
   expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add", expect.objectContaining({ text }), "local");
@@ -118,18 +118,18 @@ it("keeps one copy per selection and clears the notebook clipboard list", async 
   editor.dispatch({ selection: { anchor: 0, head: 4 } });
   for (let i = 0; i < 2; i++) fireEvent.copy(editor.contentDOM, { clipboardData: { clearData() {}, setData() {} } });
   fireEvent.click(getByTitle("More"));
-  fireEvent.click(getByText("Copied text"));
+  fireEvent.click(getByText("Copied Text"));
   expect(getByText("orig", { selector: ".popup *" })).toBeTruthy();
-  fireEvent.click(getByText("Clear copied text"));
+  fireEvent.click(getByText("Clear Copied Text"));
   fireEvent.click(getByTitle("More"));
-  expect(getByText("Copied text").closest(".item")?.classList.contains("disabled")).toBe(true);
+  expect(getByText("Copied Text").closest(".item")?.classList.contains("disabled")).toBe(true);
 });
 
 it("duplicates the current buffer without results or execution state", async () => {
   const { editor, container, getByText } = await draftNote();
   editor.dispatch({ changes: { from: 0, insert: "new " } });
   fireEvent.click(container.querySelector(".para-menu-btn")!);
-  fireEvent.click(getByText("Duplicate cell"));
+  fireEvent.click(getByText("Duplicate Cell"));
   const add = api.mock.calls.find(([method]) => method === "zeppelin.paragraph.add")!;
   expect(add[1]).toMatchObject({ index: 1, text: "new original" });
   expect(add[1]).not.toHaveProperty("results");
@@ -142,7 +142,7 @@ it("pastes checked cells in notebook order, not selection order", async () => {
   fireEvent.click(getByText("Copy selected"));
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[1]);
   api.mockResolvedValueOnce("new1").mockResolvedValueOnce("new2");
-  fireEvent.click(getByText("Paste below (2)"));
+  fireEvent.click(getByText("Paste Below (2)"));
   const adds = () => api.mock.calls.filter(([m]) => m === "zeppelin.paragraph.add").map(([, p]) => [p.index, p.text]);
   await waitFor(() => expect(adds()).toEqual([[2, "a"], [3, "d"]]));
 });
@@ -162,7 +162,7 @@ it.each([true, false])("cuts the first cell only after the second is confirmed (
   const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
   view.dispatch({ selection: { anchor: text.indexOf("second") } });
   fireEvent.click(container.querySelector(".para-menu-btn")!);
-  fireEvent.click(getByText("Split at cursor"));
+  fireEvent.click(getByText("Split at Cursor"));
   await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add",
     expect.objectContaining({ index: 1, text: "%pyspark\nsecond()" }), connection.id));
   expect(save).not.toHaveBeenCalled();
@@ -243,7 +243,7 @@ it("stores run times only on request and removes them when disabled", async () =
   const mount = () => render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
   const first = mount();
   fireEvent.click(await first.findByTitle("More"));
-  fireEvent.click(first.getByText("Run history"));
+  fireEvent.click(first.getByText("Run History"));
   const box = await first.findByLabelText("Keep run times on this device");
   expect(localStorage.getItem("zeppelin.runTimes:test:n")).toBeNull();
   fireEvent.click(box);
@@ -255,7 +255,7 @@ it("stores run times only on request and removes them when disabled", async () =
   const second = mount();
   await second.findByLabelText("Select cell 1 for execution");
   fireEvent.click(await second.findByTitle("More"));
-  fireEvent.click(second.getByText("Run history"));
+  fireEvent.click(second.getByText("Run History"));
   const restored = await second.findByLabelText("Keep run times on this device") as HTMLInputElement;
   expect(restored.checked).toBe(true);
   dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
@@ -299,7 +299,7 @@ it("stops before submitting another cell after a remote reorder", async () => {
 it("runs through the anchor in order and skips disabled cells", async () => {
   const { runs, status, container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[2]);
-  fireEvent.click(getByText("Run through this cell"));
+  fireEvent.click(getByText("Run Through This Cell"));
   await waitFor(() => expect(runs).toEqual(["a"]));
   for (const id of ["a", "c"]) {
     await waitFor(() => expect(runs).toContain(id));
@@ -324,7 +324,7 @@ it("runs checked cells in notebook order and stops on error", async () => {
   expect(runs).toEqual(["a", "c"]);
 });
 
-it.each([["above", 3, "a"], ["below", 0, "c"]] as const)("runs %s without the anchor or disabled cells and cancels the queue", async (range, anchor, first) => {
+it.each([["Above", 3, "a"], ["Below", 0, "c"]] as const)("Run %s runs no anchor and no disabled cells and cancels the queue", async (range, anchor, first) => {
   const { runs, status, container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[anchor]);
   fireEvent.click(getByText(`Run ${range}`));
@@ -354,7 +354,7 @@ it("does not start a range with an unresolved draft", async () => {
   drafts.flush();
   const { container, runs, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[3]);
-  fireEvent.click(getByText("Run above"));
+  fireEvent.click(getByText("Run Above"));
   await Promise.resolve();
   expect(container.querySelector(".run-queue")).toBeNull();
   expect(runs).toEqual([]);
@@ -607,7 +607,7 @@ it("previews the diff and restores only code as a draft without saving to Zeppel
   await archiveRevision("test:n", "a", { title: "Old title", text: "old code", replacedAt: 1 });
   const { editor, container, findByText, getByLabelText, save } = await draftNote();
   fireEvent.click(container.querySelector(".para-menu-btn")!);
-  fireEvent.click(await findByText("Local history"));
+  fireEvent.click(await findByText("Local History"));
   await waitFor(() => expect(document.querySelector(".cell-history ins")?.textContent).toContain("Old title"));
   fireEvent.change(getByLabelText("Restore fields"), { target: { value: "code" } });
   expect(document.querySelector(".cell-history ins")?.textContent).toContain("old code");
@@ -1045,7 +1045,7 @@ it("does not run a cell when Shift+Enter is typed in a panel field", async () =>
   const { runs, findByLabelText, getByText } = await queueNote();
   const { getByTitle } = render(() => <>{headerActions()}</>);
   fireEvent.click(getByTitle("More"));
-  fireEvent.click(getByText("Run history"));
+  fireEvent.click(getByText("Run History"));
   fireEvent.keyDown(await findByLabelText("Filter by cell number"), { key: "Enter", shiftKey: true });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(runs).toEqual([]);

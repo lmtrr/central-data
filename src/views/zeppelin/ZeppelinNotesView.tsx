@@ -177,7 +177,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           selectedKey={selected()}
           onSelect={(n) => setSelected(n.id)}
           onOpen={open}
-          rowMenu={note => [{ label: "Inspect saved tables on disk", onClick: () => setInspect(note) }]}
+          rowMenu={note => [{ label: "Inspect Saved Tables on Disk", onClick: () => setInspect(note) }]}
           loading={notes.loading()}
           error={notes.error()}
           onRetry={notes.reload}

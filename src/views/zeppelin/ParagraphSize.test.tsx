@@ -241,7 +241,7 @@ it("collapses all cells in one step, sends one request for each and opens a cell
   const collapsed = () => container.querySelectorAll(".pg-collapsed").length;
   fireEvent.click(getByTitle("More"));
   configReads = 0;
-  fireEvent.click(getByText("Collapse all"));
+  fireEvent.click(getByText("Collapse All"));
   expect(collapsed()).toBe(COUNT);
   expect(requests).toEqual(paragraphs.map(p => p.id));
   saves.get("p1")!.reject(new Error("collapse refused"));

@@ -160,7 +160,7 @@ export default function DatabaseWindow() {
           <p>This panel shows the tables and columns that you save from your notes.</p>
           <p>{connections().length === 0
             ? "Add or enable a Zeppelin connection to start."
-            : "To fill it, open a note and select Data explorer > Workspace > Save metadata."}</p>
+            : "To fill it, open a note and select Data Explorer > Workspace > Save metadata."}</p>
         </div>
       </Show>
       <Show when={!isEmpty() && shownConnections().length === 0}>

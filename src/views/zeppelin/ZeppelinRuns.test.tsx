@@ -139,7 +139,7 @@ it("does not join cells that use different interpreters", async () => {
 it("opens the notebook in the browser when the server address ends with a slash", async () => {
   const { getByTitle, findByText } = await openNote();
   fireEvent.click(getByTitle("More"));
-  fireEvent.click(await findByText("Open in browser"));
+  fireEvent.click(await findByText("Open in Browser"));
   expect(openUrl).toHaveBeenCalledWith("http://localhost/#/notebook/n");
 });
 

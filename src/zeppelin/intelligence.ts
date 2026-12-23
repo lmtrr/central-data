@@ -167,15 +167,15 @@ export function notebookIntelligence(
     workspace,
     menu: () => [
       ...SERVER_KINDS.map(kind => {
-        const phase = installing() === kind ? "Setting up" : serverState(kind)?.phase;
-        const action = phase === "Active" || phase === "Failed" ? "Restart" : "Set up";
+        const phase = installing() === kind ? "Setting Up" : serverState(kind)?.phase;
+        const action = phase === "Active" || phase === "Failed" ? "Restart" : "Set Up";
         return {
           label: `${action} ${labels[kind]}${phase ? ` (${phase})` : ""}`,
           disabled: busy(),
           onClick: () => void install(kind),
         };
       }),
-      { label: `Spark version: ${sparkVersion()}`, disabled: busy(), onClick: () => void chooseVersion() },
+      { label: `Spark Version: ${sparkVersion()}`, disabled: busy(), onClick: () => void chooseVersion() },
     ],
   };
 }

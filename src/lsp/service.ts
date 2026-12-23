@@ -135,7 +135,7 @@ async function start(kind: ServerKind): Promise<NotebookServer | null> {
       reportError(`The ${kind} language server stopped. The app will retry once in 30 seconds.`);
       return;
     }
-    reportError(`The ${kind} language server stopped. Restart it from More > Language servers.`);
+    reportError(`The ${kind} language server stopped. Restart it from More > Language Servers.`);
   });
   if (exited) {
     await transport.stop();

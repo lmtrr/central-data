@@ -101,6 +101,14 @@ it.each(["f", "/"])("closes the command palette before Command+%s", async (key) 
   expect(document.querySelector(".palette")).toBeNull();
 });
 
+it("closes an open menu with Command+F", async () => {
+  await openTabs();
+  fireEvent.contextMenu(screen.getByRole("tab", { name: /^b/ }));
+  screen.getByRole("menu");
+  fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+  expect(screen.queryByRole("menu")).toBeNull();
+});
+
 it("leaves the keys that move a cell to the notebook", async () => {
   const view = new EditorView({ parent: await openTabs(),
     state: EditorState.create({ doc: "a\nb\nc", selection: { anchor: 2 }, extensions: [baseExtensions] }) });

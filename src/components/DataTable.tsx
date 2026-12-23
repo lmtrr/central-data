@@ -385,6 +385,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   const currentKey = () => (selection.isOn() ? selection.last() : props.selectedKey);
   const isSelected = (id: string) => (selection.isOn() ? selection.has(id) : props.selectedKey === id);
 
+  const canSelectRows = () => selection.isOn() || props.onSelect !== undefined;
+
   function selectRow(row: Row<T>) {
     if (selection.isOn()) selection.selectOne(row.id);
     else props.onSelect?.(row.original);
@@ -411,7 +413,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
     const step = rowSteps(rows.length)[e.key];
     if (step === undefined) return;
-    if (rows.length === 0 || !(selection.isOn() || props.onSelect)) return;
+    if (rows.length === 0 || !canSelectRows()) return;
     e.preventDefault();
     const index = rows.findIndex((r) => r.id === currentKey());
     const next = Math.min(Math.max(index + step, 0), rows.length - 1);
@@ -575,6 +577,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const td = (e.target as HTMLElement).closest("td");
     const cellIndex = td ? Array.from(td.parentElement!.children).indexOf(td) : -1;
     const cols = visibleCols();
+    const copiesRowsByKey = !props.selectionSummary && canSelectRows();
     const items: MenuItem[] = [];
     if (cellIndex >= 0 && cellIndex < cols.length) {
       const col = cols[cellIndex];
@@ -584,7 +587,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       });
     }
     items.push(
-      { label: "Copy Row", accelerator: props.selectionSummary ? undefined : "CmdOrCtrl+C", onClick: () => copyOrReport(tsv([row])) },
+      { label: "Copy Row", accelerator: copiesRowsByKey ? "CmdOrCtrl+C" : undefined, onClick: () => copyOrReport(tsv([row])) },
       {
         label: "Copy All Rows",
         onClick: () => copyOrReport(`${tsvLine(cols.map((c) => c.header))}\n${tsv(exportRows())}`),

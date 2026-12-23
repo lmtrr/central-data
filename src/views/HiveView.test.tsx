@@ -183,6 +183,16 @@ it("clears the selected table when the user changes the database", async () => {
   expect(screen.queryByText("Copy SELECT")).toBeNull();
 });
 
+it("clears the filter of the tables when the user changes the database", async () => {
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  await screen.findByText("orders");
+  fireEvent.input(screen.getByLabelText("Filter tables"), { target: { value: "ord" } });
+  await click("staging");
+  await screen.findByText("raw_events");
+  expect(screen.getByLabelText("Filter tables")).toHaveProperty("value", "");
+});
+
 it("shows the error of a table and reads it again on Retry", async () => {
   const answer = call.getMockImplementation()!;
   let broken = true;

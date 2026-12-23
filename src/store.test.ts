@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
-import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state, upsertConnection } from "./store";
+import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setTabTitle, setting, state, upsertConnection } from "./store";
 
 const saved = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
@@ -61,6 +61,15 @@ it("gives a reopened tab the present name of its connection", () => {
   renameConnection("c1", "new name");
   reopenTab();
   expect(state.tabs[0].title).toBe("new name");
+});
+
+it("gives a reopened note the title of a rename that came after the close", () => {
+  setState("connections", [{ id: "c1", name: "lab", type: "zeppelin", authType: "none" }]);
+  openTab({ key: "note:c1:1", kind: "note", title: "Draft", connectionId: "c1", noteId: "1" });
+  closeTab("note:c1:1");
+  setTabTitle("note:c1:1", "Report");
+  reopenTab();
+  expect(state.tabs[0].title).toBe("Report");
 });
 
 it("keeps the last six opened connections, the newest first and each one time", () => {

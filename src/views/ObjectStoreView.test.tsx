@@ -621,6 +621,21 @@ it("deletes several objects and folders only after a confirmation", async () => 
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
 });
 
+it("keeps the pin of a folder after the delete of several objects, one with the name of the folder", async () => {
+  answers["s3.list"] = () => page([], [object("data"), object("a.txt")]);
+  answers["s3.delete"] = () => ({});
+  togglePin("c", "data/");
+  showWithMenus();
+  await screen.findByText("data");
+  fireEvent.keyDown(document.querySelector("table.data")!, { key: "a", metaKey: true });
+  fireEvent.contextMenu(screen.getByText("data"));
+  fireEvent.click(await screen.findByText("Delete 2 Items…"));
+  await screen.findByText("Delete 2 items?");
+  confirmDelete();
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Deleted 2 items"]));
+  expect(pinnedFolders("c")).toEqual(["data/"]);
+});
+
 it("closes the folder and the selection of the old bucket after an edit, not after a rename", async () => {
   const [current, setCurrent] = createSignal(conn);
   const { container } = render(() => <ObjectStoreView conn={current()} tabKey="conn:c" />);

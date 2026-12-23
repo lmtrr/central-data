@@ -134,9 +134,10 @@ export default function DatabaseWindow() {
   function SnapshotRows(props: { connection: Connection; snapshot: Snapshot }) {
     const key = () => `${props.connection.id}/${props.snapshot.note}`;
     const isShared = () => props.snapshot.shared === true;
+    const title = loadedNoteTitle(() => props.connection, () => props.snapshot.note);
     return (
       <>
-        <Row key={key()} depth={1} name={loadedNoteTitle(props.connection, props.snapshot.note) ?? `Note ${props.snapshot.note}`} detail={formatTime(props.snapshot.saved)}
+        <Row key={key()} depth={1} name={title() ?? `Note ${props.snapshot.note}`} detail={formatTime(props.snapshot.saved)}
           icon={<Database size={16} class="tree-icon" />} open={isOpen(key())} onClick={() => toggle(key())} />
         <Show when={isOpen(key())}>
           <Row key={`${key()}:share`} depth={2} name="Share for completion" title={SHARE_HINT} checked={isShared()}

@@ -505,3 +505,13 @@ it("lets the browser scroll a table without a selection with the arrow keys", ()
   // The result is false when the table prevents the default action.
   expect(fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowDown" })).toBe(true);
 });
+
+it.each([
+  ["no selection", {}, undefined],
+  ["one selected row", { onSelect: () => {} }, "CmdOrCtrl+C"],
+  ["several selected rows", { onSelectKeys: () => {} }, "CmdOrCtrl+C"],
+])("shows the key of Copy Row only where it copies rows: %s", (_table, selection, key) => {
+  render(() => <DataTable tableKey="copy-key" data={ROWS.slice(0, 1)} columns={COLUMNS} rowKey={(r) => r.id} {...selection} />);
+  fireEvent.contextMenu(document.querySelector("tr[data-row] td")!);
+  expect(fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.accelerator).toBe(key);
+});

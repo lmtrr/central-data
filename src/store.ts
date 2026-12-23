@@ -535,7 +535,9 @@ export function reopenTab(): void {
   else openTab(tab);
 }
 
+/** Also changes the title of a closed tab, because the user can open it again. */
 export function setTabTitle(key: string, title: string): void {
+  closedTabs = closedTabs.map((tab) => (tab.key === key ? { ...tab, title } : tab));
   if (!state.tabs.some((tab) => tab.key === key && tab.title !== title)) return;
   setState("tabs", (tab) => tab.key === key, "title", title);
   saveState();
@@ -556,6 +558,12 @@ export function closeTab(key: string): void {
     setState(stack, remaining);
   }
   saveState();
+}
+
+/** Closes the tab of a deleted item, so that the user cannot open it again. */
+export function discardTab(key: string): void {
+  closeTab(key);
+  closedTabs = closedTabs.filter((tab) => tab.key !== key);
 }
 
 export function closeOtherTabs(key: string): void {

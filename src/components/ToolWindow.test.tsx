@@ -4,7 +4,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
-import { addImported, onFolderRequest, pendingAppSelection, renameConnection, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
+import { addImported, closeTab, onFolderRequest, pendingAppSelection, renameConnection, reopenTab, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
@@ -14,11 +14,12 @@ import ToolWindow from "./ToolWindow";
 
 const call = vi.hoisted(() => vi.fn());
 const invoke = vi.hoisted(() => vi.fn());
+const copyText = vi.hoisted(() => vi.fn(async () => {}));
 const menus = vi.hoisted(() => ({ items: [] as MenuItem[] }));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../contextmenu", () => ({
-  copyText: vi.fn(),
+  copyText,
   openContextMenu: (event: Event, items: MenuItem[]) => { event.stopPropagation(); menus.items = items; },
   openMenuBelow: (_button: HTMLElement, items: MenuItem[]) => { menus.items = items; },
 }));
@@ -73,6 +74,29 @@ it("changes the title of an open note tab after a rename, and closes the tab aft
   await choose("report", "Delete…");
   await answer("", "Delete");
   await waitFor(() => expect(state.tabs).toEqual([]));
+});
+
+it.each(["open", "closed"])("does not reopen the tab of a deleted note that was %s", async (tab) => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  fireEvent.click(await row("first"));
+  if (tab === "closed") closeTab("note:lab:1");
+  await choose("first", "Delete…");
+  await answer("", "Delete");
+  await waitFor(() => expect(screen.queryByText("first", { selector: ".name" })).toBeNull());
+  reopenTab();
+  expect(state.tabs).toEqual([]);
+});
+
+it("copies the brokers as the address of a Kafka connection", async () => {
+  setState("connections", [kafka("queue", { kafka: { bootstrapServers: "b1:9092,b2:9092" } })]);
+  render(() => <ToolWindow />);
+  fireEvent.contextMenu(await row("queue"));
+  const copy = menus.items.find((item) => item.label === "Copy")!;
+  copy.submenu!.find((item) => item.label === "Address")!.onClick!();
+  expect(copyText).toHaveBeenLastCalledWith("b1:9092,b2:9092");
 });
 
 it("shows a note change at once after create, rename and delete", async () => {

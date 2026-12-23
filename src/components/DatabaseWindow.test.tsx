@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
@@ -126,6 +126,16 @@ it("shows the name of a note that the app loaded before, and its ID without a na
   const { getByText } = render(() => <DatabaseWindow />);
   expect(getByText("Orders")).toBeTruthy();
   expect(getByText("Note n1")).toBeTruthy();
+});
+
+it("shows the name of a note when the note list loads after the panel, without a request of its own", () => {
+  save("a", TABLES);
+  setState("connections", [zeppelin("a")]);
+  const { getByText } = render(() => <DatabaseWindow />);
+  getByText("Note n1");
+  expect(queryClient.isFetching()).toBe(0);
+  queryClient.setQueryData(["a", "zeppelin.notes"], [{ id: "n1", name: "Orders", path: "/Sales/Orders" }]);
+  return waitFor(() => getByText("Orders"));
 });
 
 it("copies the name of a table and of a column from the menu", () => {

@@ -40,7 +40,7 @@ import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { checkConnection, checkConnections, connectionCheck, forgetCheck, markReachable } from "../connections/status";
 import {
-  addGroup, closeTab, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
+  addGroup, connectionById, connectionLoads, connectionTabKey, discardTab, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
 } from "../store";
 import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../pinnedFolders";
@@ -594,7 +594,7 @@ export default function ToolWindow() {
     try {
       await callSidecar("zeppelin.note.delete",
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id }, conn.id);
-      closeTab(noteTabKey(conn.id, node.note!.id));
+      discardTab(noteTabKey(conn.id, node.note!.id));
       void refreshNotes(conn);
     } catch (e) {
       reportError(e);

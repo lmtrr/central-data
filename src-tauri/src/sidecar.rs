@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, Mutex};
@@ -37,6 +38,8 @@ fn certificates_flag(path: &Path) -> std::ffi::OsString {
     flag
 }
 
+const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+const STOP_POLL: Duration = Duration::from_millis(20);
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 // The sidecar stops an HDFS upload after 1 hour. This limit is longer, so that its error arrives first.
 const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
@@ -329,9 +332,26 @@ impl SidecarClient {
         self.transport.call(method, params).await
     }
 
-    pub fn kill(&self) {
-        let _ = self.child.blocking_lock().start_kill();
+    /// Lets the process delete the partial files of its downloads before it ends.
+    pub fn stop(&self) {
+        stop_child(&mut self.child.blocking_lock());
     }
+}
+
+fn stop_child(child: &mut Child) {
+    let Some(pid) = child.id() else {
+        return;
+    };
+    // SAFETY: the child is not reaped yet, so its process ID is not in use by another process.
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    while Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(STOP_POLL);
+    }
+    let _ = child.start_kill();
 }
 
 async fn forward_stderr(stderr: tokio::process::ChildStderr) {
@@ -354,6 +374,30 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::DuplexStream;
+
+    #[tokio::test]
+    async fn a_stop_lets_the_process_clean_up_and_ends_one_that_does_not_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = |on_term: &str| {
+            let ready = dir.path().join("ready");
+            let _ = std::fs::remove_file(&ready);
+            let child = Command::new("sh")
+                .args(["-c", &format!("trap '{on_term}' TERM; touch ready; while :; do sleep 0.05; done")])
+                .current_dir(dir.path())
+                .spawn()
+                .unwrap();
+            while !ready.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            child
+        };
+        let mut polite = script("touch cleaned; exit 0");
+        stop_child(&mut polite);
+        assert!(dir.path().join("cleaned").exists());
+        let mut deaf = script("");
+        stop_child(&mut deaf);
+        assert!(!deaf.wait().await.unwrap().success());
+    }
 
     type Transport = Arc<SidecarTransport<DuplexStream>>;
 

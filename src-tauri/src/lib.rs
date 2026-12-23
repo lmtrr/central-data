@@ -560,6 +560,30 @@ struct DragDownload {
     error: Option<String>,
 }
 
+static DRAG_FOLDERS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Keeps the folder of a running drag download in a list, because the exit of the app does not drop its task.
+struct DragFolder(PathBuf);
+
+impl DragFolder {
+    fn list(folder: &Path) -> Self {
+        DRAG_FOLDERS.lock().unwrap().push(folder.to_path_buf());
+        Self(folder.to_path_buf())
+    }
+}
+
+impl Drop for DragFolder {
+    fn drop(&mut self) {
+        DRAG_FOLDERS.lock().unwrap().retain(|folder| *folder != self.0);
+    }
+}
+
+fn remove_drag_folders() {
+    for folder in DRAG_FOLDERS.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
 // The download of a file that the user dragged out of the window. It starts at the drop.
 #[derive(Clone)]
 struct PromisedDownload {
@@ -601,6 +625,7 @@ impl PromisedDownload {
             .prefix(".central-data-")
             .tempdir_in(folder)
             .map_err(|e| e.to_string())?;
+        let _listed = DragFolder::list(draft_folder.path());
         let draft = draft_folder.path().join("download");
         let transfer_id = drag_transfer_id(&self.method, id);
         let params = promised_download_params(&self.method, self.params.clone(), &draft, transfer_id.as_deref())?;
@@ -742,9 +767,10 @@ pub fn run() {
                 state.tunnels.close_all();
                 let mut guard = state.client.blocking_lock();
                 if let Some(client) = guard.take() {
-                    client.kill();
+                    client.stop();
                 }
                 app.state::<result_files::Exports>().discard_all();
+                remove_drag_folders();
                 app.state::<lsp::LspState>().stop_all();
             }
         });
@@ -1005,6 +1031,20 @@ mod tests {
             assert_eq!(sent(method), json!({"dest": "/tmp/a", "transferId": "drag-7"}));
         }
         assert_eq!(sent("zeppelin.note.export"), json!({"dest": "/tmp/a"}));
+    }
+
+    #[test]
+    fn the_exit_removes_the_folder_of_a_running_drag_download() {
+        let place = tempfile::tempdir().unwrap();
+        let [running, ended] = ["running", "ended"].map(|name| place.path().join(name));
+        for folder in [&running, &ended] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let _listed = DragFolder::list(&running);
+        drop(DragFolder::list(&ended));
+        remove_drag_folders();
+        assert!(!running.exists());
+        assert!(ended.exists());
     }
 
     #[test]

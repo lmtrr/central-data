@@ -4,9 +4,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const FORWARD_REFUSED: &str = "Could not request local forwarding";
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 // Shorter than WAIT_TIMEOUT, so that the error of ssh arrives before the tunnel gives up.
 const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=8";
+// ssh must see a lost connection soon after the Mac wakes or changes its network.
+const SERVER_ALIVE: [&str; 2] = ["ServerAliveInterval=5", "ServerAliveCountMax=3"];
+// Without these, the ControlMaster of the user keeps the forward, and the app cannot close it.
+const NO_SHARED_CONNECTION: [&str; 2] = ["ControlMaster=no", "ControlPath=none"];
 const MAX_SECOND_TUNNELS: usize = 8;
 
 // A connection ID is a UUID, so it has no separator.
@@ -58,10 +63,18 @@ impl Tunnel {
     }
 }
 
+struct FailedOpen {
+    at: Instant,
+    error: String,
+}
+
+/// One caller opens a tunnel, and the others wait. The value is the last failure.
+type OpenGate = Arc<Mutex<Option<FailedOpen>>>;
+
 #[derive(Default)]
 pub struct TunnelState {
     map: Mutex<HashMap<String, Tunnel>>,
-    open_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    open_gates: Mutex<HashMap<String, OpenGate>>,
 }
 
 fn stop_least_recently_used(map: &mut HashMap<String, Tunnel>, connection_id: &str) {
@@ -113,7 +126,8 @@ impl TunnelState {
             .entry(tunnel_id.to_string())
             .or_default()
             .clone();
-        let _open = gate.lock().expect("tunnel gate");
+        let waits_since = Instant::now();
+        let mut last_failure = gate.lock().expect("tunnel gate");
         // Close removes the gate. A later open gets a new gate for the same tunnel.
         let still_open = || {
             self.open_gates
@@ -126,6 +140,10 @@ impl TunnelState {
             let mut map = self.map.lock().expect("tunnel map");
             if !still_open() {
                 return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
+            }
+            // Each caller that waited would else wait for the same timeout again.
+            if let Some(failure) = last_failure.as_ref().filter(|f| f.at >= waits_since) {
+                return Err(failure.error.clone());
             }
             self.drop_unused_gates(&map);
             if let Some(t) = map.get_mut(tunnel_id) {
@@ -143,8 +161,8 @@ impl TunnelState {
         }
         let local_port = free_port()?;
         let mut child = spawn(local_port).map_err(|e| format!("cannot start ssh: {e}"))?;
-        let opened = wait_for_port(local_port, &mut child);
-        if opened {
+        let opened = wait_for_port(local_port, &mut child, still_open);
+        if opened || !still_open() {
             let mut map = self.map.lock().expect("tunnel map");
             if !still_open() {
                 drop(map);
@@ -174,13 +192,17 @@ impl TunnelState {
         let _ = child.kill();
         let output = child.wait_with_output().map_err(|e| e.to_string())?;
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(if !stderr.is_empty() {
+        let error = if stderr.contains(FORWARD_REFUSED) {
+            format!("ssh tunnel failed: {stderr}\nA LocalForward line for {ssh_host} in the SSH config can use a port that is not free.")
+        } else if !stderr.is_empty() {
             format!("ssh tunnel failed: {stderr}")
         } else if exited {
             format!("ssh exited before the tunnel to {ssh_host} opened")
         } else {
             format!("ssh tunnel to {ssh_host} did not open within 10 s")
-        })
+        };
+        *last_failure = Some(FailedOpen { at: Instant::now(), error: error.clone() });
+        Err(error)
     }
 
     // A gate with more than one reference is in use by an open. New references need the lock of open_gates.
@@ -214,9 +236,14 @@ impl TunnelState {
 
     pub fn close_all(&self) {
         let mut map = self.map.lock().expect("tunnel map");
-        self.open_gates.lock().expect("tunnel gates").clear();
+        let gates = std::mem::take(&mut *self.open_gates.lock().expect("tunnel gates"));
         for (_, mut t) in map.drain() {
             t.kill();
+        }
+        drop(map);
+        // An open sees that its gate is gone, stops its ssh process, and only then frees the gate.
+        for gate in gates.into_values() {
+            drop(gate.lock());
         }
     }
 }
@@ -288,7 +315,10 @@ fn ssh_args(
     for option in [
         "ExitOnForwardFailure=yes",
         "BatchMode=yes",
-        "ServerAliveInterval=30",
+        SERVER_ALIVE[0],
+        SERVER_ALIVE[1],
+        NO_SHARED_CONNECTION[0],
+        NO_SHARED_CONNECTION[1],
         "StrictHostKeyChecking=accept-new",
         SSH_CONNECT_TIMEOUT,
     ] {
@@ -321,9 +351,9 @@ fn free_port() -> Result<u16, String> {
         .map_err(|e| e.to_string())
 }
 
-fn wait_for_port(port: u16, child: &mut Child) -> bool {
+fn wait_for_port(port: u16, child: &mut Child, still_wanted: impl Fn() -> bool) -> bool {
     let start = Instant::now();
-    while start.elapsed() < WAIT_TIMEOUT {
+    while still_wanted() && start.elapsed() < WAIT_TIMEOUT {
         if TcpStream::connect(("127.0.0.1", port)).is_ok() {
             return true;
         }
@@ -614,6 +644,57 @@ mod tests {
             assert!(opened.is_err(), "{tunnel_id}: {opened:?}");
             assert!(registered.is_none());
         }
+    }
+
+    #[test]
+    fn close_all_stops_an_ssh_process_that_still_opens() {
+        let state = Arc::new(TunnelState::default());
+        let (sender, pid) = std::sync::mpsc::channel();
+        let opener = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                state.open_with("conn", "ssh-host", "remote", 80, |_port| {
+                    let child = Command::new("sleep").arg("30").spawn()?;
+                    sender.send(child.id()).unwrap();
+                    Ok(child)
+                })
+            })
+        };
+        let pid = pid.recv().unwrap();
+        state.close_all();
+        assert!(!running(pid));
+        assert!(opener.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn callers_that_wait_for_one_tunnel_get_the_error_of_its_failed_open() {
+        let state = Arc::new(TunnelState::default());
+        let fail = |state: &TunnelState| {
+            state.open_with("conn", "ssh-host", "remote", 80, |_port| {
+                Command::new("sh").args(["-c", "sleep 0.3; echo no route >&2; exit 1"]).stderr(Stdio::piped()).spawn()
+            })
+        };
+        let start = Instant::now();
+        let callers: Vec<_> = (0..5)
+            .map(|_| {
+                let state = state.clone();
+                std::thread::spawn(move || fail(&state).unwrap_err())
+            })
+            .collect();
+        for caller in callers {
+            assert!(caller.join().unwrap().contains("no route"));
+        }
+        assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
+        let retry = Instant::now();
+        fail(&state).unwrap_err();
+        assert!(retry.elapsed() >= Duration::from_millis(300), "a new call must try again");
+    }
+
+    #[test]
+    fn ssh_does_not_share_the_connection_of_the_user() {
+        let destination = SshDestination::parse("bastion").unwrap();
+        let args = ssh_args(5000, &destination, "namenode", 9870).join(" ");
+        assert!(args.contains("-o ControlMaster=no -o ControlPath=none"), "{args}");
     }
 
     fn parsed(value: &str) -> (String, Option<u16>) {

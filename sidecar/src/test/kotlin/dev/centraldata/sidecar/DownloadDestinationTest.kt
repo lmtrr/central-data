@@ -4,9 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.LocalDestination
+import dev.centraldata.sidecar.handlers.PartialFolders
 import dev.centraldata.sidecar.handlers.Transfers
 import dev.centraldata.sidecar.handlers.downloadDestination
 import dev.centraldata.sidecar.handlers.registerTransfers
+import java.io.IOException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -145,6 +147,15 @@ class DownloadDestinationTest {
         val target = LocalDestination(destination("a.csv"), isNew = true)
         for (text in listOf("first", "second")) target.save { Files.writeString(it, text) }
         assertEquals("second", Files.readString(target.path))
+    }
+
+    @Test
+    fun `a stop deletes the folders of downloads that are not complete`() {
+        val partial = PartialFolders()
+        Files.writeString(partial.create(dir).resolve("a.csv"), "half")
+        partial.deleteAll()
+        assertThrows(IOException::class.java) { partial.create(dir) }
+        assertEquals(emptySet<String>(), files())
     }
 
     @Test

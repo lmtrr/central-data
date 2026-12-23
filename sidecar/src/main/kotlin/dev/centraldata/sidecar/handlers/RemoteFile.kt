@@ -62,6 +62,33 @@ internal fun previewStoredFile(format: PreviewFormat, file: RemoteFile, params: 
     }
 }
 
+/** The folders of downloads that are not complete. A stop of the sidecar deletes them. */
+class PartialFolders {
+    private val folders = mutableSetOf<Path>()
+    private var closed = false
+
+    @Synchronized
+    fun create(parent: Path): Path {
+        if (closed) throw IOException("The app stops.")
+        // Other users cannot open this folder, so the new file is not open to more users than the old file.
+        return Files.createTempDirectory(parent, ".central-data-").also(folders::add)
+    }
+
+    @Synchronized
+    fun delete(folder: Path) {
+        folder.toFile().deleteRecursively()
+        folders.remove(folder)
+    }
+
+    @Synchronized
+    fun deleteAll() {
+        closed = true
+        folders.toList().forEach(::delete)
+    }
+}
+
+private val partialFolders = PartialFolders().also { Runtime.getRuntime().addShutdownHook(Thread(it::deleteAll)) }
+
 /** The local file of a download. With [isNew], the first [save] fails when an item with this name exists. */
 class LocalDestination(
     val path: Path,
@@ -70,8 +97,7 @@ class LocalDestination(
 ) {
     /** Keeps an old file until [write] has written the complete new file. Returns the size of the new file. */
     fun save(write: (temp: Path) -> Unit): Long {
-        // Other users cannot open this folder, so the new file is not open to more users than the old file.
-        val folder = Files.createTempDirectory(path.toAbsolutePath().parent, ".central-data-")
+        val folder = partialFolders.create(path.toAbsolutePath().parent)
         try {
             val temp = folder.resolve(path.fileName)
             write(temp)
@@ -81,7 +107,7 @@ class LocalDestination(
             isNew = false
             return size
         } finally {
-            folder.toFile().deleteRecursively()
+            partialFolders.delete(folder)
         }
     }
 

@@ -27,11 +27,12 @@ interface FolderTransfer<File> {
   parallel?: number;
   /** The word after the number of complete files in the progress. */
   doneWord?: string;
+  onComplete?: (file: File) => void;
 }
 
 /** Sends some files at the same time. A file that fails does not stop the others. */
 export async function transferFiles<File extends { relativePath: string[] }>(
-  { files, label, runner, task, callOf, parallel = PARALLEL_FILES, doneWord = "complete" }: FolderTransfer<File>,
+  { files, label, runner, task, callOf, parallel = PARALLEL_FILES, doneWord = "complete", onComplete }: FolderTransfer<File>,
 ): Promise<Outcome> {
   const outcome: Outcome = { complete: 0, bytes: 0, failed: 0, firstFailure: "", stopped: false };
   // A stopped file keeps its part, so that the bar does not go back.
@@ -68,6 +69,7 @@ export async function transferFiles<File extends { relativePath: string[] }>(
       outcome.complete++;
       outcome.bytes += result?.bytes ?? 0;
       failuresInARow = 0;
+      onComplete?.(file);
     } catch (e) {
       const stopped = stoppedFrom(e);
       if (stopped) {

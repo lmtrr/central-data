@@ -23,16 +23,22 @@ function nearestField(from: Element, scope: Element): HTMLInputElement | undefin
   return undefined;
 }
 
+function focusField(field: HTMLInputElement | null | undefined): boolean {
+  field?.focus();
+  field?.select();
+  return !!field;
+}
+
 /** Goes to the search field of the tab that is nearest to the focus. Without such a field, goes to the sidebar. */
 export function requestFind(tabKey: string | null): void {
   const focused = document.activeElement;
   const panel = focused?.closest(PANEL);
+  if (focused && panel && focusField(nearestField(focused, panel))) return;
   const finder = tabKey === null ? undefined : finders.get(tabKey);
-  if (!panel && finder) return finder();
-  const pane = panel ?? document.querySelector(".editor-pane.active");
-  const sidebar = document.querySelector(".explorer");
+  if (finder) return finder();
+  const pane = document.querySelector(".editor-pane.active");
   const start = focused && pane?.contains(focused) ? focused : pane;
-  const field = (pane && start && nearestField(start, pane)) ?? (sidebar && nearestField(sidebar, sidebar));
-  field?.focus();
-  field?.select();
+  if (pane && start && focusField(nearestField(start, pane))) return;
+  const sidebar = document.querySelector(".explorer");
+  if (sidebar) focusField(nearestField(sidebar, sidebar));
 }

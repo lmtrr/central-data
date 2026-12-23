@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
+import { requestFind } from "../../find";
 import { headerActions } from "../../breadcrumb";
 import { dialogRequest, resolveDialog } from "../../dialogs";
 import { messages } from "../../status";
@@ -373,6 +374,21 @@ async function draftNote() {
   const editor = EditorView.findFromDOM(mounted.container.querySelector(".cm-content")!)!;
   return { ...mounted, editor, save };
 }
+
+it.each([
+  ["Command+F", () => requestFind("test:n")],
+  ["Shift+Command+F", (cell: HTMLElement) => fireEvent.keyDown(cell, { key: "F", code: "KeyF", shiftKey: true, metaKey: true })],
+])("opens the search of the notebook with %s, and goes back to an open search", async (_, find) => {
+  const { editor, getByLabelText } = await draftNote();
+  find(editor.contentDOM);
+  const input = getByLabelText<HTMLInputElement>("Search notebook");
+  expect(document.activeElement).toBe(input);
+  fireEvent.input(input, { target: { value: "df.x" } });
+  editor.focus();
+  find(editor.contentDOM);
+  expect(document.activeElement).toBe(getByLabelText("Search notebook"));
+  expect(getByLabelText<HTMLInputElement>("Search notebook").value).toBe("df.x");
+});
 
 it("replaces only the selected literal match and lets the editor undo it", async () => {
   const { undo } = await import("@codemirror/commands");

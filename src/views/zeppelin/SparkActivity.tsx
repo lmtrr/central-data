@@ -122,7 +122,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
               <td><Show when={number}>
                 <button class="note-status-link link-button" onClick={() => props.notebook.select(id!)}>Cell {number}</button>
               </Show></td>
-              <td>{job.id}: {job.name}</td>
+              <td title={job.name}>{job.id}: {job.name}</td>
               <td><StatusLabel status={job.status} /></td>
               <td class="num">{job.numCompletedTasks} of {job.numTasks}</td>
               <td>{job.stageIds.join(", ")}</td>

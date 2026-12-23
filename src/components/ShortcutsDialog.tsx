@@ -40,6 +40,7 @@ const GROUPS: { title: string; shortcuts: [keys: string, action: string][] }[] =
     ["⌥↑ ⌥↓", "Go to the previous or the next cell"],
     ["⌥⌘↑ ⌥⌘↓", "Move the cell"],
     ["⌘/", "Add or remove a comment in the editor"],
+    ["⌘[ ⌘]", "Change the indent in the editor"],
     ["⎋", "Leave the editor"],
     ["⇧⌘F", "Find in all cells"],
     ["⇧⌘O", "Go to a symbol"],

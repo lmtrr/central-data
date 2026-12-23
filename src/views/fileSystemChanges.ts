@@ -126,13 +126,12 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
   async function removeSeveral(entries: FileEntry[]) {
     const folderNote = entries.some(isRealFolder) ? FOLDER_DELETE_NOTE : "";
     const linkNote = entries.some((entry) => entry.link) ? LINK_DELETE_NOTE : "";
-    const deleted = await deleteItems({
-      items: entries.map((entry) => ({ name: entry.pathSuffix, call: deleteCall(entry) })),
+    await deleteItems({
+      items: entries.map((entry) => ({ name: entry.pathSuffix, call: deleteCall(entry), onDeleted: () => unpin(entry) })),
       note: `${rules.deleteNote}${folderNote}${linkNote}`,
       connectionId: conn().id,
       listMethod: `${service}.list`,
     });
-    if (deleted) entries.forEach(unpin);
   }
 
   // The webview drag is stopped. A native drag of a promised file takes its place.

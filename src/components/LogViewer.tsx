@@ -168,6 +168,7 @@ export default function LogViewer(props: Props) {
       <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
         <div
           ref={scroller}
+          tabIndex={-1}
           class={`console-text ${wrap() ? "wrap" : "nowrap"}`}
           onScroll={onScroll}
         >

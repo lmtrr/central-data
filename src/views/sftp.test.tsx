@@ -29,7 +29,7 @@ const conn: Connection = { id: "s", name: "s", type: "sftp", authType: "none", s
 const item = (pathSuffix: string, type: string, link = false) =>
   ({ pathSuffix, path: `${HOME}/${pathSuffix}`, type, link, length: 5, permission: "755" });
 
-let answers: Record<string, () => unknown>;
+let answers: Record<string, (params: Record<string, unknown>) => unknown>;
 beforeEach(() => {
   answers = {
     "sftp.home": () => ({ path: HOME }),
@@ -38,7 +38,7 @@ beforeEach(() => {
     ],
     "sftp.read": () => ({ bytes: 5, binary: false, text: "hello" }),
   };
-  call.mockImplementation(async (method: string) => answers[method]?.() ?? {});
+  call.mockImplementation(async (method: string, params: Record<string, unknown>) => answers[method]?.(params) ?? {});
   setState({ connections: [conn], tabs: [], activeTab: null });
 });
 afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); setState({ settings: {} }); });
@@ -311,4 +311,14 @@ it.each([
   await chooseForSeveral(names, action);
   fireEvent.click(await screen.findByText("Delete", { selector: ".modal button" }));
   await waitFor(() => expect(pins()).toEqual(["other"]));
+});
+
+it("removes only the pins of the deleted folders when a delete of several items fails for one", async () => {
+  answers["sftp.delete"] = (params) => { if (params.path === `${HOME}/data`) throw new Error("Permission denied"); return {}; };
+  answers["sftp.deleteFolder"] = answers["sftp.delete"];
+  pin("data", "current");
+  show();
+  await chooseForSeveral(["data", "current"], "Delete 2 Items…");
+  fireEvent.click(await screen.findByText("Delete", { selector: ".modal button" }));
+  await waitFor(() => expect(pins()).toEqual(["data"]));
 });

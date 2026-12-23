@@ -311,7 +311,7 @@ export default function DataExplorer(props: Props) {
           }>
             <div class="table-wrap"><table class="data">
               <thead><tr><For each={data().headers}>{header => <th>{header}</th>}</For></tr></thead>
-              <tbody><For each={data().rows}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>
+              <tbody><For each={data().rows}>{row => <tr><For each={row}>{value => <td title={value}>{value}</td>}</For></tr>}</For></tbody>
             </table></div>
           </Show>
         }</Show>

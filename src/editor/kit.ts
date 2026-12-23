@@ -47,8 +47,8 @@ export function cellActions(interpreter: () => string | null) {
   ])];
 }
 
-// The note view uses these keys to select the paragraph above or below.
-const NOTE_NAVIGATION_KEYS = new Set(["Alt-ArrowUp", "Alt-ArrowDown"]);
+// The note view uses these keys to select the cell above or below, and to move the cell.
+const NOTE_NAVIGATION_KEYS = new Set(["Alt-ArrowUp", "Alt-ArrowDown", "Mod-Alt-ArrowUp", "Mod-Alt-ArrowDown"]);
 
 const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.controlKeyword], color: "var(--syn-keyword)" },

@@ -233,14 +233,13 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   async function removeSeveral(rows: ObjectEntry[]) {
     const folderNote = rows.some((e) => e.folder) ? FOLDER_DELETE_NOTE : "";
-    const deleted = await deleteItems({
-      items: rows.map((e) => ({ name: e.name, call: deleteCall(e) })),
+    await deleteItems({
+      // An object "data" and a folder "data/" can both exist, so the delete of the object keeps the pin of the folder.
+      items: rows.map((e) => ({ name: e.name, call: deleteCall(e), onDeleted: e.folder ? () => unpin(e) : undefined })),
       note: `${store.deleteNote(root())}${folderNote}`,
       connectionId: conn().id,
       listMethod,
     });
-    // An object "data" and a folder "data/" can both exist, so the delete of the object keeps the pin of the folder.
-    if (deleted) rows.filter((e) => e.folder).forEach(unpin);
   }
 
   async function copyLink(entry: ObjectEntry) {

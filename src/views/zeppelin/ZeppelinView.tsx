@@ -512,12 +512,13 @@ export default function ZeppelinView(props: Props) {
 
   const pathParts = () => (note()?.path ?? note()?.name ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
-  onCleanup(onFindRequest(props.tabKey, () => {
-    // The panel sets the focus only when it opens.
-    setNavigator(undefined);
+  const [findRequests, setFindRequests] = createSignal(0);
+  function openNavigator(mode: "Find" | "Symbols") {
     setSymbol("");
-    setNavigator("Find");
-  }));
+    setNavigator(mode);
+    setFindRequests((count) => count + 1);
+  }
+  onCleanup(onFindRequest(props.tabKey, () => openNavigator("Find")));
   onMount(() => {
     window.addEventListener("pagehide", drafts.flush);
     window.addEventListener("central-data:flush-drafts", drafts.flush);
@@ -1707,8 +1708,7 @@ export default function ZeppelinView(props: Props) {
     }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === "KeyF" || e.code === "KeyO")) {
       e.preventDefault();
-      setSymbol("");
-      setNavigator(e.code === "KeyO" ? "Symbols" : "Find");
+      openNavigator(e.code === "KeyO" ? "Symbols" : "Find");
       return;
     }
     const target = e.target as HTMLElement;
@@ -1850,7 +1850,7 @@ export default function ZeppelinView(props: Props) {
         }</Show>
       }</Show>
       <Show when={navigator()} keyed>{mode =>
-        <NotebookNavigator mode={mode} connection={props.conn.id} defaultInterpreter={note()?.defaultInterpreterGroup}
+        <NotebookNavigator mode={mode} findRequests={findRequests()} connection={props.conn.id} defaultInterpreter={note()?.defaultInterpreterGroup}
           symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
           navigate={async (hit, replacement) => {

@@ -259,13 +259,18 @@ export default function App() {
     (pills[next] as HTMLElement).focus();
   }
 
+  function closeOverlays() {
+    setPaletteOpen(false);
+    setFallbackMenu(null);
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event. On a Mac, Control has the cursor keys of a text field.
     if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
     const key = e.key.toLowerCase();
     if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
-    if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); requestFind(state.activeTab); return; }
-    if (key === "/") { e.preventDefault(); showShortcuts(); return; }
+    if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); closeOverlays(); requestFind(state.activeTab); return; }
+    if (key === "/") { e.preventDefault(); closeOverlays(); showShortcuts(); return; }
     if (key === ",") { e.preventDefault(); openSettingsTab(); return; }
     if (key === "=" || key === "+") { e.preventDefault(); stepUiScale(1); return; }
     if (key === "-") { e.preventDefault(); stepUiScale(-1); return; }

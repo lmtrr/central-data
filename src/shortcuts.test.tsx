@@ -83,6 +83,33 @@ it("lets a tab with its own search handle Command+F", async () => {
   stop();
 });
 
+it("uses the search of the tab when the panel with the focus has no field", async () => {
+  const search = vi.fn();
+  const stop = onFindRequest("b", search);
+  const pane = await openTabs();
+  render(() => <section class="note-nav"><input placeholder="All cells" /></section>, { container: pane.appendChild(document.createElement("div")) });
+  screen.getByPlaceholderText("All cells").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "f", metaKey: true });
+  expect(search).toHaveBeenCalledOnce();
+  stop();
+});
+
+it.each(["f", "/"])("closes the command palette before Command+%s", async (key) => {
+  await openTabs();
+  fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+  fireEvent.keyDown(document.querySelector(".palette input")!, { key, metaKey: true });
+  expect(document.querySelector(".palette")).toBeNull();
+});
+
+it("leaves the keys that move a cell to the notebook", async () => {
+  const view = new EditorView({ parent: await openTabs(),
+    state: EditorState.create({ doc: "a\nb\nc", selection: { anchor: 2 }, extensions: [baseExtensions] }) });
+  for (const [key, keyCode] of [["ArrowUp", 38], ["ArrowDown", 40]] as const) {
+    fireEvent.keyDown(view.contentDOM, { key, keyCode, metaKey: true, altKey: true });
+  }
+  expect(view.state.selection.ranges).toHaveLength(1);
+});
+
 it("shows the shortcuts with Command+/", async () => {
   await openTabs();
   fireEvent.keyDown(document.body, { key: "/", metaKey: true });

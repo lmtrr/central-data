@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, Show } from "solid-js";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
@@ -33,6 +33,8 @@ interface Props {
   defaultInterpreter?: string | null;
   connection?: string;
   mode: Mode;
+  /** A new number goes back to the search field. */
+  findRequests?: number;
   symbol?: string;
   paragraphs: ZeppelinParagraph[];
   recent: string[];
@@ -128,7 +130,11 @@ export default function NotebookNavigator(props: Props) {
   const [replaced, setReplaced] = createSignal<ReadonlyMap<string, Replaced>>(new Map());
   let input!: HTMLInputElement;
   let replacementInput: HTMLInputElement | undefined;
-  onMount(() => input.focus());
+  createEffect(on(() => props.findRequests, () => {
+    setMode(props.mode);
+    input.focus();
+    input.select();
+  }));
   const hits = createMemo(() => {
     void props.revision;
     const filtered = mode() === "Usages" && kind();

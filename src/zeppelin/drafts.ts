@@ -1,16 +1,16 @@
 import { createSignal } from "solid-js";
 import type { ZeppelinParagraph } from "./types";
 
-type Content = { title: string; text: string };
+export type Content = { title: string; text: string };
 type Draft = { base: Content; local: Content; sending?: Content };
 type Review = { remote: Content; recovered: boolean; local: Content; base?: Content };
 const WRITE_DELAY_MS = 150;
 
-function content(p: ZeppelinParagraph): Content {
+export function content(p: ZeppelinParagraph): Content {
   return { title: p.title ?? "", text: p.text ?? "" };
 }
 
-function same(a: Content, b: Content) {
+export function same(a: Content, b: Content) {
   return a.title === b.title && a.text === b.text;
 }
 

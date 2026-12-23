@@ -29,7 +29,7 @@ import type {
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
-import { notebookDrafts } from "../../zeppelin/drafts";
+import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { executionTime, formatRunTime, readRunHistory, recordRuns, watchRun, type RunRecord } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
@@ -50,6 +50,8 @@ import { confirmDialog } from "../../dialogs";
 const PERCENT_MAX = 100;
 const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
+const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
+const NOTE_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete|config)$/;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
@@ -132,6 +134,9 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
   const cellPosts = new Map<string, Promise<unknown>>();
+  // The content that the last save of a cell replaced. A late live event can still bring it.
+  const replacedCopies = new Map<string, Content>();
+  const verifying = new Set<string>();
   const cancelling = new Set<string>();
   let stoppingAll = false;
   let submittingAll = false;
@@ -304,6 +309,7 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       savedRevs.set(pid, sentRev);
+      if (!same(expected, local)) replacedCopies.set(pid, expected);
       if (setting(historyKey, false)) {
         const version = { ...expected, replacedAt: Date.now() };
         void import("../../zeppelin/history").then(h => h.archiveRevision(props.tabKey, pid, version)).catch(reportError);
@@ -408,7 +414,8 @@ export default function ZeppelinView(props: Props) {
       ...connExtras(props.conn),
       ...extra,
     }, connection);
-    if (!/^zeppelin\.paragraph\.(add|update|move|delete)$/.test(method)) return result;
+    if (NOTE_CHANGES.test(method)) trackNoteChange(result);
+    if (!INDEX_CHANGES.test(method)) return result;
     return result.then(value => {
       invalidateIndex(connection);
       return value;
@@ -416,6 +423,26 @@ export default function ZeppelinView(props: Props) {
   }
 
   const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
+  // The props of a view that is closed can throw, for example after its connection is deleted.
+  const cachedNoteKey = noteKey();
+  let noteChanged = false;
+
+  function trackNoteChange(request: Promise<unknown>) {
+    noteChanged = true;
+    const ended = () => { if (disposed) dropCachedNote(); };
+    void request.then(ended, ended);
+  }
+
+  /** Stops the running reads too, because their answers can be old. Another open view reads the note again. */
+  function dropCachedNote() {
+    const queryKey = cachedNoteKey;
+    queryClient.removeQueries({ queryKey, type: "inactive" });
+    void queryClient.resetQueries({ queryKey });
+  }
+
+  // Solid runs cleanups in reverse order. This one must run after the cleanup of noteQuery, which is still active before that.
+  onCleanup(() => { if (noteChanged) dropCachedNote(); });
+
   function recoverAdded(server: ZeppelinParagraph[]) {
     return server.map(p => byId().has(p.id) ? p : drafts.recover(p));
   }
@@ -445,6 +472,7 @@ export default function ZeppelinView(props: Props) {
     if (res && untrack(note) && res.revision !== liveRevision) {
       // The next sync tick reads the note again. With a live connection, the events bring the changes.
       needsSnapshot = true;
+      if (live) untrack(verifyReviews);
       return;
     }
     if (res) {
@@ -603,6 +631,48 @@ export default function ZeppelinView(props: Props) {
       needsSnapshot = false;
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
+  }
+
+  function verifyReviews() {
+    for (const pid of drafts.reviews().keys()) void verifyServerText(pid);
+  }
+
+  async function verifyServerText(pid: string) {
+    if (verifying.has(pid)) return;
+    verifying.add(pid);
+    const atStart = revs(pid);
+    const replaced = replacedCopies.get(pid);
+    try {
+      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
+      // A newer live text removes the replaced copy.
+      if (disposed || p?.id !== pid || !sameRevs(revs(pid), atStart) || replacedCopies.get(pid) !== replaced) return;
+      if (replaced && same(content(p), replaced)) replacedCopies.delete(pid);
+      drafts.observe(p);
+      if (!drafts.has(pid) && takeServerText(revs(pid), atStart)) patchParagraph({ id: pid, title: p.title, text: p.text });
+    } catch (e) {
+      if (!disposed) handleParagraphError(pid, e);
+    } finally {
+      verifying.delete(pid);
+    }
+  }
+
+  /** Zeppelin can send the text from before a save after the answer to that save. */
+  function isReplacedCopy(p: ZeppelinParagraph): boolean {
+    const replaced = replacedCopies.get(p.id);
+    if (!replaced) return false;
+    if (same(content(p), replaced)) return true;
+    replacedCopies.delete(p.id);
+    return false;
+  }
+
+  function receiveLiveCell(p: ZeppelinParagraph): ZeppelinParagraph {
+    const local = byId().get(p.id);
+    if (!local || !isReplacedCopy(p)) {
+      drafts.observe(p);
+      return p;
+    }
+    void verifyServerText(p.id);
+    return { ...p, title: local.title, text: local.text };
   }
 
   type PolledRun = { stamp: string; loading: boolean; needsResult: boolean };
@@ -790,8 +860,9 @@ export default function ZeppelinView(props: Props) {
     if (!n) return;
     liveRevision++;
     if (event.op === "PARAGRAPH") {
-      drafts.observe(event.data.paragraph);
-      watcher?.observe(event.data.paragraph);
+      const paragraph = receiveLiveCell(event.data.paragraph);
+      event = { ...event, data: { paragraph } };
+      watcher?.observe(paragraph);
     }
     if (event.op === "PARAGRAPH_REMOVED" && event.data.id === batch()?.id) watcher?.cancel();
     if (event.op === "PARAGRAPH_ADDED") {
@@ -804,8 +875,8 @@ export default function ZeppelinView(props: Props) {
   }
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
-    server.paragraphs.forEach(drafts.observe);
-    setNote({ ...server, paragraphs: reconcileNote(paragraphs(), recoverAdded(server.paragraphs), keep) });
+    const cells = server.paragraphs.map(receiveLiveCell);
+    setNote({ ...server, paragraphs: reconcileNote(paragraphs(), recoverAdded(cells), keep) });
   }
 
   async function syncTick() {

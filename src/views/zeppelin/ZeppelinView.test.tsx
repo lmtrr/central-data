@@ -1154,3 +1154,173 @@ it("reserves the output height until the output of the finished run arrives", as
     expect(reserved()).toBeUndefined();
   } finally { height.mockRestore(); }
 });
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const callsOf = (name: string) => api.mock.calls.filter(([method]) => method === name).length;
+
+function emitCell(op: string, cell: object) {
+  const data = op === "NOTE" ? { note: { id: "n", name: "Test", paragraphs: [cell] } } : { paragraph: cell };
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op, data } });
+}
+
+async function savedNote(serverText: () => string) {
+  const ui = await draftNote();
+  const original = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) =>
+    method === "zeppelin.paragraph.get" ? { id: "a", text: serverText() } : original(method, params));
+  ui.editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await waitFor(() => expect(ui.save).toHaveBeenCalledOnce());
+  await settle();
+  return ui;
+}
+
+const lateCell = { id: "a", text: "original", status: "FINISHED",
+  results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "late output" }] } };
+
+it.each(["PARAGRAPH", "NOTE"])("keeps the saved text when a late %s event has the text from before the save", async op => {
+  const ui = await savedNote(() => "new original");
+  emitCell(op, lateCell);
+  emitCell(op, lateCell);
+  expect(ui.editor.state.doc.toString()).toBe("new original");
+  expect(ui.container.textContent).toContain("late output");
+  await settle();
+  expect(ui.editor.state.doc.toString()).toBe("new original");
+  expect(callsOf("zeppelin.paragraph.get")).toBe(1);
+});
+
+it.each(["PARAGRAPH", "NOTE"])("opens no review for newer typing when a late %s event has the text from before the save", async op => {
+  const ui = await savedNote(() => "new original");
+  ui.editor.dispatch({ changes: { from: 0, insert: "very " } });
+  emitCell(op, lateCell);
+  await settle();
+  expect(ui.container.querySelector(".draft-review")).toBeNull();
+  expect(ui.editor.state.doc.toString()).toBe("very new original");
+});
+
+it.each([false, true])("takes the old text when another user really put it back (local draft: %s)", async typed => {
+  const ui = await savedNote(() => "original");
+  if (typed) ui.editor.dispatch({ changes: { from: 0, insert: "very " } });
+  emitCell("PARAGRAPH", lateCell);
+  await settle();
+  expect(ui.editor.state.doc.toString()).toBe(typed ? "very new original" : "original");
+  expect(!!ui.container.querySelector(".draft-review")).toBe(typed);
+  expect(ui.container.textContent).toContain("late output");
+});
+
+it("does not replace a newer live text with the answer of an older check", async () => {
+  const ui = await savedNote(() => "original");
+  const check = Promise.withResolvers<unknown>();
+  api.mockImplementation(async method => method === "zeppelin.paragraph.get" ? check.promise : null);
+  emitCell("PARAGRAPH", lateCell);
+  emitCell("PARAGRAPH", { ...lateCell, text: "theirs" });
+  check.resolve({ id: "a", text: "original" });
+  await settle();
+  expect(ui.editor.state.doc.toString()).toBe("theirs");
+});
+
+const openView = () => render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+
+/** The next reads of the note wait until the test answers them. */
+function holdReads() {
+  const reads: PromiseWithResolvers<unknown>[] = [];
+  const original = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => {
+    if (method !== "zeppelin.note.get") return original(method, params);
+    reads.push(Promise.withResolvers<unknown>());
+    return reads.at(-1)!.promise;
+  });
+  return reads;
+}
+
+const noteWith = (text: string) => ({ id: "n", name: "Test", paragraphs: [{ id: "a", text }] });
+
+it("shows the cached note at once on reopen when the view changed nothing", async () => {
+  const ui = await draftNote();
+  await settle();
+  ui.unmount();
+  holdReads();
+  expect(openView().container.querySelector(".pblock")).toBeTruthy();
+});
+
+it.each(["text", "config"])("does not show the old cached note on reopen after a %s change", async change => {
+  const ui = await draftNote();
+  await settle();
+  if (change === "text") {
+    ui.editor.dispatch({ changes: { from: 0, insert: "new " } });
+    fireEvent.blur(ui.editor.contentDOM);
+  } else {
+    fireEvent.click(ui.container.querySelector(".para-menu-btn")!);
+    fireEvent.click(ui.getByText("Width"));
+    fireEvent.click(ui.getByText("1/2"));
+  }
+  await waitFor(() => expect(callsOf(change === "text" ? "zeppelin.paragraph.update" : "zeppelin.paragraph.config")).toBe(1));
+  await settle();
+  ui.unmount();
+  const reads = holdReads();
+  const reopened = openView();
+  expect(reopened.container.querySelector(".pblock")).toBeNull();
+  reads.at(-1)!.resolve(noteWith("new original"));
+  await waitFor(() => expect(reopened.container.querySelector(".cm-content")?.textContent).toBe("new original"));
+});
+
+it("does not cache an old copy from a read that is still running at close", async () => {
+  const ui = await savedNote(() => "new original");
+  const reads = holdReads();
+  void queryClient.invalidateQueries({ queryKey: [connection.id] });
+  await waitFor(() => expect(reads).toHaveLength(1));
+  ui.unmount();
+  reads[0].resolve(noteWith("original"));
+  await settle();
+  expect(openView().container.querySelector(".pblock")).toBeNull();
+});
+
+it("reads the note again in a second open view after the first view changed it", async () => {
+  const first = await draftNote();
+  const second = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="other:n" />);
+  await waitFor(() => expect(second.container.querySelector(".cm-content")).toBeTruthy());
+  first.editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(first.editor.contentDOM);
+  await waitFor(() => expect(first.save).toHaveBeenCalledOnce());
+  await settle();
+  const reads = holdReads();
+  first.unmount();
+  await waitFor(() => expect(reads).toHaveLength(1));
+  reads[0].resolve(noteWith("new original"));
+  await waitFor(() => expect(second.container.querySelector(".cm-content")?.textContent).toBe("new original"));
+});
+
+it.each(["after the first read", "during the first read", "before a late event"])(
+  "closes the recovered review when the save of the closed tab ends %s", async moment => {
+    const ui = await draftNote();
+    await settle();
+    const saved = Promise.withResolvers<null>();
+    let serverText = "original";
+    api.mockImplementation(async method => {
+      if (method === "zeppelin.paragraph.update") return saved.promise;
+      if (method === "zeppelin.paragraph.get") return { id: "a", text: serverText };
+      if (method === "zeppelin.live.open") return { sessionId: "live" };
+      return null;
+    });
+    ui.editor.dispatch({ changes: { from: 0, insert: "new " } });
+    ui.unmount();
+    const reads = holdReads();
+    const reopened = openView();
+    await settle();
+    const opening = [...reads];
+    const answerOldText = () => opening.forEach(read => read.resolve(noteWith("original")));
+    if (moment !== "during the first read") {
+      answerOldText();
+      await reopened.findByText(/Recovered local draft/);
+      await settle();
+    }
+    serverText = "new original";
+    saved.resolve(null);
+    answerOldText();
+    await waitFor(() => expect(reads.length).toBeGreaterThan(opening.length));
+    if (moment === "before a late event") emitCell("PARAGRAPH", lateCell);
+    reads.at(-1)!.resolve(noteWith("new original"));
+    await waitFor(() => expect(reopened.container.querySelector(".cm-content")?.textContent).toBe("new original"));
+    await waitFor(() => expect(reopened.container.querySelector(".draft-review")).toBeNull());
+    expect(localStorage.length).toBe(0);
+  });

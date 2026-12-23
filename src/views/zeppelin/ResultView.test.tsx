@@ -91,7 +91,7 @@ it("copies a rectangle in display order and ignores empty cells and text in deci
   fireEvent.mouseDown(cells[5]);
   fireEvent.mouseOver(cells[1], { buttons: 1 });
   expect(container.querySelectorAll("td.marked")).toHaveLength(4);
-  expect(getByText("2 × 2 | Numbers 2 | Sum 0.3 | Average 0.15")).toBeTruthy();
+  expect(getByText("2 × 2 · Numbers: 2 · Sum: 0.3 · Average: 0.15")).toBeTruthy();
   fireEvent.click(getByText("Copy selection"));
   expect(copy).toHaveBeenLastCalledWith("0.1\t\nna\t0.2");
 });
@@ -161,7 +161,7 @@ it.each(["1\n-1e20", "-1e20\n1"])("keeps small values when large values cancel: 
   const cells = container.querySelectorAll("td");
   fireEvent.mouseDown(cells[0]);
   fireEvent.mouseDown(cells[2], { shiftKey: true });
-  expect(getByText(/Sum 1 \| Average 0.333333333333/)).toBeTruthy();
+  expect(getByText(/Sum: 1 · Average: 0.333333333333/)).toBeTruthy();
 });
 
 it("does not stall when a long text cell starts with digits", () => {

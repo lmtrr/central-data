@@ -2,22 +2,30 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import type { Connection } from "../../connections/types";
 import { formatBytes, formatDuration, formatDurationNs, type SparkApplication } from "../../format";
 import type { StageData, TaskData } from "../../spark/types";
+import { StatusLabel } from "../../components/StatusIcon";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 
 const LIMIT = 10;
 const SLOW_RATIO = 3;
 const MIN_TASKS = 5;
+interface StageMetric {
+  header?: string;
+  value: (stage: StageData) => number | undefined;
+  format: (value: number | undefined) => string;
+}
 const metrics = {
-  "Executor time": (s: StageData) => s.executorRunTime,
-  "Shuffle read": (s: StageData) => s.shuffleReadBytes,
-  "Shuffle write": (s: StageData) => s.shuffleWriteBytes,
-  "Shuffle fetch wait": (s: StageData) => s.shuffleFetchWaitTime ?? 0,
-  "Shuffle write time": (s: StageData) => s.shuffleWriteTime ?? 0,
-  "GC time": (s: StageData) => s.jvmGcTime ?? 0,
-  "Disk spill": (s: StageData) => s.diskBytesSpilled ?? 0,
-  "Failed tasks": (s: StageData) => s.numFailedTasks ?? 0,
-};
+  "Executor time": { value: s => s.executorRunTime, format: formatDuration },
+  "Shuffle read": { value: s => s.shuffleReadBytes, format: formatBytes },
+  "Shuffle write": { value: s => s.shuffleWriteBytes, format: formatBytes },
+  "Shuffle fetch wait": { header: "Fetch wait", value: s => s.shuffleFetchWaitTime, format: formatDuration },
+  "Shuffle write time": { header: "Write time", value: s => s.shuffleWriteTime, format: formatDurationNs },
+  "GC time": { header: "GC", value: s => s.jvmGcTime, format: formatDuration },
+  "Disk spill": { value: s => s.diskBytesSpilled, format: formatBytes },
+  "Failed tasks": { value: s => s.numFailedTasks, format: count => String(count ?? 0) },
+} satisfies Record<string, StageMetric>;
 type Metric = keyof typeof metrics;
+const columns = Object.entries<StageMetric>(metrics);
+const COLUMN_COUNT = columns.length + 3;
 type Source = { server: Connection; app: SparkApplication; active: boolean };
 
 function partitionSkew(tasks: TaskData[]) {
@@ -80,35 +88,57 @@ export default function StageAnalysis(props: Source) {
   const [selected, setSelected] = createSignal("");
   const key = (s: StageData) => `${s.id}.${s.attemptId}`;
   const ranked = createMemo(() => {
-    const value = metrics[metric()];
+    const value = (s: StageData) => metrics[metric()].value(s) ?? 0;
     return (stages.data() ?? []).filter(s => value(s) > 0).sort((a, b) => value(b) - value(a)).slice(0, LIMIT);
   });
+  const byKey = createMemo(() => new Map(ranked().map(s => [key(s), s])));
   createEffect(() => {
     if (!props.active) return;
     const timer = setInterval(stages.poll, RUNNING_STALE_MS);
     onCleanup(() => clearInterval(timer));
   });
   return <>
-    <label>Rank stages by <select value={metric()} onChange={e => setMetric(e.currentTarget.value as Metric)}>
-      <For each={Object.keys(metrics)}>{label => <option>{label}</option>}</For>
-    </select></label>
-    <span> Top {LIMIT} attempts in this application. Executor time is the sum across tasks.</span>
-    <Show when={stages.loading()}> Loading stages...</Show>
+    <div class="note-nav-controls">
+      <label>Rank stages by <select value={metric()} onChange={e => setMetric(e.currentTarget.value as Metric)}>
+        <For each={Object.keys(metrics)}>{label => <option>{label}</option>}</For>
+      </select></label>
+      <span>Top {LIMIT} attempts in this application. Executor time is the sum across tasks.</span>
+      <Show when={stages.loading()}><span>Loading stages...</span></Show>
+    </div>
     <Show when={stages.error()}><div class="error-banner">{stages.error()}</div></Show>
     <Show when={stages.data()}>
-      <For each={ranked()} fallback={<div>No positive values for this metric.</div>}>{stage =>
-        <div class="stage-analysis">
-          <button class="note-status-link" aria-expanded={selected() === key(stage)}
-            onClick={() => setSelected(selected() === key(stage) ? "" : key(stage))}>Stage {key(stage)}</button>
-          {" "}{stage.name} | {stage.status} | Executor time {formatDuration(stage.executorRunTime)}
-          {" | "}Shuffle read {formatBytes(stage.shuffleReadBytes)} / write {formatBytes(stage.shuffleWriteBytes)}
-          {" | "}Fetch wait {formatDuration(stage.shuffleFetchWaitTime)} | Write time {formatDurationNs(stage.shuffleWriteTime)}
-          {" | "}GC {formatDuration(stage.jvmGcTime)}
-          {" | "}Disk spill {formatBytes(stage.diskBytesSpilled)} | Failed tasks {stage.numFailedTasks ?? 0}
-          <Show when={stage.failureReason}><div class="error-banner">{stage.failureReason}</div></Show>
-          <Show when={selected() === key(stage)}><TaskTiming {...props} stage={stage} /></Show>
-        </div>
-      }</For>
+      <Show when={ranked().length} fallback={<div>No positive values for this metric.</div>}>
+        <div class="table-wrap"><table class="data">
+          <thead><tr>
+            <th>Stage</th><th>Name</th><th>Status</th>
+            <For each={columns}>{([name, column]) =>
+              <th class="num" aria-sort={metric() === name ? "descending" : undefined}>
+                {column.header ?? name}<Show when={metric() === name}><span class="sort">↓</span></Show>
+              </th>
+            }</For>
+          </tr></thead>
+          {/* A poll gives new stage objects. The keys stay, so an open row stays mounted. */}
+          <tbody><For each={[...byKey().keys()]}>{id => {
+            const stage = () => byKey().get(id)!;
+            const open = () => selected() === id;
+            return <>
+              <tr>
+                <td><button class="note-status-link link-button" aria-expanded={open()}
+                  onClick={() => setSelected(open() ? "" : id)}>Stage {id}</button></td>
+                <td title={stage().name}>{stage().name}</td>
+                <td><StatusLabel status={stage().status} tone={stage().status === "ACTIVE" ? "running" : undefined} /></td>
+                <For each={columns}>{([, column]) => <td class="num">{column.format(column.value(stage()))}</td>}</For>
+              </tr>
+              <Show when={stage().failureReason || open()}>
+                <tr class="stage-detail"><td colSpan={COLUMN_COUNT}>
+                  <Show when={stage().failureReason}><div class="error-banner">{stage().failureReason}</div></Show>
+                  <Show when={open()}><TaskTiming {...props} stage={stage()} /></Show>
+                </td></tr>
+              </Show>
+            </>;
+          }}</For></tbody>
+        </table></div>
+      </Show>
     </Show>
   </>;
 }

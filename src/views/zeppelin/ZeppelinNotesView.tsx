@@ -111,7 +111,9 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
       </Show>
     </div>
     <div class="note-hits"><For each={visible()}>{hit =>
-      <button class="note-hit" onClick={() => props.open(hit.note)}>{hit.name} | {hit.note.path ?? hit.note.name} | Cell {hit.cell}</button>
+      <button class="note-hit declaration-hit" onClick={() => props.open(hit.note)}>
+        <code>{hit.name}</code><span>{hit.note.path ?? hit.note.name}</span><span>Cell {hit.cell}</span>
+      </button>
     }</For></div>
   </section>;
 }

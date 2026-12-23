@@ -147,7 +147,7 @@ function selectionSummary(cells: string[][]) {
     const text = value.trim();
     if (!decimalLiteral.test(text)) continue;
     const number = new Decimal(text);
-    if (!number.isFinite() || Math.abs(number.e) > MAX_SUM_DIGITS) return `${size} | Value out of range`;
+    if (!number.isFinite() || Math.abs(number.e) > MAX_SUM_DIGITS) return `${size} · Value out of range`;
     numbers.push(number);
     highest = Math.max(highest, number.e);
     lowest = Math.min(lowest, number.e - number.precision() + 1);
@@ -155,10 +155,10 @@ function selectionSummary(cells: string[][]) {
   if (!numbers.length) return size;
   // Allow for every decimal place and the carry from adding all selected values.
   const digits = highest - lowest + 1 + String(numbers.length).length;
-  if (digits > MAX_SUM_DIGITS) return `${size} | Value out of range`;
+  if (digits > MAX_SUM_DIGITS) return `${size} · Value out of range`;
   const Exact = Decimal.clone({ precision: Math.max(AVERAGE_DIGITS, digits) });
   const sum = numbers.reduce((total, n) => total.plus(n), new Exact(0));
-  return `${size} | Numbers ${numbers.length} | Sum ${sum} | Average ${sum.div(numbers.length).toSignificantDigits(AVERAGE_DIGITS)}`;
+  return `${size} · Numbers: ${numbers.length} · Sum: ${sum} · Average: ${sum.div(numbers.length).toSignificantDigits(AVERAGE_DIGITS)}`;
 }
 
 async function copyJson(rows: Row[], columns: Col<Row>[]) {

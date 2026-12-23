@@ -61,7 +61,7 @@ it("keeps the selected application in the list after a poll changes it", async (
 it("keeps a slow stage refresh in flight across the next poll", async () => {
   vi.useFakeTimers();
   const slow = Promise.withResolvers<unknown>();
-  call.mockReset().mockResolvedValueOnce([{ id: 1, attemptId: 0, executorRunTime: 100 }])
+  call.mockReset().mockResolvedValueOnce([{ id: 1, attemptId: 0, status: "COMPLETE", executorRunTime: 100 }])
     .mockImplementation(() => slow.promise);
   const server = { id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" } as const;
   const { getByText } = render(() =>
@@ -69,10 +69,30 @@ it("keeps a slow stage refresh in flight across the next poll", async () => {
   await vi.advanceTimersByTimeAsync(50);
   expect(getByText("Stage 1.0")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(21000);
-  slow.resolve([{ id: 2, attemptId: 0, executorRunTime: 500 }]);
+  slow.resolve([{ id: 2, attemptId: 0, status: "COMPLETE", executorRunTime: 500 }]);
   await vi.advanceTimersByTimeAsync(50);
   expect(call).toHaveBeenCalledTimes(2);
   expect(getByText("Stage 2.0")).toBeTruthy();
+});
+
+it("keeps the open task times mounted when a poll changes the stage", async () => {
+  vi.useFakeTimers();
+  let executorRunTime = 1000;
+  call.mockReset().mockImplementation(async method => method === "spark.stages"
+    ? [{ id: 1, attemptId: 0, status: "COMPLETE", executorRunTime }, { id: 2, attemptId: 0, status: "COMPLETE", executorRunTime: 3000 }] : []);
+  const server = { id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" } as const;
+  const { container, getByText } = render(() =>
+    <StageAnalysis server={server} app={{ id: "a", name: "Example", attempts: [] }} active />);
+  await vi.advanceTimersByTimeAsync(50);
+  fireEvent.click(getByText("Stage 1.0"));
+  await vi.advanceTimersByTimeAsync(50);
+  const timing = container.querySelector(".stage-timing");
+  expect(timing).toBeTruthy();
+  executorRunTime = 5000;
+  await vi.advanceTimersByTimeAsync(11000);
+  expect(container.textContent).toContain("5.0 s");
+  expect(container.querySelector(".note-status-link")?.textContent).toBe("Stage 1.0");
+  expect(container.querySelector(".stage-timing")).toBe(timing);
 });
 
 it("ranks stage attempts on demand and compares successful tasks from the selected attempt", async () => {
@@ -83,8 +103,8 @@ it("ranks stage attempts on demand and compares successful tasks from the select
   call.mockImplementation(async method => {
     if (method === "spark.applications") return [{ id: "a", name: "Example", attempts: [{ attemptId: "4" }] }];
     if (method === "spark.stages") return [
-      { id: 3, attemptId: 0, executorRunTime: 2000, diskBytesSpilled: 0 },
-      { id: 3, attemptId: 1, executorRunTime: 1500, diskBytesSpilled: 2048, jvmGcTime: 250,
+      { id: 3, attemptId: 0, status: "COMPLETE", executorRunTime: 2000, diskBytesSpilled: 0 },
+      { id: 3, attemptId: 1, status: "COMPLETE", executorRunTime: 1500, diskBytesSpilled: 2048, jvmGcTime: 250,
         shuffleFetchWaitTime: 100, shuffleWriteTime: 35000000, failureReason: "Fetch failed" },
     ];
     if (method === "spark.stage.tasks") return [
@@ -103,12 +123,14 @@ it("ranks stage attempts on demand and compares successful tasks from the select
   expect(call.mock.calls.some(([m]) => m === "spark.stages")).toBe(false);
   fireEvent.click(getByText("Performance"));
   await vi.advanceTimersByTimeAsync(50);
-  expect(container.querySelector(".stage-analysis")?.textContent).toContain("Stage 3.0");
+  expect(container.querySelector("tbody tr")?.textContent).toContain("Stage 3.0");
   for (const value of ["GC time", "Shuffle fetch wait", "Shuffle write time"]) {
     fireEvent.change(getByLabelText(/Rank stages/), { target: { value } });
-    expect(container.querySelector(".stage-analysis")?.textContent).toContain("Stage 3.1");
+    expect(container.querySelector("tbody tr")?.textContent).toContain("Stage 3.1");
   }
-  expect(container.textContent).toContain("Fetch wait 100 ms | Write time 35 ms | GC 250 ms");
+  expect(container.querySelector("th[aria-sort=descending]")?.textContent).toContain("Write time");
+  expect([...container.querySelectorAll("tbody tr:first-child td.num")].map(cell => cell.textContent))
+    .toEqual(["1.5 s", "—", "—", "100 ms", "35 ms", "250 ms", "2.0 KiB", "0"]);
   expect(getByText("Fetch failed")).toBeTruthy();
   fireEvent.change(getByLabelText(/Rank stages/), { target: { value: "Disk spill" } });
   expect(queryByText("Stage 3.0")).toBeNull();

@@ -246,6 +246,14 @@ it("saves an HDFS address without a scheme as a full URL", async () => {
   expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
 
+it("saves the address of a page from the browser without the page", async () => {
+  const onSaved = open({ type: "hdfs" });
+  type(/^URL/, "http://namenode:9870/dfshealth.html#tab-overview");
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
+});
+
 it.each<[Partial<Connection>, object, object]>([
   [
     { type: "spark-history", url: "spark", masterUrl: "master", nodeManagerUrl: "nm:8044", jobHistoryUrl: "jh" },

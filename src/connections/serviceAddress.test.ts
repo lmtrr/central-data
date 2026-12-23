@@ -88,3 +88,32 @@ it.each(["http://metastore:9083", "thrift://m1,ftp://m2", "thrift://metastore:70
   "refuses the metastore address %s", (text) => {
     expect(parseAddress(text, "hiveMetastore")).toEqual({ url: text, error: "Enter host:port, for example metastore:9083" });
   });
+
+it.each<[ServiceName, string, string]>([
+  ["nameNode", "http://nn:9870/dfshealth.html#tab-overview", "http://nn:9870"],
+  ["nameNode", "nn:9870/explorer.html#/data/raw", "http://nn:9870"],
+  ["nameNode", "http://nn:9870/index.html", "http://nn:9870"],
+  ["dataNode", "http://dn:9864/datanode.html", "http://dn:9864"],
+  ["zeppelin", "http://zeppelin:8080/#/notebook/2A94M5J1Z", "http://zeppelin:8080"],
+  ["zeppelin", "https://gateway/zeppelin/#/", "https://gateway/zeppelin"],
+  ["resourceManager", "http://rm:8088/cluster/apps/RUNNING", "http://rm:8088"],
+  ["resourceManager", "https://gateway/yarn/cluster", "https://gateway/yarn"],
+  ["nodeManager", "http://nm:8042/node/allApplications", "http://nm:8042"],
+  ["jobHistory", "http://jh:19888/jobhistory/app", "http://jh:19888"],
+  ["sparkHistory", "http://spark:18080/?showIncomplete=false", "http://spark:18080"],
+  ["sparkHistory", "http://spark:18080/history/application_1_1/jobs/", "http://spark:18080"],
+  ["sparkMaster", "http://master:8080/app/?appId=app-1", "http://master:8080"],
+  ["flink", "http://flink:8081/#/job/running", "http://flink:8081"],
+])("reads the %s page address %s from the browser as %s", (service, text, url) => {
+  expect(parseAddress(text, service)).toEqual({ url });
+});
+
+it("does not cut a path of a proxy that only starts as the name of a page", () => {
+  expect(parseAddress("https://gateway/cluster-a/yarn", "resourceManager")).toEqual({ url: "https://gateway/cluster-a/yarn" });
+  expect(parseAddress("https://gateway/history-prod", "sparkHistory")).toEqual({ url: "https://gateway/history-prod" });
+});
+
+it.each(["http://ann:secret@namenode:9870", "ann:secret@namenode:9870", "http://ann@namenode:9870"])(
+  "refuses the login in %s, because the app saves addresses without encryption", (text) => {
+    expect(parseAddress(text, "nameNode").error).toBe("Do not put a login in the address. Enter it in the fields for the login.");
+  });

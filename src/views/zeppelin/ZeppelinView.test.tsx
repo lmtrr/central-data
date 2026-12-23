@@ -1324,3 +1324,67 @@ it.each(["after the first read", "during the first read", "before a late event"]
     await waitFor(() => expect(reopened.container.querySelector(".draft-review")).toBeNull());
     expect(localStorage.length).toBe(0);
   });
+
+it("keeps the newest server copy in a review when the answer of an older check comes later", async () => {
+  const ui = await draftNote();
+  await settle();
+  ui.editor.dispatch({ changes: { from: 0, insert: "new " } });
+  emitCell("PARAGRAPH", { id: "a", text: "first remote" });
+  await ui.findByText("first remote");
+  const reads = holdReads();
+  const original = api.getMockImplementation()!;
+  const check = Promise.withResolvers<unknown>();
+  api.mockImplementation((method, params) =>
+    method === "zeppelin.paragraph.get" ? check.promise : original(method, params));
+  void queryClient.invalidateQueries({ queryKey: [connection.id] });
+  await waitFor(() => expect(reads).toHaveLength(1));
+  emitCell("PARAGRAPH", { id: "a", text: "first remote" });
+  reads[0].resolve(noteWith("original"));
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.get")).toBe(1));
+  emitCell("PARAGRAPH", { id: "a", text: "second remote" });
+  check.resolve({ id: "a", text: "first remote" });
+  await settle();
+  expect(ui.queryByText("second remote")).toBeTruthy();
+  expect(ui.queryByText("first remote")).toBeNull();
+});
+
+it("keeps the saved text when a late event has the text from before the last two saves", async () => {
+  const ui = await savedNote(() => "very new original");
+  ui.editor.dispatch({ changes: { from: 0, insert: "very " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await waitFor(() => expect(ui.save).toHaveBeenCalledTimes(2));
+  await settle();
+  emitCell("PARAGRAPH", lateCell);
+  expect(ui.editor.state.doc.toString()).toBe("very new original");
+  await settle();
+  emitCell("PARAGRAPH", { ...lateCell, text: "new original" });
+  expect(ui.editor.state.doc.toString()).toBe("very new original");
+});
+
+it.each(["reload", "sync"])("removes the error when a good %s of the note is too old to use", async path => {
+  const ui = await draftNote();
+  await settle();
+  const original = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.note.get") throw new Error("HTTP 500");
+    return original(method, params);
+  });
+  void queryClient.invalidateQueries({ queryKey: [connection.id] });
+  await ui.findByText(/HTTP 500/);
+  api.mockImplementation(original);
+  const reads = holdReads();
+  if (path === "reload") fireEvent.click(ui.getByText("Retry"));
+  else dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "CLOSED", data: {} } });
+  await waitFor(() => expect(reads).toHaveLength(1));
+  if (path === "reload") emitCell("PARAGRAPH", { id: "a", text: "newer" });
+  else {
+    fireEvent.click(ui.container.querySelector(".para-menu-btn")!);
+    fireEvent.click(ui.getByText("Width"));
+    fireEvent.click(ui.getByText("1/2"));
+    await waitFor(() => expect(callsOf("zeppelin.paragraph.config")).toBe(1));
+    await settle();
+  }
+  expect(ui.queryByText(/HTTP 500/)).toBeTruthy();
+  reads[0].resolve(noteWith("original"));
+  await waitFor(() => expect(ui.queryByText(/HTTP 500/)).toBeNull());
+});

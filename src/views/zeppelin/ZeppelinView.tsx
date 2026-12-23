@@ -1,4 +1,4 @@
-import { batch as inOneUpdate, createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, untrack } from "solid-js";
+import { batch as inOneUpdate, createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -55,6 +55,7 @@ const NOTE_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete|config)$/;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
+const REPLACED_LIMIT = 5;
 const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
@@ -134,8 +135,8 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
   const cellPosts = new Map<string, Promise<unknown>>();
-  // The content that the last save of a cell replaced. A late live event can still bring it.
-  const replacedCopies = new Map<string, Content>();
+  // The contents that the last saves of a cell replaced. A late live event can still bring them.
+  const replacedCopies = new Map<string, Content[]>();
   const verifying = new Set<string>();
   const cancelling = new Set<string>();
   let stoppingAll = false;
@@ -309,7 +310,7 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       savedRevs.set(pid, sentRev);
-      if (!same(expected, local)) replacedCopies.set(pid, expected);
+      if (!same(expected, local)) rememberReplaced(pid, expected, local);
       if (setting(historyKey, false)) {
         const version = { ...expected, replacedAt: Date.now() };
         void import("../../zeppelin/history").then(h => h.archiveRevision(props.tabKey, pid, version)).catch(reportError);
@@ -321,6 +322,11 @@ export default function ZeppelinView(props: Props) {
       pendingSaves.delete(pid);
       drafts.settled(pid, savedRev(pid) === sentRev);
     }
+  }
+
+  function rememberReplaced(pid: string, replaced: Content, saved: Content) {
+    const older = (replacedCopies.get(pid) ?? []).filter(copy => !same(copy, saved));
+    replacedCopies.set(pid, [...older, replaced].slice(-REPLACED_LIMIT));
   }
 
   async function flushParagraph(pid: string) {
@@ -422,9 +428,7 @@ export default function ZeppelinView(props: Props) {
     });
   }
 
-  const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
-  // The props of a view that is closed can throw, for example after its connection is deleted.
-  const cachedNoteKey = noteKey();
+  const noteKey = [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
   let noteChanged = false;
 
   function trackNoteChange(request: Promise<unknown>) {
@@ -435,9 +439,8 @@ export default function ZeppelinView(props: Props) {
 
   /** Stops the running reads too, because their answers can be old. Another open view reads the note again. */
   function dropCachedNote() {
-    const queryKey = cachedNoteKey;
-    queryClient.removeQueries({ queryKey, type: "inactive" });
-    void queryClient.resetQueries({ queryKey });
+    queryClient.removeQueries({ queryKey: noteKey, type: "inactive" });
+    void queryClient.resetQueries({ queryKey: noteKey });
   }
 
   // Solid runs cleanups in reverse order. This one must run after the cleanup of noteQuery, which is still active before that.
@@ -457,7 +460,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, ParagraphRevState>; revision: number }>(
-    noteKey,
+    () => noteKey,
     async () => {
       const snap = snapshotRevs();
       const revision = liveRevision;
@@ -469,31 +472,30 @@ export default function ZeppelinView(props: Props) {
 
   createEffect(() => {
     const res = noteQuery.data();
-    if (res && untrack(note) && res.revision !== liveRevision) {
+    if (!res) return;
+    const d = res.d;
+    if (!d || d.id !== props.noteId || !Array.isArray(d.paragraphs)) {
+      setError("The server did not return the requested notebook.");
+      return;
+    }
+    setError(null);
+    const n = untrack(note);
+    if (n && res.revision !== liveRevision) {
       // The next sync tick reads the note again. With a live connection, the events bring the changes.
       needsSnapshot = true;
       if (live) untrack(verifyReviews);
       return;
     }
-    if (res) {
-      const d = res.d;
-      if (!d || d.id !== props.noteId || !Array.isArray(d.paragraphs)) {
-        setError("The server did not return the requested notebook.");
-        return;
-      }
-      const n = untrack(note);
-      const next = untrack(() => n ? applyFetchedNote(d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
-      setNote({ ...d, paragraphs: next });
-      setError(null);
-      if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
-    }
+    const next = untrack(() => n ? applyFetchedNote(d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
+    setNote({ ...d, paragraphs: next });
+    if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
   });
   createEffect(() => {
     if (noteQuery.error()) setError(noteQuery.error());
   });
 
   function load() {
-    void queryClient.invalidateQueries({ queryKey: noteKey() });
+    void queryClient.invalidateQueries({ queryKey: noteKey });
   }
 
   onMount(load);
@@ -576,6 +578,7 @@ export default function ZeppelinView(props: Props) {
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
+  createEffect(on(ids, present => replacedCopies.forEach((_, pid) => { if (!present.includes(pid)) replacedCopies.delete(pid); })));
   const selectedIndex = createMemo(() => ids().indexOf(selected() ?? ""));
   const loaded = createMemo(() => !!note());
   const [draftRevision, refreshDrafts] = createSignal(0);
@@ -624,10 +627,10 @@ export default function ZeppelinView(props: Props) {
       const snap = snapshotRevs();
       const revision = liveRevision;
       const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
-      if (disposed || revision !== liveRevision || fresh.id !== props.noteId) return;
-      if (!note()) return;
-      setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
+      if (disposed || fresh.id !== props.noteId || !note()) return;
       setError(null);
+      if (revision !== liveRevision) return;
+      setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
       needsSnapshot = false;
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
@@ -642,11 +645,13 @@ export default function ZeppelinView(props: Props) {
     verifying.add(pid);
     const atStart = revs(pid);
     const replaced = replacedCopies.get(pid);
+    const review = drafts.reviews().get(pid);
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
-      // A newer live text removes the replaced copy.
-      if (disposed || p?.id !== pid || !sameRevs(revs(pid), atStart) || replacedCopies.get(pid) !== replaced) return;
-      if (replaced && same(content(p), replaced)) replacedCopies.delete(pid);
+      // A newer live text removes the replaced copies or changes the review.
+      if (disposed || p?.id !== pid || !sameRevs(revs(pid), atStart)) return;
+      if (replacedCopies.get(pid) !== replaced || drafts.reviews().get(pid) !== review) return;
+      if (replaced?.some(copy => same(content(p), copy))) replacedCopies.delete(pid);
       drafts.observe(p);
       if (!drafts.has(pid) && takeServerText(revs(pid), atStart)) patchParagraph({ id: pid, title: p.title, text: p.text });
     } catch (e) {
@@ -660,7 +665,7 @@ export default function ZeppelinView(props: Props) {
   function isReplacedCopy(p: ZeppelinParagraph): boolean {
     const replaced = replacedCopies.get(p.id);
     if (!replaced) return false;
-    if (same(content(p), replaced)) return true;
+    if (replaced.some(copy => same(content(p), copy))) return true;
     replacedCopies.delete(p.id);
     return false;
   }

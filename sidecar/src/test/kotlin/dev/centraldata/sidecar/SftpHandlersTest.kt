@@ -135,6 +135,15 @@ class SftpHandlersTest {
     }
 
     @Test
+    fun `a download keeps the permission of the local file that it replaces`() {
+        write("remote", "new")
+        val dest = write("local", "old")
+        setMode(dest, "rw-------")
+        server.result("sftp.download", "path" to path("remote"), "dest" to dest.toString())
+        assertEquals("rw-------", mode(dest))
+    }
+
+    @Test
     fun `upload writes a new file`() {
         val content = Random(1).nextBytes(LARGE_FILE_BYTES)
         val source = Files.write(dir.resolve("local"), content)
@@ -179,6 +188,50 @@ class SftpHandlersTest {
         assertEquals("Could not upload $target: permission denied.", message)
         assertEquals("old", Files.readString(target))
         assertEquals(setOf("local", "remote"), names())
+    }
+
+    @Test
+    fun `an overwrite that the server refuses at the end keeps the old file`() {
+        // The server advertises posix-rename also when it is not available, so this changes the name in its answer.
+        val hidePosixRename = "\$|=1; while (sysread(STDIN, \$b, 65536)) { \$b =~ s/posix-rename/posix-hidden/; print \$b }"
+        val program = SERVER_PROGRAMS.first { File(it).canExecute() }
+        val dispatcher = dispatcher(SftpPool { startScript("$program -P rename | perl -e '$hidePosixRename'") })
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        dispatcher.failure("sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
+        assertEquals(setOf("local", "remote"), names())
+        assertEquals("old", Files.readString(target))
+    }
+
+    /** Hides posix-rename, and runs [action] in perl for the second rename. The variable b has the request. */
+    private fun startWithSecondRename(action: String): Process {
+        val change = "\$|=1; while (sysread(STDIN, \$b, 65536)) { if (\$b =~ /^.{4}\\x12/s && ++\$n == 2) { $action } print \$b }"
+        val hidePosixRename = "\$|=1; while (sysread(STDIN, \$b, 65536)) { \$b =~ s/posix-rename/posix-hidden/; print \$b }"
+        val program = SERVER_PROGRAMS.first { File(it).canExecute() }
+        return startScript("perl -e '$change' | $program | perl -e '$hidePosixRename'")
+    }
+
+    @Test
+    fun `an overwrite restores the old file when the server refuses the new file`() {
+        val dispatcher = dispatcher(SftpPool { startWithSecondRename("\$b =~ s/[.]part/.none/;") })
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        val message = dispatcher.failure(
+            "sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
+        assertEquals("Could not upload $target: no such file or folder.", message)
+        assertEquals(setOf("local", "remote"), names())
+        assertEquals("old", Files.readString(target))
+    }
+
+    @Test
+    fun `an overwrite that loses the connection tells where the old content is`() {
+        val dispatcher = dispatcher(SftpPool { startWithSecondRename("exit;") })
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        val message = dispatcher.failure(
+            "sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
+        val backup = Path.of(message.substringAfter("look for it in ").removeSuffix("."))
+        assertEquals("old", Files.readString(backup), message)
     }
 
     @Test

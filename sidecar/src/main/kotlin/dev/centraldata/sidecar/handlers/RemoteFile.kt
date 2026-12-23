@@ -14,6 +14,7 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFileAttributeView
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ExecutionException
@@ -53,15 +54,24 @@ internal fun previewStoredFile(format: PreviewFormat, file: RemoteFile, params: 
 
 /** Keeps the old file at [dest] until [write] has written the complete new file. Returns the size of the new file. */
 internal fun replaceFile(dest: Path, write: (temp: Path) -> Unit): Long {
-    val temp = dest.toAbsolutePath().resolveSibling(tempName())
+    // Other users cannot open this folder, so the new file is not open to more users than the old file.
+    val folder = Files.createTempDirectory(dest.toAbsolutePath().parent, ".central-data-")
     try {
+        val temp = folder.resolve(dest.fileName)
         write(temp)
+        copyPermission(dest, temp)
         val size = Files.size(temp)
         Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return size
     } finally {
-        Files.deleteIfExists(temp)
+        folder.toFile().deleteRecursively()
     }
+}
+
+private fun copyPermission(source: Path, target: Path) {
+    if (!Files.isRegularFile(source)) return
+    if (!Files.getFileStore(source).supportsFileAttributeView(PosixFileAttributeView::class.java)) return
+    Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(source))
 }
 
 internal fun tempName(): String = ".central-data-${UUID.randomUUID()}.part"

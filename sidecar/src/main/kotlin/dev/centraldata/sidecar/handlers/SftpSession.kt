@@ -172,6 +172,9 @@ internal class SftpPool(
                 if (!e.isConnectionFailure) throw e
                 connection.failed = true
                 throw ConnectionLostException(lostMessage(connection.sshHost, engine, e), e)
+            } catch (e: RuntimeException) {
+                if ((e.cause as? SFTPException)?.isConnectionFailure == true) connection.failed = true
+                throw e
             }
         } finally {
             release(connection)

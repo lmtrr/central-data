@@ -123,14 +123,15 @@ private fun <T> explain(action: String, path: String, call: () -> T): T = try {
     call()
 } catch (e: SFTPException) {
     if (e.isConnectionFailure) throw e
-    val reason = when (e.statusCode) {
-        StatusCode.NO_SUCH_FILE -> "no such file or folder"
-        StatusCode.PERMISSION_DENIED -> "permission denied"
-        StatusCode.OP_UNSUPPORTED -> "the server does not support this operation"
-        StatusCode.FAILURE -> "the server refused it and gave no reason"
-        else -> e.message
-    }
-    throw RuntimeException("Could not $action $path: $reason.", e)
+    throw RuntimeException("Could not $action $path: ${reason(e)}.", e)
+}
+
+private fun reason(e: SFTPException): String? = when (e.statusCode) {
+    StatusCode.NO_SUCH_FILE -> "no such file or folder"
+    StatusCode.PERMISSION_DENIED -> "permission denied"
+    StatusCode.OP_UNSUPPORTED -> "the server does not support this operation"
+    StatusCode.FAILURE -> "the server refused it and gave no reason"
+    else -> e.message
 }
 
 /** Gives null for a link without a target. */
@@ -264,7 +265,7 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
     val isLink = existing(path, engine::lstat)?.type == FileMode.Type.SYMLINK
     val target = if (isLink) engine.canonicalize(path) else path
     val old = existing(target, engine::stat)?.also { checkRegularFile(path, it) }
-    val temp = target.substringBeforeLast('/') + "/" + tempName()
+    val temp = tempSibling(target)
     // The new file must not be open to more users than the old file, also during the transfer.
     val attributes = old?.let { permissionOnly(it.mode.permissionsMask) } ?: FileAttributes.EMPTY
     try {
@@ -296,13 +297,42 @@ private fun write(engine: SftpEngine, path: String, attributes: FileAttributes, 
     }
 }
 
+private fun tempSibling(path: String): String = path.substringBeforeLast('/') + "/" + tempName()
+
 private fun replace(engine: SftpEngine, source: String, target: String) {
     if (engine.supportsServerExtension("posix-rename", "openssh.com")) {
         return engine.rename(source, target, EnumSet.of(RenameFlags.OVERWRITE))
     }
-    engine.remove(target)
-    engine.rename(source, target, emptySet())
+    replaceWithBackup(engine, source, target)
 }
+
+private fun replaceWithBackup(engine: SftpEngine, source: String, target: String) {
+    val backup = tempSibling(target)
+    try {
+        engine.rename(target, backup, emptySet())
+    } catch (e: SFTPException) {
+        // The server can do the rename and lose the connection before its answer arrives.
+        throw if (e.isConnectionFailure) unrestored(target, backup, e, e) else e
+    }
+    try {
+        engine.rename(source, target, emptySet())
+    } catch (e: SFTPException) {
+        restore(engine, backup, target, e)
+        throw e
+    }
+    // The new file is complete, so a backup that stays is not a failure of the upload.
+    runCatching { engine.remove(backup) }
+}
+
+private fun restore(engine: SftpEngine, backup: String, target: String, reason: SFTPException) = try {
+    engine.rename(backup, target, emptySet())
+} catch (e: SFTPException) {
+    throw unrestored(target, backup, reason, e)
+}
+
+/** This is not an SFTPException, because the message for a lost connection does not have the path of the backup. */
+private fun unrestored(target: String, backup: String, reason: SFTPException, cause: SFTPException) = RuntimeException(
+    "Could not replace $target: ${reason(reason)}. If $target does not have its old content, look for it in $backup.", cause)
 
 /** Removes a link and not its target. A folder must be empty when [recursive] is false. */
 private fun delete(engine: SftpEngine, path: String, recursive: Boolean) {

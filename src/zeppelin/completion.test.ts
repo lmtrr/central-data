@@ -236,6 +236,14 @@ describe("interpreter completion", () => {
     });
   });
 
+  it("replaces a complete name with letters that are not ASCII", async () => {
+    const text = "số_lư";
+    const source = interpreterCompletion(async () => [{ name: "số_lượng", value: "số_lượng", meta: "" }]);
+    const result = await source(new CompletionContext(EditorState.create({ doc: text }), text.length, true));
+    expect(result?.from).toBe(0);
+    expect(result?.validFor).toSatisfy((pattern: RegExp) => pattern.test("số_lượ"));
+  });
+
   it("does not ask the interpreter while the user types", async () => {
     let asked = false;
     const source = interpreterCompletion(async () => { asked = true; return []; });

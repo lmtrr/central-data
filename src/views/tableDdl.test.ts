@@ -62,14 +62,15 @@ it("writes the location of an external Spark table one time", () => {
 
 it.each([
   ["struct<user-agent:string>", "struct<`user-agent`:string>"],
+  ["struct<date:string,order:int>", "struct<`date`:string,`order`:int>"],
   ["array<struct<price:decimal(10,2),a b:map<string,struct<_id:int>>,n:int>>",
-    "array<struct<price:decimal(10,2),`a b`:map<string,struct<`_id`:int>>,n:int>>"],
+    "array<struct<`price`:decimal(10,2),`a b`:map<string,struct<`_id`:int>>,`n`:int>>"],
   ["struct<xsi:type:string,size(kg):double,a,b:int>", "struct<`xsi:type`:string,`size(kg)`:double,`a,b`:int>"],
   ["struct<odd`name:string>", "struct<`odd``name`:string>"],
-  ["struct<none:struct<>,b:int>", "struct<none:struct<>,b:int>"],
-  ["struct<a:int, b:string>", "struct<a:int, b:string>"],
+  ["struct<none:struct<>,b:int>", "struct<`none`:struct<>,`b`:int>"],
+  ["struct<a:int, b:string>", "struct<`a`:int, `b`:string>"],
   ["map<string,decimal(10,2)>", "map<string,decimal(10,2)>"],
-])("quotes the nested names of %s only where necessary", (type, expected) => {
+])("quotes the nested names of %s", (type, expected) => {
   expect(createTable({ ...table, columns: [{ name: "c", type, comment: null }] })).toContain(`\`c\` ${expected}\n`);
 });
 

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { headerActions } from "../../breadcrumb";
-import { messages } from "../../status";
+import { messages, tasks } from "../../status";
 import { setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { requestRefresh } from "../../refresh";
@@ -225,4 +225,16 @@ it("checks the run state again after a failed check", async () => {
     await vi.advanceTimersByTimeAsync(10);
   } finally { vi.useRealTimers(); }
   expect(api.mock.calls.some(([m]) => m === "zeppelin.note.runAll")).toBe(true);
+});
+
+it("starts a run without the progress of the previous run", async () => {
+  await openNote();
+  status("a", "RUNNING");
+  emit("PROGRESS", { id: "a", progress: 95 });
+  await waitFor(() => expect(tasks()[0]?.progress).toBe(0.95));
+  status("a", "FINISHED");
+  await waitFor(() => expect(tasks()).toHaveLength(0));
+  status("a", "RUNNING");
+  await waitFor(() => expect(tasks()).toHaveLength(1));
+  expect(tasks()[0].progress).toBeUndefined();
 });

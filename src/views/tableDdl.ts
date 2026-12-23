@@ -48,7 +48,6 @@ const list = (lines: string[]) => `(\n${lines.map((line) => `  ${line}`).join(",
 const properties = (all: Property[]) => list(all.map(({ name, value }) => `${text(name)} = ${text(value ?? "")}`));
 
 const STRUCT = "struct";
-const PLAIN_NAME = /^[a-z][a-z0-9_]*$/i;
 const TYPE_PART = /^(?:\s*(\w+)<|[<>,]|[^<>,(]+(?:\([^)]*\))?)/;
 // A name can contain ":" and ",", for example "xsi:type". A type has no ":" before its first "<" or ",".
 const FIELD_NAME = /^(\s*)(?!>)([^:]*(?::[^<>,:]*)*):/;
@@ -67,7 +66,7 @@ function quotedType(type: string): string {
     if ((!container && part !== ",") || containers.at(-1) !== STRUCT) continue;
     const [field, space, name] = FIELD_NAME.exec(rest) ?? [""];
     if (!field) continue;
-    result += `${space}${PLAIN_NAME.test(name) ? name : quoted(name)}:`;
+    result += `${space}${quoted(name)}:`;
     rest = rest.slice(field.length);
   }
   return result;

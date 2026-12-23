@@ -3,7 +3,8 @@ import type { ZeppelinCompletion } from "./live";
 import { languageFor, parseInterpreter } from "./helpers";
 import type { ZeppelinParagraph } from "./types";
 
-const IDENTIFIER = /[\w$]*/;
+const IDENTIFIER = /[\p{ID_Continue}$]*/u;
+const COMPLETE_IDENTIFIER = /^[\p{ID_Continue}$]*$/u;
 // Below the answers of a language server, which has more detail.
 const INTERPRETER_BOOST = -1;
 
@@ -291,7 +292,7 @@ export function interpreterCompletion(
     const word = context.matchBefore(IDENTIFIER);
     const candidates = await complete(context.state.doc.toString(), context.pos).catch(() => []);
     if (context.aborted || candidates.length === 0) return null;
-    return { from: word?.from ?? context.pos, options: candidates.map(toOption), validFor: /^[\w$]*$/ };
+    return { from: word?.from ?? context.pos, options: candidates.map(toOption), validFor: COMPLETE_IDENTIFIER };
   };
 }
 

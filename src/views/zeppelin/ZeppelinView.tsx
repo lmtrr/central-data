@@ -130,7 +130,7 @@ export default function ZeppelinView(props: Props) {
   let runningRequests = 0;
   let runningApplied = 0;
   let runningRetry: ReturnType<typeof setTimeout> | undefined;
-  const [runProgress, setRunProgress] = createSignal<number | null>(null);
+  const [runProgress, setRunProgress] = createSignal<{ id: string; percent: number } | null>(null);
   const removed404 = new Set<string>();
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
@@ -709,8 +709,7 @@ export default function ZeppelinView(props: Props) {
     applyServerRunning(jobs.isRunning);
     const n = note();
     if (!n) return;
-    const status = noteStatus(jobs.paragraphs, jobs.isRunning);
-    setRunProgress(status.progress);
+    const { progress } = noteStatus(jobs.paragraphs, jobs.isRunning);
     const localIds = n.paragraphs.map((p) => p.id);
     const serverIds = jobs.paragraphs.map((j) => j.id);
     const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);
@@ -725,6 +724,8 @@ export default function ZeppelinView(props: Props) {
         return { ...p, status: j.status, dateStarted: null, dateFinished: null };
       }),
     });
+    const runningId = jobs.paragraphs.find((j) => j.status === "RUNNING")?.id;
+    setRunProgress(runningId && progress != null ? { id: runningId, percent: progress } : null);
     if (!same) {
       void resyncNote();
       return;
@@ -848,7 +849,7 @@ export default function ZeppelinView(props: Props) {
         notifyWhenRunEnds();
         return;
       case "PROGRESS":
-        setRunProgress(event.data.progress);
+        setRunProgress({ id: event.data.id, percent: event.data.progress });
         return;
       case "ERROR_INFO":
         if (event.data.info) reportError(event.data.info);
@@ -949,9 +950,14 @@ export default function ZeppelinView(props: Props) {
     setKeepTimes(enabled);
   }
 
+  createEffect(() => {
+    const progress = runProgress();
+    if (progress && !isExecuting(byId().get(progress.id)?.status)) setRunProgress(null);
+  });
+
   trackTask(() => {
     if (!running()) return null;
-    const percent = runProgress();
+    const percent = runProgress()?.percent;
     return {
       label: `Running ${Math.max(runningCount(), 1)}/${paragraphs().length} · ${note()?.name ?? "note"}`,
       progress: percent == null ? undefined : percent / PERCENT_MAX,

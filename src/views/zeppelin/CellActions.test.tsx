@@ -149,19 +149,6 @@ it("runs the cell of a title that already had the focus", async () => {
   await waitFor(() => expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual(["b"]));
 });
 
-it("replaces each match one time when the note has more matches than the list", async () => {
-  const count = 205;
-  const { ui } = await open([{ id: "a", text: Array(count).fill("df").join("\n") }]);
-  const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;
-  fireEvent.click(ui.getByTitle("Find in notebook"));
-  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
-  fireEvent.input(ui.getByLabelText("Replacement"), { target: { value: "df2" } });
-  const button = ui.getByText<HTMLButtonElement>("Replace selected");
-  for (let i = 0; i < count; i++) { fireEvent.click(button); await sleep(0); }
-  expect(editor.state.doc.toString()).toBe(Array(count).fill("df2").join("\n"));
-  expect(button.disabled).toBe(true);
-}, 20000);
-
 it("keeps the earlier matches after a replacement of a later one, also after an edit", async () => {
   const { ui } = await open([{ id: "a", text: "0123456789 df df df" }]);
   const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;

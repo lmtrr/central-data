@@ -42,7 +42,7 @@ it("saves an S3 access key ID in the connection and its secret only in the keych
   const saved = onSaved.mock.calls[0][0];
   expect(saved).toMatchObject({ username: "AKIA", authType: "basic" });
   expect(JSON.stringify(saved)).not.toContain("hidden");
-  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1", password: "hidden" });
+  expect(invoke).toHaveBeenCalledWith("secrets_set", { passwords: { "c1": "hidden" } });
 });
 
 it("saves an AWS profile only for an S3 connection without an access key", async () => {
@@ -92,7 +92,7 @@ it("keeps the login of the schema registry apart from the login of Kafka", async
   const saved = onSaved.mock.calls[0][0];
   expect(saved.kafka).toMatchObject({ schemaRegistryUrl: "http://registry:8081", registryUsername: "me" });
   expect(JSON.stringify(saved)).not.toContain("hidden");
-  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1:registry", password: "hidden" });
+  expect(invoke).toHaveBeenCalledWith("secrets_set", { passwords: { "c1:registry": "hidden" } });
 });
 
 it("tells when Kafka answers and the schema registry does not", async () => {
@@ -192,7 +192,7 @@ it("saves an Azure connection with its key only in the keychain", async () => {
   const saved = onSaved.mock.calls[0][0];
   expect(saved).toMatchObject({ username: "acct", authType: "basic", azure: { container: "data" } });
   expect(JSON.stringify(saved)).not.toContain("hidden");
-  expect(invoke).toHaveBeenCalledWith("secret_set", { connectionId: "c1", password: "?sv=1&sig=hidden" });
+  expect(invoke).toHaveBeenCalledWith("secrets_set", { passwords: { "c1": "?sv=1&sig=hidden" } });
 });
 
 it("refuses an Azure endpoint with a SAS token", async () => {
@@ -360,8 +360,8 @@ it("saves the new password one time before an open view contacts the new server"
   const keychain = Promise.withResolvers<null>();
   invoke.mockImplementation(async (command: string, args: { params: { bootstrapServers: string } }) => {
     if (command === "ssh_hosts") return [];
-    if (command === "secret_set") {
-      order.push("secret_set");
+    if (command === "secrets_set") {
+      order.push("secrets_set");
       return keychain.promise;
     }
     if (command !== "sidecar_call") return null;
@@ -377,18 +377,18 @@ it("saves the new password one time before an open view contacts the new server"
   await screen.findByText("orders");
   editServerAndPassword();
   fireEvent.keyDown(screen.getByPlaceholderText("localhost:9092"), { key: "Enter" });
-  await waitFor(() => expect(order).toContain("secret_set"));
+  await waitFor(() => expect(order).toContain("secrets_set"));
   expect(state.connections[0].kafka?.bootstrapServers).toBe("old:9092");
   keychain.resolve(null);
   await waitFor(() => expect(order).toContain("new:9092"));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-  expect(order.filter((step) => step === "secret_set")).toHaveLength(1);
-  expect(order.indexOf("secret_set")).toBeLessThan(order.indexOf("new:9092"));
+  expect(order.filter((step) => step === "secrets_set")).toHaveLength(1);
+  expect(order.indexOf("secrets_set")).toBeLessThan(order.indexOf("new:9092"));
 });
 
 it("does not change the connection when the keychain does not save the password", async () => {
   invoke.mockImplementation(async (command: string) => {
-    if (command === "secret_set") throw new Error("keychain is locked");
+    if (command === "secrets_set") throw new Error("keychain is locked");
     return null;
   });
   setState({ connections: [{ ...kafkaWithLogin(), tunnel: { sshHost: "jump" } }] });
@@ -422,21 +422,13 @@ it.each([
   expect(screen.getByLabelText<HTMLInputElement>("Zeppelin version").value).toBe("<Detect automatically>");
 });
 
-it.each([true, false])("handles a second password that the keychain refuses (new connection: %s)", async (isNew) => {
-  let saved = 0;
-  invoke.mockImplementation(async (command: string) => {
-    if (command === "secret_set" && ++saved === 2) throw new Error("keychain is locked");
-    return null;
-  });
+it("saves two passwords in one step, so that a refusal changes none of them", async () => {
   const base = kafkaWithLogin();
   const conn = { ...base, kafka: { ...base.kafka!, schemaRegistryUrl: "http://registry", registryUsername: "reader" } };
-  setState({ connections: isNew ? [] : [conn] });
-  render(() => <ConnectionDialog conn={conn} isNew={isNew} onClose={() => {}} />);
+  open(conn);
   for (const input of document.querySelectorAll<HTMLInputElement>("input[type=password]")) {
     fireEvent.input(input, { target: { value: "new" } });
   }
   fireEvent.click(screen.getByText("OK"));
-  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
-  expect(callsOf("secret_delete")).toEqual(isNew ? [{ connectionId: conn.id }] : []);
-  expect(messages().some((m) => m.text.includes("Only a part of the new passwords was saved"))).toBe(!isNew);
+  await waitFor(() => expect(callsOf("secrets_set")).toEqual([{ passwords: { [conn.id]: "new", [`${conn.id}:registry`]: "new" } }]));
 });

@@ -108,7 +108,7 @@ it("reads the data of a connection again after its URL changes", async () => {
 it("reports a password that the keychain does not save", async () => {
   call.mockResolvedValue({ spark: "4.0" });
   invoke.mockImplementation(async (command: string) => {
-    if (command === "secret_set") throw new Error("keychain is locked");
+    if (command === "secrets_set") throw new Error("keychain is locked");
     return null;
   });
   setState("connections", [{ id: "s", name: "history", type: "spark-history", url: "http://old", authType: "basic", username: "u", enabled: true }]);

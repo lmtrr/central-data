@@ -128,16 +128,24 @@ impl<S: SecretStore> Vault<S> {
     }
 
     pub fn set(&mut self, account: &str, password: &str) -> Result<(), String> {
-        check_account(account)?;
-        let previous = self
-            .loaded()?
-            .insert(account.to_string(), password.to_string());
+        self.set_all(HashMap::from([(account.to_string(), password.to_string())]))
+    }
+
+    /// Saves all passwords or none, because one item holds them.
+    pub fn set_all(&mut self, passwords: HashMap<String, String>) -> Result<(), String> {
+        passwords.keys().try_for_each(|account| check_account(account))?;
+        let accounts: Vec<String> = passwords.keys().cloned().collect();
+        let entries = self.loaded()?;
+        let previous = entries.clone();
+        entries.extend(passwords);
         if let Err(e) = self.save() {
-            self.restore(account, previous);
+            self.entries = Some(previous);
             return Err(e);
         }
-        self.missing.remove(account);
-        let _ = self.store.delete(account);
+        for account in &accounts {
+            self.missing.remove(account);
+            let _ = self.store.delete(account);
+        }
         Ok(())
     }
 
@@ -288,6 +296,27 @@ mod tests {
             .filter(|account| store.item(account).is_some())
             .collect();
         assert_eq!(read_items, vec![VAULT_ACCOUNT]);
+    }
+
+    #[test]
+    fn a_refused_save_of_two_passwords_changes_none_of_them() {
+        struct ReadOnly(FakeStore);
+        impl SecretStore for ReadOnly {
+            fn get(&self, account: &str) -> Result<Option<String>, String> {
+                self.0.get(account)
+            }
+            fn set(&self, _account: &str, _value: &str) -> Result<(), String> {
+                Err("locked".to_string())
+            }
+            fn delete(&self, account: &str) -> Result<(), String> {
+                self.0.delete(account)
+            }
+        }
+        let mut vault = Vault::new(ReadOnly(FakeStore::with(&[(VAULT_ACCOUNT, r#"{"c1":"old"}"#)])));
+        let new = ["c1", "c1:zeppelin"].map(|account| (account.to_string(), "new".to_string()));
+        assert!(vault.set_all(HashMap::from(new)).is_err());
+        assert_eq!(vault.password("c1"), Ok(Some("old".to_string())));
+        assert_eq!(vault.password("c1:zeppelin"), Ok(None));
     }
 
     #[test]

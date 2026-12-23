@@ -2,6 +2,7 @@
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
+import type { EditorHandle } from "../../components/CodeEditor";
 import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
 
 it.each([
@@ -125,3 +126,23 @@ it("opens a declaration in the right note and removes closed notes from search",
   expect(nav.queryByText("calculate in Sales")).toBeNull();
   nav.unmount();
 });
+
+it("replaces each match one time when the note has more matches than the list", async () => {
+  const count = 205;
+  const [text, setText] = createSignal(Array(count).fill("df").join("\n"));
+  const nav = render(() => <NotebookNavigator mode="Find" recent={[]} revision={text().length} close={vi.fn()}
+    handles={new Map([["a", { text } as unknown as EditorHandle]])} paragraphs={[{ id: "a" }]}
+    navigate={async (hit, replacement) => {
+      setText(hit.text.slice(0, hit.from) + replacement + hit.text.slice(hit.to));
+      return true;
+    }} />);
+  fireEvent.input(nav.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.input(nav.getByLabelText("Replacement"), { target: { value: "df2" } });
+  const button = nav.getByText<HTMLButtonElement>("Replace selected");
+  for (let i = 0; i < count; i++) {
+    fireEvent.click(button);
+    await new Promise(resolve => setTimeout(resolve));
+  }
+  expect(text()).toBe(Array(count).fill("df2").join("\n"));
+  expect(button.disabled).toBe(true);
+}, 20000);

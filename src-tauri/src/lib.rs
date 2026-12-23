@@ -419,12 +419,11 @@ fn ssh_hosts() -> Vec<String> {
 }
 
 #[tauri::command]
-async fn secret_set(
+async fn secrets_set(
     state: tauri::State<'_, SidecarState>,
-    connection_id: String,
-    password: String,
+    passwords: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
-    with_vault(&state.vault, move |vault| vault.set(&connection_id, &password)).await
+    with_vault(&state.vault, move |vault| vault.set_all(passwords)).await
 }
 
 #[tauri::command]
@@ -741,7 +740,7 @@ pub fn run() {
             result_pages::query_result,
             result_pages::export_saved_csv,
             result_pages::close_result,
-            secret_set,
+            secrets_set,
             secret_delete,
             secret_copy,
             secret_exists,

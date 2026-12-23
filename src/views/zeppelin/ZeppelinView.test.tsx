@@ -435,6 +435,46 @@ it("keeps a confirmed save when an index listener fails", async () => {
   expect(localStorage.length).toBe(0);
 });
 
+it("keeps the saved code when a read that started during the save gives the old code", async () => {
+  const { editor } = await draftNote();
+  const answers: Record<string, (value: unknown) => void> = {};
+  api.mockImplementation((method: string) => new Promise(resolve => { answers[method] = resolve; }));
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(answers["zeppelin.paragraph.update"]).toBeTruthy());
+  void queryClient.invalidateQueries();
+  await waitFor(() => expect(answers["zeppelin.note.get"]).toBeTruthy());
+  answers["zeppelin.paragraph.update"](null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  answers["zeppelin.note.get"]({ id: "n", name: "Renamed", paragraphs: [{ id: "a", text: "original", status: "FINISHED" }] });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(editor.state.doc.toString()).toBe("new original");
+});
+
+it("keeps the saved code when a result read that started during the save gives the old code", async () => {
+  const { editor, container } = await draftNote();
+  const cell = { id: "a", text: "original" };
+  const save = Promise.withResolvers<null>();
+  const result = Promise.withResolvers<unknown>();
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.paragraph.update") return save.promise;
+    if (method === "zeppelin.paragraph.get") return result.promise;
+    if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: [{ ...cell, status: "RUNNING" }] };
+    if (method === "zeppelin.note.jobs") return { isRunning: false, paragraphs: [{ id: "a", status: "FINISHED" }] };
+  });
+  const called = (name: string) => api.mock.calls.some(([method]) => method === name);
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(called("zeppelin.paragraph.update")).toBe(true));
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "CLOSED", data: {} } });
+  await waitFor(() => expect(called("zeppelin.paragraph.get")).toBe(true));
+  save.resolve(null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  result.resolve({ ...cell, status: "FINISHED", results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "run output" }] } });
+  await waitFor(() => expect(container.textContent).toContain("run output"));
+  expect(editor.state.doc.toString()).toBe("new original");
+});
+
 it("retries a failed save with the current code without running it", async () => {
   const ui = await draftNote();
   ui.save.mockImplementationOnce(() => { throw new Error("offline"); });

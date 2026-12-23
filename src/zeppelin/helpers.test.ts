@@ -129,14 +129,17 @@ describe("noteStatus", () => {
 
 describe("takeServerText", () => {
   it("keeps local text when a local edit happened after the fetch started", () => {
-    expect(takeServerText({ localRev: 2, savedRev: 2 }, { revAtStart: 1 })).toBe(false);
+    expect(takeServerText({ localRev: 2, savedRev: 2 }, { localRev: 1, savedRev: 1 })).toBe(false);
   });
   it("keeps local text while a save is unsaved", () => {
-    expect(takeServerText({ localRev: 2, savedRev: 1 }, { revAtStart: 2 })).toBe(false);
+    expect(takeServerText({ localRev: 2, savedRev: 1 }, { localRev: 2, savedRev: 1 })).toBe(false);
+  });
+  it("keeps local text when a save completed after the fetch started", () => {
+    expect(takeServerText({ localRev: 2, savedRev: 2 }, { localRev: 2, savedRev: 1 })).toBe(false);
   });
   it("takes the server text when nothing changed locally since the fetch", () => {
-    expect(takeServerText({ localRev: 2, savedRev: 2 }, { revAtStart: 2 })).toBe(true);
-    expect(takeServerText({ localRev: 0, savedRev: 0 }, { revAtStart: 0 })).toBe(true);
+    expect(takeServerText({ localRev: 2, savedRev: 2 }, { localRev: 2, savedRev: 2 })).toBe(true);
+    expect(takeServerText({ localRev: 0, savedRev: 0 }, { localRev: 0, savedRev: 0 })).toBe(true);
   });
 });
 

@@ -197,10 +197,10 @@ export interface ParagraphRevState {
   savedRev: number;
 }
 
-export interface FetchSnapshot {
-  revAtStart: number;
+export function sameRevs(now: ParagraphRevState, atStart: ParagraphRevState): boolean {
+  return now.localRev === atStart.localRev && now.savedRev === atStart.savedRev;
 }
 
-export function takeServerText(state: ParagraphRevState, fetch: FetchSnapshot): boolean {
-  return state.localRev === fetch.revAtStart && state.localRev === state.savedRev;
+export function takeServerText(now: ParagraphRevState, atStart: ParagraphRevState): boolean {
+  return sameRevs(now, atStart) && now.localRev === now.savedRev;
 }

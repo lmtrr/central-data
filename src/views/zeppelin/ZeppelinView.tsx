@@ -27,7 +27,7 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, splitParagraph, takeServerText } from "../../zeppelin/helpers";
+import { isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
@@ -157,6 +157,10 @@ export default function ZeppelinView(props: Props) {
   const savedRevs = new Map<string, number>();
   const rev = (pid: string) => localRevs.get(pid) ?? 0;
   const savedRev = (pid: string) => savedRevs.get(pid) ?? 0;
+  const revs = (pid: string): ParagraphRevState => ({ localRev: rev(pid), savedRev: savedRev(pid) });
+  // An id that is not in the snapshot had no edit when the read started.
+  const NO_REVS: ParagraphRevState = { localRev: 0, savedRev: 0 };
+  const snapshotRevs = () => new Map([...localRevs.keys()].map(pid => [pid, revs(pid)]));
   const bumpRev = (pid: string) => localRevs.set(pid, rev(pid) + 1);
   const SYNC_MS = 3000;
   const LIVE_RETRY_MS = 30000;
@@ -392,21 +396,18 @@ export default function ZeppelinView(props: Props) {
   }
 
   const noteKey = () => [props.conn.id, "zeppelin.note.get", { noteId: props.noteId }];
-  function applyFetchedNote(local: ZeppelinParagraph[], server: ZeppelinParagraph[], snap: Map<string, number>): ZeppelinParagraph[] {
-    for (const p of server) if ((snap.get(p.id) ?? 0) === rev(p.id)) drafts.observe(p);
+  function applyFetchedNote(local: ZeppelinParagraph[], server: ZeppelinParagraph[], snap: Map<string, ParagraphRevState>): ZeppelinParagraph[] {
+    for (const p of server) if (sameRevs(revs(p.id), snap.get(p.id) ?? NO_REVS)) drafts.observe(p);
     const keep = new Set(
-      local.filter((p) => drafts.has(p.id) || !takeServerText(
-        { localRev: rev(p.id), savedRev: savedRev(p.id) },
-        { revAtStart: snap.get(p.id) ?? 0 },
-      )).map((p) => p.id),
+      local.filter((p) => drafts.has(p.id) || !takeServerText(revs(p.id), snap.get(p.id) ?? NO_REVS)).map((p) => p.id),
     );
     return reconcileNote(local, server, keep);
   }
 
-  const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, number>; revision: number }>(
+  const noteQuery = cachedQuery<{ d: ZeppelinNote; snap: Map<string, ParagraphRevState>; revision: number }>(
     noteKey,
     async () => {
-      const snap = new Map(localRevs);
+      const snap = snapshotRevs();
       const revision = liveRevision;
       const d = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
       return { d, snap, revision };
@@ -532,7 +533,7 @@ export default function ZeppelinView(props: Props) {
     if (resyncing) return;
     resyncing = true;
     try {
-      const snap = new Map(localRevs);
+      const snap = snapshotRevs();
       const revision = liveRevision;
       const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
       if (disposed || revision !== liveRevision || fresh.id !== props.noteId) return;
@@ -549,14 +550,14 @@ export default function ZeppelinView(props: Props) {
 
   async function fetchResult(pid: string, run: PolledRun) {
     run.loading = true;
-    const revAtStart = rev(pid);
+    const atStart = revs(pid);
     const revision = liveRevision;
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
       if (disposed || revision !== liveRevision || polled.get(pid) !== run || p.id !== pid) return;
       run.needsResult = false;
-      if (rev(pid) === revAtStart) drafts.observe(p);
-      if (!drafts.has(pid) && takeServerText({ localRev: rev(pid), savedRev: savedRev(pid) }, { revAtStart })) {
+      if (sameRevs(revs(pid), atStart)) drafts.observe(p);
+      if (!drafts.has(pid) && takeServerText(revs(pid), atStart)) {
         patchParagraph(p);
       } else {
         const local = paragraphs().find((x) => x.id === pid);

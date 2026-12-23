@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import Eye from "lucide-solid/icons/eye";
 import EyeOff from "lucide-solid/icons/eye-off";
@@ -26,7 +26,8 @@ export default function PasswordField(props: Props) {
   // The password that came from the keychain. It leaves the form when the user hides it.
   const [revealed, setRevealed] = createSignal<string | null>(null);
 
-  const keepsStored = () => props.stored && props.value === "";
+  // A read of the props in a click handler can make a memo that is never disposed.
+  const keepsStored = createMemo(() => props.stored && props.value === "");
   const shownText = () => (keepsStored() && !focused() ? MASK : props.value);
 
   // The native side asks for Touch ID or the login password. The result is null when the user closes that prompt.

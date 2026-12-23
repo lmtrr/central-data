@@ -1,6 +1,6 @@
 # Central Data
 
-Central Data is a macOS desktop app for looking into big-data services.
+Central Data is a macOS desktop app for looking into big-data services. It needs macOS 13.3 or later.
 It can preview local files and query remote services.
 Open a CSV, TSV, JSON Lines, Parquet, ORC or Avro file to read 200 rows at a time.
 Use **Previous** and **Next** to change pages. Sorting applies to the current page.

@@ -10,6 +10,7 @@ import dev.centraldata.sidecar.handlers.StandbyFailover
 import dev.centraldata.sidecar.handlers.Transfers
 import dev.centraldata.sidecar.handlers.registerHandlers
 import dev.centraldata.sidecar.handlers.registerTransfers
+import dev.centraldata.sidecar.handlers.requestFailure
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -54,7 +55,7 @@ class StandbyFailoverTest {
         registerTransfers(it, mapper, transfers)
     }
     private val pool = Executors.newCachedThreadPool()
-    private val nodes = mutableListOf<Node>()
+    private val nodes = CopyOnWriteArrayList<Node>()
     private val tunnels = mutableListOf<ServerSocket>()
 
     private inner class Node(@Volatile var answer: (String) -> Answer) {
@@ -200,6 +201,19 @@ class StandbyFailoverTest {
         }
     }
 
+    // Linux can report a reset while the client still opens the connection.
+    @Test
+    fun `a reset during the connect to a tunnel counts as a closed connection`() {
+        fun message(cause: java.io.IOException): String? {
+            val failure = java.net.ConnectException(cause.message).apply { initCause(cause) }
+            val hosts = mapper.valueToTree<JsonNode>(mapOf("tunnelHosts" to mapOf("5001" to "rm1:8088")))
+            return requestFailure(failure, URI.create("http://127.0.0.1:5001/ws"), 15, hosts).message
+        }
+        assertEquals("Cannot reach rm1:8088 through the SSH tunnel. The connection closed without an answer.",
+            message(java.net.SocketException("Connection reset by peer")))
+        assertEquals("Cannot connect to http://rm1:8088/ws", message(java.net.ConnectException("Connection refused")))
+    }
+
     @Test
     fun `a TLS alert behind a tunnel does not go to the second address`() {
         val second = activeManager()
@@ -234,6 +248,59 @@ class StandbyFailoverTest {
         assertEquals("Request to http://rm1:8088/ws/v1/cluster/apps/application_1_2/state timed out after 1 s", error(call(KILL, *pair, APPLICATION)))
         assertEquals(emptyList<String>(), second.requests)
         assertEquals(3, call("yarn.metrics", *pair).at("/result/appsRunning").asInt())
+    }
+
+    @Test
+    fun `a read goes to the second address when the first server accepts the connection but does not answer in time`() {
+        val second = activeManager()
+        val frozen = silentServer()
+        val response = call("yarn.metrics", "baseUrl" to frozen.url(), "standbyUrl" to second.url, "timeoutSec" to 1)
+        assertEquals(3, response.at("/result/appsRunning").asInt(), response.toString())
+        assertEquals("Request to ${frozen.url()}/ws/v1/cluster/metrics timed out after 1 s",
+            error(call("yarn.metrics", "baseUrl" to frozen.url(), "timeoutSec" to 1)))
+    }
+
+    @Test
+    fun `a read goes to the second address when the first server closes the connection`() {
+        val second = Node { Answer(200, """{"FileStatus":{"type":"FILE"}}""") }
+        val first = Node { NO_ANSWER }
+        val response = call("hdfs.status", *first.pairWith(second.url), "path" to "/a")
+        assertEquals("FILE", response.at("/result/type").asText(), response.toString())
+        assertEquals("Cannot reach 127.0.0.1:${first.port}. The connection closed without an answer.",
+            error(call("hdfs.status", "baseUrl" to first.url, "path" to "/a")))
+    }
+
+    @Test
+    fun `a change that gets no answer does not go to the second address`() {
+        val changes = listOf(
+            KILL to arrayOf<Pair<String, Any>>(APPLICATION),
+            "hdfs.delete" to arrayOf<Pair<String, Any>>("path" to "/a"),
+            "hdfs.mkdir" to arrayOf<Pair<String, Any>>("path" to "/a"),
+            "hdfs.rename" to arrayOf<Pair<String, Any>>("path" to "/a", "destination" to "/b"),
+            "hdfs.setPermission" to arrayOf<Pair<String, Any>>("path" to "/a", "permission" to "644"),
+            "hdfs.upload" to arrayOf<Pair<String, Any>>("path" to TARGET, source()),
+        )
+        val noAnswers = listOf({ NO_ANSWER }, { Thread.sleep(3000); DONE })
+        val calls = noAnswers.flatMap { noAnswer -> changes.map { (method, params) ->
+            Callable {
+                val first = Node { if (it.startsWith("GET")) NOT_FOUND else noAnswer() }
+                val second = Node { if (it.startsWith("GET")) NOT_FOUND else DONE }
+                val response = call(method, *first.pairWith(second.url), *params, "timeoutSec" to 1)
+                assertTrue(response.has("error"), "$method $response")
+                assertEquals(1, first.requests.count { !it.startsWith("GET") }, "$method ${first.requests}")
+                assertEquals(emptyList<String>(), second.requests, method)
+            }
+        } }
+        pool.invokeAll(calls).forEach { it.get() }
+    }
+
+    @Test
+    fun `a proxy that refuses the connection keeps its own error`() {
+        val refusal = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray()
+        val port = rawServer { it.readRequest(); it.getOutputStream().write(refusal) }.localPort
+        val message = error(call("hdfs.status", "baseUrl" to "https://nn1:9871", "path" to "/",
+            "proxy" to mapOf("mode" to "http", "host" to "127.0.0.1", "port" to port)))
+        assertTrue(message.contains("Tunnel failed, got: 403"), message)
     }
 
     @Test

@@ -81,24 +81,26 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         } catch (e: java.io.IOException) {
             // After a change, the server possibly did the request, so only a read counts as not done.
             if (request.method() != READ_METHOD) throw e
-            throw proxyFailure(e, request.uri(), params) ?: tunnelFailure(e, request.uri(), params, hasAnswer) ?: e
+            throw proxyFailure(e, request.uri(), params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e
         }
     }
 
     // The ssh program accepts the local connection, and closes it when it cannot reach the server.
-    private fun tunnelFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): UnreachableServerException? {
-        val authority = tunneledAuthority(params, uri) ?: return null
-        if (!isClosedConnection(e)) return null
-        val end = if (hasAnswer) "before the end of the answer" else "without an answer"
-        return UnreachableServerException(uri, "Cannot reach $authority through the SSH tunnel. The connection closed $end.", e)
+    private fun closedConnectionFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): UnreachableServerException? {
+        if (!isClosedConnection(e) || proxyTunnelStatus(e) != null) return null
+        return UnreachableServerException(uri, closedConnectionMessage(uri, params, hasAnswer), e)
     }
 
     private fun proxyFailure(e: java.io.IOException, uri: URI, params: JsonNode?): UnreachableServerException? {
         if (!usesProxy(params, uri)) return null
-        val status = causes(e).firstNotNullOfOrNull { PROXY_TUNNEL_FAILURE.find(it.message.orEmpty()) }?.groupValues?.get(1)?.toInt()
+        val status = proxyTunnelStatus(e)
         if (status !in GATEWAY_FAILURES) return null
         return UnreachableServerException(uri, "Cannot reach ${uri.authority} through the proxy (HTTP $status).", e)
     }
+
+    /** The status of a proxy that did not open a connection to an HTTPS server. */
+    private fun proxyTunnelStatus(e: java.io.IOException): Int? =
+        causes(e).firstNotNullOfOrNull { PROXY_TUNNEL_FAILURE.find(it.message.orEmpty()) }?.groupValues?.get(1)?.toInt()
 
     /** A proxy that cannot reach the server answers for it. */
     protected fun isProxyFailure(status: Int, method: String, uri: URI, params: JsonNode?): Boolean =
@@ -267,13 +269,29 @@ internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, 
         is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled), e)
         is java.net.http.HttpTimeoutException -> {
             val message = "Request to $url timed out after $timeoutSec s"
-            // The ssh program accepts the connection also when the server does not answer.
-            if (isRead && tunneled != null) UnreachableServerException(uri, message, e) else RuntimeException(message, e)
+            // After a change, the server possibly did the request. A read can go to a different server.
+            if (isRead) UnreachableServerException(uri, message, e) else RuntimeException(message, e)
         }
-        // The JDK ConnectException has no message.
-        else -> UnreachableServerException(uri, "Cannot connect to $url", e)
+        else -> UnreachableServerException(uri, connectFailureMessage(e, uri, params), e)
     }
 }
+
+private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Boolean): String {
+    val route = if (HttpGetHandler.tunneledAuthority(params, uri) == null) "" else " through the SSH tunnel"
+    val end = if (hasAnswer) "before the end of the answer" else "without an answer"
+    return "Cannot reach ${realAuthority(params, uri)}$route. The connection closed $end."
+}
+
+private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
+    val isTunneled = HttpGetHandler.tunneledAuthority(params, uri) != null
+    if (isTunneled && isResetDuringConnect(e)) return closedConnectionMessage(uri, params, hasAnswer = false)
+    // The JDK ConnectException has no message.
+    return "Cannot connect to ${HttpGetHandler.realUrl(params, uri)}"
+}
+
+// Linux can report the reset before the connection is open. A refused connection has only a ConnectException.
+private fun isResetDuringConnect(e: java.io.IOException): Boolean =
+    causes(e).any { it is java.net.SocketException && it !is java.net.ConnectException }
 
 // A connect timeout means that no host answered. A firewall is the usual cause.
 private fun connectTimeoutMessage(uri: URI, tunneled: String?): String {

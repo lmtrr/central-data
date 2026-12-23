@@ -8,12 +8,12 @@ import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
-import { copyText } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
 import { confirmDialog } from "../dialogs";
 import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { state } from "../store";
+import { onAppSelection, pendingAppSelection, state } from "../store";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
@@ -218,6 +218,8 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
     setSelectedGroup(groupId);
     setTab("Consumer groups");
   }
+  // The topics tab selects the requested topic when it mounts.
+  createEffect(() => { if (pendingAppSelection(conn().id)) setTab("Topics"); });
 
   return (
     <div class="editor">
@@ -238,10 +240,11 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
 
-  function showNewTopic(name: string) {
+  function showTopic(name: string) {
     setFilter("");
     setSelected(name);
   }
+  onAppSelection(props.conn().id, showTopic);
 
   function forgetTopic(connId: string, name: string) {
     if (selected() === name) setSelected(null);
@@ -283,7 +286,7 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
         <button onClick={() => setCreateOpen(true)}>New topic…</button>
       </div>
       <Show when={createOpen()}>
-        <KafkaTopicDialog conn={props.conn()} onCreated={showNewTopic} onClose={() => setCreateOpen(false)} />
+        <KafkaTopicDialog conn={props.conn()} onCreated={showTopic} onClose={() => setCreateOpen(false)} />
       </Show>
       <SplitPane
         direction="horizontal"
@@ -428,7 +431,7 @@ function TopicConsumers(props: { conn: () => Connection; topic: string; onOpenGr
 }
 
 function copyMessages(messages: KafkaMessage[]) {
-  void copyText(messages.map((m) => JSON.stringify(m)).join("\n")).catch(reportError);
+  copyOrReport(messages.map((m) => JSON.stringify(m)).join("\n"));
 }
 
 function createDocumentVisible(): () => boolean {

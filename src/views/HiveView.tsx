@@ -9,10 +9,11 @@ import Tabs from "../components/Tabs";
 import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
-import { copyText } from "../contextmenu";
+import { copyOrReport } from "../clipboard";
 import { formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
-import { reportError, trackLoading } from "../status";
+import { trackLoading } from "../status";
+import { onTableSelection } from "../store";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
 import { createTable, ddlGap, type DdlTable, quoted } from "./tableDdl";
@@ -59,13 +60,13 @@ const toRow = (name: string): Named => ({ name });
 const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
 const sampleQuery = (table: HiveTable) =>
   `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)} LIMIT ${SAMPLE_ROWS}`;
-const copy = (text: string) => void copyText(text).catch(reportError);
 
 export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [database, setDatabase] = createServerSignal<string | null>(conn, null);
   const [table, setTable] = createServerSignal<string | null>(conn, null);
   const [filter, setFilter] = createSignal("");
+  const [tableFilter, setTableFilter] = createServerSignal(conn, "");
   const databases = sparkQuery<string[]>(conn, method(conn, "databases"), () => ({}));
   const rows = createMemo(() => (databases.data() ?? []).map(toRow));
 
@@ -80,8 +81,16 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   function selectDatabase(name: string) {
     if (name === database()) return;
     setTable(null);
+    setTableFilter("");
     setDatabase(name);
   }
+
+  onTableSelection(props.conn.id, (databaseName, tableName) => {
+    setFilter("");
+    setTableFilter("");
+    setDatabase(databaseName);
+    setTable(tableName);
+  });
 
   return (
     <div class="editor">
@@ -124,7 +133,12 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
                 direction="horizontal"
                 persistKey={`hive-tables:${conn().id}`}
                 defaultRatio={0.35}
-                first={<TablesPane conn={conn} database={name} selected={table()} onSelect={setTable} />}
+                first={
+                  <TablesPane
+                    conn={conn} database={name} selected={table()} onSelect={setTable}
+                    filter={tableFilter()} onFilter={setTableFilter}
+                  />
+                }
                 second={
                   <Show when={table()} fallback={<div class="nothing">Select a table to see its columns.</div>}>
                     {(selected) => <TableDetail conn={conn} database={name} table={selected()} />}
@@ -141,8 +155,8 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
 
 function TablesPane(props: {
   conn: () => Connection; database: string; selected: string | null; onSelect: (table: string) => void;
+  filter: string; onFilter: (filter: string) => void;
 }) {
-  const [filter, setFilter] = createSignal("");
   const tables = sparkQuery<string[]>(props.conn, method(props.conn, "tables"), () => ({
     database: props.database,
   }));
@@ -155,8 +169,8 @@ function TablesPane(props: {
           class="pane-filter"
           placeholder="Filter"
           aria-label="Filter tables"
-          value={filter()}
-          onInput={(e) => setFilter(e.currentTarget.value)}
+          value={props.filter}
+          onInput={(e) => props.onFilter(e.currentTarget.value)}
         />
       </PaneHeader>
       <DataTable
@@ -164,14 +178,13 @@ function TablesPane(props: {
         data={rows()}
         columns={TABLE_COLUMNS}
         rowKey={(t) => t.name}
-        pageSize={LIST_PAGE_SIZE}
         loading={tables.loading()}
         error={tables.error()}
         onRetry={tables.reload}
         emptyText="No tables"
         selectedKey={props.selected}
         onSelect={(t) => props.onSelect(t.name)}
-        filter={filter()}
+        filter={props.filter}
         hideChooser
       />
     </div>
@@ -202,9 +215,9 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
               <span class="app-note">{[statusLabel(table().type ?? ""), table().format].filter(Boolean).join(" · ")}</span>
             </div>
             <div class="toolbar">
-              <button onClick={() => copy(`${table().database}.${table().name}`)}><Copy size={13} /> Copy name</button>
-              <button onClick={() => copy(sampleQuery(table()))}><Copy size={13} /> Copy SELECT</button>
-              <button disabled={!table().location} onClick={() => copy(table().location ?? "")}>
+              <button onClick={() => copyOrReport(`${table().database}.${table().name}`)}><Copy size={13} /> Copy name</button>
+              <button onClick={() => copyOrReport(sampleQuery(table()))}><Copy size={13} /> Copy SELECT</button>
+              <button disabled={!table().location} onClick={() => copyOrReport(table().location ?? "")}>
                 <Copy size={13} /> Copy location
               </button>
               <OpenLocation location={table().location} label="Open location" />
@@ -314,7 +327,7 @@ function DdlTab(props: { table: HiveTable }) {
   return (
     <Show when={!ddlGap(props.table)} fallback={<div class="nothing">{ddlGap(props.table)}</div>}>
       <div class="toolbar">
-        <button onClick={() => copy(statement())}><Copy size={13} /> Copy DDL</button>
+        <button onClick={() => copyOrReport(statement())}><Copy size={13} /> Copy DDL</button>
       </div>
       <div class="console-text nowrap"><pre class="hdfs-text">{statement()}</pre></div>
     </Show>

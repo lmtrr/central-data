@@ -15,6 +15,7 @@ import { formatTime } from "../format";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import { onAppSelection } from "../store";
 import FlinkLogs from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
 import { forgetMissingRow } from "./missingRow";
@@ -257,6 +258,12 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const shownJobs = createMemo(() => (jobs.data() ?? []).filter((job) => inState(job, stateFilter())));
   const selected = createMemo(() => (jobs.data() ?? []).find((job) => job.id === selectedId()));
   forgetMissingRow({ list: jobs.data, selectedId, row: selected, clear: () => setSelectedId(null) });
+  onAppSelection(props.conn.id, (jobId) => {
+    setTab("Jobs");
+    setFilter("");
+    setStateFilter("All");
+    setSelectedId(jobId);
+  });
   useMonitorActions(props.tabKey, () => conn().id, url);
 
   const removed = new AbortController();

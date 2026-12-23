@@ -17,7 +17,7 @@ import Upload from "lucide-solid/icons/upload";
 import X from "lucide-solid/icons/x";
 import {
   activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, recentConnections, reopenTab,
-  requestAppSelection, state, toggleSidebar, type OpenTab,
+  requestAppSelection, requestTableSelection, state, toggleSidebar, type OpenTab,
 } from "../store";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { folderLabel, pinnedFolders } from "../pinnedFolders";
@@ -52,24 +52,38 @@ const MAX_RESULTS = 50;
 const ICON_SIZE = 14;
 const ZEPPELIN_TRASH_FOLDER = "~Trash";
 
-/** A lower rank is a better match: the start of the text, the start of a word, a part of a word, then loose letters. */
+const WORD_SEPARATOR = /[\s\-_./]/;
+
+/** True when the text has all letters of the query in their order. */
+function hasLooseLetters(text: string, query: string): boolean {
+  let from = 0;
+  for (const letter of query) {
+    const at = text.indexOf(letter, from);
+    if (at < 0) return false;
+    from = at + letter.length;
+  }
+  return true;
+}
+
+/**
+ * A lower rank is a better match: the start of the text, the start of a word, a part of a word, then loose letters.
+ * The query must be in lower case. This runs for each item on each key press, so it does not split the text into words.
+ */
 function matchRank(text: string, query: string): number {
   const t = text.toLowerCase();
-  const q = query.trim().toLowerCase();
-  if (q === "" || t.startsWith(q)) return 0;
-  if (t.split(/[\s\-_./]+/).some((word) => word.startsWith(q))) return 1;
-  if (t.includes(q)) return 2;
-  let i = 0;
-  for (const ch of t) if (ch === q[i]) i++;
-  return i === q.length ? 3 : NO_MATCH;
+  let at = t.indexOf(query);
+  if (at === 0) return 0;
+  if (at < 0) return hasLooseLetters(t, query) ? 3 : NO_MATCH;
+  if (WORD_SEPARATOR.test(query)) return 2;
+  for (; at > 0; at = t.indexOf(query, at + 1)) if (WORD_SEPARATOR.test(t[at - 1])) return 1;
+  return 2;
 }
 
 export function rankItems<T extends { label: string; hint: string }>(items: T[], query: string): T[] {
-  return items
-    .map((item) => ({ item, rank: Math.min(matchRank(item.label, query), matchRank(`${item.label} ${item.hint}`, query)) }))
-    .filter(({ rank }) => rank !== NO_MATCH)
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ item }) => item);
+  const q = query.trim().toLowerCase();
+  const byRank: T[][] = [[], [], [], []];
+  for (const item of items) byRank[matchRank(`${item.label} ${item.hint}`, q)]?.push(item);
+  return byRank.flat();
 }
 
 function noteItems(conn: Connection): PaletteItem[] {
@@ -105,6 +119,42 @@ function applicationItems(conn: Connection, kind: string, apps: CachedApplicatio
   }));
 }
 
+function topicItems(conn: Connection): PaletteItem[] {
+  // The view hides the internal topics by default.
+  const topics = cachedData<{ name: string; internal: boolean }[]>(conn, "kafka.topics").flat().filter((t) => !t.internal);
+  const names = new Set(topics.map((topic) => topic.name));
+  const hint = `Kafka topic · ${conn.name}`;
+  const icon = typeIcon(conn.type);
+  return [...names].map((name) => ({
+    label: name,
+    hint,
+    icon,
+    run: () => {
+      requestAppSelection(conn.id, name);
+      openConnectionTab(conn);
+    },
+  }));
+}
+
+/** The cache has one list of tables for each database that the user opened. */
+function tableItems(conn: Connection): PaletteItem[] {
+  const lists = queryClient.getQueriesData<string[]>({ queryKey: [conn.id, `${conn.type}.tables`] });
+  const icon = typeIcon(conn.type);
+  return lists.flatMap(([key, tables]) => {
+    const { database } = key[2] as { database: string };
+    const hint = `Table · ${database} · ${conn.name}`;
+    return (tables ?? []).map((table) => ({
+      label: table,
+      hint,
+      icon,
+      run: () => {
+        requestTableSelection(conn.id, database, table);
+        openConnectionTab(conn);
+      },
+    }));
+  });
+}
+
 /** Reads only the query cache. A request can cause a keychain prompt. */
 function cachedItems(conn: Connection): PaletteItem[] {
   if (conn.enabled === false) return [];
@@ -118,6 +168,11 @@ function cachedItems(conn: Connection): PaletteItem[] {
   if (conn.type === "spark-master") {
     const states = cachedData<{ applications: CachedApplication[] }>(conn, "sparkMaster.state");
     return applicationItems(conn, "Spark Standalone application", states.flatMap((s) => s.applications));
+  }
+  if (conn.type === "kafka") return topicItems(conn);
+  if (conn.type === "hive" || conn.type === "glue") return tableItems(conn);
+  if (conn.type === "flink") {
+    return applicationItems(conn, "Flink job", cachedData<CachedApplication[]>(conn, "flink.jobs").flat());
   }
   if (conn.type === "emr") {
     const lists = cachedData<InfiniteData<{ clusters: CachedApplication[] }>>(conn, "emr.clusters");
@@ -284,7 +339,7 @@ export default function CommandPalette() {
               aria-expanded="true"
               aria-controls={LIST_ID}
               aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
-              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, folders, tabs, commands, notes, applications, clusters"}
+              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, commands, notes, applications, tables"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); if (list) list.scrollTop = 0; }}
               onKeyDown={onKeyDown}

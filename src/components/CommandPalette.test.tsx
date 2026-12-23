@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { togglePin } from "../pinnedFolders";
-import { onFolderRequest, pendingAppSelection, setState, state } from "../store";
+import { onFolderRequest, onTableSelection, pendingAppSelection, setState, state } from "../store";
 import { queryClient } from "../views/spark/query";
 import CommandPalette, { rankItems, setPaletteOpen } from "./CommandPalette";
 
@@ -15,6 +15,8 @@ const spark: Connection = { id: "s", name: "history", type: "spark-history", url
 const yarn: Connection = { id: "y", name: "cluster", type: "yarn", url: "http://y", authType: "none" };
 const master: Connection = { id: "m", name: "standalone", type: "spark-master", url: "http://m", authType: "none" };
 const emr = { id: "e", name: "aws", type: "emr", authType: "none", emr: { region: "us-east-1" } } as Connection;
+const kafka = { id: "k", name: "events", type: "kafka", authType: "none", kafka: { bootstrapServers: "b:9092" } } as Connection;
+const flink: Connection = { id: "f", name: "streams", type: "flink", url: "http://f", authType: "none" };
 const NOTES_KEY = ["z", "zeppelin.notes"];
 
 beforeEach(() => {
@@ -123,6 +125,49 @@ it("finds a cluster of each cached EMR list and page one time, and opens its con
   fireEvent.click(screen.getByRole("option", { name: /Nightly j-2/ }));
   expect(state.activeTab).toBe("conn:e");
   expect(pendingAppSelection("e")).toBe("j-2");
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("finds a cached Kafka topic one time, but no internal topic, and opens its connection with the topic selected", () => {
+  setState("connections", [kafka]);
+  const topics = [{ name: "orders", internal: false }, { name: "__orders_state", internal: true }];
+  queryClient.setQueryData(["k", "kafka.topics", { bootstrapServers: "old:9092" }], topics);
+  queryClient.setQueryData(["k", "kafka.topics", { bootstrapServers: "b:9092" }], topics);
+  openPalette();
+  search("orders");
+  expect(labels()).toEqual(["orders"]);
+  expect(screen.getByText("Kafka topic · events")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(state.activeTab).toBe("conn:k");
+  expect(pendingAppSelection("k")).toBe("orders");
+  expect(call).not.toHaveBeenCalled();
+});
+
+it.each(["hive", "glue"] as const)("finds a table in each loaded %s database, and opens its connection with the table selected", (type) => {
+  setState("connections", [{ id: "t", name: "catalog", type, authType: "none" } as Connection]);
+  queryClient.setQueryData(["t", `${type}.tables`, { database: "sales" }], ["orders"]);
+  queryClient.setQueryData(["t", `${type}.tables`, { database: "staging" }], ["orders", "clicks"]);
+  const selected = vi.fn();
+  render(() => { onTableSelection("t", selected); return null; });
+  openPalette();
+  search("orders");
+  expect(labels()).toEqual(["orders", "orders"]);
+  expect(screen.getByText("Table · sales · catalog")).toBeTruthy();
+  fireEvent.click(screen.getByText("Table · staging · catalog"));
+  expect(state.activeTab).toBe("conn:t");
+  expect(selected.mock.calls).toEqual([["staging", "orders"]]);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("finds a cached Flink job and opens its connection with the job selected", () => {
+  setState("connections", [flink]);
+  queryClient.setQueryData(["f", "flink.jobs", {}], [{ id: "a1b2", name: "Order totals" }]);
+  openPalette();
+  search("order");
+  expect(screen.getByText("Flink job · a1b2 · streams")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(state.activeTab).toBe("conn:f");
+  expect(pendingAppSelection("f")).toBe("a1b2");
   expect(call).not.toHaveBeenCalled();
 });
 

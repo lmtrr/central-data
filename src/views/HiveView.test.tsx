@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
-import { setState, state } from "../store";
+import { requestTableSelection, setState, state } from "../store";
 import { queryClient } from "./spark/query";
 
 const { call, copy } = vi.hoisted(() => ({ call: vi.fn(), copy: vi.fn(async (_text: string) => {}) }));
@@ -223,4 +223,27 @@ it("closes the database and the table after an edit of the address, but not afte
   setEdited({ ...conn, hive: { uri: "thrift://new:9083" } });
   expect(screen.queryByText("Copy SELECT")).toBeNull();
   expect(screen.queryByText(/tables in/)).toBeNull();
+});
+
+const selectedRows = () => [...document.querySelectorAll("tr.selected")].map((r) => r.getAttribute("data-row"));
+
+it("shows a requested table and its database when the view opens after the request", async () => {
+  requestTableSelection("c", "sales", "orders");
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await screen.findByText("Copy SELECT");
+  await waitFor(() => expect(selectedRows()).toEqual(["sales", "orders"]));
+});
+
+it("shows a requested table also when the filters hide it", async () => {
+  await openTable("orders");
+  fireEvent.input(screen.getByLabelText("Filter databases"), { target: { value: "stag" } });
+  fireEvent.input(screen.getByLabelText("Filter tables"), { target: { value: "ord" } });
+  requestTableSelection("c", "sales", "recent");
+  await waitFor(() => expect(selectedRows()).toEqual(["sales", "recent"]));
+});
+
+it("changes the database for a requested table", async () => {
+  await openTable("orders");
+  requestTableSelection("c", "staging", "raw_events");
+  await waitFor(() => expect(selectedRows()).toEqual(["staging", "raw_events"]));
 });

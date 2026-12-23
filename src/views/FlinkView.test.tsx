@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
 import { clearMessages, messages, tasks } from "../status";
+import { requestAppSelection } from "../store";
 import FlinkView from "./FlinkView";
 import { queryClient } from "./spark/query";
 
@@ -226,4 +227,24 @@ it("does not open the details again when a job comes back to the list", async ()
   await refresh();
   await screen.findByText("Payments");
   expect(screen.queryByTitle("Close details")).toBeNull();
+});
+
+const shownJob = () => document.querySelector(".detail-header .app-id")?.textContent;
+
+it("shows a requested job when the view opens after the request", async () => {
+  requestAppSelection("f", job.id);
+  open();
+  await waitFor(() => expect(shownJob()).toBe(job.id));
+});
+
+it("shows a requested job also when the filters and the tab hide it", async () => {
+  open();
+  await screen.findByText("Orders");
+  fireEvent.click(screen.getByText("Failed", { selector: ".segmented button" }));
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "pay" } });
+  fireEvent.click(screen.getByText("Task managers", { selector: ".subtab-label" }));
+  requestAppSelection("f", job.id);
+  await waitFor(() => expect(shownJob()).toBe(job.id));
+  expect(document.querySelector("tr.selected")?.getAttribute("data-row")).toBe(job.id);
+  expect((screen.getByPlaceholderText("Filter") as HTMLInputElement).value).toBe("");
 });

@@ -408,6 +408,28 @@ export function clearAppSelection(connId: string): void {
   });
 }
 
+/** Runs in the view of a connection. The view can be open already, or it can open after the request. */
+export function onAppSelection(connId: string, select: (id: string) => void): void {
+  createEffect(() => {
+    const id = pendingAppSelection(connId);
+    if (id === undefined) return;
+    clearAppSelection(connId);
+    untrack(() => batch(() => select(id)));
+  });
+}
+
+/** The name of a table is unique only in its database, so the ID has the two names. */
+export function requestTableSelection(connId: string, database: string, table: string): void {
+  requestAppSelection(connId, JSON.stringify([database, table]));
+}
+
+export function onTableSelection(connId: string, select: (database: string, table: string) => void): void {
+  onAppSelection(connId, (id) => {
+    const [database, table] = JSON.parse(id) as [string, string];
+    select(database, table);
+  });
+}
+
 export function openTab(tab: OpenTab): void {
   if (!state.tabs.some((t) => t.key === tab.key)) {
     setState("tabs", state.tabs.length, tab);

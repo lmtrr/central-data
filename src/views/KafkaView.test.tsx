@@ -10,7 +10,7 @@ import { requestRefresh } from "../refresh";
 import { fallbackMenu } from "../contextmenu";
 import KafkaView from "./KafkaView";
 import { clearMessages, messages as statusMessages } from "../status";
-import { setState, setSetting } from "../store";
+import { pendingAppSelection, requestAppSelection, setState, setSetting } from "../store";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
@@ -891,4 +891,32 @@ it.each(["between two polls", "during a poll"])("sends no request after the remo
   poll.resolve({ messages: [], complete: true });
   await vi.advanceTimersByTimeAsync(5 * FOLLOW_INTERVAL_MS);
   expect(messageCalls()).toBe(sent);
+});
+
+const selectedTopic = () => document.querySelector("tr.selected")?.getAttribute("data-row");
+
+it("shows a requested topic when the view opens after the request", async () => {
+  requestAppSelection("k", "orders");
+  mount();
+  await waitFor(() => expect(selectedTopic()).toBe("orders"));
+  expect(callsOf("kafka.topic")[0]).toMatchObject({ topic: "orders" });
+  expect(pendingAppSelection("k")).toBeUndefined();
+});
+
+it("shows a requested topic also when the filter hides it", async () => {
+  mount();
+  await screen.findByText("orders");
+  const filter = screen.getByPlaceholderText("Filter topics") as HTMLInputElement;
+  fireEvent.input(filter, { target: { value: "pay" } });
+  requestAppSelection("k", "orders");
+  await waitFor(() => expect(selectedTopic()).toBe("orders"));
+  expect(filter.value).toBe("");
+});
+
+it("shows a requested topic also when a different tab is open", async () => {
+  mount();
+  fireEvent.click(await screen.findByText("Consumer groups"));
+  await screen.findByText("billing");
+  requestAppSelection("k", "orders");
+  await waitFor(() => expect(selectedTopic()).toBe("orders"));
 });

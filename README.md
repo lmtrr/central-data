@@ -23,7 +23,7 @@ After a stop, an upload of more than one file starts no other file.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
   HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
   A preview of a Parquet, ORC or Avro file stops when its rows have 32 MB of text and binary values. A note tells you when rows are missing.
-- **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path to open a different folder.
+- **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path or a path that starts with `~/` to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
   **Upload**, **New folder**, **Rename**, **Change Permission** and **Delete** change the server. You can also drop files on the open folder.
   A delete asks for confirmation. The delete of a folder also deletes all its content. The delete of a link does not delete its target.

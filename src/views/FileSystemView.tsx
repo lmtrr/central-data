@@ -16,6 +16,8 @@ import { connExtras } from "../connections/params";
 import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
+import { callSidecar } from "../sidecar";
+import { reportError } from "../status";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
@@ -24,6 +26,7 @@ import { queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const LIST_STALE_MS = 10_000;
+const HOME = "~";
 const REVEAL_LABEL = "Show in Finder";
 
 interface HdfsSummary { directoryCount?: number; fileCount?: number; length?: number; spaceConsumed?: number }
@@ -89,6 +92,18 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     setFilter("");
   }
 
+  async function submitPath() {
+    const text = draft().trim();
+    if (!fs().startsInHome || (text !== HOME && !text.startsWith(`${HOME}/`))) return go(text);
+    try {
+      const folder = await callSidecar<{ path: string }>(method("home"), { ...connExtras(conn()), folder: HOME }, conn().id);
+      // The user can change the text during the request.
+      if (draft().trim() === text) go(folder.path + text.slice(HOME.length));
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   onFolderRequest(conn().id, go);
   createEffect(() => {
     const folder = home.data()?.path;
@@ -140,7 +155,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") go(draft().trim()); }}
+          onKeyDown={(e) => { if (e.key === "Enter") void submitPath(); }}
         />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         <Show when={changes}>

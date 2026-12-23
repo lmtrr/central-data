@@ -105,3 +105,13 @@ it("does not tell the user to download a local file", async () => {
   }
   await screen.findByText("The first 5,000 rows are shown. Open the file in a different app to see all rows.");
 });
+
+it("opens a typed path that starts with ~ in the home folder, also with a different start folder", async () => {
+  call.mockImplementation(async (method: string, params: { folder?: string }) =>
+    (method === "local.home" ? { path: params.folder === "~" ? HOME : params.folder } : []));
+  show(local("/data"));
+  const path = await screen.findByDisplayValue("/data");
+  fireEvent.input(path, { target: { value: "~/Downloads/" } });
+  fireEvent.keyDown(path, { key: "Enter" });
+  await waitFor(() => expect(call).toHaveBeenCalledWith("local.list", expect.objectContaining({ path: `${HOME}/Downloads` }), "l"));
+});

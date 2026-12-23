@@ -1,6 +1,7 @@
 import { createStore } from "solid-js/store";
 import { createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
+import { withHdfsUrls } from "./connections/hdfsAddress";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
 import { reportError } from "./status";
 import { forgetWorkspaces } from "./zeppelin/workspace";
@@ -179,7 +180,7 @@ export function migrateConnection(c: Connection): Connection {
     if (c.zeppelinNotify === undefined) out.zeppelinNotify = true;
     if (c.zeppelinNotifySec === undefined) out.zeppelinNotifySec = 60;
   }
-  return out;
+  return withHdfsUrls(out);
 }
 
 export function connectionById(id: string): Connection | undefined {

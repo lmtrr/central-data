@@ -84,3 +84,10 @@ it("upgrades old settings without restoring duplicate or orphan notebook tabs", 
     }));
   } finally { vi.useRealTimers(); }
 });
+
+it("adds the scheme to a stored HDFS address", async () => {
+  load.mockResolvedValue({ get, set, save: vi.fn() });
+  get.mockResolvedValue({ connections: [{ id: "h", type: "hdfs", name: "HDFS", url: "nn:9870", dataNodeUrl: "dn:9864" }] });
+  await loadState();
+  expect(state.connections[0]).toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864" });
+});

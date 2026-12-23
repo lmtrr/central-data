@@ -216,15 +216,23 @@ it.each([["devstoreaccount1", "my-data-1"], ["acct", "$root"], ["acct", "$web"],
   });
 
 it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
-  const onSaved = open({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864", proxy: { mode: "http", host: "proxy", port: 70000 } });
+  const onSaved = open({ type: "yarn", url: "rm:8088", jobHistoryUrl: "jh:19888", proxy: { mode: "http", host: "proxy", port: 70000 } });
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(screen.getAllByText("The URL must start with http:// or https://")).toHaveLength(2));
   screen.getByText("Port must be a number from 1 to 65535");
-  type(/^URL/, "http://nn:9870");
-  type(/^DataNode URL/, "https://dn:9864");
+  type(/^URL/, "http://rm:8088");
+  type(/^JobHistory URL/, "https://jh:19888");
   type(/^Port/, "3128");
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
+});
+
+it("saves an HDFS address without a scheme as a full URL", async () => {
+  const onSaved = open({ type: "hdfs" });
+  type(/^URL/, "namenode:9870");
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
 
 const callsOf = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);

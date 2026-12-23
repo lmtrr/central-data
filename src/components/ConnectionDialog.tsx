@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
+import { parseHdfsAddress, withHdfsUrls } from "../connections/hdfsAddress";
 import { s3Provider } from "../connections/s3Providers";
 import { testConnection } from "../connections/test";
 import { tunnelTarget } from "../connections/params";
@@ -108,7 +109,7 @@ const URL_PLACEHOLDERS: Partial<Record<Connection["type"], string>> = {
   "spark-master": "http://master:8080",
   yarn: "http://localhost:8088",
   flink: "http://localhost:8081",
-  hdfs: "http://localhost:9870",
+  hdfs: "namenode:9870",
 };
 
 interface CredentialLabels { enable: string; user: string; password: string }
@@ -214,7 +215,7 @@ export default function ConnectionDialog(props: Props) {
     };
     const registryUrl = f.registryUrl.trim();
     const port = f.proxyPort.trim() ? Number(f.proxyPort) : undefined;
-    return {
+    return withHdfsUrls({
       ...props.conn,
       name: f.name.trim(),
       url: f.url.trim() || undefined,
@@ -248,7 +249,14 @@ export default function ConnectionDialog(props: Props) {
       emr: type() === "emr" ? aws : undefined,
       s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
       azure: isAzure() ? { container: f.container.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
-    };
+    });
+  }
+
+  function urlError(field: (typeof URL_FIELDS)[number], text: string): string | undefined {
+    if (!text) return undefined;
+    if (isHdfs() && field === "url") return parseHdfsAddress(text, "nameNode").error;
+    if (isHdfs() && field === "dataNodeUrl") return parseHdfsAddress(text, "dataNode").error;
+    return HTTP_URL.test(text) ? undefined : "The URL must start with http:// or https://";
   }
 
   function validate(): boolean {
@@ -256,7 +264,8 @@ export default function ConnectionDialog(props: Props) {
     const errs: Record<string, string> = {};
     if (!f.name.trim()) errs.name = "Name is required";
     for (const field of URL_FIELDS) {
-      if (f[field].trim() && !HTTP_URL.test(f[field].trim())) errs[field] = "The URL must start with http:// or https://";
+      const error = urlError(field, f[field].trim());
+      if (error) errs[field] = error;
     }
     if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
@@ -537,6 +546,9 @@ export default function ConnectionDialog(props: Props) {
               placeholder={urlPlaceholder()}
               onInput={(e) => patch({ url: e.currentTarget.value })}
             />
+            <Show when={isHdfs()}>
+              <span class="cf-hint cf-hint-wrap">The default is http. For https, start the address with https://. Port 9871 uses https without it.</span>
+            </Show>
           </Field>
         </Show>
         <Show when={isSftp()}>
@@ -682,7 +694,7 @@ export default function ConnectionDialog(props: Props) {
             <TimeoutField />
             <Show when={isHdfs()}>
               <Field label="DataNode URL" error={errors().dataNodeUrl}>
-                <input value={form().dataNodeUrl} placeholder="http://localhost:9864"
+                <input value={form().dataNodeUrl} placeholder="datanode:9864"
                   onInput={(e) => patch({ dataNodeUrl: e.currentTarget.value })} />
                 <span class="cf-hint cf-hint-wrap">File content comes from a DataNode. Set this URL when the DataNode address of the cluster is not reachable from this Mac, for example with an SSH tunnel or a reverse proxy.</span>
               </Field>

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addImported, state } from "../store";
 import type { ConnectionGroup } from "./groups";
+import { withHdfsUrls } from "./hdfsAddress";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./types";
 
 const FILE_FORMAT = "central-data-connections";
@@ -86,7 +87,7 @@ export function parseConnections(text: string): ConnectionFile {
     throw new Error("The file has a group that is not valid.");
   }
   return {
-    connections: connections.map(knownFields),
+    connections: connections.map((conn) => withHdfsUrls(knownFields(conn))),
     groups: groups.map(({ id, name, parentId }) => ({ id, name, ...(isText(parentId) ? { parentId } : {}) })),
   };
 }

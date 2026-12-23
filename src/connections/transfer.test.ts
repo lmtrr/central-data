@@ -77,6 +77,13 @@ const fileWith = (change: object) => JSON.stringify({
   format: "central-data-connections", version: 1, groups: [], connections: [{ ...spark, ...change }],
 });
 
+it("adds the scheme to the addresses of an HDFS connection only", () => {
+  const read = (change: object) => parseConnections(fileWith(change)).connections[0];
+  expect(read({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864" }))
+    .toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864" });
+  expect(read({ type: "yarn", url: "rm:8088" }).url).toBe("rm:8088");
+});
+
 it.each([
   ["text that is not JSON", "{"],
   ["a file of a different app", "{}"],

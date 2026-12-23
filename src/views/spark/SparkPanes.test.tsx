@@ -469,3 +469,34 @@ it("adds the current values of the active executors, and the failed tasks of all
   expect(screen.getByRole("meter", { name: "Storage memory" }).getAttribute("aria-valuenow")).toBe(String(2 * 1024 ** 3));
   expect(screen.getByText("3", { selector: ".value:has(.error)" })).toBeTruthy();
 });
+
+it("tells that the filter has no match, and that the limit can hide applications", async () => {
+  const apps = Array.from({ length: 50 }, (_, i) => ({ ...app, id: `app-${i}`, name: `job ${i}` }));
+  localStorage.clear();
+  call.mockImplementation(async (method: string) => (method === "spark.applications" ? apps : []));
+  render(() => <SparkConnectionView conn={{ ...conn, id: "limited" }} tabKey="t" />);
+  await screen.findByText("job 1");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "nothing" } });
+  expect(screen.getByText("No application matches the filter")).toBeTruthy();
+  fireEvent.click(screen.getByText(/^Limit: 100/));
+  fireEvent.click(screen.getByText("50"));
+  await screen.findByText("No application matches the filter. The list has only 50 applications, so a higher limit can show more.");
+});
+
+it("filters all sections of the environment and hides the sections without a match", async () => {
+  let answer!: (value: unknown) => void;
+  call.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const { container } = render(() => <EnvironmentPane conn={() => conn} app={app} />);
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  answer({ runtime: { javaVersion: "17", javaHome: "/jdk", scalaVersion: "2.12" }, sparkProperties: [["spark.app.name", "java job"], ["spark.master", "yarn"]] });
+  await screen.findByText("spark.master");
+  const sections = () => [...container.querySelectorAll(".head")].map((head) => head.textContent!.trim());
+  expect(sections()).toEqual(["Runtime 3", "Spark Properties 2"]);
+  const filter = (value: string) => fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value } });
+  filter(" java ");
+  expect(sections()).toEqual(["Runtime 2", "Spark Properties 1"]);
+  filter("master");
+  expect(sections()).toEqual(["Spark Properties 1"]);
+  filter("nothing");
+  expect(screen.getByText("No property matches the filter")).toBeTruthy();
+});

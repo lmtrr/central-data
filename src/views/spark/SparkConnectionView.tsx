@@ -184,6 +184,15 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     })),
   );
 
+  function emptyText(): string {
+    const loaded = apps.data()?.length ?? 0;
+    if (!loaded || !filter().trim()) return "No applications";
+    const noMatch = "No application matches the filter";
+    const maximum = limit();
+    if (maximum === null || loaded < maximum) return noMatch;
+    return `${noMatch}. The list has only ${maximum} applications, so a higher limit can show more.`;
+  }
+
   const COUNTED_DETAILS: [DetailTab, string][] = [
     ["Jobs", "spark.jobs"],
     ["Stages", "spark.stages"],
@@ -336,7 +345,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
             loading={apps.loading()}
             error={apps.error()}
             onRetry={refresh}
-            emptyText="No applications"
+            emptyText={emptyText()}
             selectedKey={selected()?.id ?? null}
             onSelect={select}
             rowMenu={(app) => [

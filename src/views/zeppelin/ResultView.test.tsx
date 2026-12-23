@@ -224,9 +224,15 @@ it("draws a chart in the order of the table, also for one column", async () => {
   fireEvent.click(sorted.getByText("day", { selector: "th *, th" }));
   fireEvent.click(sorted.getByText("Line"));
   await waitFor(() => expect(drawn()).toMatchObject({ xAxis: { data: ["2", "3", "10"] }, series: [{ data: [10, 20, 30] }] }));
+  fireEvent.click(sorted.getByText("Table"));
+  expect(sorted.container.querySelector("tbody tr")?.textContent).toContain("210");
   sorted.unmount();
-  fireEvent.click(show("chart-single", "count\n10\n20").getByText("Bar"));
+  const single = show("chart-single", "count\n10\n20");
+  fireEvent.click(single.getByText("Bar"));
   await waitFor(() => expect(drawn().series[0].data).toEqual([10, 20]));
+  single.unmount();
+  show("chart-single", "count\tn\n10\t1\n20\t2");
+  await waitFor(() => expect(drawn().series[0].data).toEqual([1, 2]));
 });
 
 it("fits a chart to its pane and names the values in the tooltip", async () => {

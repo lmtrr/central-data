@@ -88,10 +88,16 @@ it("tells the user when the partition list is partial, and lets the server searc
   await openTable("orders");
   await click("Partitions");
   expect((await screen.findByText(/last 2 of 12,000 partitions/))).toBeTruthy();
+  const search = (value: string) => fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value } });
   partitions = { names: ["day=0"], total: 1 };
-  fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value: "day=0" } });
-  await screen.findByText("day=0");
+  search("day=0");
+  await screen.findByText("1 of 12,000 partitions have this text.");
+  expect(screen.getByText("day=0")).toBeTruthy();
   expect(call).toHaveBeenLastCalledWith("hive.partitions", expect.objectContaining({ filter: "day=0" }), "c");
+  call.mockRejectedValue(new Error("metastore is busy"));
+  search("day=2");
+  await screen.findByText(/Could not search all 12,000 partitions/, undefined, { timeout: 3000 });
+  expect(screen.getByText("day=2")).toBeTruthy();
 });
 
 it("filters the partitions by name", async () => {

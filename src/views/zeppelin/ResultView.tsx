@@ -74,7 +74,7 @@ interface Props {
 
 type ChartMode = (typeof CHART_MODES)[number];
 interface ChartColumn { index: number; header: string }
-interface ChartChoice { mode: ChartMode; x: ChartColumn; y: ChartColumn }
+interface ChartChoice { mode: ChartMode; x: ChartColumn; y?: ChartColumn }
 // Each run makes a new grid. The chart of the cell must stay as the user set it.
 const chartChoices = new Map<string, ChartChoice>();
 
@@ -215,7 +215,8 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const [yCol, setYCol] = createSignal(keptColumn(choice?.y, Math.min(1, table().headers.length - 1)));
   createEffect(() => {
     const column = (index: number) => ({ index, header: table().headers[index] });
-    chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()), y: column(yCol()) });
+    chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()),
+      y: table().headers.length > 1 ? column(yCol()) : undefined });
   });
   const [query, setQuery] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(-1);
@@ -383,6 +384,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           pageSize={PAGE_SIZE}
           loading={large() && !index()}
           indexRows={large() ? indexed() : undefined}
+          initialSorting={sort()}
           onSort={setSort}
           onExport={save}
           onCopyJson={copyJson}

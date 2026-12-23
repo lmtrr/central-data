@@ -32,7 +32,7 @@ type ColumnRow = HiveColumn & { position: number; partitionKey: boolean };
 type DetailTab = "Columns" | "Partitions" | "Properties" | "DDL" | "View SQL";
 
 const PARTITION_LIMIT = 10_000;
-const FILTER_DELAY_MS = 300;
+const FILTER_DELAY_MS = 500;
 const SAMPLE_ROWS = 100;
 const LIST_PAGE_SIZE = 500;
 
@@ -246,32 +246,49 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
   const [filter, setFilter] = createSignal("");
   // The server searches only when the complete list is too long for the app.
   const [serverFilter, setServerFilter] = createSignal("");
-  const [tooLong, setTooLong] = createSignal(false);
   const partitioned = () => props.table.partitionKeys.length > 0;
   const partitions = sparkQuery<HivePartitions>(props.conn, method(props.conn, "partitions"), () => ({
     database: props.table.database,
     table: props.table.name,
     limit: PARTITION_LIMIT,
-    ...(tooLong() && serverFilter() ? { filter: serverFilter() } : {}),
   }), undefined, partitioned);
-  createEffect(() => {
+  const tooLong = () => {
     const list = partitions.data();
-    if (list && list.total > list.names.length) setTooLong(true);
-  });
+    return !!list && list.total > list.names.length;
+  };
+  const searching = () => tooLong() && serverFilter() !== "";
+  const found = sparkQuery<HivePartitions>(props.conn, method(props.conn, "partitions"), () => ({
+    database: props.table.database,
+    table: props.table.name,
+    limit: PARTITION_LIMIT,
+    filter: serverFilter(),
+  }), undefined, searching);
+  const list = () => (searching() ? found.data() : null) ?? partitions.data();
+  function note(): string {
+    const total = partitions.data()!.total.toLocaleString();
+    if (!searching()) {
+      return `The list has the last ${rows().length.toLocaleString()} of ${total} partitions in the order of their names. Use the filter to find the others.`;
+    }
+    if (found.error()) return `Could not search all ${total} partitions: ${found.error()}`;
+    const matches = found.data();
+    if (!matches) return `Searching all ${total} partitions…`;
+    const shown = matches.total > matches.names.length ? ` The list has the last ${matches.names.length.toLocaleString()} of them.` : "";
+    return `${matches.total.toLocaleString()} of ${total} partitions have this text.${shown}`;
+  }
   createEffect(() => {
     const text = filter().trim();
     const timer = setTimeout(() => setServerFilter(text), FILTER_DELAY_MS);
     onCleanup(() => clearTimeout(timer));
   });
-  const rows = createMemo(() => (partitions.data()?.names ?? []).map(toRow));
+  const rows = createMemo(() => (list()?.names ?? []).map(toRow));
   return (
     <Show when={partitioned()} fallback={<div class="nothing">This table has no partition keys.</div>}>
       <div class="toolbar">
         <input placeholder="Filter" aria-label="Filter partitions" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
       </div>
-      <Show when={(partitions.data()?.total ?? 0) > rows().length}>
+      <Show when={tooLong()}>
         <div class="console-note">
-          {`The list has the last ${rows().length.toLocaleString()} of ${partitions.data()!.total.toLocaleString()} partitions in the order of their names. Use the filter to find the others.`}
+          {note()}
         </div>
       </Show>
       <DataTable
@@ -282,7 +299,7 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         loading={partitions.loading()}
         error={partitions.error()}
         onRetry={partitions.reload}
-        emptyText="The catalog has no partitions for this table"
+        emptyText={partitions.data()?.total ? "No partition has this text" : "The catalog has no partitions for this table"}
         pageSize={LIST_PAGE_SIZE}
         filter={filter()}
         hideChooser

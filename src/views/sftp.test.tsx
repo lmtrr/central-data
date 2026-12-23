@@ -17,7 +17,7 @@ const invoke = vi.hoisted(() => vi.fn(async () => null));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => "/tmp" }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async ({ directory }: { directory?: boolean }) => (directory ? "/tmp" : null) }));
 
 const HOME = "/home/me";
 const RETRY_MS = 4000;
@@ -194,6 +194,21 @@ it("uploads dropped files to the open folder and asks before it replaces a file"
   expect(callsOf("sftp.upload")).toEqual([false, true].map((overwrite) =>
     expect.objectContaining({ sshHost: "box", path: `${HOME}/new.csv`, source: "/tmp/new.csv", overwrite })));
   await waitFor(() => expect(listed()).toEqual([HOME, HOME]));
+});
+
+it("uploads a folder that the user chooses with the keyboard in the Upload menu", async () => {
+  answers["transfer.localFiles"] = () =>
+    ({ folder: true, folders: [], files: [{ path: "/tmp/a", relativePath: ["a"], size: 5 }], skipped: 0 });
+  answers["sftp.upload"] = () => ({ bytes: 5 });
+  show();
+  await cell("data");
+  fireEvent.click(screen.getByText("Upload"));
+  for (const key of ["ArrowDown", "ArrowDown", "Enter"]) fireEvent.keyDown(window, { key });
+  await screen.findByText('Upload the folder "tmp"?');
+  fireEvent.click(screen.getByText("Upload", { selector: ".modal button" }));
+  await waitFor(() => expect(callsOf("sftp.upload")).toEqual([
+    expect.objectContaining({ path: `${HOME}/tmp/a`, source: "/tmp/a", overwrite: false }),
+  ]));
 });
 
 it("does not offer a change of the permission for a link", async () => {

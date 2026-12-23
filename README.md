@@ -24,7 +24,7 @@ The app downloads up to 4 files at the same time. A file that fails does not sto
 If the disk ignores the case of names, it cannot keep remote folders such as `Data` and `data` apart. The app then saves the files of only one of them, and reports the other files as failures.
 The app does not save links to folders, broken links and special items such as sockets. The message at the end gives their number. The app does not create empty folders.
 
-You can also drop a folder of this Mac on an open HDFS, SFTP, S3 or Azure folder. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.
+To upload a folder of this Mac, select **Upload > Folder…** in an open HDFS, SFTP, S3 or Azure folder, or drop the folder there. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.
 The rules for failures, stops and links are the same as for a download. S3 and Azure do not get empty folders. The limit is 10,000 files for each folder, and the app leaves out `.DS_Store` files.
 
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.

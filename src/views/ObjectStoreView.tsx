@@ -6,15 +6,14 @@ import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
-import Upload from "lucide-solid/icons/upload";
 import DataTable, { type Col } from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
+import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
-import { pickAndUpload } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { downloadObjectFolder } from "../folderDownload";
 import { deleteFolder, downloadFile } from "../transfer";
@@ -238,9 +237,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
           onKeyDown={(e) => { if (e.key === "Enter") submitPath(); }}
         />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
-        <button title="Upload files to this folder" onClick={() => void pickAndUpload({ kind: service, connId: conn().id, path: prefix() })}>
-          <Upload size={13} /> Upload
-        </button>
+        <UploadButton target={{ kind: service, connId: conn().id, path: prefix() }} />
         <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
       </div>
       <Show when={listing.hasNextPage}>

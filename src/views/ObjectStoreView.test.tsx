@@ -288,6 +288,7 @@ it("uploads files to the open folder and replaces a file only after a confirmati
   fireEvent.dblClick(await screen.findByText("data"));
   await screen.findByText("inner.txt");
   fireEvent.click(screen.getByText("Upload"));
+  fireEvent.click(screen.getByText("Files…"));
   await screen.findByText('Replace "inner.txt"?');
   expect(screen.getByText(/already in s3:\/\/b\/data\//)).toBeTruthy();
   const sent = () => callsOf("s3.upload").map((p) => [p.key, p.source, p.overwrite]);
@@ -528,6 +529,24 @@ it("shows an Azure container with its own methods, URI and names", async () => {
   expect(call.mock.calls.every(([method]) => method.startsWith("azure."))).toBe(true);
 });
 
+it("uploads a chosen folder to the open folder after a confirmation", async () => {
+  setState("connections", [conn]);
+  open.mockResolvedValue("/tmp/out");
+  answers["transfer.localFiles"] = () =>
+    ({ folder: true, folders: [["x"]], files: [{ path: "/tmp/out/x/a", relativePath: ["x", "a"], size: 5 }], skipped: 0 });
+  answers["s3.upload"] = () => ({ bytes: 5 });
+  showWithMenus();
+  fireEvent.dblClick(await screen.findByText("data"));
+  await screen.findByText("inner.txt");
+  answers["s3.list"] = () => page([], []);
+  fireEvent.click(screen.getByText("Upload"));
+  fireEvent.click(screen.getByText("Folder…"));
+  await screen.findByText('Upload the folder "out"?');
+  expect(open).toHaveBeenCalledWith({ directory: true });
+  fireEvent.click(screen.getByText("Upload", { selector: ".modal button" }));
+  await waitFor(() => expect(callsOf("s3.upload").map((p) => [p.key, p.source])).toEqual([["data/out/x/a", "/tmp/out/x/a"]]));
+});
+
 it("uploads files to the open Azure folder", async () => {
   answers["s3.upload"] = () => ({ bytes: 5 });
   open.mockResolvedValue(["/tmp/new.txt"]);
@@ -535,6 +554,7 @@ it("uploads files to the open Azure folder", async () => {
   fireEvent.dblClick(await screen.findByText("data"));
   expect(dropTargetOf(await screen.findByText("inner.txt"))).toEqual({ kind: "azure", connId: "a", path: "data/" });
   fireEvent.click(screen.getByText("Upload"));
+  fireEvent.click(screen.getByText("Files…"));
   await waitFor(() => expect(callsOf("azure.upload")).toEqual([
     expect.objectContaining({ container: "box", key: "data/new.txt", source: "/tmp/new.txt", overwrite: false }),
   ]));

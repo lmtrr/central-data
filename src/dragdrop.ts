@@ -188,6 +188,12 @@ export async function pickAndUpload(target: DropTarget): Promise<void> {
   await uploadFiles(files, target);
 }
 
+export async function pickAndUploadFolder(target: DropTarget): Promise<void> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const folder = await open({ directory: true });
+  if (folder) await uploadDroppedFiles([folder], target);
+}
+
 interface Point { x: number; y: number }
 
 export type FileDragEvent =

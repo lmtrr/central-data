@@ -2,7 +2,7 @@ import { connExtras } from "../connections/params";
 import type { Connection, WritableFileSystemType } from "../connections/types";
 import type { MenuItem } from "../components/PopupMenu";
 import { confirmDialog, promptDialog } from "../dialogs";
-import { pickAndUpload } from "../dragdrop";
+import type { DropTarget } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { downloadFileSystemFolder } from "../folderDownload";
 import { callSidecar } from "../sidecar";
@@ -52,9 +52,9 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     return null;
   }
 
-  async function upload() {
+  function uploadTarget(): DropTarget | null {
     const folder = path();
-    if (folder !== null) await pickAndUpload({ kind: service, connId: conn().id, path: folder });
+    return folder === null ? null : { kind: service, connId: conn().id, path: folder };
   }
 
   async function createFolder() {
@@ -122,5 +122,5 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     { label: "Delete…", onClick: () => void remove(entry) },
   ];
 
-  return { download, upload, createFolder, dragEntry, downloadItems, changeItems };
+  return { download, uploadTarget, createFolder, dragEntry, downloadItems, changeItems };
 }

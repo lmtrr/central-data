@@ -4,13 +4,13 @@ import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderSearch from "lucide-solid/icons/folder-search";
-import Upload from "lucide-solid/icons/upload";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable from "../components/DataTable";
 import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
+import UploadButton from "../components/UploadButton";
 import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { copyText } from "../contextmenu";
@@ -161,9 +161,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
         <Show when={changes}>
           {(can) => (
             <>
-              <button title="Upload files to this folder" disabled={path() === null} onClick={() => void can().upload()}>
-                <Upload size={13} /> Upload
-              </button>
+              <UploadButton target={can().uploadTarget()} />
               <button title="Create a folder in this folder" disabled={path() === null} onClick={() => void can().createFolder()}><FolderPlus size={13} /> New folder</button>
             </>
           )}

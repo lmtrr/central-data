@@ -189,7 +189,7 @@ export default function CommandPalette() {
               aria-expanded="true"
               aria-controls={LIST_ID}
               aria-activedescendant={filtered().length > 0 ? optionId(index()) : undefined}
-              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications"}
+              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications, clusters"}
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); }}
               onKeyDown={onKeyDown}

@@ -380,7 +380,7 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
             loading={list.loading()}
             error={list.error()}
             onRetry={list.retry}
-            emptyText="No steps"
+            emptyText={list.hasMore() ? "No steps in the loaded pages" : "No steps"}
             selectedKey={selectedId()}
             onSelect={(s) => setSelectedId(s.id)}
           />

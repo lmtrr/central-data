@@ -101,6 +101,16 @@ it("reads the steps and the instances only when their tab opens", async () => {
   expect(callsOf("emr.steps")[0]).toMatchObject({ region: "us-east-1", clusterId: "j-1" });
 });
 
+it("does not say that a cluster has no steps while more pages exist", async () => {
+  answers["emr.steps"] = ({ marker }) => (marker ? { steps: [], marker: null } : { steps: [], marker: "m" });
+  show();
+  await click("name of j-1");
+  await click("Steps");
+  await screen.findByText("No steps in the loaded pages");
+  await click("Load more");
+  await screen.findByText("No steps");
+});
+
 it("shows the arguments and the failure of a step", async () => {
   show();
   await click("name of j-1");

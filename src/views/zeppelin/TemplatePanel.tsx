@@ -30,7 +30,7 @@ export default function TemplatePanel(props: { close: () => void }) {
       <select aria-label="Template language" value={draft().language} onChange={e => setDraft({ ...draft(), language: e.currentTarget.value })}>
         <option value="spark.sql">SQL</option><option value="pyspark">PySpark</option><option value="spark">Scala</option>
       </select>
-      <input aria-label="Shortcut" placeholder="zexample" value={draft().label} onInput={e => setDraft({ ...draft(), label: e.currentTarget.value })} />
+      <input aria-label="Shortcut" placeholder="Shortcut, for example zjoin" value={draft().label} onInput={e => setDraft({ ...draft(), label: e.currentTarget.value })} />
       <button disabled={!/^z[a-z]+$/.test(draft().label) || !draft().code.trim() || duplicate()} onClick={() => save()}>Save template</button>
       <Show when={current()}><button onClick={() => save(true)}>Delete template</button></Show>
     </div>

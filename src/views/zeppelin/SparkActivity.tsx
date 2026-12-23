@@ -1,10 +1,12 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Connection } from "../../connections/types";
-import { formatBytes, formatDuration, type SparkApplication } from "../../format";
+import { formatBytes, formatDuration, formatUsage, type SparkApplication } from "../../format";
 import type { ExecutorSummary, JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 import PanelHeader from "../../components/PanelHeader";
+import { StatusLabel } from "../../components/StatusIcon";
+import SummaryStrip from "../../components/SummaryStrip";
 import StageAnalysis from "./StageAnalysis";
 
 interface Notebook {
@@ -29,23 +31,38 @@ function Executors(props: { data: ExecutorSummary[] }) {
     const value = rankings[rank()];
     return props.data.filter(e => e.id !== "driver" && (!removed() || !e.active)).sort((a, b) => value(b) - value(a));
   });
-  return <div>
-    <label>Rank executors by <select value={rank()} onChange={e => setRank(e.currentTarget.value as keyof typeof rankings)}>
-      <For each={Object.keys(rankings)}>{key => <option>{key}</option>}</For>
-    </select></label>
-    <label><input type="checkbox" checked={removed()} onChange={e => setRemoved(e.currentTarget.checked)} /> Removed only</label>
-    <div>Showing {Math.min(workers().length, MAX_EXECUTORS)} of {workers().length} workers. Storage is not total heap use.</div>
-    <For each={workers().slice(0, MAX_EXECUTORS)}>{e =>
-      <div class="stage-analysis">
-        <strong>Executor {e.id}</strong> {e.address} | {e.active ? "Active" : "Removed"} | Failed tasks {e.failedTasks}
-        {" | "}Storage {formatBytes(e.memoryUsed)} / {formatBytes(e.maxMemory)}
-        {e.maxMemory > 0 && ` (${Math.round(100 * e.memoryUsed / e.maxMemory)}%)`}
-        {" | "}GC {formatDuration(e.totalGCTime)} | Task time {formatDuration(e.totalDuration)}
-        {" | "}Shuffle read {formatBytes(e.totalShuffleRead)} / write {formatBytes(e.totalShuffleWrite)}
-        <Show when={!e.active && e.removeReason}><div>Reason: {e.removeReason}</div></Show>
-      </div>
-    }</For>
-  </div>;
+  return <>
+    <div class="note-nav-controls">
+      <label>Rank executors by <select value={rank()} onChange={e => setRank(e.currentTarget.value as keyof typeof rankings)}>
+        <For each={Object.keys(rankings)}>{key => <option>{key}</option>}</For>
+      </select></label>
+      <label><input type="checkbox" checked={removed()} onChange={e => setRemoved(e.currentTarget.checked)} />Removed only</label>
+      <span>Showing {Math.min(workers().length, MAX_EXECUTORS)} of {workers().length} workers. Storage is not total heap use.</span>
+    </div>
+    <Show when={workers().length}>
+      <div class="table-wrap"><table class="data">
+        <thead><tr>
+          <th>Executor</th><th>Address</th><th>State</th><th class="num">Failed tasks</th><th class="num">Storage</th>
+          <th class="num">GC</th><th class="num">Task time</th><th class="num">Shuffle read</th><th class="num">Shuffle write</th>
+        </tr></thead>
+        <tbody><For each={workers().slice(0, MAX_EXECUTORS)}>{e => <tr>
+          <td>{e.id}</td>
+          <td>{e.address}</td>
+          <td>
+            <StatusLabel status={e.active ? "Active" : "Removed"} />
+            <Show when={!e.active && e.removeReason}><div class="cell-note">{e.removeReason}</div></Show>
+          </td>
+          <td class="num">{e.failedTasks}</td>
+          <td class="num">{formatUsage(e.memoryUsed, e.maxMemory, formatBytes)}
+            {e.maxMemory > 0 && ` (${Math.round(100 * e.memoryUsed / e.maxMemory)}%)`}</td>
+          <td class="num">{formatDuration(e.totalGCTime)}</td>
+          <td class="num">{formatDuration(e.totalDuration)}</td>
+          <td class="num">{formatBytes(e.totalShuffleRead)}</td>
+          <td class="num">{formatBytes(e.totalShuffleWrite)}</td>
+        </tr>}</For></tbody>
+      </table></div>
+    </Show>
+  </>;
 }
 
 function Application(props: { server: Connection; app: SparkApplication; active: boolean; notebook: Notebook }) {
@@ -53,6 +70,15 @@ function Application(props: { server: Connection; app: SparkApplication; active:
   const jobs = sparkQuery<JobData[]>(() => props.server, "spark.jobs", params, RUNNING_STALE_MS);
   const executors = sparkQuery<ExecutorSummary[]>(() => props.server, "spark.executors", params, RUNNING_STALE_MS);
   const active = createMemo(() => (executors.data() ?? []).filter(e => e.active && e.id !== "driver"));
+  const totals = createMemo(() => {
+    const sum = (value: (e: ExecutorSummary) => number) => active().reduce((n, e) => n + value(e), 0);
+    return [
+      { label: "Active executors", value: String(active().length) },
+      { label: "Active tasks", value: String(sum(e => e.activeTasks)) },
+      { label: "Failed tasks", value: String(sum(e => e.failedTasks)) },
+      { label: "Storage used", value: formatBytes(sum(e => e.memoryUsed)) },
+    ];
+  });
   const [tab, setTab] = createSignal("Running jobs");
   const noteTab = `This note: last ${MAX_RECENT_JOBS}`;
   const onlyNote = () => tab() === noteTab;
@@ -77,9 +103,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
     <div class="spark-summary">
       <Show when={jobs.error() || executors.error()}><div class="error-banner">{jobs.error() || executors.error()}</div></Show>
       <Show when={executors.data()}>
-        <div>{active().length} active executors | {active().reduce((n, e) => n + e.activeTasks, 0)} active tasks
-          {" | "}{active().reduce((n, e) => n + e.failedTasks, 0)} failed tasks
-          {" | "}{formatBytes(active().reduce((n, e) => n + e.memoryUsed, 0))} storage used</div>
+        <SummaryStrip metrics={totals()} />
       </Show>
       <div class="segmented">
         <For each={["Running jobs", noteTab, "Performance", "Executors"]}>{name =>
@@ -91,12 +115,20 @@ function Application(props: { server: Connection; app: SparkApplication; active:
         <div><StageAnalysis server={props.server} app={props.app} active={props.active} /></div>
       </Show>
       <Show when={(onlyNote() || tab() === "Running jobs") && jobs.data()}>
-        <For each={displayed()} fallback={<div>{onlyNote() ? "No jobs matched this notebook." : "No running jobs reported."}</div>}>{({ job, id, number }) =>
-          <div>
-            <Show when={number}><button class="note-status-link" onClick={() => props.notebook.select(id!)}>Cell {number}</button>{" "}</Show>
-            Job {job.id}: {job.name} | {job.status} | {job.numCompletedTasks} / {job.numTasks} tasks | Stages: {job.stageIds.join(", ")}
-          </div>
-        }</For>
+        <Show when={displayed().length} fallback={<div>{onlyNote() ? "No jobs matched this notebook." : "No running jobs reported."}</div>}>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>Cell</th><th>Job</th><th>Status</th><th class="num">Tasks</th><th>Stages</th></tr></thead>
+            <tbody><For each={displayed()}>{({ job, id, number }) => <tr>
+              <td><Show when={number}>
+                <button class="note-status-link link-button" onClick={() => props.notebook.select(id!)}>Cell {number}</button>
+              </Show></td>
+              <td>{job.id}: {job.name}</td>
+              <td><StatusLabel status={job.status} /></td>
+              <td class="num">{job.numCompletedTasks} of {job.numTasks}</td>
+              <td>{job.stageIds.join(", ")}</td>
+            </tr>}</For></tbody>
+          </table></div>
+        </Show>
       </Show>
     </div>
   );

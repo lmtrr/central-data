@@ -18,21 +18,21 @@ it("compares successful attempts, filters errors and jumps to the slowest cell",
   const failed = recordRuns(first, [attempt("a", 20, 1, "ERROR"), b]);
   const runs = recordRuns(failed, [attempt("a", 30, 3), b]);
   const { getByText, container } = render(() => <RunHistory runs={runs} ids={["a", "b"]} select={select} close={vi.fn()} />);
-  expect(container.querySelector(".note-hit")?.textContent).toContain("3.0 s (-2.0 s)");
+  expect([...container.querySelectorAll(".note-hit:first-child .run-number")].map(e => e.textContent)).toEqual(["3.0 s", "-2.0 s"]);
   fireEvent.click(getByText("Slowest"));
   fireEvent.click(container.querySelector(".note-hit")!);
   expect(select).toHaveBeenCalledWith("b");
   fireEvent.click(getByText("Errors"));
   expect(container.querySelectorAll(".note-hit")).toHaveLength(1);
-  expect(container.querySelector(".note-hit")?.textContent).toContain("ERROR");
+  expect(container.querySelector(".note-hit")?.textContent).toContain("Failed");
 });
 
 it("shows only cancelled attempts in Stopped", () => {
   const runs = recordRuns([], [attempt("a", 1, 4, "ERROR"), attempt("b", 2, 5, "ABORT")]);
   const ui = render(() => <RunHistory runs={runs} ids={["a", "b"]} select={vi.fn()} close={vi.fn()} />);
-  fireEvent.click(ui.getByText("Stopped"));
+  fireEvent.click(ui.getByText("Stopped", { selector: "button" }));
   expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(1);
-  expect(ui.container.querySelector(".note-hit")?.textContent).toContain("ABORT");
+  expect(ui.container.querySelector(".note-hit")?.textContent).toContain("Stopped");
 });
 
 it("filters run history by current cell position", () => {
@@ -74,8 +74,9 @@ it("summarizes attempts by cell but uses only successes for timing", () => {
     [attempt("a", 12, 10, "ERROR"), b]);
   const ui = render(() => <RunHistory runs={runs} ids={["a", "b"]} select={vi.fn()} close={vi.fn()} />);
   fireEvent.click(ui.getByText("By cell"));
-  expect(ui.getByText("2/3 successful | Median 3.0 s | Max 4.0 s")).toBeTruthy();
-  expect(ui.getByText("0/1 successful | No successful runs")).toBeTruthy();
+  const [a, stopped] = [...ui.container.querySelectorAll(".note-hit")].map(row => [...row.children].map(e => e.textContent));
+  expect(a).toEqual(["Cell 1", "2 of 3 successful", "Median 3.0 s", "Max 4.0 s"]);
+  expect(stopped).toEqual(["Cell 2", "0 of 1 successful", "No successful runs"]);
 });
 
 it("compares successes with at least three earlier completed successes from the same cell", () => {
@@ -85,7 +86,8 @@ it("compares successes with at least three earlier completed successes from the 
   const ui = render(() => <RunHistory runs={runs} ids={["a", "b"]} select={vi.fn()} close={vi.fn()} />);
   fireEvent.click(ui.getByText("Above median"));
   expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(1);
-  expect(ui.getByText(/6.0 s \| Median of 4 prior successes: 3.0 s/)).toBeTruthy();
+  expect(ui.getByText("6.0 s")).toBeTruthy();
+  expect(ui.getByText("Median 3.0 s of 4 earlier successes")).toBeTruthy();
 });
 
 it("does not add a duplicate when a stale snapshot repeats an earlier run", () => {

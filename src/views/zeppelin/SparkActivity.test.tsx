@@ -30,15 +30,15 @@ it("ranks workers without the driver and distinguishes removed executors from fa
   fireEvent.change(getByLabelText("Running application"), { target: { value: "a" } });
   await vi.advanceTimersByTimeAsync(50);
   fireEvent.click(getByText("Executors"));
-  const first = () => container.querySelector(".stage-analysis")?.textContent;
-  expect(first()).toContain("Executor 2");
-  expect(container.textContent).not.toContain("Executor driver");
+  const first = () => container.querySelector("tbody tr")?.textContent;
+  const ids = () => [...container.querySelectorAll("tbody td:first-child")].map(cell => cell.textContent);
+  expect(ids()).toEqual(["2", "1"]);
   fireEvent.change(getByLabelText(/Rank executors/), { target: { value: "Storage used" } });
   expect(first()).toContain("90%");
-  expect(first()).toContain("GC 350 ms");
+  expect(first()).toContain("350 ms");
   fireEvent.click(getByLabelText("Removed only"));
   expect(first()).toContain("Idle timeout");
-  expect(container.querySelectorAll(".stage-analysis")).toHaveLength(1);
+  expect(ids()).toEqual(["2"]);
 });
 
 it("keeps the selected application in the list after a poll changes it", async () => {
@@ -146,8 +146,8 @@ it("only monitors the chosen application and pauses polling in hidden tabs", asy
   fireEvent.change(getByLabelText("Running application"), { target: { value: "a" } });
   await vi.advanceTimersByTimeAsync(50);
   expect(call).toHaveBeenCalledWith("spark.jobs", expect.objectContaining({ appId: "a", attemptId: "2" }), "s");
-  expect(container.textContent).toContain("Job 12: count");
-  expect(container.textContent).toContain("1 active executors");
+  expect(container.textContent).toContain("12: count");
+  expect(container.querySelector(".metric")?.textContent).toBe("Active executors1");
   setActive(false);
   call.mockClear();
   await vi.advanceTimersByTimeAsync(11000);
@@ -182,6 +182,6 @@ it("links jobs only when both note and paragraph IDs match and includes complete
   expect(select).toHaveBeenCalledWith("p2");
   expect(container.querySelectorAll(".note-status-link")).toHaveLength(1);
   fireEvent.click(getByText(/This note:/));
-  expect(container.textContent).toContain("FAILED");
-  expect(container.textContent).not.toMatch(/Job [23]:/);
+  expect(container.textContent).toContain("Failed");
+  expect([...container.querySelectorAll("tbody td:nth-child(2)")].map(cell => cell.textContent)).toEqual(["4: ", "1: "]);
 });

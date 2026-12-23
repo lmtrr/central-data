@@ -1,7 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import ChevronFirst from "lucide-solid/icons/chevron-first";
+import ChevronLast from "lucide-solid/icons/chevron-last";
+import ChevronLeft from "lucide-solid/icons/chevron-left";
+import ChevronRight from "lucide-solid/icons/chevron-right";
+import PanelHeader from "../../components/PanelHeader";
 import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
+import { isNumber } from "../../sortOrder";
 import { reportError } from "../../status";
 import { parseTsv } from "../../zeppelin/helpers";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
@@ -38,6 +44,11 @@ function SortFields(props: {
   </>;
 }
 
+function PageButton(props: { label: string; disabled: boolean; go: () => void; children: JSX.Element }) {
+  return <button class="icon-btn" title={props.label} aria-label={props.label} disabled={props.disabled}
+    onClick={() => props.go()}>{props.children}</button>;
+}
+
 export default function SavedTables(props: { conn: Connection; note: ZeppelinNoteInfo; close: () => void }) {
   const [tables, setTables] = createSignal<Table[]>([]);
   const [current, setCurrent] = createSignal<Table>();
@@ -48,6 +59,10 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   const [filterColumn, setFilterColumn] = createSignal(ALL_COLUMNS);
   const [primary, setPrimary] = createSignal(NO_SORT);
   const [secondary, setSecondary] = createSignal(NO_SORT);
+  const numeric = createMemo(() => (current()?.headers ?? []).map((_, i) => {
+    const values = rows().map(row => row[i]).filter(Boolean);
+    return values.length > 0 && values.every(isNumber);
+  }));
   const sorted = () => primary().column !== ORIGINAL_ORDER;
   const activeMode = (mode: Sort["mode"]) => sorted() && (primary().mode === mode ||
     (secondary().column !== ORIGINAL_ORDER && secondary().mode === mode));
@@ -116,30 +131,33 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
     else setBusy(false);
   }).catch(error => { if (!closed) { reportError(error); props.close(); } });
   return <section class="note-nav result-table">
+    <PanelHeader title="Saved tables" close={() => { dispose(); props.close(); }}>
+      <span class="panel-note">{props.note.name}</span>
+    </PanelHeader>
     <div class="note-nav-controls">
-      <strong>{props.note.name} | Saved tables</strong>
       <Show when={current()} fallback={busy() ? "Reading tables..." : "No saved table rows."}>{table => <>
         <select aria-label="Saved table" disabled={busy()} value={table().id}
           onChange={e => void query(tables()[e.currentTarget.selectedIndex], true)}>
-          <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell} | Table {i() + 1}</option>}</For>
+          <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell}, table {i() + 1}</option>}</For>
         </select>
         <span>{table().matches ?? table().total} of {table().total} rows</span>
-        <button disabled={busy() || !page()} onClick={() => void load(table(), 0)}>First</button>
-        <button disabled={busy() || !page()} onClick={() => void load(table(), page() - 1)}>Previous</button>
-        <Show when={table().pages} fallback="No matches">
-          <label>Page <input class="result-page" aria-label="Saved result page" type="number" min="1" max={table().pages}
-            value={page() + 1} disabled={busy()} onChange={e => {
-              const next = e.currentTarget.valueAsNumber - 1;
-              e.currentTarget.value = String(page() + 1);
-              if (Number.isInteger(next) && next >= 0 && next < table().pages && next !== page()) void load(table(), next);
-            }} /> / {table().pages}</label>
-        </Show>
-        <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), page() + 1)}>Next</button>
-        <button disabled={busy() || page() + 1 >= table().pages} onClick={() => void load(table(), table().pages - 1)}>Last</button>
-        <button disabled={busy() || !table().pages} onClick={() => void exportCsv(table())}
+        <div class="pager">
+          <PageButton label="First page" disabled={busy() || !page()} go={() => void load(table(), 0)}><ChevronFirst /></PageButton>
+          <PageButton label="Previous page" disabled={busy() || !page()} go={() => void load(table(), page() - 1)}><ChevronLeft /></PageButton>
+          <Show when={table().pages} fallback="No matches">
+            <label>Page <input class="result-page" aria-label="Saved result page" type="number" min="1" max={table().pages}
+              value={page() + 1} disabled={busy()} onChange={e => {
+                const next = e.currentTarget.valueAsNumber - 1;
+                e.currentTarget.value = String(page() + 1);
+                if (Number.isInteger(next) && next >= 0 && next < table().pages && next !== page()) void load(table(), next);
+              }} /> / {table().pages}</label>
+          </Show>
+          <PageButton label="Next page" disabled={busy() || page() + 1 >= table().pages} go={() => void load(table(), page() + 1)}><ChevronRight /></PageButton>
+          <PageButton label="Last page" disabled={busy() || page() + 1 >= table().pages} go={() => void load(table(), table().pages - 1)}><ChevronLast /></PageButton>
+        </div>
+        <button class="export-csv" disabled={busy() || !table().pages} onClick={() => void exportCsv(table())}
           title="Export all pages with the applied filter and sort order">Export CSV</button>
       </>}</Show>
-      <button class="panel-close" onClick={() => { dispose(); props.close(); }}>Close tables</button>
     </div>
     <Show when={current()}>{table => <form class="note-nav-controls" onSubmit={e => {
       e.preventDefault();
@@ -168,8 +186,8 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       <button type="button" disabled={busy()} onClick={() => void query(table(), true)}>Reset</button>
     </form>}</Show>
     <Show when={current()}>{table => <div class="table-wrap"><table class="data">
-      <thead><tr><For each={table().headers}>{h => <th>{h}</th>}</For></tr></thead>
-      <tbody><For each={rows()}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>
+      <thead><tr><For each={table().headers}>{(h, i) => <th classList={{ num: numeric()[i()] }}>{h}</th>}</For></tr></thead>
+      <tbody><For each={rows()}>{row => <tr><For each={row}>{(value, i) => <td classList={{ num: numeric()[i()] }}>{value}</td>}</For></tr>}</For></tbody>
     </table></div>}</Show>
   </section>;
 }

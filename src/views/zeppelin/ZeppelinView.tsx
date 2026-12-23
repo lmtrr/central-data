@@ -1792,7 +1792,7 @@ export default function ZeppelinView(props: Props) {
       </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
-        <RunHistory runs={runs()} ids={ids()} select={selectParagraph} close={() => setHistoryOpen(false)}
+        <RunHistory runs={runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
           keep={keepTimes()} toggle={toggleTimes} />
       </Show>
       <Show when={explorer() && note()}>{current =>

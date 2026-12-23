@@ -39,17 +39,19 @@ export default function CellHistory(props: Props) {
     <Modal class="cell-history" label="Local history" onClose={props.close}>
       <div class="modal-title">Local history</div>
       <div class="modal-body">
-        <label><input type="checkbox" checked={props.enabled} onChange={e => props.enable(e.currentTarget.checked)} />
+        <label class="cf-check"><input type="checkbox" checked={props.enabled} onChange={e => props.enable(e.currentTarget.checked)} />
           Keep the last 20 revisions per cell in this notebook</label>
         <p>Code and titles stay on this device without app encryption. Turning this off keeps existing revisions.</p>
         <Show when={!entries.error} fallback={<p>Local history is unavailable.</p>}>
           <Show when={current()} fallback={<p>{entries.loading ? "Loading..." : "No saved revisions for this cell."}</p>}>
-            <select aria-label="Revision" value={index()} onChange={e => setIndex(Number(e.currentTarget.value))}>
-              <For each={entries()}>{(entry, i) => <option value={i()}>{formatTime(entry.replacedAt)} - {entry.title || "Untitled"}</option>}</For>
-            </select>
-            <select aria-label="Restore fields" value={part()} onChange={e => setPart(e.currentTarget.value)}>
-              <option value="both">Code and title</option><option value="code">Code only</option><option value="title">Title only</option>
-            </select>
+            <div class="cell-history-selects">
+              <select aria-label="Revision" value={index()} onChange={e => setIndex(Number(e.currentTarget.value))}>
+                <For each={entries()}>{(entry, i) => <option value={i()}>{formatTime(entry.replacedAt)} - {entry.title || "Untitled"}</option>}</For>
+              </select>
+              <select aria-label="Restore fields" value={part()} onChange={e => setPart(e.currentTarget.value)}>
+                <option value="both">Code and title</option><option value="code">Code only</option><option value="title">Title only</option>
+              </select>
+            </div>
             <p>Current to selected revision</p>
             <pre><Show when={title() !== (props.cell.title ?? "")}>
               <del>- Title: {props.cell.title}{"\n"}</del><ins>+ Title: {title()}{"\n"}</ins>

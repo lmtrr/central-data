@@ -14,7 +14,7 @@ it("loads a single result page at a time and releases every table on close", asy
     .mockResolvedValueOnce("001").mockResolvedValueOnce("101");
   const app = mount();
   await app.findByText("001");
-  fireEvent.click(app.getByText("Next"));
+  fireEvent.click(app.getByLabelText("Next page"));
   await app.findByText("101");
   expect(invoke).toHaveBeenLastCalledWith("result_page", { id: 2, page: 1 });
   app.unmount();
@@ -31,7 +31,7 @@ it("filters the entire snapshot and resets the page after no matches", async () 
   fireEvent.click(app.getByText("Apply"));
   await app.findByText(/No matches/);
   expect(app.getByText("0 of 101 rows")).toBeTruthy();
-  expect((app.getByText("Last") as HTMLButtonElement).disabled).toBe(true);
+  expect((app.getByLabelText("Last page") as HTMLButtonElement).disabled).toBe(true);
   expect((app.getByText("Export CSV") as HTMLButtonElement).disabled).toBe(true);
   expect(app.queryByText("001")).toBeNull();
   fireEvent.click(app.getByText("Reset"));
@@ -97,6 +97,17 @@ it("sends the date mode and a separate descending numeric sort for ties", async 
   app.unmount();
 });
 
+it("aligns number columns to the right and keeps text columns to the left", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([{ ...table, headers: ["name", "amount", "note"] }])
+    .mockResolvedValueOnce("a\t10\t1\nb\t\tx\nc\t-2.5\t3");
+  const app = mount();
+  await app.findByText("10");
+  const right = (cells: string) => [...app.container.querySelectorAll(cells)].map(cell => cell.classList.contains("num"));
+  expect(right("th")).toEqual([false, true, false]);
+  expect(right("tbody tr:first-child td")).toEqual([false, true, false]);
+  app.unmount();
+});
+
 it("exports the applied query by id without loading pages and unlocks on cancel", async () => {
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
     .mockResolvedValueOnce(false);
@@ -138,10 +149,10 @@ it("moves directly between the first and last pages", async () => {
     .mockResolvedValueOnce("start").mockResolvedValueOnce("end").mockResolvedValueOnce("start");
   const app = mount();
   await app.findByText("start");
-  fireEvent.click(app.getByText("Last"));
+  fireEvent.click(app.getByLabelText("Last page"));
   await app.findByText("end");
   expect(invoke).toHaveBeenLastCalledWith("result_page", { id: 4, page: 2 });
-  fireEvent.click(app.getByText("First"));
+  fireEvent.click(app.getByLabelText("First page"));
   await app.findByText("start");
   expect(invoke).toHaveBeenLastCalledWith("result_page", { id: 4, page: 0 });
   app.unmount();
@@ -153,7 +164,7 @@ it("releases once on close and ignores a pending query response", async () => {
   const app = mount();
   await app.findByText("start");
   fireEvent.click(app.getByText("Apply"));
-  fireEvent.click(app.getByText("Close tables"));
+  fireEvent.click(app.getByLabelText("Close"));
   expect(invoke).toHaveBeenLastCalledWith("close_result", { id: 4 });
   await Promise.resolve();
   app.unmount();

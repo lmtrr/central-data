@@ -158,7 +158,11 @@ function Queries(props: { workspace: SparkWorkspace }) {
     <div class="workspace-tree">
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
-          <summary>{formatServerClock(q.finished)} | {changes().get(q.id)} {q.sql.trim().slice(0, 80)}</summary>
+          <summary>
+            <span class="query-time">{formatServerClock(q.finished)}</span>
+            <span class="query-duration">{changes().get(q.id)}</span>
+            <span class="query-sql">{q.sql.trim().slice(0, 80)}</span>
+          </summary>
           <pre>{q.sql}</pre>
           <button onClick={() => void copyText(q.sql).catch(reportError)}>Copy SQL</button>
         </details>
@@ -245,9 +249,10 @@ export default function DataExplorer(props: Props) {
     setFilter("");
     setAction("Schema");
   }
-  function load(sql: () => string) {
-    return <button disabled={props.busy} title={`Add and run %spark.sql\n${sql()}`}
-      onClick={() => props.run(`%spark.sql\n${sql()}`)}>{sql()}</button>;
+  function load(label: string, sql: () => string) {
+    return <button disabled={props.busy}
+      title={props.busy ? "Wait for the current run to finish" : `Add and run %spark.sql\n${sql()}`}
+      onClick={() => props.run(`%spark.sql\n${sql()}`)}>{label}</button>;
   }
   return (
     <section class="note-nav data-explorer" aria-label="Data explorer">
@@ -270,17 +275,17 @@ export default function DataExplorer(props: Props) {
       </Show>
       <Show when={tab() === "Catalog"}>
       <div class="note-nav-controls">
-        {load(() => catalogQuery)}
+        {load("Load catalogs", () => catalogQuery)}
         <select aria-label="Catalog" value={catalog()} onChange={e => { setCatalog(e.currentTarget.value); setDatabase(""); resetTable(); }}>
           <option value="">Current catalog</option>
           <For each={result()(catalogQuery)?.rows}>{row => <option value={row[0]} selected={row[0] === catalog()}>{row[0]}</option>}</For>
         </select>
-        {load(dbQuery)}
+        {load("Load databases", dbQuery)}
         <select aria-label="Database" value={database()} onChange={e => { setDatabase(e.currentTarget.value); resetTable(); }}>
           <option value="">{catalog() ? "Choose a database" : "Current database"}</option>
           <For each={result()(dbQuery())?.rows}>{row => <option value={row[0]} selected={row[0] === database()}>{row[0]}</option>}</For>
         </select>
-        <Show when={!catalog() || database()}>{load(tableQuery)}</Show>
+        <Show when={!catalog() || database()}>{load("Load tables", tableQuery)}</Show>
         <input type="search" aria-label="Filter tables" placeholder="Filter tables" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
       </div>
       <Show when={result()(tableQuery())}>
@@ -298,11 +303,18 @@ export default function DataExplorer(props: Props) {
           </Show>
         </div>
         <Show when={result()(query())}>{data =>
-          <div class="spark-summary">
-            <Show when={action() === "Plan"} fallback={<For each={data().rows}>{row => <div>{row.join(" | ")}</div>}</For>}>
-              <PlanTree text={data().rows.map(row => row.join(" ")).join("\n")} />
-            </Show>
-          </div>
+          <Show when={action() !== "Plan" && data().headers.length > 1} fallback={
+            <div class="spark-summary">
+              <Show when={action() === "Plan"} fallback={<For each={data().rows}>{row => <div>{row.join("\t")}</div>}</For>}>
+                <PlanTree text={data().rows.map(row => row.join(" ")).join("\n")} />
+              </Show>
+            </div>
+          }>
+            <div class="table-wrap"><table class="data">
+              <thead><tr><For each={data().headers}>{header => <th>{header}</th>}</For></tr></thead>
+              <tbody><For each={data().rows}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>
+            </table></div>
+          </Show>
         }</Show>
       </Show>
       </Show>

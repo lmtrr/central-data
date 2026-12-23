@@ -63,7 +63,7 @@ it.each([true, false])("checks the generated query before submitting an explorer
   const { getByTitle, findByText } = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
   fireEvent.click(getByTitle("More"));
   fireEvent.click(await findByText("Data explorer"));
-  fireEvent.click(await findByText("SHOW CATALOGS"));
+  fireEvent.click(await findByText("Load catalogs"));
   await waitFor(() => expect(api).toHaveBeenCalledWith("zeppelin.paragraph.get", expect.objectContaining({ paragraphId: "added" }), "local"));
   expect(api).toHaveBeenCalledWith("zeppelin.paragraph.add", expect.objectContaining({ text }), "local");
   if (unchanged) await waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith("added"));

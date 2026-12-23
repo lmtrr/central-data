@@ -1,10 +1,17 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
-import { formatDuration } from "../../format";
+import StatusIcon from "../../components/StatusIcon";
+import { counted, formatDuration, formatServerClock, statusLabel } from "../../format";
 import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
 
 const MIN_PRIOR_SUCCESSES = 3;
+const RUN_LABELS: Record<string, string> = { FINISHED: "Finished", ERROR: "Failed", ABORT: "Stopped" };
+const HINTS: Record<string, string> = {
+  Timeline: "Overlaps count other visible runs",
+  "By cell": "Times for successful runs only",
+  "Above median": `Successes above the median of at least ${MIN_PRIOR_SUCCESSES} earlier successes in this cell. Code can change.`,
+};
 
 function median(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -12,8 +19,10 @@ function median(values: number[]) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+const serverTime = (value: string) => parseZeppelinDate(value) ?? Date.parse(value);
+
 function interval(run: RunRecord) {
-  const start = parseZeppelinDate(run.started) ?? Date.parse(run.started);
+  const start = serverTime(run.started);
   return { run, start, end: start + run.duration };
 }
 
@@ -29,9 +38,20 @@ function timeline(runs: RunRecord[]) {
   return { span, bars };
 }
 
+function RunStatus(props: { status: string }) {
+  return <span class="status-cell">
+    <StatusIcon status={props.status} />{RUN_LABELS[props.status] ?? statusLabel(props.status)}
+  </span>;
+}
+
+function RunTime(props: { value: string }) {
+  return <span class="run-time" title={props.value}>{formatServerClock(serverTime(props.value))}</span>;
+}
+
 export default function RunHistory(props: {
   runs: RunRecord[];
   ids: string[];
+  label?: (id: string) => string;
   select: (id: string) => void;
   close: () => void;
   keep?: boolean;
@@ -59,7 +79,7 @@ export default function RunHistory(props: {
         const prior = successes.filter(i => i.run !== run && i.end <= start);
         if (prior.length < MIN_PRIOR_SUCCESSES) continue;
         const baseline = median(prior.map(i => i.run.duration));
-        if (run.duration > baseline) labels.set(run, `Median of ${prior.length} prior successes: ${formatDuration(baseline)}`);
+        if (run.duration > baseline) labels.set(run, `Median ${formatDuration(baseline)} of ${prior.length} earlier successes`);
       }
     }
     return labels;
@@ -80,12 +100,15 @@ export default function RunHistory(props: {
       const last = prior.get(run.id);
       if (last !== undefined) {
         const diff = run.duration - last;
-        delta.set(run, ` (${diff < 0 ? "-" : "+"}${formatDuration(Math.abs(diff))})`);
+        delta.set(run, `${diff < 0 ? "-" : "+"}${formatDuration(Math.abs(diff))}`);
       }
       prior.set(run.id, run.duration);
     }
     return delta;
   });
+  const cellName = (id: string) => <span class="run-cell" title={props.label?.(id)}>
+    Cell {positions().get(id)}<Show when={props.label?.(id)}>{label => <>{" "}<span class="run-title">{label()}</span></>}</Show>
+  </span>;
   return (
     <section class="note-nav" aria-label="Run history">
       <PanelHeader title="Run history" close={props.close}>
@@ -94,49 +117,52 @@ export default function RunHistory(props: {
         }</For></div>
       </PanelHeader>
       <div class="note-nav-controls">
-        <input class="result-page" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"
+        <input class="cell-filter" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"
           value={cell()} onInput={e => setCell(e.currentTarget.value)} />
         <Show when={props.toggle}>
           <label title="Save up to 100 cell IDs, times and statuses. Uncheck to remove the local copy.">
             <input type="checkbox" checked={props.keep} onChange={e => props.toggle?.(e.currentTarget.checked)} />Keep run times on this device
           </label>
         </Show>
-        <span class="panel-note">{rows().length} runs | {mode() === "Timeline" ? "Overlaps count other visible runs" :
-          mode() === "By cell" ? "Times for successful runs only" :
-          mode() === "Above median" ? `Successes above the median of at least ${MIN_PRIOR_SUCCESSES} prior successes in this cell. Code can change.` :
-          "Change from previous success in this cell"}</span>
+        <span class="run-count">{counted(rows().length, "run")}</span>
+        <span class="panel-note">{HINTS[mode()] ?? "Change from previous success in this cell"}</span>
       </div>
       <div class="note-hits">
         <Show when={chart()}>{data => <>
           <small>First start to last finish: {formatDuration(data().span)}</small>
           <For each={data().bars}>{bar =>
-            <button class="note-hit" onClick={() => props.select(bar.run.id)} title={`${bar.run.started} to ${bar.run.finished}`}>
-              <span>Cell {positions().get(bar.run.id)}</span>
-              <span aria-hidden="true" style={{ width: "32%", background: "var(--border)", "line-height": "8px" }}>
-                <i style={{ display: "block", height: "8px", background: "var(--accent)", "margin-left": bar.offset, width: bar.width }} />
-              </span>
-              {" "}{bar.run.status} | {formatRunTime(bar.run.duration)} | Overlaps: {bar.overlaps} | {bar.run.started}
+            <button class="note-hit run-row timeline" onClick={() => props.select(bar.run.id)} title={`${bar.run.started} to ${bar.run.finished}`}>
+              <RunStatus status={bar.run.status} />
+              {cellName(bar.run.id)}
+              <span class="run-track" aria-hidden="true"><i style={{ "margin-left": bar.offset, width: bar.width }} /></span>
+              <span class="run-number">{formatRunTime(bar.run.duration)}</span>
+              <span class="run-number">Overlaps: {bar.overlaps}</span>
+              <RunTime value={bar.run.started} />
             </button>
           }</For>
         </>}</Show>
         <Show when={mode() === "By cell"}>
           <For each={[...groups()]}>{([id, runs]) => {
             const times = runs.filter(r => r.status === "FINISHED").map(r => r.duration);
-            return <button class="note-hit" onClick={() => props.select(id)}>
-              <span>Cell {positions().get(id)}</span>
-              {times.length}/{runs.length} successful | {times.length ?
-                `Median ${formatDuration(median(times))} | Max ${formatDuration(Math.max(...times))}` : "No successful runs"}
+            return <button class="note-hit run-row by-cell" onClick={() => props.select(id)}>
+              {cellName(id)}
+              <span>{times.length} of {runs.length} successful</span>
+              <Show when={times.length} fallback={<span class="run-number">No successful runs</span>}>
+                <span class="run-number">Median {formatDuration(median(times))}</span>
+                <span class="run-number">Max {formatDuration(Math.max(...times))}</span>
+              </Show>
             </button>;
           }}</For>
         </Show>
         <Show when={!rows().length}><div>No matching runs with start and end times.</div></Show>
         <Show when={mode() !== "Timeline" && mode() !== "By cell"}>
           <For each={rows()}>{run =>
-            <button class="note-hit" onClick={() => props.select(run.id)}>
-              <span>Cell {positions().get(run.id)}</span>
-              {run.status} | {formatRunTime(run.duration)}
-              {mode() === "Above median" ? ` | ${slower().get(run)}` : changes().get(run)}
-              {" | "}{run.finished}
+            <button class="note-hit run-row" classList={{ "above-median": mode() === "Above median" }} onClick={() => props.select(run.id)}>
+              <RunStatus status={run.status} />
+              {cellName(run.id)}
+              <span class="run-number">{formatRunTime(run.duration)}</span>
+              <span class="run-number">{mode() === "Above median" ? slower().get(run) : changes().get(run)}</span>
+              <RunTime value={run.finished} />
             </button>
           }</For>
         </Show>

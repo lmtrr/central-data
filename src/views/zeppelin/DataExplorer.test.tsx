@@ -226,13 +226,15 @@ it("shows checks for operators in a saved Spark plan without running another job
 
 it("browses saved metadata without running a job and qualifies a preview only on request", () => {
   const run = vi.fn();
-  const { getByText, getByLabelText } = render(() =>
+  const { container, getByText, getByLabelText } = render(() =>
     <DataExplorer busy={false} close={vi.fn()} run={run} note={{ id: "n", name: "Example", paragraphs }} />);
   const select = (field: string, value: string) => fireEvent.change(getByLabelText(field), { target: { value } });
   select("Catalog", "spark_catalog");
   select("Database", "default");
   select("Table", "`spark_catalog`.`default`.`orders`");
-  expect(getByText("price | bigint | null")).toBeTruthy();
+  const texts = (cells: string) => [...container.querySelectorAll(`table.data ${cells}`)].map(cell => cell.textContent);
+  expect(texts("th")).toEqual(["col_name", "data_type", "comment"]);
+  expect(texts("td")).toEqual(["price", "bigint", "null"]);
   fireEvent.click(getByText("Preview"));
   expect(run).not.toHaveBeenCalled();
   fireEvent.click(getByText("Add and run"));

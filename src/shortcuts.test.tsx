@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
+import { onFindRequest } from "./find";
 import RenameInput from "./components/RenameInput";
 import { baseExtensions, EditorState, EditorView } from "./editor/kit";
 import { setState, state } from "./store";
@@ -44,4 +45,48 @@ it.each([
   render(view, { container: pane.appendChild(document.createElement("div")) });
   expect(fireEvent.keyDown(field(), { key: "w", metaKey: true })).toBe(false);
   expect(state.tabs.map((tab) => tab.key)).toEqual(["a"]);
+});
+
+it("runs the shortcuts of the window from a field of a notebook panel", async () => {
+  const pane = await openTabs();
+  render(() => <TemplatePanel close={() => {}} />, { container: pane.appendChild(document.createElement("div")) });
+  fireEvent.keyDown(screen.getByLabelText("Shortcut"), { key: "b", metaKey: true });
+  expect(state.sidebarVisible).toBe(false);
+});
+
+it("goes to the filter that is nearest to the focus with Command+F", async () => {
+  const pane = await openTabs();
+  render(() => <>
+    <div><input placeholder="Filter jobs" value="etl" /></div>
+    <div><input placeholder="Search log" /><button>Log line</button></div>
+  </>, { container: pane.appendChild(document.createElement("div")) });
+  const find = () => fireEvent.keyDown(document.activeElement!, { key: "f", metaKey: true });
+  expect(find()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByPlaceholderText("Filter jobs"));
+  expect(document.activeElement).toHaveProperty("selectionEnd", 3);
+  screen.getByText("Log line").focus();
+  find();
+  expect(document.activeElement).toBe(screen.getByPlaceholderText("Search log"));
+  setState({ activeTab: "a" });
+  find();
+  expect(document.activeElement).toBe(document.querySelector(".explorer input"));
+});
+
+it("lets a tab with its own search handle Command+F", async () => {
+  const search = vi.fn();
+  const stop = onFindRequest("b", search);
+  const pane = await openTabs();
+  render(() => <input placeholder="Filter rows" />, { container: pane.appendChild(document.createElement("div")) });
+  fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+  expect(search).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(document.body);
+  stop();
+});
+
+it("shows the shortcuts with Command+/", async () => {
+  await openTabs();
+  fireEvent.keyDown(document.body, { key: "/", metaKey: true });
+  screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+  fireEvent.click(screen.getByText("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

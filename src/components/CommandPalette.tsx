@@ -4,6 +4,7 @@ import { createEffect, createMemo, createSignal, For, Show, type JSX } from "sol
 import { Dynamic } from "solid-js/web";
 import type { InfiniteData } from "@tanstack/solid-query";
 import Folder from "lucide-solid/icons/folder";
+import Keyboard from "lucide-solid/icons/keyboard";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
 import PanelLeft from "lucide-solid/icons/panel-left";
@@ -24,6 +25,7 @@ import { queryClient } from "../views/spark/query";
 import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
+import { showShortcuts } from "./ShortcutsDialog";
 import { requestRefresh } from "../refresh";
 import { pointerMoved } from "./pointer";
 import TypeIcon from "./TypeIcon";
@@ -168,6 +170,7 @@ const COMMANDS: PaletteItem[] = [
   command("Close tab", X, () => { if (state.activeTab) closeTab(state.activeTab); }, "⌘W"),
   command("Reopen closed tab", RotateCcw, reopenTab, "⇧⌘T"),
   command("Settings", SettingsIcon, openSettingsTab, "⌘,"),
+  command("Keyboard shortcuts", Keyboard, showShortcuts, "⌘/"),
 ];
 
 function startSections(): PaletteSection[] {

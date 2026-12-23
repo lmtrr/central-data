@@ -1475,6 +1475,13 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .rename-lines code { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--s-2); background: var(--error-soft); }
 .rename-lines code + code { background: var(--success-soft); }
 .modal.cell-history { width: 760px; }
+.modal.shortcuts { width: 680px; }
+.shortcuts .modal-body { columns: 2; column-gap: var(--s-6); }
+.shortcuts section { break-inside: avoid; margin-bottom: var(--s-4); }
+.shortcuts h3 { margin: 0 0 var(--s-1); font-size: 12px; font-weight: 600; color: var(--muted); }
+.shortcuts dl { margin: 0; }
+.shortcuts dl > div { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-1) 0; border-bottom: 1px solid var(--hairline); }
+.shortcuts dd { margin: 0; white-space: nowrap; }
 .cell-history p { color: var(--muted); font-size: 12px; }
 .cell-history select { max-width: 65%; margin-right: var(--s-2); }
 .cell-history pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

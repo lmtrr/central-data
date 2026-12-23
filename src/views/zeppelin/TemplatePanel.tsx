@@ -1,5 +1,4 @@
 import { createSignal, For, Show } from "solid-js";
-import { keepKeys } from "../../keys";
 import PanelHeader from "../../components/PanelHeader";
 import { customTemplates, reserved, saveTemplates, type CustomTemplate } from "../../editor/templates";
 
@@ -20,7 +19,7 @@ export default function TemplatePanel(props: { close: () => void }) {
     saveTemplates(items);
     select();
   }
-  return <section class="note-nav template-panel" aria-label="Cell templates" onKeyDown={keepKeys}>
+  return <section class="note-nav template-panel" aria-label="Cell templates">
     <PanelHeader title="Cell templates" close={props.close} />
     <div class="note-nav-controls">
       <select aria-label="Saved templates" value={current() ? customTemplates().indexOf(current()!) : -1}

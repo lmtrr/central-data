@@ -41,6 +41,7 @@ import CellGrip, { type CellLayout } from "./CellGrip";
 import ResizeHandle from "./ResizeHandle";
 import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
+import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
 import { formatDuration } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
@@ -510,6 +511,12 @@ export default function ZeppelinView(props: Props) {
 
   const pathParts = () => (note()?.path ?? note()?.name ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
+  onCleanup(onFindRequest(props.tabKey, () => {
+    // The panel sets the focus only when it opens.
+    setNavigator(undefined);
+    setSymbol("");
+    setNavigator("Find");
+  }));
   onMount(() => {
     window.addEventListener("pagehide", drafts.flush);
     window.addEventListener("central-data:flush-drafts", drafts.flush);

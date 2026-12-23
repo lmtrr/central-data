@@ -21,6 +21,8 @@ import TypeIcon from "./components/TypeIcon";
 import { createTabDrag, moveTabElement } from "./components/tabDrag";
 import CommandPalette, { setPaletteOpen } from "./components/CommandPalette";
 import DialogHost from "./components/DialogHost";
+import ShortcutsDialog, { showShortcuts } from "./components/ShortcutsDialog";
+import { requestFind } from "./find";
 import ViewBoundary from "./components/ViewBoundary";
 import { stepUiScale } from "./appearance";
 import { installFileDrop } from "./dragdrop";
@@ -261,6 +263,8 @@ export default function App() {
     if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
     const key = e.key.toLowerCase();
     if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
+    if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); requestFind(state.activeTab); return; }
+    if (key === "/") { e.preventDefault(); showShortcuts(); return; }
     if (key === ",") { e.preventDefault(); openSettingsTab(); return; }
     if (key === "=" || key === "+") { e.preventDefault(); stepUiScale(1); return; }
     if (key === "-") { e.preventDefault(); stepUiScale(-1); return; }
@@ -422,7 +426,13 @@ export default function App() {
           </Show>
           <div class="rail-spacer" />
           <button class="rail-btn" title="Settings" aria-label="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
-          <button class="rail-btn" title="Help" aria-label="Help" onClick={() => void openLink(README_URL)}><CircleHelp /></button>
+          <button class="rail-btn" title="Help" aria-label="Help" onClick={(e) => {
+            const { right, bottom } = e.currentTarget.getBoundingClientRect();
+            setFallbackMenu({ x: right, y: bottom, items: [
+              { label: "Keyboard Shortcuts", accelerator: "CmdOrCtrl+/", onClick: showShortcuts },
+              { label: "User Guide", onClick: () => void openLink(README_URL) },
+            ] });
+          }}><CircleHelp /></button>
         </div>
         <Show when={state.sidebarVisible}>
           <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
@@ -466,6 +476,7 @@ export default function App() {
       </div>
       <StatusBar />
       <CommandPalette />
+      <ShortcutsDialog />
       <DialogHost />
       <Show when={fallbackMenu()}>
         {(m) => (

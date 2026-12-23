@@ -79,7 +79,7 @@ After a stop, an upload of more than one file starts no other file.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
   The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
 
-Use Command+K to find connections, tabs and commands, and the notes, Spark applications and YARN applications that the app loaded before.
+Use Command+K to find connections, tabs and commands, and the notes, Spark applications, YARN applications and EMR clusters that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
 Right-click a row of a table and select **Export All Rows as CSV…** to save the loaded rows that match the filter, with the visible columns.
 

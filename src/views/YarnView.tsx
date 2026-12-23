@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
@@ -12,8 +12,8 @@ import { formatBytes, formatDuration, formatTime } from "../format";
 import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
-import { reportError, reportInfo, reportSuccess, runTask } from "../status";
-import { clearAppSelection, pendingAppSelection } from "../store";
+import { reportError, reportSuccess, runTask } from "../status";
+import { followAppSelection } from "./appSelection";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -209,21 +209,17 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const shownApps = createMemo(() => (apps.data() ?? []).filter((a) => inState(a, stateFilter())));
   const selected = createMemo(() => (apps.data() ?? []).find((a) => a.id === selectedId()) ?? null);
 
-  createEffect(() => {
-    const want = pendingAppSelection(conn().id);
-    if (!want || apps.loading()) return;
-    const list = apps.data();
-    clearAppSelection(conn().id);
-    // The table shows the error of a list that did not load.
-    if (!list) return;
-    if (!list.some((a) => a.id === want)) {
-      reportInfo(`YARN does not list application ${want}.`);
-      return;
-    }
-    setStateFilter("All");
-    setTab("Applications");
-    setFilter("");
-    setSelectedId(want);
+  followAppSelection({
+    connId: () => conn().id,
+    query: apps,
+    applications: (list) => list,
+    service: "YARN",
+    select: (id) => {
+      setStateFilter("All");
+      setTab("Applications");
+      setFilter("");
+      setSelectedId(id);
+    },
   });
 
   const summary = createMemo<[string, string][]>(() => {

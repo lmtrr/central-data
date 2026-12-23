@@ -12,6 +12,8 @@ vi.mock("../sidecar", () => ({ callSidecar: call }));
 const zeppelin: Connection = { id: "z", name: "lab", type: "zeppelin", url: "http://z", authType: "none" };
 const spark: Connection = { id: "s", name: "history", type: "spark-history", url: "http://s", authType: "none" };
 const yarn: Connection = { id: "y", name: "cluster", type: "yarn", url: "http://y", authType: "none" };
+const master: Connection = { id: "m", name: "standalone", type: "spark-master", url: "http://m", authType: "none" };
+const emr = { id: "e", name: "aws", type: "emr", authType: "none", emr: { region: "us-east-1" } } as Connection;
 const NOTES_KEY = ["z", "zeppelin.notes"];
 
 beforeEach(() => {
@@ -91,6 +93,35 @@ it("finds a cached YARN application and opens its connection with the applicatio
   fireEvent.click(screen.getByText("Hourly load"));
   expect(state.activeTab).toBe("conn:y");
   expect(pendingAppSelection("y")).toBe(id);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("finds a cached Spark Standalone application and opens its connection with the application selected", () => {
+  setState("connections", [master]);
+  const id = "app-20260101000000-0001";
+  queryClient.setQueryData(["m", "sparkMaster.state", {}], { applications: [{ id, name: "Hourly load" }] });
+  openPalette();
+  search("hourly");
+  expect(screen.getByText(`Spark Standalone application · ${id} · standalone`)).toBeTruthy();
+  fireEvent.click(screen.getByText("Hourly load"));
+  expect(state.activeTab).toBe("conn:m");
+  expect(pendingAppSelection("m")).toBe(id);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("finds a cluster of each cached EMR list and page one time, and opens its connection with the cluster selected", () => {
+  setState("connections", [emr]);
+  const [first, second, third] = ["j-1", "j-2", "j-3"].map((id) => ({ id, name: `Nightly ${id}` }));
+  const pages = (...lists: unknown[][]) => ({ pages: lists.map((clusters) => ({ clusters, marker: null })), pageParams: [] });
+  queryClient.setQueryData(["e", "emr.clusters", {}], pages([first], [second]));
+  queryClient.setQueryData(["e", "emr.clusters", { states: ["RUNNING"] }], pages([first, third]));
+  openPalette();
+  search("nightly");
+  expect(labels().sort()).toEqual(["Nightly j-1", "Nightly j-2", "Nightly j-3"]);
+  expect(screen.getByText("EMR cluster · j-2 · aws")).toBeTruthy();
+  fireEvent.click(screen.getByText("Nightly j-2"));
+  expect(state.activeTab).toBe("conn:e");
+  expect(pendingAppSelection("e")).toBe("j-2");
   expect(call).not.toHaveBeenCalled();
 });
 

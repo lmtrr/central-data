@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { statusTone } from "../format";
-import { onFolderRequest, setState, state } from "../store";
+import { clearMessages, messages } from "../status";
+import { onFolderRequest, pendingAppSelection, requestAppSelection, setState, state } from "../store";
 import EmrView from "./EmrView";
 import { queryClient } from "./spark/query";
 
@@ -44,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  clearMessages();
   call.mockReset();
   setState({ connections: [], tabs: [], activeTab: null });
 });
@@ -134,4 +136,55 @@ it("shows a cluster that waits for steps as ready", async () => {
   show();
   const row = (await screen.findByText("name of j-1")).closest("tr")!;
   expect(row.querySelector(".status-icon")!.classList).toContain("success");
+});
+
+const shownCluster = () => document.querySelector(".detail-header .app-id")?.textContent;
+const activeFilter = () => document.querySelector(".segmented .active")?.textContent;
+const isActiveList = ({ states }: Params) => (states as string[] | undefined)?.includes("RUNNING");
+
+it("shows a requested cluster that only the list of a different filter has", async () => {
+  answers["emr.clusters"] = (params) => ({ clusters: [cluster(isActiveList(params) ? "j-1" : "j-2")], marker: null });
+  show();
+  await click("All");
+  await screen.findByText("name of j-2");
+  await click("Active");
+  await screen.findByText("name of j-1");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "j-1" } });
+  requestAppSelection("c", "j-2");
+  await waitFor(() => expect(shownCluster()).toBe("j-2"));
+  expect(activeFilter()).toBe("All");
+  expect(document.querySelector("tr[data-row=j-2]")!.classList).toContain("selected");
+  expect((screen.getByPlaceholderText("Filter") as HTMLInputElement).value).toBe("");
+  expect(pendingAppSelection("c")).toBeUndefined();
+});
+
+it("shows a requested cluster when the view opens after the request", async () => {
+  requestAppSelection("c", "j-1");
+  show();
+  await waitFor(() => expect(shownCluster()).toBe("j-1"));
+  expect(pendingAppSelection("c")).toBeUndefined();
+});
+
+it("follows a requested cluster to a different list when its state changed after the lists loaded", async () => {
+  show();
+  await screen.findByText("name of j-1");
+  await click("All");
+  await waitFor(() => expect(callsOf("emr.clusters")).toHaveLength(2));
+  await screen.findByText("name of j-1");
+  cleanup();
+  answers["emr.clusters"] = (params) => ({ clusters: isActiveList(params) ? [] : [cluster("j-1", "TERMINATED")], marker: null });
+  await queryClient.invalidateQueries({ queryKey: ["c"] });
+  requestAppSelection("c", "j-1");
+  show();
+  await waitFor(() => expect(shownCluster()).toBe("j-1"));
+  expect(activeFilter()).toBe("All");
+  expect(messages()).toEqual([]);
+});
+
+it("reports a requested cluster that no loaded list has", async () => {
+  requestAppSelection("c", "j-gone");
+  show();
+  await waitFor(() => expect(messages()).toMatchObject([
+    { kind: "info", text: "The loaded EMR lists do not have cluster j-gone." }]));
+  expect(pendingAppSelection("c")).toBeUndefined();
 });

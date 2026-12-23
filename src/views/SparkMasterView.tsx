@@ -10,6 +10,7 @@ import { confirmDialog } from "../dialogs";
 import { formatBytes, statusLabel } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
+import { followAppSelection } from "./appSelection";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -147,6 +148,18 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   const shownApps = createMemo(() => applications().filter((a) => inState(a, stateFilter())));
   const selectedApp = createMemo(() => applications().find((a) => a.id === selectedAppId()));
   const selectedDriver = createMemo(() => drivers().find((d) => d.id === selectedDriverId()));
+  followAppSelection({
+    connId: () => conn().id,
+    query: master,
+    applications: (data) => data.applications,
+    service: "The Spark master",
+    select: (id) => {
+      setStateFilter("All");
+      setTab("Applications");
+      setFilter("");
+      setSelectedAppId(id);
+    },
+  });
   useMonitorActions(props.tabKey, () => conn().id, () => conn().url ?? "");
 
   const summary = createMemo<[string, string][]>(() => {

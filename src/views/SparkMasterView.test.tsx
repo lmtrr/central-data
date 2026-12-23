@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
 import { clearMessages, messages } from "../status";
-import { pendingAppSelection, setState, state } from "../store";
+import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
 import { queryClient } from "./spark/query";
 import SparkMasterView from "./SparkMasterView";
 
@@ -139,4 +139,25 @@ it("does not show an application that waits for resources as a success", async (
   show();
   await screen.findByText("name of wait");
   expect(row("wait").querySelector(".status-icon")!.classList).toContain("pending");
+});
+
+it("shows a requested application also when the filters and the tab hide it", async () => {
+  show();
+  await screen.findByText("name of run");
+  await click("Failed", ".segmented button");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "kill" } });
+  await openTab("Workers");
+  requestAppSelection("m", "run");
+  await waitFor(() => expect(document.querySelector(".detail-header .app-id")?.textContent).toBe("run"));
+  expect(row("run").classList).toContain("selected");
+  expect((screen.getByPlaceholderText("Filter") as HTMLInputElement).value).toBe("");
+  expect(pendingAppSelection("m")).toBeUndefined();
+});
+
+it("reports a requested application that the master does not list", async () => {
+  requestAppSelection("m", "gone");
+  show();
+  await waitFor(() => expect(messages()).toMatchObject([
+    { kind: "info", text: "The Spark master does not list application gone." }]));
+  expect(pendingAppSelection("m")).toBeUndefined();
 });

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { createInfiniteQuery } from "@tanstack/solid-query";
+import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -13,7 +13,8 @@ import { copyText } from "../contextmenu";
 import { formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
-import { reportError, trackLoading } from "../status";
+import { reportError, reportInfo, trackLoading } from "../status";
+import { clearAppSelection, pendingAppSelection } from "../store";
 import { invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";
 
 const STATE_FILTERS = ["Active", "Terminated", "Failed", "All"] as const;
@@ -24,6 +25,7 @@ const FILTER_STATES: Record<StateFilter, string[]> = {
   Failed: ["TERMINATED_WITH_ERRORS"],
   All: [],
 };
+const CLUSTERS_METHOD = "emr.clusters";
 const DETAIL_TABS = ["Details", "Steps", "Instances"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
 
@@ -123,6 +125,17 @@ const copy = (value: string) => void copyText(value).catch(reportError);
 function elapsed(start: string | null, end: string | null, now: number): number | null {
   if (!start) return null;
   return (end ? Date.parse(end) : now) - Date.parse(start);
+}
+
+function clusterParams(filter: StateFilter): Record<string, unknown> {
+  const states = FILTER_STATES[filter];
+  return states.length > 0 ? { states } : {};
+}
+
+function cachedFilterOf(connId: string, clusterId: string): StateFilter | undefined {
+  return STATE_FILTERS.find((filter) => queryClient
+    .getQueryData<InfiniteData<ClusterPage>>([connId, CLUSTERS_METHOD, clusterParams(filter)])
+    ?.pages.some((page) => page.clusters.some((c) => c.id === clusterId)));
 }
 
 /** EMR writes the logs of a cluster to a folder with the ID of the cluster. */
@@ -225,15 +238,33 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Details");
 
-  const list = emrPages<ClusterPage>(conn, "emr.clusters", () => {
-    const states = FILTER_STATES[stateFilter()];
-    return states.length > 0 ? { states } : {};
-  });
+  const list = emrPages<ClusterPage>(conn, CLUSTERS_METHOD, () => clusterParams(stateFilter()));
   const clusters = createMemo(() => (list.pages() ?? []).flatMap((page) => page.clusters)
     .map((c) => ({ ...c, elapsed: elapsed(c.createdAt, c.endedAt, list.loadedAt()) })));
   const selected = createMemo(() => clusters().find((c) => c.id === selectedId()) ?? null);
   createEffect(() => {
     if (list.pages() && !selected()) setSelectedId(null);
+  });
+  createEffect(() => {
+    const connId = conn().id;
+    const want = pendingAppSelection(connId);
+    if (!want) return;
+    const listed = clusters().some((c) => c.id === want);
+    const cachedFilter = listed ? stateFilter() : cachedFilterOf(connId, want);
+    if (cachedFilter && cachedFilter !== stateFilter()) {
+      setStateFilter(cachedFilter);
+      return;
+    }
+    // A cached list can be old. The new list can lack the cluster, because its state changed.
+    if (list.fetching()) return;
+    clearAppSelection(connId);
+    if (listed) {
+      setFilter("");
+      setSelectedId(want);
+      return;
+    }
+    // The table shows the error of a list that did not load.
+    if (list.pages()) reportInfo(`The loaded EMR lists do not have cluster ${want}.`);
   });
 
   // There is no automatic refresh, because EMR has low request limits.

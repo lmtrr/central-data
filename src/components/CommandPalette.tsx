@@ -1,6 +1,7 @@
 import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import type { InfiniteData } from "@tanstack/solid-query";
 import Search from "lucide-solid/icons/search";
 import {
   activateTab, closeTab, openConnectionTab, openSettingsTab, reopenTab, requestAppSelection, state, toggleSidebar,
@@ -59,10 +60,14 @@ interface CachedApplication {
   name?: string | null;
 }
 
-function applicationItems(conn: Connection, method: string, kind: string): PaletteItem[] {
-  const lists = queryClient.getQueriesData<CachedApplication[]>({ queryKey: [conn.id, method] });
-  const apps = new Map(lists.flatMap(([, list]) => list ?? []).map((app) => [app.id, app]));
-  return [...apps.values()].map((app) => ({
+/** The cache has one entry for each set of filters of a list. */
+function cachedData<T>(conn: Connection, method: string): T[] {
+  return queryClient.getQueriesData<T>({ queryKey: [conn.id, method] }).flatMap(([, data]) => data ?? []);
+}
+
+function applicationItems(conn: Connection, kind: string, apps: CachedApplication[]): PaletteItem[] {
+  const unique = new Map(apps.map((app) => [app.id, app]));
+  return [...unique.values()].map((app) => ({
     label: app.name || app.id,
     hint: `${kind} · ${app.id} · ${conn.name}`,
     run: () => {
@@ -76,8 +81,20 @@ function applicationItems(conn: Connection, method: string, kind: string): Palet
 function cachedItems(conn: Connection): PaletteItem[] {
   if (conn.enabled === false) return [];
   if (conn.type === "zeppelin") return noteItems(conn);
-  if (conn.type === "spark-history") return applicationItems(conn, "spark.applications", "Spark application");
-  if (conn.type === "yarn") return applicationItems(conn, "yarn.applications", "YARN application");
+  if (conn.type === "spark-history") {
+    return applicationItems(conn, "Spark application", cachedData<CachedApplication[]>(conn, "spark.applications").flat());
+  }
+  if (conn.type === "yarn") {
+    return applicationItems(conn, "YARN application", cachedData<CachedApplication[]>(conn, "yarn.applications").flat());
+  }
+  if (conn.type === "spark-master") {
+    const states = cachedData<{ applications: CachedApplication[] }>(conn, "sparkMaster.state");
+    return applicationItems(conn, "Spark Standalone application", states.flatMap((s) => s.applications));
+  }
+  if (conn.type === "emr") {
+    const lists = cachedData<InfiniteData<{ clusters: CachedApplication[] }>>(conn, "emr.clusters");
+    return applicationItems(conn, "EMR cluster", lists.flatMap((l) => l.pages).flatMap((page) => page.clusters));
+  }
   return [];
 }
 

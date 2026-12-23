@@ -28,18 +28,19 @@ private const val FOLDER_MARKER = "hdi_isfolder"
 private const val DOWNLOAD_BLOCK_BYTES = 8 * 1024 * 1024
 private const val SAS_VERSION_PROPERTY = "AZURE_STORAGE_SAS_SERVICE_VERSION"
 
-internal fun registerAzure(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers) {
+internal fun registerAzure(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers,
+                           retryDelay: Duration = LONG_RETRY_DELAY) {
     dispatcher.register("azure.list", AzureListHandler(mapper))
     dispatcher.register("azure.folderSize", AzureFolderSizeHandler(mapper))
     dispatcher.register("azure.read", AzureReadHandler(mapper))
     dispatcher.register("azure.preview", AzurePreviewHandler(mapper))
-    dispatcher.register("azure.download", AzureDownloadHandler(mapper, transfers))
+    dispatcher.register("azure.download", AzureDownloadHandler(mapper, transfers, retryDelay))
     dispatcher.register("azure.link", AzureLinkHandler(mapper))
-    dispatcher.register("azure.upload", AzureUploadHandler(mapper, transfers))
+    dispatcher.register("azure.upload", AzureUploadHandler(mapper, transfers, retryDelay = retryDelay))
     dispatcher.register("azure.mkdir", AzureMkdirHandler(mapper))
-    dispatcher.register("azure.rename", AzureRenameHandler(mapper))
+    dispatcher.register("azure.rename", AzureRenameHandler(mapper, retryDelay))
     dispatcher.register("azure.delete", AzureDeleteHandler(mapper))
-    dispatcher.register("azure.deleteFolder", AzureDeleteFolderHandler(mapper))
+    dispatcher.register("azure.deleteFolder", AzureDeleteFolderHandler(mapper, retryDelay))
 }
 
 internal class BlobPage(val items: List<BlobItem>, val nextToken: String?)
@@ -92,16 +93,22 @@ class AzureListHandler(private val mapper: ObjectMapper) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val prefix = listPrefix(params)
+        fun folderPath(item: BlobItem) = when {
+            item.isPrefix == true -> item.name
+            // The marker is the only sign of a folder without content.
+            item.name != prefix && isFolderMarker(item.metadata) -> item.name.removeSuffix(DELIMITER) + DELIMITER
+            else -> null
+        }
         fun isFile(item: BlobItem) = item.isPrefix != true && item.name != prefix && !isFolderMarker(item.metadata)
         val pages = withAzure(params, metadataLimit(params)) { azure ->
             // Azure can give an empty page that is not the last one.
             readPages(optionalText(params, "continuationToken"), PAGES_TIME_LIMIT,
-                { page -> page.items.any { it.isPrefix == true || isFile(it) } }) { token ->
+                { page -> page.items.any { folderPath(it) != null || isFile(it) } }) { token ->
                 azure.page(searchPrefix(params), token, DELIMITER)
             }
         }
         val items = pages.flatMap { it.items }
-        val folders = items.filter { it.isPrefix == true }.map { objectFolder(prefix, it.name) }
+        val folders = items.mapNotNull(::folderPath).distinct().map { objectFolder(prefix, it) }
         val objects = items.filter(::isFile).map {
             ObjectEntry(it.name.removePrefix(prefix), it.name, it.properties.contentLength ?: 0L,
                 it.properties.lastModified?.toInstant()?.toString(), it.properties.accessTier?.toString())
@@ -169,13 +176,17 @@ class AzurePreviewHandler(private val mapper: ObjectMapper, private val limits: 
     }
 }
 
-class AzureDownloadHandler(private val mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : RpcHandler {
+class AzureDownloadHandler(
+    private val mapper: ObjectMapper,
+    private val transfers: Transfers = Transfers(mapper),
+    private val retryDelay: Duration = LONG_RETRY_DELAY,
+) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val key = params.requireText("key")
         val dest = downloadDestination(params)
         val bytes = transfers.run(params) { transfer ->
-            withAzure(params, limit = null) { azure ->
+            withAzure(params, limit = null, longRetry(retryDelay)) { azure ->
                 transfer.interruptible { azure.download(key, dest, transfer = transfer) }
             }
         }

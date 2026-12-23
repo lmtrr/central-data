@@ -7,7 +7,8 @@ import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.AzureUploadHandler
-import dev.centraldata.sidecar.handlers.registerHandlers
+import dev.centraldata.sidecar.handlers.Transfers
+import dev.centraldata.sidecar.handlers.registerAzure
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,13 +20,19 @@ import java.io.File
 import java.io.PrintStream
 import java.net.InetSocketAddress
 import java.net.URI
+import java.security.MessageDigest
 import java.time.Duration
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val ACCOUNT = "account"
 private const val ACCOUNT_KEY = "dmVyeS1zZWNyZXQtdmFsdWU="
 private const val SIGNATURE = "c2lnbmF0dXJl%2Bx%3D"
 private const val SAS = "sv=2021-12-02&sr=c&sp=racwdl&sig=$SIGNATURE"
+private val RETRY_DELAY = Duration.ofMillis(1)
 private const val MB = 1024L * 1024L
 private const val MARKER = "<Metadata><hdi_isfolder>true</hdi_isfolder></Metadata>"
 
@@ -33,7 +40,7 @@ class AzureHandlersTest {
     @TempDir lateinit var dir: File
 
     private val mapper = ObjectMapper().registerKotlinModule()
-    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private val dispatcher = Dispatcher(mapper).also { registerAzure(it, mapper, Transfers(mapper), RETRY_DELAY) }
     private val requests = CopyOnWriteArrayList<Request>()
     private var server: HttpServer? = null
 
@@ -130,11 +137,19 @@ class AzureHandlersTest {
     }
 
     @Test
+    fun `list shows a folder marker without content as a folder`() {
+        serve { replyList(blob("data/empty", extra = MARKER) + blob("data/raw", extra = MARKER) + folder("data/raw/")) }
+        val page = result("azure.list", "prefix" to "data/")
+        assertEquals(mapper.readTree("""[{"name":"empty","path":"data/empty/"},{"name":"raw","path":"data/raw/"}]"""), page["folders"])
+        assertEquals(0, page["objects"].size())
+    }
+
+    @Test
     fun `list follows empty pages and continues from a token`() {
         serve {
             when (it.query["marker"]) {
                 "page-1" -> replyList("", "page-2")
-                "page-2" -> replyList(blob("data/raw", extra = MARKER), "page-3")
+                "page-2" -> replyList(blob("data/", extra = MARKER), "page-3")
                 else -> replyList(blob("data/a.txt", 3))
             }
         }
@@ -212,6 +227,14 @@ class AzureHandlersTest {
         } finally {
             System.setErr(stderr)
         }
+    }
+
+    @Test
+    fun `an account key that ends like a SAS token stays out of the URL`() {
+        serve { replyList("") }
+        result("azure.list", "password" to "AAAAAAAsig==")
+        assertTrue(requests.single().header("Authorization")!!.startsWith("SharedKey $ACCOUNT:"))
+        assertFalse(requests.single().uri.contains("sig="))
     }
 
     @Test
@@ -309,7 +332,13 @@ class AzureHandlersTest {
 
     @Test
     fun `an upload sends the content and the content type, and the server refuses to replace a blob`() {
-        serve { if (it.header("If-None-Match") == "*") refuse(409, "BlobAlreadyExists") else reply(201) }
+        serve {
+            when {
+                it.method == "HEAD" -> replyHead(4, headers = arrayOf("Content-MD5" to md5("id,2")))
+                it.header("If-None-Match") == "*" -> refuse(409, "BlobAlreadyExists")
+                else -> reply(201)
+            }
+        }
         val params = arrayOf<Pair<String, Any>>("key" to "data/a.csv", "source" to source("id,1"))
         assertEquals("data/a.csv already exists.", failure("azure.upload", *params))
         assertEquals(4L, result("azure.upload", *params, "overwrite" to true)["bytes"].asLong())
@@ -318,9 +347,33 @@ class AzureHandlersTest {
             listOf(put.method, put.path, put.body, put.header("x-ms-blob-content-type"), put.header("x-ms-blob-type")))
     }
 
+    private fun md5(text: String): String =
+        Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(text.toByteArray()))
+
+    /** Makes the change but loses the answer. The SDK sends the request again, and then the blob exists. */
+    private fun HttpExchange.loseAnswer(isSecond: Boolean) =
+        if (isSecond) refuse(409, "BlobAlreadyExists") else refuse(500, "InternalError")
+
+    @Test
+    fun `an upload with a lost answer is complete`() {
+        serve {
+            if (it.method == "HEAD") replyHead(4, headers = arrayOf("Content-MD5" to md5("id,1")))
+            else loseAnswer(isSecond = requests.size > 1)
+        }
+        assertEquals(4L, result("azure.upload", "key" to "a.csv", "source" to source("id,1"))["bytes"].asLong())
+        assertEquals(listOf("PUT a.csv", "PUT a.csv", "HEAD a.csv"), operations())
+    }
+
+    @Test
+    fun `an upload tells when it cannot know who made the blob`() {
+        serve { if (it.method == "HEAD") refuse(403, "AuthorizationPermissionMismatch") else refuse(409, "BlobAlreadyExists") }
+        assertEquals("a.csv already exists. The app cannot read it, so it is possible that it comes from this upload.",
+            failure("azure.upload", "key" to "a.csv", "source" to source("id,1")))
+    }
+
     // The real limits need a file of more than 64 MB.
     private fun useSmallBlocks() =
-        dispatcher.register("azure.upload", AzureUploadHandler(mapper, blocksThreshold = 4, minBlockBytes = 4))
+        dispatcher.register("azure.upload", AzureUploadHandler(mapper, blocksThreshold = 4, minBlockBytes = 4, retryDelay = RETRY_DELAY))
 
     @Test
     fun `a large file goes up in ordered blocks with one commit at the end`() {
@@ -342,12 +395,31 @@ class AzureHandlersTest {
         serve {
             when {
                 it.method == "HEAD" -> refuse(404, "BlobNotFound")
+                it.method == "GET" -> replyBlocks(listOf("b3RoZXI="))
                 it.header("If-None-Match") == "*" -> refuse(409, "BlobAlreadyExists")
                 else -> reply(201)
             }
         }
         assertEquals("a.csv already exists.", failure("azure.upload", "key" to "a.csv", "source" to source("01234")))
         assertEquals("blocklist", requests.last().query["comp"])
+    }
+
+    private fun HttpExchange.replyBlocks(ids: List<String>) = reply(200, "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList><CommittedBlocks>" +
+        ids.joinToString("") { "<Block><Name>$it</Name><Size>4</Size></Block>" } + "</CommittedBlocks></BlockList>", "Content-Type" to "application/xml")
+
+    @Test
+    fun `a large upload with a lost answer to its commit is complete`() {
+        useSmallBlocks()
+        serve {
+            when {
+                it.method == "HEAD" -> refuse(404, "BlobNotFound")
+                it.method == "GET" -> replyBlocks(requests.mapNotNull { block -> block.query["blockid"] })
+                it.query["comp"] == "block" -> reply(201)
+                else -> loseAnswer(isSecond = requests.count { sent -> sent.query["comp"] == "blocklist" } > 1)
+            }
+        }
+        assertEquals(5L, result("azure.upload", "key" to "a.csv", "source" to source("01234"))["bytes"].asLong())
+        assertEquals("committed", requests.last().query["blocklisttype"])
     }
 
     @Test
@@ -405,17 +477,70 @@ class AzureHandlersTest {
         assertEquals(RpcErrorCodes.INVALID_PARAMS, call("azure.deleteFolder", "prefix" to "data")["error"]["code"].asInt())
     }
 
+    @Test
+    fun `a delete of a folder without content deletes its marker`() {
+        serve {
+            when (it.method) {
+                "HEAD" -> replyHead(0, headers = arrayOf("x-ms-meta-hdi_isfolder" to "true"))
+                "DELETE" -> reply(202)
+                else -> replyList("")
+            }
+        }
+        result("azure.deleteFolder", "prefix" to "data/raw/")
+        assertEquals("DELETE raw", operations().last())
+    }
+
+    @Test
+    fun `a folder delete without read permission is complete`() {
+        serve {
+            when (it.method) {
+                "HEAD" -> refuse(403, "AuthorizationPermissionMismatch")
+                "DELETE" -> reply(202)
+                else -> replyList(blob("data/a"))
+            }
+        }
+        assertEquals(1L, result("azure.deleteFolder", "prefix" to "data/")["deleted"].asLong())
+        assertEquals("HEAD data", operations().first())
+    }
+
+    @Test
+    fun `a transfer and a folder delete wait longer for a busy server than a list`() {
+        var refusals = 0
+        serve {
+            when {
+                refusals-- > 0 -> refuse(503, "ServerBusy")
+                it.method == "GET" && it.name == "a.csv" -> replyRange("id,1".toByteArray())
+                it.method == "GET" -> replyList(blob("data/a"))
+                it.method == "HEAD" -> refuse(404, "BlobNotFound")
+                else -> reply(if (it.method == "PUT") 201 else 202)
+            }
+        }
+        val source = source("id,1")
+        for ((method, params) in listOf(
+            "azure.upload" to arrayOf<Pair<String, Any>>("key" to "a.csv", "source" to source),
+            "azure.download" to arrayOf("key" to "a.csv", "dest" to File(dir, "b.csv").path),
+            "azure.deleteFolder" to arrayOf("prefix" to "data/"),
+        )) {
+            refusals = 4
+            result(method, *params)
+        }
+        requests.clear()
+        refusals = 4
+        assertEquals("ServerBusy: No.", failure("azure.list"))
+        assertEquals(3, requests.size)
+    }
+
     private val rename = arrayOf<Pair<String, Any>>("key" to "data/old é.csv", "destination" to "data/new.csv")
 
     /** The copy is pending at first, and then it has the state [copyStatus]. */
-    private fun serveRename(copyStatus: String = "success", start: HttpExchange.(Request) -> Unit = {
+    private fun serveRename(copyStatus: String = "success", copyId: String = "1", start: HttpExchange.(Request) -> Unit = {
         reply(202, "", "ETag" to "\"v9\"", "x-ms-copy-id" to "1", "x-ms-copy-status" to "pending")
     }, delete: HttpExchange.(Request) -> Unit = { reply(202) }) = serve {
         when {
             it.method == "PUT" -> start(it)
             it.method == "DELETE" -> delete(it)
-            it.name == "new.csv" && operations().count { name -> name == "HEAD new.csv" } % 2 == 1 -> replyHead(3, "\"v9\"", "x-ms-copy-status" to "pending")
-            it.name == "new.csv" -> replyHead(3, "\"v9\"", "x-ms-copy-id" to "1", "x-ms-copy-status" to copyStatus,
+            it.name == "new.csv" && operations().count { name -> name == "HEAD new.csv" } % 2 == 1 -> replyHead(3, "\"v9\"", "x-ms-copy-id" to copyId, "x-ms-copy-status" to "pending")
+            it.name == "new.csv" -> replyHead(3, "\"v9\"", "x-ms-copy-id" to copyId, "x-ms-copy-status" to copyStatus,
                 "x-ms-copy-status-description" to "500 InternalServerError")
             else -> replyHead(3, headers = arrayOf("x-ms-access-tier" to "Cool"))
         }
@@ -468,5 +593,58 @@ class AzureHandlersTest {
         code = "AuthorizationFailure"
         assertEquals("The copy data/new.csv is complete, but the old object data/old é.csv stays. AuthorizationFailure: Locked.",
             failure("azure.rename", *rename))
+    }
+
+    @Test
+    fun `a rename keeps the old blob when a different program replaces the copy`() {
+        for (status in listOf("success", "failed")) {
+            serveRename(copyStatus = status, copyId = "2")
+            assertEquals("A different program changed data/new.csv during the rename. The old object data/old é.csv stays.",
+                failure("azure.rename", *rename))
+            server?.stop(0)
+        }
+        assertTrue(requests.none { it.method == "DELETE" })
+    }
+
+    private fun httpTime(time: ZonedDateTime): String = DateTimeFormatter.RFC_1123_DATE_TIME.format(time.withZoneSameInstant(ZoneOffset.UTC))
+
+    /** The server makes the copy, but its answer is lost. */
+    private fun serveLostCopy(source: String, createdAgo: Duration = Duration.ZERO, sourceAge: Duration = Duration.ofDays(1)) = serve {
+        val now = ZonedDateTime.now()
+        when {
+            it.method == "PUT" -> loseAnswer(isSecond = requests.count { sent -> sent.method == "PUT" } > 1)
+            it.method == "DELETE" -> reply(202)
+            it.name == "new.csv" -> replyHead(3, "\"v9\"", "x-ms-copy-id" to "1", "x-ms-copy-status" to "success",
+                "x-ms-copy-source" to "http://127.0.0.1:${server!!.address.port}/$ACCOUNT/box/$source",
+                "x-ms-creation-time" to httpTime(now - createdAgo))
+            else -> replyHead(3, headers = arrayOf("Last-Modified" to httpTime(now - sourceAge)))
+        }
+    }
+
+    @Test
+    fun `a rename continues when only the answer to the copy was lost`() {
+        serveLostCopy("data%2Fold%20%C3%A9.csv?sv=1")
+        result("azure.rename", *rename)
+        assertEquals("DELETE old é.csv", operations().last())
+        assertEquals("\"v1\"", requests.last().header("If-Match"))
+    }
+
+    @Test
+    fun `a rename keeps the old blob when it cannot prove that the copy is its own`() {
+        val doubt = "data/new.csv already exists. It is possible that it comes from this rename. The old object data/old é.csv is unchanged."
+        val old = "data%2Fold%20%C3%A9.csv"
+        val cases = listOf<Pair<String, () -> Unit>>(
+            doubt to { serveLostCopy(old, createdAgo = Duration.ofDays(1), sourceAge = Duration.ofDays(2)) },
+            // The copy can have the version before this change.
+            doubt to { serveLostCopy(old, sourceAge = Duration.ofSeconds(-5)) },
+            "data/new.csv already exists." to { serveLostCopy("data%2Fother.csv") },
+        )
+        for ((message, start) in cases) {
+            start()
+            assertEquals(message, failure("azure.rename", *rename))
+            server?.stop(0)
+            assertTrue(requests.none { it.method == "DELETE" })
+            requests.clear()
+        }
     }
 }

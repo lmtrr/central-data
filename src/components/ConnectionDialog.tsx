@@ -128,6 +128,8 @@ const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> =
 const HTTP_URL = /^https?:\/\/[^/]/i;
 // A SAS token is the query of a URL. The app saves URLs without encryption.
 const URL_WITH_LOGIN = /[?#@]/;
+const AZURE_ACCOUNT = /^[a-z0-9]{3,24}$/;
+const AZURE_CONTAINER = /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$|^\$(root|web|logs)$/;
 const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const;
 const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"];
 const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort"];
@@ -257,7 +259,14 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
     if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
+    // A pasted SAS URL has a secret, so the messages do not repeat the value.
+    if (isAzure() && !AZURE_CONTAINER.test(f.container.trim())) {
+      errs.container = "The container must have 3 to 63 lowercase letters, digits and single hyphens, or be $root, $web or $logs. Do not enter a URL.";
+    }
     if (isAzure() && !f.container.trim()) errs.container = "Container is required";
+    if (isAzure() && !AZURE_ACCOUNT.test(f.username.trim())) {
+      errs.username = "The storage account must have 3 to 24 lowercase letters and digits. Do not enter a URL.";
+    }
     if (isAzure() && URL_WITH_LOGIN.test(f.endpoint)) {
       errs.endpoint = "The endpoint cannot contain a SAS token or a login. Enter the SAS token in its own field.";
     }

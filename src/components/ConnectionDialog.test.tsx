@@ -194,6 +194,27 @@ it("refuses an Azure endpoint with a SAS token", async () => {
   expect(JSON.stringify(invoke.mock.calls)).not.toContain("hidden");
 });
 
+it("refuses a SAS URL as the container or the account of an Azure connection", async () => {
+  const sasUrl = "https://acct.blob.core.windows.net/data?sv=1&sig=hidden";
+  const onSaved = open({ type: "azure" });
+  type(/^Storage account/, sasUrl);
+  type(/^Container/, sasUrl);
+  fireEvent.click(screen.getByText("OK"));
+  await screen.findByText(/^The storage account must have 3 to 24 lowercase letters and digits/);
+  await screen.findByText(/^The container must have 3 to 63 lowercase letters, digits and single hyphens/);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain("hidden");
+});
+
+it.each([["devstoreaccount1", "my-data-1"], ["acct", "$root"], ["acct", "$web"], ["acct", "$logs"]])(
+  "accepts the Azure account %s with the container %s", async (username, container) => {
+    const onSaved = open({ type: "azure" });
+    type(/^Storage account/, username);
+    type(/^Container/, container);
+    fireEvent.click(screen.getByText("OK"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
 it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
   const onSaved = open({ type: "hdfs", url: "nn:9870", dataNodeUrl: "dn:9864", proxy: { mode: "http", host: "proxy", port: 70000 } });
   fireEvent.click(screen.getByText("OK"));

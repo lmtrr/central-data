@@ -56,8 +56,12 @@ it("writes no secret to the file", () => {
   const kafka: Connection = {
     ...spark, type: "kafka", url: undefined, kafka: { bootstrapServers: "b:9092", schemaRegistryUrl: "http://me:hidden@registry:8081" },
   };
-  const file = serializeConnections({ connections: [leaky, kafka], groups: [] });
+  const azure: Connection = {
+    ...spark, type: "azure", url: undefined, azure: { container: "data", endpoint: "http://me:hidden@azurite:10000/me" },
+  };
+  const file = serializeConnections({ connections: [leaky, kafka, azure], groups: [] });
   expect(file).not.toContain("hidden");
+  expect(file).toContain("azurite:10000/me");
   expect(file).toContain("registry:8081");
 });
 

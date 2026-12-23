@@ -124,6 +124,16 @@ it("shows that a list is partial and adds the next page", async () => {
   expect(screen.queryByText("Load more")).toBeNull();
 });
 
+it("shows a folder one time when two pages have it", async () => {
+  answers["s3.list"] = ({ continuationToken }) =>
+    continuationToken === "next" ? page([folder("raw/")], [object("second.txt")]) : page([folder("raw/")], [], "next");
+  show();
+  await screen.findByText("raw");
+  fireEvent.click(screen.getByText("Load more"));
+  await screen.findByText("second.txt");
+  expect(screen.getAllByText("raw")).toHaveLength(1);
+});
+
 it("ignores a late answer for a folder that the user left", async () => {
   let answerSlow = (_page: unknown) => {};
   answers["s3.list"] = ({ prefix }) => prefix === "slow/"

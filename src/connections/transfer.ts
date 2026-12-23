@@ -53,12 +53,13 @@ function withoutSecrets(conn: Connection): Connection {
   const known = knownFields({ ...conn });
   const urls = (["url", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl"] as const)
     .flatMap((key) => (known[key] ? [[key, withoutUrlSecret(known[key])]] : []));
-  const { kafka } = known;
+  const { kafka, azure } = known;
   const registryUrl = kafka?.schemaRegistryUrl;
   return {
     ...known,
     ...Object.fromEntries(urls),
     ...(kafka && registryUrl ? { kafka: { ...kafka, schemaRegistryUrl: withoutUrlSecret(registryUrl) } } : {}),
+    ...(azure?.endpoint ? { azure: { ...azure, endpoint: withoutUrlSecret(azure.endpoint) } } : {}),
   };
 }
 

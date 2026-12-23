@@ -76,6 +76,9 @@ function toEntries(page: ObjectPage): ObjectEntry[] {
   ];
 }
 
+// Azure lists a folder and its marker separately, and they can be on different pages.
+const uniqueKeys = (entries: ObjectEntry[]) => [...new Map(entries.map((e) => [e.key, e])).values()];
+
 function ObjectPreview(props: { conn: () => Connection; entry: ObjectEntry }) {
   return (
     <Show when={props.entry.size} fallback={<div class="nothing">This object is empty.</div>}>
@@ -115,7 +118,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       staleTime: STALE_MS,
     };
   }, () => queryClient);
-  const entries = createMemo(() => (listing.data?.pages ?? []).flatMap(toEntries));
+  const entries = createMemo(() => uniqueKeys((listing.data?.pages ?? []).flatMap(toEntries)));
   const selected = createMemo(() => entries().find((e) => e.key === selectedKey()) ?? null);
   const loading = () => listing.isLoading || listing.isFetchingNextPage;
 

@@ -1,5 +1,6 @@
 package dev.centraldata.sidecar.handlers
 
+import com.azure.core.http.HttpHeaderName
 import com.azure.core.util.BinaryData
 import com.azure.core.util.Context
 import com.azure.storage.blob.BlobClient
@@ -8,6 +9,7 @@ import com.azure.storage.blob.models.BlobErrorCode
 import com.azure.storage.blob.models.BlobHttpHeaders
 import com.azure.storage.blob.models.BlobProperties
 import com.azure.storage.blob.models.BlobRequestConditions
+import com.azure.storage.blob.models.BlockListType
 import com.azure.storage.blob.models.CopyStatusType
 import com.azure.storage.blob.options.BlobBeginCopyOptions
 import com.azure.storage.blob.options.BlockBlobCommitBlockListOptions
@@ -16,9 +18,16 @@ import com.azure.storage.blob.options.BlockBlobStageBlockOptions
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.RpcHandler
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -28,16 +37,21 @@ import java.util.concurrent.atomic.AtomicReference
 
 private const val ANY_VERSION = "*"
 private val COPY_POLL_INTERVAL = Duration.ofMillis(500)
-private val BLOB_EXISTS = setOf(BlobErrorCode.BLOB_ALREADY_EXISTS, BlobErrorCode.CONDITION_NOT_MET, BlobErrorCode.TARGET_CONDITION_NOT_MET)
+private val BLOB_EXISTS = setOf(BlobErrorCode.BLOB_ALREADY_EXISTS, BlobErrorCode.CONDITION_NOT_MET, BlobErrorCode.TARGET_CONDITION_NOT_MET,
+    BlobErrorCode.PENDING_COPY_OPERATION)
 
 private fun newBlobOnly() = BlobRequestConditions().setIfNoneMatch(ANY_VERSION)
 
-/** Azure itself refuses a blob that exists, so no different program can make it between a check and the change. */
-private fun <T> refuseExisting(key: String, change: () -> T): T = try {
+/**
+ * Azure itself refuses a blob that exists, so no different program can make it between a check and the change.
+ * After a lost answer the SDK sends the request again, and then Azure refuses the blob of the first request.
+ * [onConflict] can find such a blob and give its result.
+ */
+private fun <T> refuseExisting(key: String, onConflict: (AzureException) -> T = { throw alreadyExists(key, it) }, change: () -> T): T = try {
     change()
 } catch (e: AzureException) {
     if (e.code !in BLOB_EXISTS) throw e
-    throw alreadyExists(key, e)
+    onConflict(e)
 }
 
 /** Deletes a blob. A blob that is gone already is not a failure. */
@@ -54,6 +68,7 @@ class AzureUploadHandler(
     private val transfers: Transfers = Transfers(mapper),
     private val blocksThreshold: Long = S3UploadHandler.MULTIPART_THRESHOLD,
     private val minBlockBytes: Long = S3UploadHandler.MIN_PART_BYTES,
+    private val retryDelay: Duration = LONG_RETRY_DELAY,
 ) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
@@ -63,12 +78,9 @@ class AzureUploadHandler(
         val size = Files.size(source)
         transfers.run(params) { transfer ->
             transfer.total = size
-            withAzure(params, limit = null) { azure ->
-                val upload = {
-                    if (size > blocksThreshold) uploadInBlocks(azure, key, source, size, overwrite, transfer)
-                    else transfer.interruptible { uploadAtOnce(azure, key, source, overwrite) }
-                }
-                if (overwrite) upload() else refuseExisting(key, upload)
+            withAzure(params, limit = null, longRetry(retryDelay)) { azure ->
+                if (size > blocksThreshold) uploadInBlocks(azure, key, source, size, overwrite, transfer)
+                else transfer.interruptible { uploadAtOnce(azure, key, source, size, overwrite) }
             }
         }
         return mapper.createObjectNode().put("bytes", size)
@@ -78,11 +90,41 @@ class AzureUploadHandler(
 
     private fun headers(source: Path) = BlobHttpHeaders().setContentType(contentType(source))
 
-    private fun uploadAtOnce(azure: AzureAccess, key: String, source: Path, overwrite: Boolean) {
+    private fun uploadAtOnce(azure: AzureAccess, key: String, source: Path, size: Long, overwrite: Boolean) {
         val options = BlockBlobSimpleUploadOptions(BinaryData.fromFile(source)).setHeaders(headers(source))
             .setRequestConditions(conditions(overwrite))
-        azure.call { azure.blob(key).blockBlobClient.uploadWithResponse(options, null, Context.NONE) }
+        create(key, overwrite, isOwn = { hasContent(azure, key, source, size) }) {
+            azure.call { azure.blob(key).blockBlobClient.uploadWithResponse(options, null, Context.NONE) }
+        }
     }
+
+    private fun create(key: String, overwrite: Boolean, isOwn: () -> Boolean, change: () -> Unit) {
+        if (overwrite) return change()
+        refuseExisting(key, onConflict = { conflict ->
+            val own = try {
+                isOwn()
+            } catch (e: AzureException) {
+                throw RuntimeException("$key already exists. The app cannot read it, so it is possible that it comes from this upload.", e)
+            }
+            if (!own) throw alreadyExists(key, conflict)
+        }, change)
+    }
+
+    // A blob of a different program with the same content is the same result for the user.
+    private fun hasContent(azure: AzureAccess, key: String, source: Path, size: Long): Boolean {
+        val blob = azure.call { azure.blob(key).properties }
+        return blob.blobSize == size && blob.contentMd5.contentEquals(md5(source))
+    }
+
+    private fun md5(file: Path): ByteArray {
+        val digest = MessageDigest.getInstance("MD5")
+        DigestInputStream(Files.newInputStream(file), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+        return digest.digest()
+    }
+
+    // The block IDs are random, so only this upload can have them.
+    private fun hasBlocks(azure: AzureAccess, key: String, ids: List<String>): Boolean =
+        azure.call { azure.blob(key).blockBlobClient.listBlocks(BlockListType.COMMITTED) }.committedBlocks.map { it.name } == ids
 
     /** The old blob stays until the commit. Azure deletes the blocks of an upload without a commit after one week. */
     private fun uploadInBlocks(azure: AzureAccess, key: String, source: Path, size: Long, overwrite: Boolean, transfer: Transfer) {
@@ -93,7 +135,9 @@ class AzureUploadHandler(
         transfer.checkStop()
         val options = BlockBlobCommitBlockListOptions(blocks).setHeaders(headers(source)).setRequestConditions(conditions(overwrite))
         // A stop does not interrupt this request, because the server can make the blob before its answer arrives.
-        azure.call { azure.blob(key).blockBlobClient.commitBlockListWithResponse(options, null, Context.NONE) }
+        create(key, overwrite, isOwn = { hasBlocks(azure, key, blocks) }) {
+            azure.call { azure.blob(key).blockBlobClient.commitBlockListWithResponse(options, null, Context.NONE) }
+        }
     }
 
     private fun sendBlocks(azure: AzureAccess, key: String, source: Path, size: Long, transfer: Transfer): List<String> {
@@ -129,23 +173,28 @@ class AzureMkdirHandler(private val mapper: ObjectMapper) : RpcHandler {
 }
 
 /** The Blob API has no rename. The server copies the blob, and then the app deletes the old one. */
-class AzureRenameHandler(private val mapper: ObjectMapper) : RpcHandler {
+class AzureRenameHandler(private val mapper: ObjectMapper, private val retryDelay: Duration = LONG_RETRY_DELAY) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val key = objectKey(params)
         val destination = renameDestination(params, key)
         // The server can need a long time to copy a large blob.
-        withAzure(params, limit = null) { azure ->
+        withAzure(params, limit = null, longRetry(retryDelay)) { azure ->
             val source = azure.blob(key)
-            val properties = azure.call { source.properties }
-            refuseExisting(destination) { startCopy(azure, source, properties, destination) }
-            waitForCopy(azure, key, destination)
+            val answer = azure.call { source.getPropertiesWithResponse(null, null, Context.NONE) }
+            val properties = answer.value
+            // The clock of this Mac can be wrong.
+            val start = answer.headers.getValue(HttpHeaderName.DATE)?.let { OffsetDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME) }
+            val copyId = refuseExisting(destination, onConflict = { ownCopyId(azure, source, properties, destination, start, it) }) {
+                startCopy(azure, source, properties, destination)
+            }
+            waitForCopy(azure, key, destination, copyId)
             deleteSource(azure, key, destination, properties.eTag)
         }
         return mapper.createObjectNode()
     }
 
-    private fun startCopy(azure: AzureAccess, source: BlobClient, properties: BlobProperties, destination: String) {
+    private fun startCopy(azure: AzureAccess, source: BlobClient, properties: BlobProperties, destination: String): String? {
         val key = source.blobName
         val sourceUrl = listOfNotNull(source.blobUrl, azure.login.sas).joinToString("?")
         val options = BlobBeginCopyOptions(sourceUrl)
@@ -156,19 +205,46 @@ class AzureRenameHandler(private val mapper: ObjectMapper) : RpcHandler {
             .setTags(if ((properties.tagCount ?: 0L) > 0L) azure.call { source.tags } else null)
         try {
             azure.call { azure.blob(destination).beginCopy(options) }
+            return azure.startedCopyId
         } catch (e: AzureException) {
             if (e.code != BlobErrorCode.SOURCE_CONDITION_NOT_MET) throw e
             throw RuntimeException("A different program changed $key during the rename. The old object stays. Try again.", e)
         }
     }
 
+    /** The ID of the copy at [destination] when the copy has the current content of [source]. The times have only full seconds. */
+    private fun ownCopyId(azure: AzureAccess, source: BlobClient, properties: BlobProperties, destination: String,
+                          start: OffsetDateTime?, conflict: AzureException): String? {
+        val doubt = "$destination already exists. It is possible that it comes from this rename. The old object ${source.blobName} is unchanged."
+        val target = try {
+            azure.call { azure.blob(destination).properties }
+        } catch (e: AzureException) {
+            throw RuntimeException(doubt, e)
+        }
+        if (target.copySource?.let { isSameBlob(it, source.blobUrl) } != true) throw alreadyExists(destination, conflict)
+        val created = target.creationTime
+        val changed = properties.lastModified
+        val isOwn = created != null && start != null && changed != null && !created.isBefore(start) && changed.isBefore(created)
+        if (!isOwn) throw RuntimeException(doubt, conflict)
+        return target.copyId
+    }
+
+    // The server can escape different characters, and it can remove the SAS token.
+    private fun isSameBlob(url: String, other: String): Boolean {
+        val (first, second) = listOf(url, other).map { runCatching { URI(it.substringBefore('?')) }.getOrNull() ?: return false }
+        return first.authority == second.authority && first.path == second.path
+    }
+
     // The poller of the SDK hides the reason when it cannot read the state of the copy.
-    private fun waitForCopy(azure: AzureAccess, key: String, destination: String) {
+    private fun waitForCopy(azure: AzureAccess, key: String, destination: String, copyId: String?) {
         while (true) {
             val copy = try {
                 azure.call { azure.blob(destination).properties }
             } catch (e: AzureException) {
                 throw RuntimeException("The app cannot read the state of the copy $destination, so the old object $key stays. ${e.message}", e)
+            }
+            if (copyId == null || copy.copyId != copyId) {
+                throw RuntimeException("A different program changed $destination during the rename. The old object $key stays.")
             }
             if (copy.copyStatus == CopyStatusType.SUCCESS) return
             if (copy.copyStatus != CopyStatusType.PENDING) {
@@ -201,12 +277,13 @@ class AzureDeleteHandler(private val mapper: ObjectMapper) : RpcHandler {
     }
 }
 
-class AzureDeleteFolderHandler(private val mapper: ObjectMapper) : RpcHandler {
+class AzureDeleteFolderHandler(private val mapper: ObjectMapper, private val retryDelay: Duration = LONG_RETRY_DELAY) : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val prefix = folderPrefix(params)
-        // The limit applies to each request, not to the full operation.
-        val deleted = withAzure(params, metadataLimit(params)) { FolderDelete(it, prefix).run() }
+        // The limit applies to each request with its retries, not to the full operation.
+        val limit = metadataLimit(params) + LONG_RETRY_WAITS
+        val deleted = withAzure(params, limit, longRetry(retryDelay)) { FolderDelete(it, prefix).run() }
         return mapper.createObjectNode().put("deleted", deleted)
     }
 }
@@ -218,6 +295,8 @@ private class FolderDelete(private val azure: AzureAccess, private val prefix: S
     private val failure = AtomicReference<Failure>()
 
     fun run(): Long {
+        // A failure here must come before the first delete.
+        val ownMarker = ownMarker()
         val markers = mutableListOf<String>()
         var token: String? = null
         do {
@@ -228,7 +307,7 @@ private class FolderDelete(private val azure: AzureAccess, private val prefix: S
             token = page.nextToken
         } while (token != null)
         // Azure refuses to delete a folder marker while the folder has content.
-        for (marker in markers.sortedByDescending { it.length } + ownMarker()) {
+        for (marker in markers.sortedByDescending { it.length } + ownMarker) {
             delete(marker)
             stopAfterFailure()
         }
@@ -266,7 +345,8 @@ private class FolderDelete(private val azure: AzureAccess, private val prefix: S
             val metadata = azure.call { azure.blob(key).properties }.metadata
             return if (isFolderMarker(metadata)) listOf(key) else emptyList()
         } catch (e: AzureException) {
-            if (e.code != BlobErrorCode.BLOB_NOT_FOUND) throw e
+            // A SAS token can give the permission to list and to delete, but not to read.
+            if (e.code != BlobErrorCode.BLOB_NOT_FOUND && e.status != HttpURLConnection.HTTP_FORBIDDEN) throw e
             return emptyList()
         }
     }

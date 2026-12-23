@@ -1,8 +1,13 @@
 package dev.centraldata.sidecar.handlers
 
 import com.azure.core.http.HttpClient
+import com.azure.core.http.HttpHeaderName
+import com.azure.core.http.HttpMethod
+import com.azure.core.http.HttpPipelineCallContext
 import com.azure.core.http.HttpProtocolVersion
+import com.azure.core.http.HttpResponse
 import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder
+import com.azure.core.http.policy.HttpPipelineSyncPolicy
 import com.azure.core.util.Configuration
 import com.azure.storage.blob.BlobClient
 import com.azure.storage.blob.BlobContainerClient
@@ -30,15 +35,29 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val SAS_SIGNATURE = "sig="
 private const val HIDDEN = "***"
+// The Base64 text of an account key can also contain "sig=".
+private val SAS_PARAMETER = Regex("(^|[?&])$SAS_SIGNATURE")
 private val SAS_SIGNATURE_VALUE = Regex("(?i)\\bsig=[^&\\s\"'<>]+")
 private val BASE64_KEY = Regex("[A-Za-z0-9+/]+={0,2}")
 
 // Azurite and the national clouds do not know the newest versions.
 internal val AZURE_SERVICE_VERSION = BlobServiceVersion.V2021_12_02
 
-private const val MAX_TRIES = 3
-private val RETRY_DELAY = Duration.ofMillis(200)
-private val MAX_RETRY_DELAY = Duration.ofSeconds(2)
+// A person waits for the answer.
+private val SHORT_RETRY = RequestRetryOptions(RetryPolicyType.EXPONENTIAL, 3, null, Duration.ofMillis(200), Duration.ofSeconds(2), null)
+
+private const val LONG_TRIES = 5
+private val MAX_LONG_RETRY_DELAY = Duration.ofSeconds(30)
+internal val LONG_RETRY_DELAY: Duration = Duration.ofSeconds(1)
+
+/** The total of the waits between the tries of [longRetry], which are 1, 3, 7 and 15 times the delay. */
+internal val LONG_RETRY_WAITS: Duration = LONG_RETRY_DELAY.multipliedBy(26)
+
+/** For a transfer or a folder delete, which must not stop when the server is busy for some seconds. */
+internal fun longRetry(delay: Duration) =
+    RequestRetryOptions(RetryPolicyType.EXPONENTIAL, LONG_TRIES, null, delay, MAX_LONG_RETRY_DELAY, null)
+
+private val COPY_ID = HttpHeaderName.fromString("x-ms-copy-id")
 private val DEFAULT_ANSWER_TIME = Duration.ofSeconds(60)
 private const val DEFAULT_HOST = "blob.core.windows.net"
 private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
@@ -52,7 +71,7 @@ internal class AzureLogin(params: JsonNode) {
     private val secret: String = required(params, "password", "account key or the SAS token")
 
     /** The query of a shared access signature, or null when the login has the account key. */
-    val sas: String? = secret.takeIf { SAS_SIGNATURE in it }?.substringAfter('?', secret)
+    val sas: String? = secret.takeIf { SAS_PARAMETER.containsMatchIn(it) }?.substringAfter('?', secret)
 
     val key: StorageSharedKeyCredential?
         get() {
@@ -77,6 +96,19 @@ internal class AzureLogin(params: JsonNode) {
 private fun required(params: JsonNode, name: String, label: String): String =
     optionalText(params, name)?.trim() ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
 
+/** Keeps the ID of the last copy that the server started. The SDK does not give the answer to the start of a copy. */
+internal class CopyIdPolicy : HttpPipelineSyncPolicy() {
+    @Volatile var copyId: String? = null
+        private set
+
+    override fun afterReceivedResponse(context: HttpPipelineCallContext, response: HttpResponse): HttpResponse {
+        if (context.httpRequest.httpMethod == HttpMethod.PUT && response.statusCode == HttpURLConnection.HTTP_ACCEPTED) {
+            copyId = response.getHeaderValue(COPY_ID)
+        }
+        return response
+    }
+}
+
 /** One connection to a container. [limit] is the time for one call with its retries, and null means no limit. */
 internal class AzureAccess(
     private val container: BlobContainerClient,
@@ -84,7 +116,11 @@ internal class AzureAccess(
     private val endpoint: URI,
     private val proxy: URI?,
     private val limit: Duration?,
+    private val copies: CopyIdPolicy,
 ) {
+    /** The ID of the last copy that this connection started. */
+    val startedCopyId: String? get() = copies.copyId
+
     fun blob(key: String): BlobClient = container.getBlobClient(key)
 
     fun <T> call(limit: Duration? = this.limit, action: (BlobContainerClient) -> T): T {
@@ -138,20 +174,22 @@ private fun serviceMessage(e: BlobStorageException): String {
 }
 
 /** Reads the container and the login of a connection. Each request must go through [AzureAccess.call]. */
-internal fun <T> withAzure(params: JsonNode, limit: Duration?, action: (AzureAccess) -> T): T {
+internal fun <T> withAzure(params: JsonNode, limit: Duration?, retry: RequestRetryOptions = SHORT_RETRY, action: (AzureAccess) -> T): T {
     val container = required(params, "container", "container")
     val login = AzureLogin(params)
     val endpoint = azureEndpoint(params, login.account)
+    val copies = CopyIdPolicy()
     val builder = BlobContainerClientBuilder()
         .endpoint(endpoint.toString()).containerName(container)
         .serviceVersion(AZURE_SERVICE_VERSION)
         // The setting of the connection is complete, so the environment must not change it.
         .configuration(Configuration.NONE)
         .httpClient(httpClient(params))
-        .retryOptions(RequestRetryOptions(RetryPolicyType.EXPONENTIAL, MAX_TRIES, null, RETRY_DELAY, MAX_RETRY_DELAY, null))
+        .retryOptions(retry)
+        .addPolicy(copies)
     login.key?.let { builder.credential(it) }
     login.sas?.let { builder.sasToken(it) }
-    return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit))
+    return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit, copies))
 }
 
 private val httpClients = ConcurrentHashMap<String, HttpClient>()

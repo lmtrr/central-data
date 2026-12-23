@@ -68,7 +68,7 @@ it("ignores outdated grid replies and releases the worker when the result closes
     fireEvent.input(app.getByLabelText("Filter results"), { target: { value: "new" } });
     expect(postMessage).toHaveBeenCalledOnce();
     reply(first.revision, [3, 6]);
-    expect(app.container.querySelector("td")).toBeNull();
+    expect(app.container.querySelector("tr[data-row]")).toBeNull();
     expect(postMessage).toHaveBeenCalledTimes(2);
     const latest = postMessage.mock.lastCall![0];
     expect(latest.query).toBe("new");
@@ -473,4 +473,11 @@ it("keeps the chart and its columns when a new run replaces the result", () => {
   setResults(table("city\tcount\nHue\t2"));
   expect(app.getByDisplayValue("X: city")).toBeTruthy();
   expect(app.getByDisplayValue("Y: count")).toBeTruthy();
+});
+
+it("aligns a column to the right only when it has a number and no other text", () => {
+  const { container } = mount("name\tcount\tmixed\tempty\tmissing\nx\t1\t2\t\tnull\ny\tNULL\t-\t\tNaN\nz\t-3.5e2\t4\t\t\nw\tnan\t4\t\tnull");
+  const numeric = (selector: string) => [...container.querySelectorAll(selector)].map(el => el.classList.contains("num"));
+  expect(numeric("thead th:not(.th-chooser)")).toEqual([false, true, false, false, false]);
+  expect(numeric("tbody tr:first-child td")).toEqual([false, true, false, false, false]);
 });

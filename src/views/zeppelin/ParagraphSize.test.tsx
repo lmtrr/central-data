@@ -138,7 +138,7 @@ it("sends one request for several quick arrow keys", async () => {
   await waitFor(() => expect(saves.map(save => save.config.colWidth)).toEqual([9]));
 });
 
-it("sets the width from the paragraph menu", async () => {
+it("sets the width from the cell menu", async () => {
   const { container, getByText, saves } = await openNote();
   fireEvent.click(container.querySelector(".para-menu-btn")!);
   fireEvent.click(getByText("Width"));

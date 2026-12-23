@@ -81,7 +81,7 @@ it("does not send a cell without code, because the server does not report its en
   const { ui, calls } = await open([
     { id: "a", text: "a", status: "FINISHED" }, { id: "b", text: "%md\n ", status: "FINISHED" }, { id: "c", text: "", status: "FINISHED" },
   ]);
-  for (const button of ui.getAllByTitle("Run paragraph").slice(1)) fireEvent.click(button);
+  for (const button of ui.getAllByTitle("Run cell").slice(1)) fireEvent.click(button);
   for (const i of [1, 2, 3]) fireEvent.click(ui.getByLabelText(`Select cell ${i} for execution`));
   fireEvent.click(ui.getByText("Run selected (3)"));
   await ui.findByText("Queue 1 / 1");
@@ -119,11 +119,11 @@ it.each(["Run below", "Run above"])("%s runs nothing when the cell of the open m
   expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual([]);
 });
 
-it("shows the clock of the server in the footer when the setting is UTC", async () => {
+it("shows the clock of the server in the title row when the setting is UTC", async () => {
   setSetting("timeZone", "utc");
   vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
   const { ui } = await open([{ id: "a", text: "a", status: "FINISHED", dateStarted: "Dec 23, 2026, 2:03:50 PM", dateFinished: "Dec 23, 2026, 2:03:54 PM" }]);
-  expect(ui.container.querySelector(".pfooter")?.textContent).toContain("2026-12-23 14:03:54");
+  expect(ui.container.querySelector(".ptitle-row .run-info")?.textContent).toContain("2026-12-23 14:03:54");
 });
 
 it("keeps the keyboard in the replacement field after a replacement", async () => {

@@ -6,6 +6,8 @@ const CHECK_MS = 3000;
 const MAX_FAILED_CHECKS = 3;
 const START_TIMEOUT_MS = 60000;
 const RUN_LIMIT = 100;
+const SECOND_MS = 1000;
+const SECONDS_PER_MINUTE = 60;
 
 export interface RunRecord {
   id: string;
@@ -50,6 +52,21 @@ export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
 
 /** Zeppelin gives the times of a run in whole seconds. */
 export const formatRunTime = (ms: number) => (ms === 0 ? "< 1 s" : formatDuration(ms));
+
+/** The time of a run that continues, in whole seconds. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.floor(ms / SECOND_MS);
+  return seconds < SECONDS_PER_MINUTE ? `${seconds} s` : formatDuration(seconds * SECOND_MS);
+}
+
+/** The local time when the view saw the cell start. The start of an "unseen" run is not known. */
+export type RunStart = number | "idle" | "unseen";
+
+// The clock of the server can have another time zone, so its dates cannot give the time of a run that continues.
+export function nextRunStart(last: RunStart | undefined, status: string | null | undefined): RunStart {
+  if (status !== "RUNNING") return "idle";
+  return last === "idle" ? Date.now() : last ?? "unseen";
+}
 
 export function executionTime(cell: ZeppelinParagraph) {
   if (!isTerminal(cell.status) || !cell.dateStarted || !cell.dateFinished) return null;

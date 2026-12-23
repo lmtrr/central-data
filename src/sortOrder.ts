@@ -18,6 +18,8 @@ export function sortKey(raw: string): SortKey {
   return { kind: TEXT, value: 0, text: withFullFraction(raw) };
 }
 
+export const isNumber = (raw: string) => sortKey(raw).kind === NUMBER;
+
 /** The collator reads the digits of a fraction as an integer, so all fractions must have the same length. */
 function withFullFraction(text: string): string {
   const match = TIME.exec(text);

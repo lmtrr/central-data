@@ -22,13 +22,21 @@ beforeEach(() => {
   render(() => <><ZeppelinNotesView conn={conn} tabKey="t" /><DialogHost /></>);
 });
 
-it("filters the notes and opens the selected note with Enter", async () => {
-  await screen.findByText("/ops/check");
-  fireEvent.input(screen.getByPlaceholderText("Filter notes"), { target: { value: "sales" } });
-  await waitFor(() => expect(screen.queryByText("/ops/check")).toBeNull());
-  fireEvent.click(screen.getByText("/sales/daily"));
+it("shows the name and the folder, filters by the full path, and opens the selected note with Enter", async () => {
+  await screen.findByText("check");
+  expect(screen.getByText("/ops")).toBeTruthy();
+  fireEvent.input(screen.getByPlaceholderText("Filter notes"), { target: { value: "sales/da" } });
+  await waitFor(() => expect(screen.queryByText("check")).toBeNull());
+  fireEvent.click(screen.getByText("daily"));
   fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
   expect(state.tabs.map((tab) => tab.noteId)).toEqual(["1"]);
+});
+
+it("shows the search of declarations only on request", async () => {
+  await screen.findByText("check");
+  expect(screen.queryByText("Index 2 notes")).toBeNull();
+  fireEvent.click(screen.getByText("Search declarations"));
+  expect(screen.getByText("Index 2 notes")).toBeTruthy();
 });
 
 it("creates a note in a folder and opens it", async () => {

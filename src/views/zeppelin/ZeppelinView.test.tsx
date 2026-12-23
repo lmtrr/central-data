@@ -1024,7 +1024,7 @@ it("runs a READY cell only once while its save is pending", async () => {
   const view = EditorView.findFromDOM(container.querySelector(".cm-content")!)!;
   view.dispatch({ changes: { from: 0, insert: "2 + " } });
   const button = container.querySelector(".pg-glyph")!;
-  expect(button.getAttribute("title")).toBe("Run paragraph");
+  expect(button.getAttribute("title")).toBe("Run cell");
   fireEvent.click(button);
   fireEvent.click(button);
   await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.update")).toBe(true));
@@ -1123,9 +1123,8 @@ it("shows the title or the first code line of a collapsed cell", async () => {
   ] } : null);
   const { container } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
   await waitFor(() => expect(container.querySelectorAll(".pg-collapsed")).toHaveLength(2));
-  const rows = [...container.querySelectorAll(".pg-collapsed")].map(row => row.textContent);
-  expect(rows[0]).toContain("Load orders");
-  expect(rows[1]).toContain("df.show()");
+  const titles = [...container.querySelectorAll(".pg-collapsed .pg-preview")].map(title => title.textContent);
+  expect(titles).toEqual(["Load orders", "df.show()"]);
 });
 
 it("reserves the output height until the output of the finished run arrives", async () => {

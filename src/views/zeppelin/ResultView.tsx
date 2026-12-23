@@ -6,7 +6,7 @@ import { columnIndex, indexedRows, type IndexRequest, type IndexResponse } from 
 import { invoke } from "@tauri-apps/api/core";
 import { openLink } from "../../links";
 import { state } from "../../store";
-import { sortKey, sortRows } from "../../sortOrder";
+import { isNumber, sortKey, sortRows } from "../../sortOrder";
 import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
@@ -82,6 +82,22 @@ const PAGE_SIZE = 100;
 const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
 type Row = string[];
+const SAMPLE_LENGTH = 64 * 1024;
+
+/** A streaming output changes often, so only the start of the text gives the column types. */
+function sampleRows(data: string): Row[] {
+  if (data.length <= SAMPLE_LENGTH) return parseTsv(data).rows;
+  const sample = data.slice(0, SAMPLE_LENGTH);
+  return parseTsv(sample.slice(0, sample.lastIndexOf("\n") + 1)).rows;
+}
+
+const NO_VALUE = /^\s*(?:null|nan)?\s*$/i;
+
+/** A cell without a value does not change the type of a column, but a column needs a number. */
+function isNumeric(rows: Row[], column: number): boolean {
+  const values = rows.map(row => row[column] ?? "").filter(text => !NO_VALUE.test(text));
+  return values.length > 0 && values.every(isNumber);
+}
 
 function SelectionExport(props: { headers: string[]; rows: Row[] }) {
   async function copy(format: Format) {
@@ -144,6 +160,8 @@ function DiskPages(props: { data: string; close: () => void }) {
   const [rows, setRows] = createSignal<string[][]>([]);
   const split = props.data.indexOf("\n");
   const headers = props.data.slice(0, split).replace(/\r$/, "").split("\t");
+  const sample = sampleRows(props.data);
+  const cellClass = headers.map((_, i) => isNumeric(sample, i) ? "num" : undefined);
   let id: number | undefined;
   let closed = false;
   const release = () => { if (id !== undefined) void invoke("close_result", { id }).catch(reportError); };
@@ -174,8 +192,8 @@ function DiskPages(props: { data: string; close: () => void }) {
       <button disabled={pending() || page() + 1 >= pages()} onClick={() => void load(page() + 1)}>Next</button>
     </div>
     <div class="table-wrap"><table class="data">
-      <thead><tr><For each={headers}>{h => <th>{h}</th>}</For></tr></thead>
-      <tbody><For each={rows()}>{row => <tr><For each={row}>{value => <td>{value}</td>}</For></tr>}</For></tbody>
+      <thead><tr><For each={headers}>{(h, i) => <th class={cellClass[i()]}>{h}</th>}</For></tr></thead>
+      <tbody><For each={rows()}>{row => <tr><For each={row}>{(value, i) => <td class={cellClass[i()]}>{value}</td>}</For></tr>}</For></tbody>
     </table></div>
   </div>;
 }
@@ -269,9 +287,12 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   });
   const indexed = createMemo(() => indexedRows(props.data, index() ?? new Uint32Array()));
 
-  const columns = createMemo<Col<Row>[]>(() =>
-    table().headers.map((h, i) => ({ id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160 })),
-  );
+  const columns = createMemo<Col<Row>[]>(() => {
+    const sample = sampleRows(props.data);
+    return table().headers.map((h, i) => ({
+      id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160, kind: isNumeric(sample, i) ? "number" : "text",
+    }));
+  });
   const rows = createMemo(() => {
     const value = query().trim().toLowerCase();
     if (!value) return table().rows;

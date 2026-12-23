@@ -4,7 +4,7 @@ import { watchIndex } from "../../zeppelin/indexEvents";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
-import { noteListQuery, openNote } from "../../zeppelin/noteList";
+import { noteListQuery, noteTitle, openNote } from "../../zeppelin/noteList";
 import DataTable, { type Col } from "../../components/DataTable";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
@@ -13,11 +13,21 @@ import { onRefreshRequest } from "../../refresh";
 import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";
 import { reportError } from "../../status";
+import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
+import Notebook from "lucide-solid/icons/notebook";
 import SavedTables from "./SavedTables";
 
+const notePath = (note: ZeppelinNoteInfo) => note.path ?? note.name;
+
+function noteFolder(note: ZeppelinNoteInfo): string {
+  const folders = notePath(note).split("/").filter(Boolean).slice(0, -1);
+  return `/${folders.join("/")}`;
+}
+
 const COLUMNS: Col<ZeppelinNoteInfo>[] = [
-  { id: "path", header: "Path", accessor: (n) => n.path ?? n.name, width: 420 },
+  { id: "name", header: "Name", accessor: noteTitle, icon: () => Notebook, width: 320 },
+  { id: "folder", header: "Folder", accessor: noteFolder, width: 280 },
   { id: "id", header: "ID", accessor: (n) => n.id, width: 140 },
 ];
 
@@ -108,12 +118,18 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const [inspect, setInspect] = createSignal<ZeppelinNoteInfo>();
   const [filter, setFilter] = createSignal("");
   const [selected, setSelected] = createSignal<string | null>(null);
+  const [codeSearch, setCodeSearch] = createSignal(false);
   const notes = queryFrom(() => noteListQuery(props.conn));
   onCleanup(onRefreshRequest(props.tabKey, notes.reload));
 
   const rows = createMemo(() =>
-    [...(notes.data() ?? [])].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)),
+    [...(notes.data() ?? [])].sort((a, b) => notePath(a).localeCompare(notePath(b))),
   );
+  // The user can type a part of the full path, which no single column has.
+  const shownRows = createMemo(() => {
+    const text = filter().trim().toLowerCase();
+    return rows().filter((n) => notePath(n).toLowerCase().includes(text) || n.id.toLowerCase().includes(text));
+  });
 
   const open = (note: ZeppelinNoteInfo) => openNote(props.conn, note);
 
@@ -134,22 +150,23 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
 
   return (
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
-      <Show when={props.conn} keyed>{conn =>
-        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => invoke<string[]>("notebook_sources",
-          { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />
-      }</Show>
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
       <div class="toolbar">
         <input placeholder="Filter notes" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         <button onClick={() => void create()}><FilePlus size={13} /> New note</button>
+        <button aria-pressed={codeSearch()} title="Find the notes that declare a table, a function or a variable"
+          onClick={() => setCodeSearch(!codeSearch())}><CodeXml size={13} /> Search declarations</button>
       </div>
+      <Show when={codeSearch() && props.conn} keyed>{conn =>
+        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => invoke<string[]>("notebook_sources",
+          { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />
+      }</Show>
       <div class="notes-grid">
         <DataTable
           tableKey={`zeppelin-notes:${props.conn.id}`}
-          data={rows()}
+          data={shownRows()}
           columns={COLUMNS}
           rowKey={(n) => n.id}
-          filter={filter()}
           selectedKey={selected()}
           onSelect={(n) => setSelected(n.id)}
           onOpen={open}
@@ -157,7 +174,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           loading={notes.loading()}
           error={notes.error()}
           onRetry={notes.reload}
-          emptyText="No notes"
+          emptyText={filter().trim() ? "No notes match the filter" : "No notes"}
         />
       </div>
     </div>

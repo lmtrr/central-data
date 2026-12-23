@@ -1,0 +1,73 @@
+import { Index, Show } from "solid-js";
+import Ban from "lucide-solid/icons/ban";
+import Check from "lucide-solid/icons/check";
+import Clock from "lucide-solid/icons/clock";
+import LoaderCircle from "lucide-solid/icons/loader-circle";
+import X from "lucide-solid/icons/x";
+import { formatServerClock } from "../../format";
+import { executionTime, formatElapsed, formatRunTime } from "../../zeppelin/execution";
+import { isTerminal, parseZeppelinDate } from "../../zeppelin/helpers";
+import type { ZeppelinParagraph } from "../../zeppelin/types";
+
+const MAX_PERCENT = 100;
+const ICON_SIZE = 14;
+
+export function glyph(p: ZeppelinParagraph) {
+  switch (p.status) {
+    case "RUNNING": return "running";
+    case "PENDING": return "pending";
+    case "FINISHED": return "finished";
+    case "ERROR": return "error";
+    default: return "ready";
+  }
+}
+
+const END_LABELS: Record<string, string> = { ERROR: "Failed", ABORT: "Stopped" };
+
+interface Part { text: string; class?: string }
+
+function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
+  if (p.status === "PENDING") return [{ text: "Waiting to run" }];
+  if (p.status === "RUNNING") return [{ text: elapsed === null ? "Running" : `Running ${formatElapsed(elapsed)}` }];
+  const duration = executionTime(p);
+  const time = parseZeppelinDate(duration == null ? p.dateUpdated : p.dateFinished);
+  const neverRan = !isTerminal(p.status) && !p.dateFinished;
+  if (neverRan) return [];
+  return [
+    { text: END_LABELS[p.status ?? ""] ?? "", class: p.status === "ERROR" ? "run-failed" : undefined },
+    { text: duration == null ? "" : formatRunTime(duration) },
+    { text: [p.user, time ? formatServerClock(time) : ""].filter(Boolean).join(" · "), class: "run-extra" },
+  ].filter(part => part.text);
+}
+
+export function RunInfo(props: { cell: ZeppelinParagraph; interpreter: string | null; elapsed: number | null }) {
+  return <span class="run-info">
+    <Show when={props.interpreter}>{name => <span class="run-interpreter" title={name()}>{name()}</span>}</Show>
+    <span class="run-state">
+      <Index each={runParts(props.cell, props.elapsed)}>{(part, i) =>
+        <span class={part().class} title={part().text}>{i > 0 ? " · " : ""}{part().text}</span>
+      }</Index>
+    </span>
+  </span>;
+}
+
+export function StateIcon(props: { cell: ZeppelinParagraph }) {
+  const state = () => glyph(props.cell);
+  return <span class={`cell-state ${state()}`}>
+    <Show when={state() === "finished"}><Check size={ICON_SIZE} /></Show>
+    <Show when={state() === "error"}><X size={ICON_SIZE} /></Show>
+    <Show when={state() === "running"}><LoaderCircle size={ICON_SIZE} class="spin" /></Show>
+    <Show when={state() === "pending"}><Clock size={ICON_SIZE} /></Show>
+    <Show when={props.cell.status === "ABORT"}><Ban size={ICON_SIZE} /></Show>
+  </span>;
+}
+
+export function CellProgress(props: { label: string; percent: number }) {
+  const known = () => props.percent > 0;
+  const percent = () => Math.min(MAX_PERCENT, props.percent);
+  return <div class="progress-bar cell-progress" classList={{ indeterminate: !known() }}
+    role="progressbar" aria-label={props.label} aria-valuemin={0} aria-valuemax={MAX_PERCENT}
+    aria-valuenow={known() ? percent() : undefined}>
+    <span class="fill" style={{ width: known() ? `${percent()}%` : undefined }} />
+  </div>;
+}

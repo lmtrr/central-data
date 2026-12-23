@@ -104,7 +104,7 @@ Read them before you share them. A message from a library can contain a host nam
 
 ## Zeppelin notebooks
 
-In the notebook browser, **Index notes** reads each listed notebook in order.
+In the notebook browser, click **Search declarations**. **Index notes** then reads each listed notebook in order.
 This is optional. The sidecar reads full notes. Only cell text goes to the indexer. The tab keeps declaration names
 and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
 Search results appear as the scan progresses. **Stop indexing** clears partial results,
@@ -286,18 +286,18 @@ If the app cannot confirm a save, use **View draft** to inspect the current code
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 
 Check cells and select **Run selected** to run them in notebook order. **Run above** and **Run below**
-in the paragraph menu exclude the current cell. Queues skip disabled cells and stop on errors, edits to queued code,
+in the cell menu exclude the current cell. Queues skip disabled cells and stop on errors, edits to queued code,
 or unconfirmed execution. **Stop queue** cancels the current cell and drops the remaining work.
 Closing the tab drops the queue but does not cancel a job already on the server.
 
-Drag the grip in a cell header to reorder cells. **Paragraph actions** also has **Move up**, **Move down**,
+Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move up**, **Move down**,
 **Duplicate cell**, and **Split at cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
-Drag the right edge of a cell, or use **Paragraph actions > Width**, to put cells next to each other.
+Drag the right edge of a cell, or use **Cell actions > Width**, to put cells next to each other.
 Drag the line below an output to set its height, and double-click the line for the automatic height. Zeppelin stores both sizes.
 Check cells and choose **Copy selected**, then **Paste below** in the same notebook.
 Copies include code and titles, not results. They stay in the tab until you copy again or close it.
 
-Open **Paragraph actions > Local history** to enable revision history for a notebook.
+Open **Cell actions > Local history** to enable revision history for a notebook.
 After a successful cell edit, the app keeps the previous code and title in local IndexedDB, up to 20 revisions per cell.
 History is off by default. It is not encrypted by the app. Disabling history stops new entries but retains existing ones.
 Compare a revision and restore the title, the code, or both as a draft. **Clear cell history** removes that cell's revisions.

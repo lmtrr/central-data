@@ -92,7 +92,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
       }
       for (const d of handle?.problems() ?? []) add(d.from, d.to, d.message);
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
-      add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");
+      add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty cell");
     } else {
       const before = replaced?.get(p.id);
       const done = before?.text === text ? before.ranges : undefined;

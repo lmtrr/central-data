@@ -181,6 +181,57 @@ class ZeppelinLoginTest {
         }
     }
 
+    /** Starts a server that stands for one local port of an SSH tunnel to [realHost]. */
+    private fun tunnelTo(realHost: String, passwords: MutableCollection<String>, accepts: () -> Boolean = { false }): Map<String, Any> {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/") { exchange ->
+            val isLogin = exchange.requestURI.path == "/api/login"
+            if (isLogin) passwords.add(exchange.requestBody.readBytes().decodeToString().substringAfter("password="))
+            if (isLogin && accepts()) exchange.responseHeaders.add("Set-Cookie", "JSESSIONID=abc; Path=/")
+            val hasSession = exchange.requestHeaders.getFirst("Cookie").orEmpty().contains("JSESSIONID=abc")
+            val reply = """{"status":"OK","body":[]}""".toByteArray()
+            val status = if (isLogin) (if (accepts()) 200 else 403) else (if (hasSession) 200 else 401)
+            exchange.sendResponseHeaders(status, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        server.start()
+        servers.add(server)
+        val port = server.address.port
+        return mapOf("url" to "http://127.0.0.1:$port", "tunnelHosts" to mapOf("$port" to realHost),
+            "zeppelinUser" to "dev", "zeppelinPassword" to "old")
+    }
+
+    @Test
+    fun `a refused password does not go out again when the tunnel gets a different local port`() {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        repeat(2) {
+            val message = call("zeppelin.notes", tunnelTo("reopened.test:8080", passwords)).at("/error/message").asText()
+            assertTrue(message.startsWith("Zeppelin refused the login of dev."), message)
+        }
+        assertEquals(listOf("old"), passwords.toList())
+    }
+
+    @Test
+    fun `a successful connection test through its own tunnel lets the notebook log in again`() {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val isUnlocked = java.util.concurrent.atomic.AtomicBoolean()
+        val notebook = tunnelTo("unlocked.test:8080", passwords, isUnlocked::get)
+        assertTrue(call("zeppelin.notes", notebook).has("error"))
+        isUnlocked.set(true)
+        val test = call("zeppelin.version", tunnelTo("unlocked.test:8080", passwords, isUnlocked::get))
+        assertTrue(test.has("result"), test.toString())
+        val notes = call("zeppelin.notes", notebook)
+        assertTrue(notes.has("result"), notes.toString())
+        assertEquals(3, passwords.size)
+    }
+
+    @Test
+    fun `two servers behind tunnels keep separate refusals`() {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        for (host in listOf("one.test:8080", "two.test:8080")) call("zeppelin.notes", tunnelTo(host, passwords))
+        assertEquals(2, passwords.size)
+    }
+
     @Test
     fun `a refused zeppelin login names the user and asks to check the password`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

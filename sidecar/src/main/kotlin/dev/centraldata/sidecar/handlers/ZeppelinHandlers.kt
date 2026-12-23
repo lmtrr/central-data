@@ -20,8 +20,14 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         params.requireText("url").trimEnd('/') + "/api"
 
     // Two connections with different users must not share the cookies of one server.
-    protected fun sessionKey(params: JsonNode): String = mapper.createArrayNode()
-        .add(api(params))
+    protected fun sessionKey(params: JsonNode): String = accountKey(params, api(params))
+
+    // The local port of a tunnel can change, so the memory of a refused login needs the real address.
+    private fun refusalKey(params: JsonNode): String =
+        accountKey(params, realUrl(params, java.net.URI.create(api(params))))
+
+    private fun accountKey(params: JsonNode, url: String): String = mapper.createArrayNode()
+        .add(url)
         .add(params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().orEmpty())
         .add(params.get("zeppelinAnonymous")?.asBoolean() == true)
         .add(params.get("username")?.takeIf { it.isTextual }?.asText().orEmpty())
@@ -70,7 +76,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
             ?: throw RuntimeException("Zeppelin login failed: no password configured")
         val client = httpClient(params, java.net.URI.create(api(params)), sessionKey(params))
-        val credentials = ZeppelinCredentials(sessionKey(params), user, password)
+        val credentials = ZeppelinCredentials(refusalKey(params), user, password)
         logins.login(credentials, client, sendsRefusedPasswordAgain) { sendLogin(params, client, user, password) }
     }
 

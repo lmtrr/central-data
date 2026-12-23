@@ -11,8 +11,8 @@ internal class ZeppelinLoginRefusedException(user: String) : RuntimeException(
     "Zeppelin refused the login of $user. Check the user name and the password in the connection settings. " +
         "Use Test connection to try the same password again.")
 
-internal data class ZeppelinCredentials(val sessionKey: String, val user: String, val password: String) {
-    override fun toString(): String = "ZeppelinCredentials($sessionKey)"
+internal data class ZeppelinCredentials(val refusalKey: String, val user: String, val password: String) {
+    override fun toString(): String = "ZeppelinCredentials($refusalKey)"
 }
 
 /** A company directory can lock an account after some wrong passwords, so a refused password must not go out again and again. */

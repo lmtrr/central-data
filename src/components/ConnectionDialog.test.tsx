@@ -2,6 +2,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import type { Connection } from "../connections/types";
+import { clearMessages, messages } from "../status";
+import { setState, state } from "../store";
+import KafkaView from "../views/KafkaView";
+import { queryClient } from "../views/spark/query";
 import ConnectionDialog from "./ConnectionDialog";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -9,7 +13,13 @@ const openFolder = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openFolder }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  queryClient.clear();
+  clearMessages();
+  setState({ connections: [] });
+});
 
 function open(conn: Partial<Connection>, isNew = true) {
   invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? [] : null));
@@ -332,4 +342,82 @@ it("saves a local connection with only its start folder", async () => {
   expect(onSaved.mock.calls[0][0]).toEqual({
     id: "c1", name: "Test", type: "local", enabled: true, authType: "none", local: { folder: "/Users/me/data" },
   });
+});
+
+const kafkaWithLogin = (): Connection => ({
+  id: "c1", name: "Test", type: "kafka", authType: "basic", username: "u", enabled: true,
+  kafka: { bootstrapServers: "old:9092", saslMechanism: "PLAIN" },
+});
+
+function editServerAndPassword() {
+  fireEvent.input(screen.getByPlaceholderText("localhost:9092"), { target: { value: "new:9092" } });
+  type("Password", "new-password");
+  fireEvent.click(screen.getByText("OK"));
+}
+
+it("saves the new password one time before an open view contacts the new server", async () => {
+  const order: string[] = [];
+  const keychain = Promise.withResolvers<null>();
+  invoke.mockImplementation(async (command: string, args: { params: { bootstrapServers: string } }) => {
+    if (command === "ssh_hosts") return [];
+    if (command === "secret_set") {
+      order.push("secret_set");
+      return keychain.promise;
+    }
+    if (command !== "sidecar_call") return null;
+    order.push(args.params.bootstrapServers);
+    return [{ name: "orders", partitions: 1, replication: 1, internal: false, underReplicated: 0 }];
+  });
+  setState({ connections: [kafkaWithLogin()] });
+  const onClose = vi.fn();
+  render(() => <>
+    <KafkaView conn={state.connections[0]} tabKey="conn:c1" />
+    <ConnectionDialog conn={state.connections[0]} isNew={false} onClose={onClose} />
+  </>);
+  await screen.findByText("orders");
+  editServerAndPassword();
+  fireEvent.keyDown(screen.getByPlaceholderText("localhost:9092"), { key: "Enter" });
+  await waitFor(() => expect(order).toContain("secret_set"));
+  expect(state.connections[0].kafka?.bootstrapServers).toBe("old:9092");
+  keychain.resolve(null);
+  await waitFor(() => expect(order).toContain("new:9092"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(order.filter((step) => step === "secret_set")).toHaveLength(1);
+  expect(order.indexOf("secret_set")).toBeLessThan(order.indexOf("new:9092"));
+});
+
+it("does not change the connection when the keychain does not save the password", async () => {
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "secret_set") throw new Error("keychain is locked");
+    return null;
+  });
+  setState({ connections: [{ ...kafkaWithLogin(), tunnel: { sshHost: "jump" } }] });
+  const onClose = vi.fn();
+  render(() => <ConnectionDialog conn={state.connections[0]} isNew={false} onClose={onClose} />);
+  fireEvent.click(screen.getByLabelText("Enable connection"));
+  editServerAndPassword();
+  await waitFor(() => expect(messages().some((m) => m.text.includes("keychain is locked"))).toBe(true));
+  expect(state.connections[0].kafka?.bootstrapServers).toBe("old:9092");
+  expect(callsOf("tunnel_close")).toEqual([]);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("new-password");
+  await waitFor(() => expect(screen.getByText<HTMLButtonElement>("OK").disabled).toBe(false));
+});
+
+it.each([
+  ["success", (test: PromiseWithResolvers<unknown>) => test.resolve({ version: "0.12.0" })],
+  ["error", (test: PromiseWithResolvers<unknown>) => test.reject(new Error("no answer"))],
+])("ignores the %s of a test after a change of the form", async (_, finish) => {
+  open({ type: "zeppelin", url: "http://good:8080", zeppelinAnonymous: true, tunnel: { sshHost: "jump" } });
+  const test = Promise.withResolvers<unknown>();
+  invoke.mockImplementation((command: string) => (command === "sidecar_call" ? test.promise : Promise.resolve(null)));
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("sidecar_call")).toHaveLength(1));
+  type(/^URL/, "http://wrong:1");
+  finish(test);
+  await waitFor(() => expect(screen.getByText<HTMLButtonElement>("Test connection").disabled).toBe(false));
+  expect(document.querySelector(".test-result")).toBeNull();
+  expect(callsOf("tunnel_close")).toEqual([{ connectionId: callsOf("tunnel_open")[0].connectionId }]);
+  fireEvent.click(screen.getByText("Extended Connection Settings"));
+  expect(screen.getByLabelText<HTMLInputElement>("Zeppelin version").value).toBe("<Detect automatically>");
 });

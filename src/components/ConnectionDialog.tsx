@@ -144,6 +144,7 @@ export default function ConnectionDialog(props: Props) {
   const [notifications, setNotifications] = createSignal(false);
   const [sshHosts, setSshHosts] = createSignal<string[]>([]);
   const [testing, setTesting] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
   const [testResult, setTestResult] = createSignal<{ ok: boolean; text: string } | null>(null);
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   const type = () => props.conn.type;
@@ -316,6 +317,7 @@ export default function ConnectionDialog(props: Props) {
   }
 
   function cancel() {
+    if (saving()) return;
     closeTestTunnel();
     props.onClose();
   }
@@ -324,6 +326,8 @@ export default function ConnectionDialog(props: Props) {
     if (!validate()) return;
     setTesting(true);
     setTestResult(null);
+    const f = form();
+    const isOutdated = () => form() !== f;
     const conn = buildConnection();
     try {
       let tunnelNote = "";
@@ -341,16 +345,16 @@ export default function ConnectionDialog(props: Props) {
         });
         tunnelNote = ` via an SSH tunnel to ${conn.tunnel.sshHost}`;
       }
-      const f = form();
       const r = await testConnection(conn, {
         ...(f.basicAuth && f.password !== "" ? { password: f.password } : {}),
         ...(isZeppelin() && !f.zeppelinAnonymous && f.zeppelinPassword !== "" ? { zeppelinPassword: f.zeppelinPassword } : {}),
         ...(conn.kafka?.registryUsername && f.registryPassword !== "" ? { registryPassword: f.registryPassword } : {}),
       });
+      if (isOutdated()) return;
       if (isZeppelin() && r.version) patch({ zeppelinVersion: r.version });
       setTestResult({ ok: true, text: r.text + tunnelNote });
     } catch (e) {
-      setTestResult({ ok: false, text: String(e) });
+      if (!isOutdated()) setTestResult({ ok: false, text: String(e) });
     } finally {
       setTesting(false);
       // After a cancel, a request of the test can open its tunnel again.
@@ -359,33 +363,56 @@ export default function ConnectionDialog(props: Props) {
     }
   }
 
-  async function onOk() {
-    if (!validate()) return;
+  async function saveTypedSecrets(accounts: string[]) {
+    const { id } = props.conn;
     const f = form();
-    const conn = buildConnection();
-    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost || (!conn.enabled && props.conn.enabled !== false)) closeTunnel(conn.id);
-    // The keychain can show a prompt, so a connection that had no login must not touch it.
-    const accounts = secretAccounts(conn);
-    // The props follow the store, so read the old logins before the store changes.
-    const unused = accountsToDelete(props.conn).filter((a) => !accounts.includes(a));
-    upsertConnection({ ...conn, secretsLeft: unused.length > 0 || undefined });
-    try {
-      for (const account of unused) await invoke("secret_delete", { connectionId: account });
-      if (unused.length > 0) setSecretsLeft(conn.id, undefined);
-    } catch (e) {
-      setSecretsLeft(conn.id, true);
-      reportError(e);
-    }
     const typed: Record<string, string> = {
-      [conn.id]: f.password,
-      [zeppelinAccount(conn.id)]: f.zeppelinPassword,
-      [registryAccount(conn.id)]: f.registryPassword,
+      [id]: f.password,
+      [zeppelinAccount(id)]: f.zeppelinPassword,
+      [registryAccount(id)]: f.registryPassword,
     };
     for (const account of accounts.filter((a) => typed[a] !== "")) {
-      await invoke("secret_set", { connectionId: account, password: typed[account] }).catch(reportError);
+      await invoke("secret_set", { connectionId: account, password: typed[account] });
     }
+  }
+
+  async function deleteSecrets(id: string, accounts: string[]) {
+    if (accounts.length === 0) return;
+    try {
+      for (const account of accounts) await invoke("secret_delete", { connectionId: account });
+      setSecretsLeft(id, undefined);
+    } catch (e) {
+      setSecretsLeft(id, true);
+      reportError(e);
+    }
+  }
+
+  async function save() {
+    const conn = buildConnection();
+    // The keychain can show a prompt, so a connection that had no login must not touch it.
+    const accounts = secretAccounts(conn);
+    // An open view contacts the new server when the store changes, and it must not send the old password.
+    await saveTypedSecrets(accounts);
+    // The props follow the store, so read the old logins before the store changes.
+    const unused = accountsToDelete(props.conn).filter((a) => !accounts.includes(a));
+    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost || (!conn.enabled && props.conn.enabled !== false)) closeTunnel(conn.id);
+    upsertConnection({ ...conn, secretsLeft: unused.length > 0 || undefined });
+    // An open view uses the old login until the store changes, so the deletion comes last.
+    await deleteSecrets(conn.id, unused);
     props.onSaved?.(conn);
     props.onClose();
+  }
+
+  async function onOk() {
+    if (saving() || !validate()) return;
+    setSaving(true);
+    try {
+      await save();
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function Field(props: { label: string; error?: string; children: unknown }) {
@@ -759,8 +786,8 @@ export default function ConnectionDialog(props: Props) {
           {testing() ? "Testing…" : "Test connection"}
         </button>
         <span class="modal-footer-gap" />
-        <button onClick={cancel}>Cancel</button>
-        <button class="primary" onClick={() => void onOk()}>OK</button>
+        <button onClick={cancel} disabled={saving()}>Cancel</button>
+        <button class="primary" onClick={() => void onOk()} disabled={saving()}>OK</button>
       </div>
     </Modal>
   );

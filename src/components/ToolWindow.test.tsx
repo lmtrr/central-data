@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
-import { renameConnection, setSetting, setState, state } from "../store";
+import { addImported, renameConnection, setSetting, setState, state } from "../store";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
@@ -245,4 +245,17 @@ it("opens the tunnel of an S3 connection to its endpoint and shows the SSH host"
   fireEvent.dblClick(await row("store"));
   await screen.findByTitle("via SSH jump");
   expect(invoke).toHaveBeenCalledWith("tunnel_open", { connectionId: "store", sshHost: "jump", remoteHost: "minio", remotePort: 9000 });
+});
+
+it("loads the notes of the enabled connections that an import adds, and only once", async () => {
+  call.mockRejectedValue(new Error("server is down"));
+  const read = () => call.mock.calls.filter(([m]) => m === "zeppelin.notes").map(([, , id]) => id);
+  setState("connections", [zeppelin("lab")]);
+  render(() => <ToolWindow />);
+  await waitFor(() => expect(messages()).toHaveLength(1));
+  addImported({ connections: [zeppelin("prod"), { ...zeppelin("off"), enabled: false }], groups: [] });
+  await waitFor(() => expect(read()).toContain("prod"));
+  renameConnection("prod", "new name");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(read()).toEqual(["lab", "prod"]);
 });

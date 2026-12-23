@@ -62,6 +62,9 @@ async function persistentStore() {
 
 let canSave = true;
 
+/** The IDs of the last connections that came from the saved state or from an import. */
+export const [arrivedConnections, setArrivedConnections] = createSignal<string[]>([]);
+
 function restoreState(saved: unknown) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state");
   const s = saved as Partial<UiState> & { schemaVersion?: number };
@@ -98,6 +101,7 @@ function restoreState(saved: unknown) {
     sidebarVisible: s.sidebarVisible ?? true,
     settings: s.settings ?? {},
   });
+  setArrivedConnections(connections.map((c) => c.id));
 }
 
 export type LoadResult = "loaded" | "failed" | "invalid";
@@ -247,6 +251,7 @@ export function addImported(file: { connections: Connection[]; groups: Connectio
     connections: [...state.connections, ...connections],
     groups: [...state.groups, ...file.groups.filter(isNew(state.groups))],
   });
+  setArrivedConnections(connections.map((c) => c.id));
   saveState();
   return connections.length;
 }
@@ -413,9 +418,11 @@ export function reopenTab(): void {
   const tab = closedTabs.pop();
   if (!tab) return;
   const connId = tabConnectionId(tab);
-  const isGone = connId !== undefined && !connectionById(connId);
+  const conn = connId === undefined ? undefined : connectionById(connId);
+  const isGone = connId !== undefined && !conn;
   if (isGone || state.tabs.some((t) => t.key === tab.key)) { reopenTab(); return; }
-  openTab(tab);
+  if (tab.kind === "connection" && conn) openConnectionTab(conn);
+  else openTab(tab);
 }
 
 export function closeTab(key: string): void {

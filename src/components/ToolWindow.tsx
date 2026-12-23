@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
 import Plus from "lucide-solid/icons/plus";
@@ -41,7 +41,7 @@ import BrandIcon, { hasBrand } from "./BrandIcon";
 import type { Connection, ConnectionType } from "../connections/types";
 import { testConnection } from "../connections/test";
 import {
-  addGroup, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
+  addGroup, arrivedConnections, connectionById, duplicateConnection, moveConnection, moveGroup, openConnectionTab, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, upsertConnection,
 } from "../store";
 import {
@@ -756,6 +756,10 @@ export default function ToolWindow() {
   onMount(() => {
     for (const c of zeppelinConns()) void loadNotes(c);
   });
+  // The saved connections come after the first mount. A new or copied connection is not here, because its password can come later.
+  createEffect(on(arrivedConnections, (ids) => {
+    for (const c of zeppelinConns()) if (ids.includes(c.id)) void loadNotes(c);
+  }, { defer: true }));
 
   function GroupRow(props: { group: ConnectionGroup; depth: number }) {
     const key = () => groupKey(props.group.id);

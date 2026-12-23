@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { activateTab, closeTab, navBack, navForward, openTab, removeConnection, reopenTab, setSetting, setState, setting, state } from "./store";
+import { activateTab, closeTab, navBack, navForward, openConnectionTab, openTab, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
 
 beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [] }));
 
@@ -47,4 +47,13 @@ it("replaces a saved setting, so that a removed field does not come back", () =>
   setSetting("widths", { a: 1, b: 2 });
   setSetting("widths", { b: 3 });
   expect(setting("widths", {})).toEqual({ b: 3 });
+});
+
+it("gives a reopened tab the present name of its connection", () => {
+  setState("connections", [{ id: "c1", name: "old name", type: "kafka", authType: "none" }]);
+  openConnectionTab(state.connections[0]);
+  closeTab("conn:c1");
+  renameConnection("c1", "new name");
+  reopenTab();
+  expect(state.tabs[0].title).toBe("new name");
 });

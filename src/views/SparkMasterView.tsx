@@ -1,0 +1,267 @@
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import CircleStop from "lucide-solid/icons/circle-stop";
+import DataTable, { type Col } from "../components/DataTable";
+import { useMonitorActions } from "../components/MonitorActions";
+import OpenInSpark from "../components/OpenInSpark";
+import Tabs from "../components/Tabs";
+import { connExtras } from "../connections/params";
+import type { Connection } from "../connections/types";
+import { confirmDialog } from "../dialogs";
+import { formatBytes, statusLabel } from "../format";
+import { openLink } from "../links";
+import { callSidecar } from "../sidecar";
+import { reportError, reportSuccess, runTask } from "../status";
+import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
+
+const BYTES_PER_MB = 1024 * 1024;
+const TABS = ["Applications", "Drivers", "Workers"] as const;
+type Tab = (typeof TABS)[number];
+const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
+type AppStateFilter = (typeof APP_STATES)[number];
+
+interface MasterApplication {
+  id: string;
+  active: boolean;
+  name: string | null;
+  user: string | null;
+  state: string | null;
+  cores: number | null;
+  memoryPerExecutorMB: number | null;
+  startTime: number | null;
+  duration: number | null;
+}
+
+interface MasterDriver {
+  id: string;
+  active: boolean;
+  mainClass: string | null;
+  state: string | null;
+  cores: number | null;
+  memoryMB: number | null;
+  worker: string | null;
+  startTime: number | null;
+}
+
+interface MasterWorker {
+  id: string;
+  host: string | null;
+  port: number | null;
+  webUiAddress: string | null;
+  state: string | null;
+  cores: number | null;
+  coresUsed: number | null;
+  memoryMB: number | null;
+  memoryUsedMB: number | null;
+  lastHeartbeat: number | null;
+}
+
+interface MasterState {
+  status: string | null;
+  aliveWorkers: number | null;
+  cores: number | null;
+  coresUsed: number | null;
+  memoryMB: number | null;
+  memoryUsedMB: number | null;
+  workers: MasterWorker[];
+  applications: MasterApplication[];
+  drivers: MasterDriver[];
+}
+
+interface StopRequest { kind: "application" | "driver"; id: string; name: string; method: string; params: Record<string, string> }
+
+const megabytes = (mb: number | null) => (mb == null ? null : mb * BYTES_PER_MB);
+const coresOf = (o: { cores: number | null; coresUsed: number | null }) => `${o.coresUsed ?? 0} / ${o.cores ?? 0}`;
+const memoryOf = (o: { memoryMB: number | null; memoryUsedMB: number | null }) =>
+  `${formatBytes(megabytes(o.memoryUsedMB))} / ${formatBytes(megabytes(o.memoryMB))}`;
+
+function inState(app: MasterApplication, filter: AppStateFilter): boolean {
+  if (filter === "All") return true;
+  if (filter === "Active") return app.active;
+  const failed = app.state === "FAILED" || app.state === "KILLED";
+  return !app.active && failed === (filter === "Failed");
+}
+
+const APP_COLUMNS: Col<MasterApplication>[] = [
+  { id: "id", header: "ID", accessor: (a) => a.id, width: 230 },
+  { id: "name", header: "Name", accessor: (a) => a.name, width: 200 },
+  { id: "user", header: "User", accessor: (a) => a.user, width: 100 },
+  { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 120 },
+  { id: "cores", header: "Cores", kind: "number", accessor: (a) => a.cores, width: 80 },
+  { id: "memory", header: "Memory per executor", kind: "bytes", accessor: (a) => megabytes(a.memoryPerExecutorMB), width: 160 },
+  { id: "startTime", header: "Start Time", kind: "date", accessor: (a) => a.startTime, width: 170 },
+  { id: "duration", header: "Duration", kind: "duration", accessor: (a) => a.duration, width: 110 },
+];
+
+const DRIVER_COLUMNS: Col<MasterDriver>[] = [
+  { id: "id", header: "ID", accessor: (d) => d.id, width: 250 },
+  { id: "mainClass", header: "Main class", accessor: (d) => d.mainClass, width: 280 },
+  { id: "state", header: "State", kind: "status", accessor: (d) => d.state, width: 120 },
+  { id: "cores", header: "Cores", kind: "number", accessor: (d) => d.cores, width: 80 },
+  { id: "memory", header: "Memory", kind: "bytes", accessor: (d) => megabytes(d.memoryMB), width: 110 },
+  { id: "worker", header: "Worker", accessor: (d) => d.worker, width: 320 },
+  { id: "submitted", header: "Submitted", kind: "date", accessor: (d) => d.startTime, width: 170 },
+];
+
+const WORKER_COLUMNS: Col<MasterWorker>[] = [
+  { id: "id", header: "ID", accessor: (w) => w.id, width: 320 },
+  { id: "host", header: "Host", accessor: (w) => [w.host, w.port].filter((part) => part != null).join(":"), width: 180 },
+  { id: "state", header: "State", kind: "status", accessor: (w) => w.state, width: 140 },
+  { id: "cores", header: "Cores used", accessor: coresOf, width: 100 },
+  { id: "memory", header: "Memory used", accessor: memoryOf, width: 170 },
+  { id: "heartbeat", header: "Last heartbeat", kind: "date", accessor: (w) => w.lastHeartbeat, width: 170 },
+  { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), width: 110 },
+];
+
+function SelectionHeader(props: { id: string; name: string; onStop?: () => void; children?: JSX.Element }) {
+  return (
+    <div class="detail-header below-table">
+      <span class="app-name">{props.name}</span>
+      <span class="app-id">{props.id}</span>
+      <span class="detail-actions">
+        {props.children}
+        <Show when={props.onStop}>
+          <button class="danger" onClick={() => props.onStop?.()}><CircleStop size={13} /> Stop</button>
+        </Show>
+      </span>
+    </div>
+  );
+}
+
+export default function SparkMasterView(props: { conn: Connection; tabKey: string }) {
+  const conn = () => props.conn;
+  const [tab, setTab] = createSignal<Tab>("Applications");
+  const [filter, setFilter] = createSignal("");
+  const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
+  const [selectedAppId, setSelectedAppId] = createSignal<string | null>(null);
+  const [selectedDriverId, setSelectedDriverId] = createSignal<string | null>(null);
+
+  const master = sparkQuery<MasterState>(conn, "sparkMaster.state", () => ({}), APPS_STALE_MS);
+  const applications = () => master.data()?.applications ?? [];
+  const drivers = () => master.data()?.drivers ?? [];
+  const shownApps = createMemo(() => applications().filter((a) => inState(a, stateFilter())));
+  const selectedApp = createMemo(() => applications().find((a) => a.id === selectedAppId()));
+  const selectedDriver = createMemo(() => drivers().find((d) => d.id === selectedDriverId()));
+  useMonitorActions(props.tabKey, () => conn().id, () => conn().url ?? "");
+
+  const summary = createMemo<[string, string][]>(() => {
+    const m = master.data();
+    if (!m) return [];
+    return [
+      ["Workers alive", String(m.aliveWorkers ?? 0)],
+      ["Cores", coresOf(m)],
+      ["Memory", memoryOf(m)],
+      ["Running apps", String(m.applications.filter((a) => a.state === "RUNNING").length)],
+      ["Status", m.status ? statusLabel(m.status) : "—"],
+    ];
+  });
+
+  async function stop(request: StopRequest) {
+    const { kind, id, name } = request;
+    const confirmed = await confirmDialog({
+      title: `Stop "${name}"?`,
+      message: `The Spark master stops the ${kind} ${id}. You cannot undo this.`,
+      confirmLabel: `Stop ${kind}`,
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await runTask(`Stopping ${id}…`, () => callSidecar(
+        request.method, { baseUrl: conn().url, ...connExtras(conn()), ...request.params }, conn().id));
+      reportSuccess(`The Spark master stopped ${id}`);
+    } catch (e) {
+      reportError(e);
+    }
+    invalidateConnection(conn().id);
+  }
+
+  const stopApplication = ({ id, name }: MasterApplication) => void stop({
+    kind: "application", id, name: name ?? id, method: "sparkMaster.application.kill", params: { appId: id },
+  });
+  const stopDriver = ({ id, mainClass }: MasterDriver) => void stop({
+    kind: "driver", id, name: mainClass ?? id, method: "sparkMaster.driver.kill", params: { driverId: id },
+  });
+
+  return (
+    <div class="editor">
+      <Show when={summary().length > 0}>
+        <div class="summary-strip">
+          <For each={summary()}>
+            {([label, value]) => <div class="metric"><div class="value">{value}</div><div class="label">{label}</div></div>}
+          </For>
+        </div>
+      </Show>
+      <Show when={master.data()?.status === "STANDBY"}>
+        <div class="console-note info">
+          This master is in standby and has no data. Use the address of the active master in this connection.
+        </div>
+      </Show>
+      <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
+      <Show when={tab() === "Applications"}>
+        <div class="toolbar">
+          <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <div class="segmented">
+            <For each={APP_STATES}>
+              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
+            </For>
+          </div>
+        </div>
+        <DataTable
+          tableKey={`spark-master-apps:${conn().id}`}
+          data={shownApps()}
+          columns={APP_COLUMNS}
+          initialSorting={[{ id: "startTime", desc: true }]}
+          rowKey={(a) => a.id}
+          loading={master.loading()}
+          error={master.error()}
+          onRetry={master.reload}
+          emptyText="No applications"
+          filter={filter()}
+          selectedKey={selectedAppId()}
+          onSelect={(a) => setSelectedAppId(a.id)}
+        />
+        <Show when={selectedApp()}>
+          {(app) => (
+            <SelectionHeader id={app().id} name={app().name ?? app().id}
+              onStop={app().active ? () => stopApplication(app()) : undefined}>
+              <OpenInSpark appId={app().id} />
+            </SelectionHeader>
+          )}
+        </Show>
+      </Show>
+      <Show when={tab() === "Drivers"}>
+        <DataTable
+          tableKey={`spark-master-drivers:${conn().id}`}
+          data={drivers()}
+          columns={DRIVER_COLUMNS}
+          initialSorting={[{ id: "submitted", desc: true }]}
+          rowKey={(d) => d.id}
+          loading={master.loading()}
+          error={master.error()}
+          onRetry={master.reload}
+          emptyText="No drivers. Only applications in cluster mode have a driver here."
+          selectedKey={selectedDriverId()}
+          onSelect={(d) => setSelectedDriverId(d.id)}
+        />
+        <Show when={selectedDriver()}>
+          {(driver) => (
+            <SelectionHeader id={driver().id} name={driver().mainClass ?? driver().id}
+              onStop={driver().active ? () => stopDriver(driver()) : undefined} />
+          )}
+        </Show>
+      </Show>
+      <Show when={tab() === "Workers"}>
+        <DataTable
+          tableKey={`spark-master-workers:${conn().id}`}
+          data={master.data()?.workers ?? []}
+          columns={WORKER_COLUMNS}
+          rowKey={(w) => w.id}
+          loading={master.loading()}
+          error={master.error()}
+          onRetry={master.reload}
+          emptyText="No workers"
+          onSelect={(w) => { if (w.webUiAddress) void openLink(w.webUiAddress); }}
+        />
+      </Show>
+    </div>
+  );
+}

@@ -128,6 +128,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     registerGlue(dispatcher, mapper)
     registerEmr(dispatcher, mapper)
     registerFlink(dispatcher, mapper)
+    registerSparkMaster(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTES, ZeppelinNotesHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_GET, ZeppelinNoteGetHandler(mapper))

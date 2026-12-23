@@ -9,6 +9,7 @@ import HiveView from "./HiveView";
 import KafkaView from "./KafkaView";
 import ObjectStoreView from "./ObjectStoreView";
 import { queryClient } from "./spark/query";
+import SparkMasterView from "./SparkMasterView";
 import ZeppelinNotesView from "./zeppelin/ZeppelinNotesView";
 
 const call = vi.hoisted(() => vi.fn());
@@ -26,12 +27,14 @@ const methods = () => call.mock.calls.map(([method]) => method);
 it.each<[string, Component<{ conn: Connection; tabKey: string }>]>([
   ["hive.databases", HiveView],
   ["emr.clusters", EmrView],
+  ["sparkMaster.state", SparkMasterView],
   ["kafka.topics", KafkaView],
   ["s3.list", ObjectStoreView],
   ["zeppelin.notes", ZeppelinNotesView],
 ])("reads %s again when the user refreshes the tab", async (method, View) => {
   const pages: Record<string, unknown> = {
     "s3.list": { folders: [], objects: [], nextToken: null },
+    "sparkMaster.state": { workers: [], applications: [], drivers: [] },
     "emr.clusters": { clusters: [], marker: null },
   };
   call.mockResolvedValue(pages[method] ?? []);

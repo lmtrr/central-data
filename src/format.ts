@@ -68,12 +68,13 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "COMPLETED":
     case "FINISHED":
     case "ACTIVE":
-    case "WAITING":
+    case "ALIVE":
       return "success";
     case "FAILED":
     case "FAILING":
     case "ERROR":
     case "KILLED":
+    case "DEAD":
     case "TERMINATED_WITH_ERRORS":
     case "ARRESTED":
       return "error";
@@ -82,6 +83,8 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "IN_PROGRESS":
       return "running";
     case "PENDING":
+    case "WAITING":
+    case "RELAUNCHING":
     case "ACCEPTED":
     case "SUBMITTED":
     case "CREATED":

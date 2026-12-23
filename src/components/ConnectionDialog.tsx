@@ -105,6 +105,7 @@ function formFrom(conn: Connection): FormState {
 const URL_PLACEHOLDERS: Partial<Record<Connection["type"], string>> = {
   "spark-history": "http://localhost:18080",
   zeppelin: "http://localhost:8080",
+  "spark-master": "http://master:8080",
   yarn: "http://localhost:8088",
   flink: "http://localhost:8081",
   hdfs: "http://localhost:9870",
@@ -152,7 +153,7 @@ export default function ConnectionDialog(props: Props) {
   const isLocal = () => type() === "local";
   const isAzure = () => type() === "azure";
   const isAws = () => type() === "s3" || type() === "glue" || type() === "emr";
-  const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
+  const hasTimeout = () => ["spark-master", "yarn", "flink", "hdfs"].includes(type());
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
   const isHttpService = () => isSpark() || hasTimeout();
   const provider = () => s3Provider(props.conn.s3?.provider);

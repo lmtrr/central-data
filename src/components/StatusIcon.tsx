@@ -16,8 +16,8 @@ const ICONS: Record<StatusTone, typeof CircleCheck> = {
 
 const DEFAULT_SIZE = 14;
 
-export default function StatusIcon(props: { status: string | null | undefined; size?: number }) {
-  const tone = () => statusTone(props.status);
+export default function StatusIcon(props: { status: string | null | undefined; tone?: StatusTone; size?: number }) {
+  const tone = () => props.tone ?? statusTone(props.status);
   return (
     <span class={`status-icon ${tone()}`}>
       <Dynamic component={ICONS[tone()]} size={props.size ?? DEFAULT_SIZE} />

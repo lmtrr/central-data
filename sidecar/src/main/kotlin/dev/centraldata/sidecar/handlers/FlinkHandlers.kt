@@ -137,8 +137,8 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
 
 private fun encodeSegment(text: String) = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
 
-private fun JsonNode.text(name: String): String? = path(name).textValue()?.ifBlank { null }
-private fun JsonNode.int(name: String): Int? = path(name).takeIf { it.isNumber }?.asInt()
+internal fun JsonNode.text(name: String): String? = path(name).textValue()?.ifBlank { null }
+internal fun JsonNode.int(name: String): Int? = path(name).takeIf { it.isNumber }?.asInt()
 
 // Flink gives a negative number for a time that it does not know.
 private fun JsonNode.long(name: String): Long? = path(name).takeIf { it.isNumber }?.asLong()?.takeIf { it >= 0 }

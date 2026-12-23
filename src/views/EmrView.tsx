@@ -86,10 +86,13 @@ interface ClusterPage extends Page { clusters: EmrCluster[] }
 interface StepPage extends Page { steps: EmrStep[] }
 type Timed<T> = T & { elapsed: number | null };
 
+// A cluster that waits is ready for steps. In other services, WAITING means that resources are missing.
+const clusterTone = (c: EmrCluster) => (c.state === "WAITING" ? "success" : undefined);
+
 const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
   { id: "name", header: "Name", accessor: (c) => c.name, width: 260 },
   { id: "id", header: "ID", accessor: (c) => c.id, width: 160 },
-  { id: "state", header: "State", kind: "status", accessor: (c) => c.state, width: 180 },
+  { id: "state", header: "State", kind: "status", accessor: (c) => c.state, tone: clusterTone, width: 180 },
   { id: "created", header: "Created", kind: "date", accessor: (c) => c.createdAt, width: 170 },
   { id: "elapsed", header: "Elapsed", kind: "duration", accessor: (c) => c.elapsed, width: 110 },
   { id: "hours", header: "Normalized hours", kind: "number", accessor: (c) => c.normalizedInstanceHours, width: 140 },

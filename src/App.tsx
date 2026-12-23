@@ -46,6 +46,7 @@ const ZeppelinView = lazy(() => import("./views/zeppelin/ZeppelinView"));
 const ZeppelinNotesView = lazy(() => import("./views/zeppelin/ZeppelinNotesView"));
 const SparkConnectionView = lazy(() => import("./views/spark/SparkConnectionView"));
 const FlinkView = lazy(() => import("./views/FlinkView"));
+const SparkMasterView = lazy(() => import("./views/SparkMasterView"));
 const YarnView = lazy(() => import("./views/YarnView"));
 const FileSystemView = lazy(() => import("./views/FileSystemView"));
 const HiveView = lazy(() => import("./views/HiveView"));
@@ -83,6 +84,7 @@ function EditorPane(props: { tab: OpenTab }) {
               <SparkConnectionView conn={c()} tabKey={props.tab.key} active={state.activeTab === props.tab.key} />
             </Show>
             <Show when={c().type === "flink"}><FlinkView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "spark-master"}><SparkMasterView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "yarn"}><YarnView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hdfs"}><FileSystemView conn={c()} service="hdfs" tabKey={props.tab.key} /></Show>
             <Show when={c().type === "sftp"}><FileSystemView conn={c()} service="sftp" tabKey={props.tab.key} /></Show>

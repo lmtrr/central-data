@@ -4,7 +4,7 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
-import PopupMenu from "../components/PopupMenu";
+import OpenInSpark from "../components/OpenInSpark";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
@@ -13,7 +13,7 @@ import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
-import { clearAppSelection, openConnectionTab, pendingAppSelection, requestAppSelection, state } from "../store";
+import { clearAppSelection, pendingAppSelection } from "../store";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -189,37 +189,6 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
       onSelect={(a) => { if (a.logsLink) void openLink(a.logsLink); }}
       hideChooser
     />
-  );
-}
-
-function OpenInSpark(props: { appId: string }) {
-  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
-  const servers = createMemo(() => state.connections.filter((c) => c.type === "spark-history" && c.enabled !== false));
-
-  function openIn(server: Connection) {
-    requestAppSelection(server.id, props.appId);
-    openConnectionTab(server);
-  }
-
-  function open(button: HTMLElement) {
-    if (servers().length === 1) { openIn(servers()[0]); return; }
-    const { left, bottom } = button.getBoundingClientRect();
-    setMenuAt({ x: left, y: bottom + 2 });
-  }
-
-  return (
-    <Show when={servers().length > 0}>
-      <button onClick={(e) => open(e.currentTarget)}>Open in Spark</button>
-      <Show when={menuAt()}>
-        {(at) => (
-          <PopupMenu
-            x={at().x} y={at().y}
-            onClose={() => setMenuAt(null)}
-            items={servers().map((server) => ({ label: server.name, onClick: () => openIn(server) }))}
-          />
-        )}
-      </Show>
-    </Show>
   );
 }
 

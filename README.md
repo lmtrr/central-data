@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, AWS EMR, Kafka, S3, Azure Blob Storage or Zeppelin.
+Add a connection for Spark History, Spark Standalone, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, AWS EMR, Kafka, S3, Azure Blob Storage or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -35,6 +35,10 @@ After a stop, an upload of more than one file starts no other file.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
   For a Spark application, **Open in Spark** shows it in a Spark History connection.
+- **Spark Standalone:** See the applications, drivers and workers of a standalone cluster. Use the URL of the master web UI, for example `http://master:8080`.
+  **Stop** ends an application or a driver after confirmation. The master refuses this if its setting `spark.ui.killEnabled` is `false` or if your user has no permission.
+  **Open in Spark** shows an application in a Spark History connection.
+  A standby master has no data. Use the address of the active master.
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, the task managers, and the log files of the JobManager and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
   **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
@@ -385,6 +389,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.containers` | List the running containers of an application attempt |
 | `yarn.log.files`, `yarn.log` | List the log files of a container, and read a part of one |
 | `yarn.application.kill` | Stop a YARN application |
+| `sparkMaster.state` | Summary, workers, applications and drivers from a Spark standalone master |
+| `sparkMaster.application.kill`, `sparkMaster.driver.kill` | Stop an application or a driver, and check that it stopped |
 | `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |
 | `flink.log.files`, `flink.log` | Log files of the JobManager or a task manager, and a part of one file |
 | `flink.job.vertices`, `flink.job.exceptions`, `flink.job.checkpoints` | Details of a Flink job |

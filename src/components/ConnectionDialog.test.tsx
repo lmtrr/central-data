@@ -242,6 +242,17 @@ it("uses a separate tunnel for a test, and closes only this tunnel", async () =>
   expect(callsOf("tunnel_close")).toHaveLength(1);
 });
 
+it.each([
+  ["ALIVE", "Connected. The master is alive."],
+  ["STANDBY", "Connected. This master is in standby."],
+])("tells in a test that a Spark master is %s", async (status, text) => {
+  open({ type: "spark-master", url: "http://master:8080" });
+  invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? { status } : undefined));
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText(text);
+  expect(callsOf("sidecar_call")).toEqual([expect.objectContaining({ method: "sparkMaster.state" })]);
+});
+
 it("closes the tunnel of a test that runs when the user cancels", async () => {
   open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
   invoke.mockImplementation(() => new Promise(() => {}));

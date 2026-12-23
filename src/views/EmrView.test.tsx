@@ -118,6 +118,12 @@ it("opens the log folder of the cluster in the S3 connection of its bucket", asy
 });
 
 it("gives a color to the states of EMR", () => {
-  const states = ["BOOTSTRAPPING", "RUNNING", "WAITING", "TERMINATED", "TERMINATED_WITH_ERRORS", "CANCELLED"];
-  expect(states.map(statusTone)).toEqual(["pending", "running", "success", "neutral", "error", "neutral"]);
+  const states = ["BOOTSTRAPPING", "RUNNING", "TERMINATED", "TERMINATED_WITH_ERRORS", "CANCELLED"];
+  expect(states.map(statusTone)).toEqual(["pending", "running", "neutral", "error", "neutral"]);
+});
+
+it("shows a cluster that waits for steps as ready", async () => {
+  show();
+  const row = (await screen.findByText("name of j-1")).closest("tr")!;
+  expect(row.querySelector(".status-icon")!.classList).toContain("success");
 });

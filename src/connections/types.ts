@@ -1,4 +1,4 @@
-export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "emr" | "kafka" | "s3" | "azure" | "zeppelin";
+export type ConnectionType = "spark-history" | "spark-master" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "emr" | "kafka" | "s3" | "azure" | "zeppelin";
 
 /** The types that show a tree of files and folders with paths. */
 export type FileSystemType = Extract<ConnectionType, "hdfs" | "sftp" | "local">;
@@ -59,6 +59,7 @@ export interface Connection {
 
 export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   "spark-history": "Spark",
+  "spark-master": "Spark Standalone",
   yarn: "Hadoop YARN",
   flink: "Flink",
   hdfs: "HDFS",

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import DialogHost from "../components/DialogHost";
+import type { Connection } from "../connections/types";
+import { clearMessages, messages } from "../status";
+import { pendingAppSelection, setState, state } from "../store";
+import { queryClient } from "./spark/query";
+import SparkMasterView from "./SparkMasterView";
+
+const call = vi.hoisted(() => vi.fn());
+const openUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+
+const conn = { id: "m", name: "m", type: "spark-master", url: "http://master:8080", authType: "none" } as Connection;
+const app = (id: string, appState: string, active: boolean) => ({
+  id, active, name: `name of ${id}`, user: "etl", state: appState, cores: 1, memoryPerExecutorMB: 512, startTime: 1, duration: 5,
+});
+const driver = (id: string, driverState: string, active: boolean) => ({
+  id, active, mainClass: `main.${id}`, state: driverState, cores: 1, memoryMB: 512, worker: null, startTime: 1,
+});
+const master = {
+  status: "ALIVE", aliveWorkers: 1, cores: 8, coresUsed: 3, memoryMB: 4096, memoryUsedMB: 1024,
+  workers: [{
+    id: "worker-1", host: "10.0.0.1", port: 7078, webUiAddress: "http://10.0.0.1:8081", state: "ALIVE",
+    cores: 8, coresUsed: 3, memoryMB: 4096, memoryUsedMB: 1024, lastHeartbeat: 1,
+  }],
+  applications: [app("run", "RUNNING", true), app("wait", "WAITING", true), app("done", "FINISHED", false), app("kill", "KILLED", false)],
+  drivers: [driver("d-run", "RUNNING", true), driver("d-bad", "FAILED", false)],
+};
+let results: Record<string, unknown>;
+
+beforeEach(() => {
+  results = { "sparkMaster.state": master, "sparkMaster.application.kill": {}, "sparkMaster.driver.kill": {} };
+  call.mockImplementation(async (method: string) => results[method]);
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  clearMessages();
+  setState({ connections: [], tabs: [], activeTab: null });
+  call.mockReset();
+});
+
+const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+const show = () => render(() => <><SparkMasterView conn={conn} tabKey="conn:m" /><DialogHost /></>);
+const click = async (text: string, selector = "*") => fireEvent.click(await screen.findByText(text, { selector }));
+const openTab = (name: string) => click(name, ".subtab-label");
+const row = (id: string) => document.querySelector(`tr[data-row="${id}"]`)!;
+const rows = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
+
+it("shows the summary, the drivers and the workers with one request", async () => {
+  show();
+  await screen.findByText("name of run");
+  const summary = [...document.querySelectorAll(".metric")].map((m) => m.querySelector(".label")!.textContent + ": " + m.querySelector(".value")!.textContent);
+  expect(summary).toEqual(["Workers alive: 1", "Cores: 3 / 8", "Memory: 1.0 GiB / 4.0 GiB", "Running apps: 1", "Status: Alive"]);
+  await openTab("Drivers");
+  await screen.findByText("main.d-run");
+  await openTab("Workers");
+  await click("Open web UI");
+  expect(openUrl).toHaveBeenCalledWith("http://10.0.0.1:8081");
+  expect(calls("sparkMaster.state")).toHaveLength(1);
+});
+
+it("filters the applications by state", async () => {
+  show();
+  await screen.findByText("name of run");
+  const shown: Record<string, unknown> = {};
+  for (const name of ["Active", "Finished", "Failed"]) {
+    await click(name, ".segmented button");
+    shown[name] = rows().sort();
+  }
+  expect(shown).toEqual({ Active: ["run", "wait"], Finished: ["done"], Failed: ["kill"] });
+});
+
+it("stops only an active application, and only after a confirmation", async () => {
+  show();
+  await click("name of done");
+  await waitFor(() => expect(document.querySelector(".detail-header .app-id")?.textContent).toBe("done"));
+  expect(screen.queryByText("Stop")).toBeNull();
+  await click("name of run");
+  await click("Stop");
+  await screen.findByText('Stop "name of run"?');
+  expect(calls("sparkMaster.application.kill")).toEqual([]);
+  await click("Stop application", ".modal button");
+  await waitFor(() => expect(calls("sparkMaster.application.kill")).toEqual([
+    expect.objectContaining({ baseUrl: "http://master:8080", appId: "run" })]));
+  await waitFor(() => expect(calls("sparkMaster.state")).toHaveLength(2));
+});
+
+it("shows the error when the master did not stop a driver", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "sparkMaster.driver.kill") throw new Error("The master did not stop d-run.");
+    return results[method];
+  });
+  show();
+  await openTab("Drivers");
+  await click("main.d-run");
+  await click("Stop");
+  await click("Stop driver", ".modal button");
+  await waitFor(() => expect(messages()).toMatchObject([
+    { kind: "error", text: expect.stringContaining("The master did not stop d-run.") }]));
+  expect(calls("sparkMaster.driver.kill")).toEqual([expect.objectContaining({ driverId: "d-run" })]);
+});
+
+it("tells the user to use the active master when this one is in standby", async () => {
+  results["sparkMaster.state"] = { ...master, status: "STANDBY", workers: [], applications: [], drivers: [] };
+  show();
+  await screen.findByText(/This master is in standby and has no data. Use the address of the active master/);
+});
+
+it("opens an application in the Spark History connection", async () => {
+  setState({ connections: [{ id: "h", name: "history", type: "spark-history", url: "http://h", authType: "none" }] });
+  show();
+  await click("name of done");
+  await click("Open in Spark");
+  expect(state.activeTab).toBe("conn:h");
+  expect(pendingAppSelection("h")).toBe("done");
+});
+
+it("does not show an application that waits for resources as a success", async () => {
+  show();
+  await screen.findByText("name of wait");
+  expect(row("wait").querySelector(".status-icon")!.classList).toContain("pending");
+});

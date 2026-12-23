@@ -43,6 +43,7 @@ interface Brand {
 
 const BRANDS: Partial<Record<ConnectionType, Brand>> = {
   "spark-history": { hex: "#E25A1C", svg: sparkSvg },
+  "spark-master": { hex: "#E25A1C", svg: sparkSvg },
   yarn: { hex: "#66CCFF", svg: hadoopSvg },
   hdfs: { hex: "#66CCFF", svg: hadoopSvg },
   hive: { hex: "#FDEE21", svg: hiveSvg },

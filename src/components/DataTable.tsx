@@ -9,7 +9,7 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import { formatBytes, formatDuration, formatTime, statusLabel } from "../format";
+import { formatBytes, formatDuration, formatTime, statusLabel, type StatusTone } from "../format";
 import StatusIcon from "./StatusIcon";
 import { compareSortKeys, sortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
@@ -36,6 +36,8 @@ export interface Col<T> {
   accessor: (row: T) => unknown;
   kind?: CellKind;
   progressTotal?: (row: T) => number;
+  /** The tone of a status that has a special meaning in one service. */
+  tone?: (row: T) => StatusTone | undefined;
   width?: number;
   /** The cell shows only the start of a longer text. A copy has the complete text. */
   maxChars?: number;
@@ -119,7 +121,7 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
       const text = raw == null ? "—" : String(raw);
       return (
         <span class="status-cell">
-          <StatusIcon status={text} />
+          <StatusIcon status={text} tone={props.col.tone?.(props.row)} />
           {statusLabel(text)}
         </span>
       );

@@ -46,7 +46,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
       items: [
         item("emr", "AWS EMR", "aws-emr", true),
         item("dataproc", "Google Cloud Dataproc", "googledataproc"),
-        item("custom-spark", "Custom Spark Cluster", "apachespark"),
+        item("spark-master", "Spark Standalone", "apachespark", true),
       ],
     },
     {

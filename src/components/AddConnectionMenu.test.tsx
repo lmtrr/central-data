@@ -15,10 +15,10 @@ describe("add-connection menu keyboard model", () => {
     expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "emr"));
   });
 
-  it("filter 'spark' -> first enabled match is the Spark item", () => {
+  it("filter 'spark' -> first enabled match is the first Spark item", () => {
     const items = flatMenu("spark");
     expect(items.length).toBeGreaterThan(0);
-    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "spark-history"));
+    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "spark-master"));
     expect(items[firstEnabledIndex(items)].enabled).toBe(true);
   });
 
@@ -48,14 +48,14 @@ describe("add-connection menu keyboard model", () => {
     expect(activeText()).toBe("AWS EMR");
   });
 
-  it("type 'spark' + Enter opens the Spark form", async () => {
+  it("type 'spark' + Enter opens the form of the first Spark item", async () => {
     const onPick = vi.fn();
     render(() => <AddConnectionMenu x={10} y={10} onPick={onPick} onClose={vi.fn()} />);
     const input = document.querySelector(".add-conn-filter") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "spark" } });
-    expect(activeText()).toBe("Spark");
+    expect(activeText()).toBe("Spark Standalone");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onPick).toHaveBeenCalledWith("spark-history");
+    expect(onPick).toHaveBeenCalledWith("spark-master");
   });
 
   it("type 'zeppelin' + Enter opens the Zeppelin form", async () => {

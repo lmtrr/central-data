@@ -24,6 +24,11 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       );
       return { text: `Connected. Spark ${v.spark}`, version: v.spark };
     }
+    case "spark-master": {
+      const { status } = await callSidecar<{ status: string | null }>(
+        "sparkMaster.state", { baseUrl: conn.url, ...extras }, conn.id);
+      return { text: status === "STANDBY" ? "Connected. This master is in standby." : "Connected. The master is alive." };
+    }
     case "yarn": {
       const v = await callSidecar<{ resourceManagerVersion?: string }>(
         "yarn.version",

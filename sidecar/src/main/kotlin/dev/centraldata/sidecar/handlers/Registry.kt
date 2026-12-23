@@ -123,6 +123,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     registerKafka(dispatcher, mapper)
     registerS3(dispatcher, mapper, transfers)
     registerSftp(dispatcher, mapper, transfers)
+    registerLocal(dispatcher, mapper)
     registerGlue(dispatcher, mapper)
     registerFlink(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))

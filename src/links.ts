@@ -1,4 +1,4 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { reportError } from "./status";
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
@@ -9,6 +9,14 @@ export async function openLink(url: string): Promise<void> {
     await openUrl(HAS_SCHEME.test(url) ? url : `http://${url.replace(/^\/\//, "")}`);
   } catch (e) {
     reportError(`Could not open ${url}: ${String(e)}`);
+  }
+}
+
+export async function showInFinder(path: string): Promise<void> {
+  try {
+    await revealItemInDir(path);
+  } catch (e) {
+    reportError(`Could not show ${path} in Finder: ${String(e)}`);
   }
 }
 

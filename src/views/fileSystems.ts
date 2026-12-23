@@ -1,6 +1,6 @@
 import type { Col } from "../components/DataTable";
-import type { Connection, FileSystemType } from "../connections/types";
-import { hdfsBrowserUrl } from "../links";
+import type { Connection, FileSystemType, WritableFileSystemType } from "../connections/types";
+import { hdfsBrowserUrl, showInFinder } from "../links";
 
 export interface FileEntry {
   pathSuffix: string;
@@ -36,13 +36,19 @@ const LINK_KIND_WIDTH = 100;
 interface Rule { pattern: RegExp; error: string }
 
 interface FileSystem {
+  readOnly: boolean;
   startsInHome: boolean;
   hasFolderSummary: boolean;
   columns: Col<FileEntry>[];
+  browserUrl?: (conn: Connection, path: string) => string;
+  reveal?: (path: string) => Promise<void>;
+}
+
+interface WritableFileSystem extends FileSystem {
+  readOnly: false;
   name: Rule;
   permission: Rule;
   deleteMessage: (e: FileEntry) => string;
-  browserUrl?: (conn: Connection, path: string) => string;
 }
 
 const COMMON_COLUMNS: Col<FileEntry>[] = [
@@ -57,7 +63,10 @@ const COMMON_COLUMNS: Col<FileEntry>[] = [
 
 const deletedItem = (e: FileEntry) => (isFolder(e) ? `the folder ${e.path} and all its content` : e.path);
 
-const HDFS: FileSystem = {
+const LINK_COLUMNS = COMMON_COLUMNS.map((c) => (c.id === "kind" ? { ...c, width: LINK_KIND_WIDTH } : c));
+
+const HDFS: WritableFileSystem = {
+  readOnly: false,
   startsInHome: false,
   hasFolderSummary: true,
   columns: [
@@ -74,10 +83,11 @@ const HDFS: FileSystem = {
   browserUrl: (conn, path) => hdfsBrowserUrl(conn.url ?? "", path),
 };
 
-const SFTP: FileSystem = {
+const SFTP: WritableFileSystem = {
+  readOnly: false,
   startsInHome: true,
   hasFolderSummary: false,
-  columns: COMMON_COLUMNS.map((c) => (c.id === "kind" ? { ...c, width: LINK_KIND_WIDTH } : c)),
+  columns: LINK_COLUMNS,
   name: { pattern: /^[^/]+$/, error: "A name cannot be empty and cannot contain /" },
   permission: { pattern: /^[0-7]{3,4}$/, error: "A permission has three or four octal digits, for example 644." },
   deleteMessage: (e) => (e.link
@@ -85,4 +95,15 @@ const SFTP: FileSystem = {
     : `The app deletes ${deletedItem(e)} from the server. You cannot undo this.`),
 };
 
-export const FILE_SYSTEMS: Record<FileSystemType, FileSystem> = { hdfs: HDFS, sftp: SFTP };
+const LOCAL: FileSystem = {
+  readOnly: true,
+  startsInHome: true,
+  hasFolderSummary: false,
+  columns: LINK_COLUMNS,
+  reveal: showInFinder,
+};
+
+export const FILE_SYSTEMS: Record<FileSystemType, FileSystem> & Record<WritableFileSystemType, WritableFileSystem> =
+  { hdfs: HDFS, sftp: SFTP, local: LOCAL };
+
+export const isWritable = (type: FileSystemType): type is WritableFileSystemType => !FILE_SYSTEMS[type].readOnly;

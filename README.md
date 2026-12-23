@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, Flink, HDFS, SFTP, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
+Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, Kafka, S3 or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -26,6 +26,9 @@ After a stop, an upload of more than one file starts no other file.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
   **Upload**, **New folder**, **Rename**, **Change Permission** and **Delete** change the server. You can also drop files on the open folder.
   A delete asks for confirmation. The delete of a folder also deletes all its content. The delete of a link does not delete its target.
+- **Local:** Browse and preview the files of this Mac in the same view as HDFS. **Show in Finder** shows an item in its folder. This view cannot change files.
+  The view opens in your home folder, or in the start folder of the connection.
+  If macOS refuses the access to a folder, allow it in **System Settings > Privacy & Security > Files and Folders**.
 - **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
@@ -51,6 +54,7 @@ After a stop, an upload of more than one file starts no other file.
 - **S3:** Browse, preview and download objects. Previews show the same files as the HDFS previews. **Upload**, **New folder**, **Rename** and **Delete** change the bucket. The menu has presets for Alibaba OSS, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage, Linode, MinIO, Tencent COS and Yandex. Other S3-compatible servers work with their endpoint.
   You can also drop files on the open folder. A delete asks for confirmation. The delete of a folder deletes all objects whose key starts with its path.
   **Rename** works for one object of up to 5 GB. S3 copies the object, and then the app deletes the old one. The copy gets the default access list (ACL).
+  On AWS, the delete stops if a different program changed the old object. On other servers, a change directly before the delete can be lost.
   Select a folder and click **Calculate Size** to see the number of its objects, their total size and the time of the last change.
   **Copy Temporary Link** gives a link that reads one file for one hour without a login.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
@@ -382,6 +386,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `sftp.home`, `sftp.list` | Read the path of the home folder, and browse an SFTP server |
 | `sftp.read`, `sftp.preview`, `sftp.download` | Read, preview, and download SFTP files |
 | `sftp.upload`, `sftp.mkdir`, `sftp.rename`, `sftp.setPermission`, `sftp.delete` | Upload SFTP files, and change files and folders |
+| `local.home`, `local.list` | Read the path of the start folder, and browse the files of this Mac |
+| `local.read`, `local.preview` | Read and preview local files |
 | `hive.databases` | List databases from a Hive Metastore |
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |

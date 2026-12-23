@@ -98,7 +98,7 @@ it("does not read, download or drag an item that is not a file or a folder", asy
   show();
   const other = await cell("agent.sock");
   fireEvent.click(other);
-  await screen.findByText("This item is not a file or a folder, so the app cannot show or download it.");
+  await screen.findByText("This item is not a file or a folder, so the app cannot read it.");
   expect(screen.queryByText("Download")).toBeNull();
   expect(callsOf("sftp.read")).toEqual([]);
   fireEvent.dragStart(other);

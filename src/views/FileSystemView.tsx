@@ -1,12 +1,10 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
+import FolderSearch from "lucide-solid/icons/folder-search";
 import Upload from "lucide-solid/icons/upload";
-import { pickAndUpload } from "../dragdrop";
-import { dragOut, type DraggableFile } from "../dragout";
-import { downloadFile } from "../transfer";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
@@ -15,19 +13,18 @@ import RemotePreview from "../components/RemotePreview";
 import SplitPane from "../components/SplitPane";
 import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
-import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { formatBytes, formatTime } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
-import { reportError, reportSuccess, runTask } from "../status";
-import { confirmDialog, promptDialog } from "../dialogs";
-import { FILE_SYSTEMS, isFile, isFolder, isOther, type FileEntry } from "./fileSystems";
-import { queryClient, sparkQuery } from "./spark/query";
+import { fileSystemChanges, parentPath } from "./fileSystemChanges";
+import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
+import { sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const LIST_STALE_MS = 10_000;
+const REVEAL_LABEL = "Show in Finder";
 
 interface HdfsSummary { directoryCount?: number; fileCount?: number; length?: number; spaceConsumed?: number }
 
@@ -35,12 +32,6 @@ export function normalizePath(raw: string): string {
   const parts = raw.split("/").filter(Boolean);
   return ROOT + parts.join("/");
 }
-
-export function parentPath(path: string): string {
-  return path.slice(0, path.lastIndexOf("/")) || ROOT;
-}
-
-const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
 
 function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummary: boolean }) {
   const summary = sparkQuery<HdfsSummary>(
@@ -72,7 +63,7 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
   );
 }
 
-/** Shows the files of an HDFS cluster or of an SFTP server. */
+/** Shows the files of an HDFS cluster, of an SFTP server or of this Mac. */
 export default function FileSystemView(props: { conn: Connection; service: FileSystemType; tabKey: string }) {
   const conn = () => props.conn;
   const fs = () => FILE_SYSTEMS[props.service];
@@ -82,7 +73,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const [draft, setDraft] = createSignal(path() ?? "");
   const [filter, setFilter] = createSignal("");
   const [selectedPath, setSelectedPath] = createSignal<string | null>(null);
-  const home = sparkQuery<{ path: string }>(conn, method("home"), () => ({}), LIST_STALE_MS, () => path() === null);
+  // The settings of the connection are in the parameters, so a change of them does not use the old answer.
+  const home = sparkQuery<{ path: string }>(conn, method("home"), () => connExtras(conn()), LIST_STALE_MS, () => path() === null);
   const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
   const shown = () => (path() === null ? home : entries);
   const selected = createMemo(() => (entries.data() ?? []).find((e) => e.path === selectedPath()) ?? null);
@@ -101,82 +93,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     if (path() === null && folder !== undefined) go(folder);
   });
 
-  const downloadOf = (entry: FileEntry): Omit<DraggableFile, "name"> => ({
-    method: `${props.service}.download`,
-    params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
-    connectionId: conn().id,
-  });
-  const download = (entry: FileEntry) => downloadFile(entry.pathSuffix, downloadOf(entry));
-
-  async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
-    try {
-      await runTask(label, () => callSidecar(method(action), { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
-      reportSuccess(done);
-    } catch (e) {
-      reportError(e);
-    }
-    void queryClient.invalidateQueries({ queryKey: [conn().id, method("list")] });
-  }
-
-  async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
-    const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
-    if (name === undefined || name === initialValue) return null;
-    if (fs().name.pattern.test(name) && name !== "." && name !== "..") return name;
-    reportError(fs().name.error);
-    return null;
-  }
-
-  async function upload() {
-    const folder = path();
-    if (folder !== null) await pickAndUpload({ kind: props.service, connId: conn().id, path: folder });
-  }
-
-  async function createFolder() {
-    const parent = path();
-    if (parent === null) return;
-    const name = await askName(`New folder in ${parent}`, "Create");
-    if (name) await change("mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
-  }
-
-  async function rename(entry: FileEntry) {
-    const name = await askName(`Rename "${entry.pathSuffix}"`, "Rename", entry.pathSuffix);
-    if (!name) return;
-    const destination = childPath(parentPath(entry.path), name);
-    await change("rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
-  }
-
-  async function changePermission(entry: FileEntry) {
-    const answer = await promptDialog({
-      title: `Change the permission of "${entry.pathSuffix}"`,
-      message: `Enter an octal number, for example 644 or 755.${isFolder(entry) ? " The content of the folder does not change." : ""}`,
-      confirmLabel: "Change",
-      initialValue: entry.permission,
-      placeholder: "Permission",
-    });
-    const permission = answer?.trim();
-    if (permission === undefined || permission === entry.permission) return;
-    if (!fs().permission.pattern.test(permission)) { reportError(fs().permission.error); return; }
-    await change("setPermission", { path: entry.path, permission },
-      `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
-  }
-
-  async function remove(entry: FileEntry) {
-    const confirmed = await confirmDialog({
-      title: `Delete "${entry.pathSuffix}"?`,
-      message: fs().deleteMessage(entry),
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (!confirmed) return;
-    await change("delete", { path: entry.path, recursive: isFolder(entry) && !entry.link }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
-  }
-
-  // The webview drag is stopped. A native drag of a promised file takes its place.
-  function dragEntry(entry: FileEntry, event: DragEvent) {
-    event.preventDefault();
-    if (!isFile(entry)) return;
-    dragOut({ name: entry.pathSuffix, ...downloadOf(entry) });
-  }
+  const service = untrack(() => props.service);
+  const changes = isWritable(service) ? fileSystemChanges(service, conn, path) : undefined;
 
   const refresh = () => shown().reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));
@@ -208,7 +126,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   return (
     <div
       class="editor"
-      data-drop-kind={path() === null ? undefined : props.service}
+      data-drop-kind={changes && path() !== null ? props.service : undefined}
       data-drop-conn={conn().id}
       data-drop-path={path() ?? undefined}
       data-drop-label={`Upload to ${path()}`}
@@ -223,10 +141,16 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           onKeyDown={(e) => { if (e.key === "Enter") go(draft().trim()); }}
         />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
-        <button title="Upload files to this folder" disabled={path() === null} onClick={() => void upload()}>
-          <Upload size={13} /> Upload
-        </button>
-        <button title="Create a folder in this folder" disabled={path() === null} onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
+        <Show when={changes}>
+          {(can) => (
+            <>
+              <button title="Upload files to this folder" disabled={path() === null} onClick={() => void can().upload()}>
+                <Upload size={13} /> Upload
+              </button>
+              <button title="Create a folder in this folder" disabled={path() === null} onClick={() => void can().createFolder()}><FolderPlus size={13} /> New folder</button>
+            </>
+          )}
+        </Show>
       </div>
       <SplitPane
         direction="vertical"
@@ -246,17 +170,14 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               filter={filter()}
               selectedKey={selectedPath()}
               onSelect={(e) => setSelectedPath(e.path)}
-              onRowDragStart={dragEntry}
+              onRowDragStart={changes?.dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
               rowMenu={(e) => [
                 ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }] : []),
-                ...(isFile(e) ? [{ label: "Download…", onClick: () => void download(e) }] : []),
+                ...(changes?.downloadItems(e) ?? []),
                 { label: "Copy Path", onClick: () => void copyText(e.path) },
-                { label: "", separator: true },
-                { label: "Rename…", onClick: () => void rename(e) },
-                // The server would change the target of a link, and the list shows the permission of the link itself.
-                ...(e.link ? [] : [{ label: "Change Permission…", onClick: () => void changePermission(e) }]),
-                { label: "Delete…", onClick: () => void remove(e) },
+                ...(fs().reveal ? [{ label: REVEAL_LABEL, onClick: () => void fs().reveal?.(e.path) }] : []),
+                ...(changes?.changeItems(e) ?? []),
               ]}
             />
           </div>
@@ -272,14 +193,17 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
                       <span class="app-id">{entry().path}</span>
                       <span class="detail-actions">
                         <button onClick={() => void copyText(entry().path)}><Copy size={13} /> Copy path</button>
-                        <Show when={isFile(entry())}>
-                          <button onClick={() => void download(entry())}><Download size={13} /> Download</button>
+                        <Show when={fs().reveal}>
+                          {(reveal) => <button onClick={() => void reveal()(entry().path)}><FolderSearch size={13} /> {REVEAL_LABEL}</button>}
+                        </Show>
+                        <Show when={isFile(entry()) && changes}>
+                          {(can) => <button onClick={() => void can().download(entry())}><Download size={13} /> Download</button>}
                         </Show>
                       </span>
                     </div>
                     <Show when={isFolder(entry())}><FolderInfo conn={conn} entry={entry()} hasSummary={fs().hasFolderSummary} /></Show>
                     <Show when={isOther(entry())}>
-                      <div class="nothing">This item is not a file or a folder, so the app cannot show or download it.</div>
+                      <div class="nothing">This item is not a file or a folder, so the app cannot read it.</div>
                     </Show>
                     <Show when={isFile(entry())}>
                       <RemotePreview conn={conn} service={props.service} name={entry().pathSuffix} target={{ path: entry().path }} size={entry().length} />

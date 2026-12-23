@@ -1,4 +1,5 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
 import Plus from "lucide-solid/icons/plus";
 import ChevronRight from "lucide-solid/icons/chevron-right";
@@ -21,6 +22,7 @@ import Upload from "lucide-solid/icons/upload";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderLock from "lucide-solid/icons/folder-lock";
+import House from "lucide-solid/icons/house";
 import FolderInput from "lucide-solid/icons/folder-input";
 import CopyPlus from "lucide-solid/icons/copy-plus";
 import ChevronsDownUp from "lucide-solid/icons/chevrons-down-up";
@@ -81,9 +83,14 @@ export function refreshConnectionStatus(id: string): void {
     .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
 }
 
+const TYPE_ICONS: Partial<Record<ConnectionType, typeof FileIcon>> = { sftp: FolderLock, local: House };
+
 function TypeIcon(props: { type?: ConnectionType }) {
   return (
-    <Show when={props.type && hasBrand(props.type) && props.type} fallback={props.type === "sftp" ? <FolderLock size={14} /> : <FileIcon size={14} />}>
+    <Show
+      when={props.type && hasBrand(props.type) && props.type}
+      fallback={<Dynamic component={(props.type && TYPE_ICONS[props.type]) ?? FileIcon} size={14} />}
+    >
       {(type) => <BrandIcon type={type()} />}
     </Show>
   );

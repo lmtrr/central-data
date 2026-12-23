@@ -1,6 +1,7 @@
 import { accountsToDelete, registryAccount, secretAccounts, zeppelinAccount } from "../connections/secrets";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
@@ -43,6 +44,7 @@ interface FormState {
   zeppelinVersion: string;
   notifyExec: boolean;
   notifySec: string;
+  startFolder: string;
   hiveUri: string;
   bootstrapServers: string;
   kafkaTls: boolean;
@@ -82,6 +84,7 @@ function formFrom(conn: Connection): FormState {
     zeppelinVersion: conn.zeppelinVersion ?? "",
     notifyExec: conn.zeppelinNotify !== false,
     notifySec: String(conn.zeppelinNotifySec ?? 60),
+    startFolder: conn.local?.folder ?? "",
     hiveUri: conn.hive?.uri ?? "",
     bootstrapServers: conn.kafka?.bootstrapServers ?? "",
     kafkaTls: conn.kafka?.tls === true,
@@ -137,6 +140,7 @@ export default function ConnectionDialog(props: Props) {
   const isSpark = () => type() === "spark-history";
   const isHdfs = () => type() === "hdfs";
   const isSftp = () => type() === "sftp";
+  const isLocal = () => type() === "local";
   const isAws = () => type() === "s3" || type() === "glue";
   const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
@@ -170,14 +174,27 @@ export default function ConnectionDialog(props: Props) {
     setTestResult(null);
   }
 
-  function sftpConnection(f: FormState): Connection {
+  async function chooseStartFolder() {
+    try {
+      const folder = await open({ directory: true });
+      if (folder !== null) patch({ startFolder: folder });
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
+  function connectionWithoutLogin(f: FormState): Connection {
     const { id, groupId } = props.conn;
-    return { id, groupId, type: "sftp", name: f.name.trim(), enabled: f.enabled, authType: "none", sftp: { sshHost: f.sshHost.trim() } };
+    return { id, groupId, type: type(), name: f.name.trim(), enabled: f.enabled, authType: "none" };
   }
 
   function buildConnection(): Connection {
     const f = form();
-    if (isSftp()) return sftpConnection(f);
+    if (isSftp()) return { ...connectionWithoutLogin(f), sftp: { sshHost: f.sshHost.trim() } };
+    if (isLocal()) {
+      const folder = f.startFolder.trim();
+      return { ...connectionWithoutLogin(f), local: folder ? { folder } : undefined };
+    }
     const aws = {
       region: f.region.trim(),
       endpoint: f.endpoint.trim() || undefined,
@@ -486,6 +503,15 @@ export default function ConnectionDialog(props: Props) {
         </Show>
         <Show when={isSftp()}>
           <SshHostField hint="The app uses the SSH keys, the SSH agent and ~/.ssh/config of this Mac. It cannot ask for a password." />
+        </Show>
+        <Show when={isLocal()}>
+          <Field label="Start folder">
+            <div class="cf-inline">
+              <input value={form().startFolder} placeholder="~" onInput={(e) => patch({ startFolder: e.currentTarget.value })} />
+              <button type="button" onClick={() => void chooseStartFolder()}>Choose…</button>
+            </div>
+            <span class="cf-hint">Optional. Empty uses your home folder.</span>
+          </Field>
         </Show>
         <Show when={isHdfs()}>
           <Field label="HDFS user">

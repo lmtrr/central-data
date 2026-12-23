@@ -38,10 +38,13 @@ class RemoteFile(
     val read: (offset: Long, length: Int) -> ByteArray,
 )
 
+internal fun rowLimit(params: JsonNode): Int =
+    params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
+
 /** Downloads a small file, and reads only ranges of a file that is larger than the limit. */
 internal fun previewStoredFile(format: PreviewFormat, file: RemoteFile, params: JsonNode, mapper: ObjectMapper,
                                download: (Path) -> Unit): JsonNode {
-    val limit = params.get("limit")?.takeIf { it.isInt }?.asInt() ?: FilePreviewHandler.DEFAULT_LIMIT
+    val limit = rowLimit(params)
     if (file.size > file.limits.fileBytes) return previewRemoteFile(format, file, limit, mapper)
     val local = File.createTempFile("central-data-", ".${file.name.substringAfterLast('.')}")
     try {

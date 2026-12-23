@@ -9,13 +9,18 @@ const ROW_LIMITS = [200, 1000, 5000];
 const STALE_MS = 10_000;
 const KINDS = ["Table", "Text"] as const;
 
+type Service = FileSystemType | "s3";
+
 interface Props {
   conn: () => Connection;
-  service: FileSystemType | "s3";
+  service: Service;
   name: string;
   target: Record<string, string>;
   size: number;
 }
+
+/** The start of a hint for content that the preview cannot show. */
+const otherWay = (service: Service) => (service === "local" ? "Open the file in a different app" : "Download the file");
 
 function TablePreview(props: Props) {
   const [step, setStep] = createSignal(0);
@@ -31,7 +36,7 @@ function TablePreview(props: Props) {
     <>
       <Show when={isPartial()}>
         <div class="console-note info">
-          <span>The first {rowCount().toLocaleString()} rows are shown.{isLastStep() ? " Download the file to see all rows." : ""}</span>
+          <span>The first {rowCount().toLocaleString()} rows are shown.{isLastStep() ? ` ${otherWay(props.service)} to see all rows.` : ""}</span>
           <Show when={!isLastStep()}>
             <button disabled={loadingMore()} onClick={() => setStep((s) => s + 1)}>{loadingMore() ? "Loading…" : "Show more"}</button>
           </Show>
@@ -64,7 +69,12 @@ export default function RemotePreview(props: Props) {
       </Show>
       <Show
         when={kind() === "Table"}
-        fallback={<RemoteTextPreview conn={props.conn} method={`${props.service}.read`} name={props.name} target={props.target} size={props.size} />}
+        fallback={
+          <RemoteTextPreview
+            conn={props.conn} method={`${props.service}.read`} name={props.name} target={props.target} size={props.size}
+            otherWay={otherWay(props.service)}
+          />
+        }
       >
         <TablePreview {...props} />
       </Show>

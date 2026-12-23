@@ -20,6 +20,8 @@ interface Props {
   name: string;
   target: Record<string, string>;
   size: number;
+  // The start of a hint for content that this preview cannot show, for example "Download the file".
+  otherWay: string;
 }
 
 /** Shows the start of a remote text file, and more of it on request. */
@@ -43,7 +45,7 @@ export default function RemoteTextPreview(props: Props) {
         baseUrl: props.conn().url, ...connExtras(props.conn()), ...props.target, offset: shownBytes(), length: PART_BYTES,
       }, props.conn().id);
       if (start !== first.data()) return;
-      if (next.binary) reportInfo("The next part of the file is not text. Download the file to see it.");
+      if (next.binary) reportInfo(`The next part of the file is not text. ${props.otherWay} to see it.`);
       else setMore((list) => [...list, next]);
     } catch (e) {
       reportError(e);
@@ -59,10 +61,10 @@ export default function RemoteTextPreview(props: Props) {
       </Show>
       <Show when={first.data()}>
         {(start) => (
-          <Show when={!start().binary} fallback={<div class="nothing">This is a binary file. Download it to open it.</div>}>
+          <Show when={!start().binary} fallback={<div class="nothing">This is a binary file. {props.otherWay} to see its content.</div>}>
             <Show when={start().truncated}>
               <div class="console-note info">
-                <span>The first {formatBytes(shownBytes())} of the decompressed file are shown. Download the file to see all of it.</span>
+                <span>The first {formatBytes(shownBytes())} of the decompressed file are shown. {props.otherWay} to see all of it.</span>
               </div>
             </Show>
             <Show when={!isGzipName(props.name) && props.size > shownBytes()}>

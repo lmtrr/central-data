@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileSystemType } from "./connections/types";
+import type { WritableFileSystemType } from "./connections/types";
 import { endTask, reportError, startTask, updateTask, type TaskState } from "./status";
 import { followTransfer, reportStopped, stoppedFrom, transferState, type FollowedTransfer } from "./transfer";
 
 // The native side gives macOS a promise for the file. It runs the method when the user drops the file.
 export interface DraggableFile {
   name: string;
-  method: "zeppelin.note.export" | `${FileSystemType}.download` | "s3.download";
+  method: "zeppelin.note.export" | `${WritableFileSystemType}.download` | "s3.download";
   params: Record<string, unknown>;
   connectionId: string;
 }

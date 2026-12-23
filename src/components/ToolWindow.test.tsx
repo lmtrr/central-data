@@ -200,12 +200,15 @@ it("accepts dropped files on the connections that can store them", async () => {
   const s3 = { ...zeppelin("store"), type: "s3" } as Connection;
   const kafka = { ...zeppelin("queue"), type: "kafka" } as Connection;
   const sftp = { ...zeppelin("server"), type: "sftp" } as Connection;
-  setState("connections", [s3, kafka, sftp]);
+  const local = { ...zeppelin("mac"), type: "local" } as Connection;
+  setState("connections", [s3, kafka, sftp, local]);
   render(() => <ToolWindow />);
   expect(dropTargetOf(await row("store"))).toEqual({ kind: "s3", connId: "store", path: "" });
   expect(dropTargetOf(await row("queue"))).toBeNull();
   // The home folder is not known here.
   expect(dropTargetOf(await row("server"))).toBeNull();
+  // The app does not change local files.
+  expect(dropTargetOf(await row("mac"))).toBeNull();
 });
 
 it("tests only the connection that the user saved", async () => {

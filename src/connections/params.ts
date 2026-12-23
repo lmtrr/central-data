@@ -24,6 +24,7 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(conn.zeppelinAnonymous !== undefined ? { zeppelinAnonymous: conn.zeppelinAnonymous } : {}),
     ...(conn.hdfsUser ? { hdfsUser: conn.hdfsUser } : {}),
     ...(conn.sftp ?? {}),
+    ...(conn.local ?? {}),
     ...(conn.hive ?? {}),
     ...(conn.glue ?? {}),
     ...(conn.kafka ?? {}),

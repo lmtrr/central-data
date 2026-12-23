@@ -44,6 +44,10 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       const home = await callSidecar<{ path: string }>("sftp.home", extras, conn.id);
       return { text: `Connected. The home folder is ${home.path}.` };
     }
+    case "local": {
+      const start = await callSidecar<{ path: string }>("local.home", extras, conn.id);
+      return { text: `The start folder is ${start.path}.` };
+    }
     case "hive":
     case "glue": {
       const dbs = await callSidecar<string[]>(`${conn.type}.databases`, extras, conn.id);

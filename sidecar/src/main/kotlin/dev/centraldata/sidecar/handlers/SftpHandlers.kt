@@ -22,10 +22,6 @@ import java.nio.file.Path
 import java.util.EnumSet
 import net.schmizz.sshj.sftp.RemoteFile as SftpFile
 
-private const val FILE = "FILE"
-private const val OTHER = "OTHER"
-private const val OCTAL = 8
-private const val MIN_PERMISSION_DIGITS = 3
 private const val MS_PER_SECOND = 1000L
 
 // Each SFTP server must accept this size.
@@ -102,15 +98,6 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
     }
 }
 
-/** Gives a path without empty parts. A slash at the end makes the server follow a link, also for a delete. */
-private fun absolutePath(params: JsonNode, name: String): String {
-    val path = params.requireText(name)
-    if (!path.startsWith("/")) throw InvalidParamsException("$name must start with /")
-    val parts = path.split('/').filter { it.isNotEmpty() }
-    if (parts.any { it == "." || it == ".." }) throw InvalidParamsException("$name must not contain the parts . or ..")
-    return "/" + parts.joinToString("/")
-}
-
 private fun permission(params: JsonNode): Int {
     val permission = params.requireText("permission")
     if (!SFTP_PERMISSION.matches(permission)) throw InvalidParamsException("Invalid permission: $permission")
@@ -153,42 +140,23 @@ private fun refuseExisting(engine: SftpEngine, path: String) {
     if (existing(path, engine::lstat) != null) throw RuntimeException("$path already exists.")
 }
 
-private fun checkRegularFile(path: String, attributes: FileAttributes) {
-    if (attributes.type == FileMode.Type.DIRECTORY) throw RuntimeException("$path is a folder and not a file.")
-    // An open of a FIFO waits until a different program opens it, and that blocks all requests to the server.
-    if (attributes.type != FileMode.Type.REGULAR) throw RuntimeException("$path is not a regular file.")
-}
-
 private fun requireRegularFile(engine: SftpEngine, path: String): FileAttributes =
-    engine.stat(path).also { checkRegularFile(path, it) }
-
-data class SftpEntry(
-    val pathSuffix: String,
-    val path: String,
-    val type: String,
-    val link: Boolean,
-    val length: Long,
-    val owner: String,
-    val group: String,
-    val permission: String,
-    val modificationTime: Long,
-)
+    engine.stat(path).also { checkRegularFile(path, typeName(it.type)) }
 
 private fun children(engine: SftpEngine, folder: String): List<RemoteResourceInfo> =
     engine.openDir(folder).use { it.scan(RemoteResourceSelector.ALL) }
 
-private fun listFolder(engine: SftpEngine, folder: String): List<SftpEntry> {
+private fun listFolder(engine: SftpEngine, folder: String): List<FileEntry> {
     val items = children(engine, folder)
     val links = items.filter { it.attributes.type == FileMode.Type.SYMLINK }.map { it.path }
     val targets = links.zip(linkTargets(engine, links)).toMap()
-    return items.map { entry(it, targets[it.path]) }
-        .sortedWith(compareBy({ it.type != DIRECTORY }, { it.pathSuffix.lowercase() }))
+    return foldersFirst(items.map { entry(it, targets[it.path]) })
 }
 
-private fun entry(item: RemoteResourceInfo, target: FileAttributes?): SftpEntry {
+private fun entry(item: RemoteResourceInfo, target: FileAttributes?): FileEntry {
     val own = item.attributes
     val content = target ?: own
-    return SftpEntry(
+    return FileEntry(
         pathSuffix = item.name,
         path = item.path,
         type = typeName(content.type),
@@ -196,7 +164,7 @@ private fun entry(item: RemoteResourceInfo, target: FileAttributes?): SftpEntry 
         length = content.size,
         owner = Integer.toUnsignedString(own.uid),
         group = Integer.toUnsignedString(own.gid),
-        permission = own.mode.permissionsMask.toString(OCTAL).padStart(MIN_PERMISSION_DIGITS, '0'),
+        permission = permissionText(own.mode.permissionsMask),
         modificationTime = own.mtime * MS_PER_SECOND,
     )
 }
@@ -264,7 +232,7 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
     if (!overwrite) refuseExisting(engine, path)
     val isLink = existing(path, engine::lstat)?.type == FileMode.Type.SYMLINK
     val target = if (isLink) engine.canonicalize(path) else path
-    val old = existing(target, engine::stat)?.also { checkRegularFile(path, it) }
+    val old = existing(target, engine::stat)?.also { checkRegularFile(path, typeName(it.type)) }
     val temp = tempSibling(target)
     // The new file must not be open to more users than the old file, also during the transfer.
     val attributes = old?.let { permissionOnly(it.mode.permissionsMask) } ?: FileAttributes.EMPTY

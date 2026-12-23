@@ -1,0 +1,114 @@
+import { connExtras } from "../connections/params";
+import type { Connection, WritableFileSystemType } from "../connections/types";
+import type { MenuItem } from "../components/PopupMenu";
+import { confirmDialog, promptDialog } from "../dialogs";
+import { pickAndUpload } from "../dragdrop";
+import { dragOut, type DraggableFile } from "../dragout";
+import { callSidecar } from "../sidecar";
+import { reportError, reportSuccess, runTask } from "../status";
+import { downloadFile } from "../transfer";
+import { FILE_SYSTEMS, isFile, isFolder, type FileEntry } from "./fileSystems";
+import { queryClient } from "./spark/query";
+
+const ROOT = "/";
+
+export function parentPath(path: string): string {
+  return path.slice(0, path.lastIndexOf("/")) || ROOT;
+}
+
+const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
+
+/** The transfers and the changes of a file system. The path is the open folder. */
+export function fileSystemChanges(service: WritableFileSystemType, conn: () => Connection, path: () => string | null) {
+  const rules = FILE_SYSTEMS[service];
+
+  const downloadOf = (entry: FileEntry): Omit<DraggableFile, "name"> => ({
+    method: `${service}.download`,
+    params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
+    connectionId: conn().id,
+  });
+  const download = (entry: FileEntry) => downloadFile(entry.pathSuffix, downloadOf(entry));
+
+  async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
+    try {
+      await runTask(label, () => callSidecar(`${service}.${action}`, { baseUrl: conn().url, ...connExtras(conn()), ...params }, conn().id));
+      reportSuccess(done);
+    } catch (e) {
+      reportError(e);
+    }
+    void queryClient.invalidateQueries({ queryKey: [conn().id, `${service}.list`] });
+  }
+
+  async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
+    const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
+    if (name === undefined || name === initialValue) return null;
+    if (rules.name.pattern.test(name) && name !== "." && name !== "..") return name;
+    reportError(rules.name.error);
+    return null;
+  }
+
+  async function upload() {
+    const folder = path();
+    if (folder !== null) await pickAndUpload({ kind: service, connId: conn().id, path: folder });
+  }
+
+  async function createFolder() {
+    const parent = path();
+    if (parent === null) return;
+    const name = await askName(`New folder in ${parent}`, "Create");
+    if (name) await change("mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
+  }
+
+  async function rename(entry: FileEntry) {
+    const name = await askName(`Rename "${entry.pathSuffix}"`, "Rename", entry.pathSuffix);
+    if (!name) return;
+    const destination = childPath(parentPath(entry.path), name);
+    await change("rename", { path: entry.path, destination }, `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+  }
+
+  async function changePermission(entry: FileEntry) {
+    const answer = await promptDialog({
+      title: `Change the permission of "${entry.pathSuffix}"`,
+      message: `Enter an octal number, for example 644 or 755.${isFolder(entry) ? " The content of the folder does not change." : ""}`,
+      confirmLabel: "Change",
+      initialValue: entry.permission,
+      placeholder: "Permission",
+    });
+    const permission = answer?.trim();
+    if (permission === undefined || permission === entry.permission) return;
+    if (!rules.permission.pattern.test(permission)) { reportError(rules.permission.error); return; }
+    await change("setPermission", { path: entry.path, permission },
+      `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
+  }
+
+  async function remove(entry: FileEntry) {
+    const confirmed = await confirmDialog({
+      title: `Delete "${entry.pathSuffix}"?`,
+      message: rules.deleteMessage(entry),
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await change("delete", { path: entry.path, recursive: isFolder(entry) && !entry.link }, `Deleting "${entry.pathSuffix}"…`, `Deleted "${entry.pathSuffix}"`);
+  }
+
+  // The webview drag is stopped. A native drag of a promised file takes its place.
+  function dragEntry(entry: FileEntry, event: DragEvent) {
+    event.preventDefault();
+    if (!isFile(entry)) return;
+    dragOut({ name: entry.pathSuffix, ...downloadOf(entry) });
+  }
+
+  const downloadItems = (entry: FileEntry): MenuItem[] =>
+    (isFile(entry) ? [{ label: "Download…", onClick: () => void download(entry) }] : []);
+
+  const changeItems = (entry: FileEntry): MenuItem[] => [
+    { label: "", separator: true },
+    { label: "Rename…", onClick: () => void rename(entry) },
+    // The server would change the target of a link, and the list shows the permission of the link itself.
+    ...(entry.link ? [] : [{ label: "Change Permission…", onClick: () => void changePermission(entry) }]),
+    { label: "Delete…", onClick: () => void remove(entry) },
+  ];
+
+  return { download, upload, createFolder, dragEntry, downloadItems, changeItems };
+}

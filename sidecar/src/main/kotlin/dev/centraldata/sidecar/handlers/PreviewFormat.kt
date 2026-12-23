@@ -279,7 +279,7 @@ internal class PreviewText(input: InputStream) : ProxyInputStream(input) {
         if (count > 0) bytes += count
         if (bytes <= MAX_BYTES) return
         throw RuntimeException("A row or the first rows are larger than ${MAX_BYTES / HdfsPreviewHandler.BYTES_PER_MB} MB. " +
-            "Download the file to see its content.")
+            "The app cannot show them as a table.")
     }
 
     /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */

@@ -1,6 +1,6 @@
 import { callSidecar } from "./sidecar";
 import { connExtras } from "./connections/params";
-import type { Connection, FileSystemType } from "./connections/types";
+import type { Connection, WritableFileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
@@ -11,7 +11,7 @@ import {
 import { queryClient } from "./views/spark/query";
 
 export interface DropTarget {
-  kind: "zeppelin" | FileSystemType | "s3";
+  kind: "zeppelin" | WritableFileSystemType | "s3";
   connId: string;
   path: string;
 }
@@ -74,7 +74,7 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
 }
 
 function uploadToFileSystem(
-  service: FileSystemType, conn: Connection, source: string, folder: string, run: RunUpload,
+  service: WritableFileSystemType, conn: Connection, source: string, folder: string, run: RunUpload,
 ): Promise<boolean> {
   const name = baseName(source);
   const parent = folder === ROOT ? "" : folder;

@@ -31,6 +31,12 @@ it("reads the SSH host of an SFTP connection from its own export", () => {
   expect(parseConnections(serializeConnections({ connections: [sftp], groups: [] })).connections).toEqual([sftp]);
 });
 
+it("reads the start folder of a local connection from its own export", () => {
+  const { url: _url, ...rest } = spark;
+  const local: Connection = { ...rest, type: "local", local: { folder: "~/data" } };
+  expect(parseConnections(serializeConnections({ connections: [local], groups: [] })).connections).toEqual([local]);
+});
+
 it("keeps a connection that is already in the app", async () => {
   invoke.mockResolvedValue(serializeConnections({ connections: [{ ...spark, name: "Old name" }], groups: [group] }));
   setState({ connections: [spark], groups: [group] });

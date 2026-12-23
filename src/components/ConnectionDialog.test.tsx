@@ -5,6 +5,8 @@ import type { Connection } from "../connections/types";
 import ConnectionDialog from "./ConnectionDialog";
 
 const invoke = vi.hoisted(() => vi.fn());
+const openFolder = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openFolder }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -217,5 +219,23 @@ it("saves an SFTP connection with only its SSH host, and tells the home folder i
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0]).toEqual({
     id: "c1", name: "Test", type: "sftp", enabled: true, authType: "none", sftp: { sshHost: "me@box" },
+  });
+});
+
+it("saves a local connection with only its start folder", async () => {
+  const onSaved = open({ type: "local" });
+  for (const label of [/^URL/, /^SSH host/, /^Proxy/, /tunneling/, /authentication/, /timeout/]) expect(screen.queryByLabelText(label)).toBeNull();
+  openFolder.mockResolvedValue("/Users/me/data");
+  fireEvent.click(screen.getByText("Choose…"));
+  await screen.findByDisplayValue("/Users/me/data");
+  expect(openFolder).toHaveBeenCalledWith({ directory: true });
+  invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? { path: "/Users/me/data" } : null));
+  fireEvent.click(screen.getByText("Test connection"));
+  await screen.findByText("The start folder is /Users/me/data.");
+  expect(invoke).toHaveBeenCalledWith("sidecar_call", { method: "local.home", params: { folder: "/Users/me/data" }, connectionId: "c1" });
+  fireEvent.click(screen.getByText("OK"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toEqual({
+    id: "c1", name: "Test", type: "local", enabled: true, authType: "none", local: { folder: "/Users/me/data" },
   });
 });

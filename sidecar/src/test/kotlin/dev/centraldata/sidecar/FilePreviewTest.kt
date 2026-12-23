@@ -44,7 +44,7 @@ import org.apache.parquet.example.data.simple.SimpleGroupFactory
 import org.apache.parquet.hadoop.example.ExampleParquetWriter
 import org.apache.parquet.schema.MessageTypeParser
 
-private const val TOO_LARGE = "A row or the first rows are larger than 32 MB. Download the file to see its content."
+private const val TOO_LARGE = "A row or the first rows are larger than 32 MB. The app cannot show them as a table."
 private const val LARGE_VALUE_CHARS = 400_000
 private const val LARGE_VALUES = 100
 

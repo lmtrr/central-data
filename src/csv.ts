@@ -10,7 +10,7 @@ export async function exportCsv<T>(rows: RowSource<T>, columns: CsvColumn<T>[], 
   try {
     const { default: papa } = await import("papaparse");
     if (signal?.aborted) return;
-    const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/ };
+    const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?(e[+-]?\d+)?$)/i };
     const header = papa.unparse([columns.map(c => c.header)], options);
     const encode = (i: number) => {
       const batch = rows.slice(i, i + EXPORT_BATCH_SIZE);

@@ -22,11 +22,14 @@ export function glyph(p: ZeppelinParagraph) {
   }
 }
 
+export const isDisabled = (p: ZeppelinParagraph) => p.config?.enabled === false;
+
 const END_LABELS: Record<string, string> = { ERROR: "Failed", ABORT: "Stopped" };
 
 interface Part { text: string; class?: string }
 
 function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
+  if (isDisabled(p)) return [{ text: "Disabled" }];
   if (p.status === "PENDING") return [{ text: "Waiting to run" }];
   if (p.status === "RUNNING") return [{ text: elapsed === null ? "Running" : `Running ${formatElapsed(elapsed)}` }];
   const duration = executionTime(p);

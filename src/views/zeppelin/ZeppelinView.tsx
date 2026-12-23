@@ -39,7 +39,7 @@ import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyText, openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
 import ResizeHandle from "./ResizeHandle";
-import { CellProgress, glyph, RunInfo, StateIcon } from "./CellStatus";
+import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onRefreshRequest } from "../../refresh";
 import { formatDuration } from "../../format";
@@ -51,6 +51,7 @@ import { confirmDialog } from "../../dialogs";
 const PERCENT_MAX = 100;
 const RUN_TICK_MS = 1000;
 const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
+const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete|config)$/;
@@ -1076,15 +1077,19 @@ export default function ZeppelinView(props: Props) {
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
+    if (isDisabled(p)) return reportInfo(DISABLED_CELL);
     const requested = handles.get(pid)?.text() ?? p.text ?? "";
     if (!hasCode(requested, p.config)) return reportInfo("The cell is empty.");
     const beforeStop = stopRevision;
     submitting.add(pid);
     const started = Date.now();
     try {
+      // Zeppelin refuses the run if it gets the run before the change that enables the cell.
+      await configSaves.get(pid);
       if (!await flushParagraph(pid) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
       if (!current || isExecuting(current.status)) return;
+      if (isDisabled(current)) return reportInfo(DISABLED_CELL);
       if (drafts.has(pid) || (current.text ?? "") !== requested || (handles.get(pid)?.text() ?? requested) !== requested) {
         return reportInfo("The cell changed during save. Check the code and run it again.");
       }
@@ -1336,6 +1341,10 @@ export default function ZeppelinView(props: Props) {
     changeConfig([p.id], collapse(collapsed));
   }
 
+  function setEnabled(pid: string, enabled: boolean) {
+    changeConfig([pid], config => ({ ...config, enabled }));
+  }
+
   function setColumns(pid: string, columns: number) {
     if (columnWidth(byId().get(pid)?.config) === columns) return;
     changeConfig([pid], config => ({ ...config, colWidth: columns }));
@@ -1439,6 +1448,7 @@ export default function ZeppelinView(props: Props) {
           return reportInfo("Queue stopped. The notebook order changed.");
         }
         setBatch({ index, total: plan.length, id });
+        await configSaves.get(id);
         const saved = await flushParagraph(id);
         if (stopping || disposed) return;
         const cell = byId().get(id);
@@ -1492,6 +1502,7 @@ export default function ZeppelinView(props: Props) {
       const plan = paragraphs().map(p => ({
         id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", disabled: p.config?.enabled === false,
       }));
+      await Promise.all(configSaves.values());
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
       if (disposed || beforeStop !== stopRevision) return;
       if (running()) return reportInfo("Wait for the current run to finish.");
@@ -1550,6 +1561,8 @@ export default function ZeppelinView(props: Props) {
         onClick: () => toggleHiddenOne(p.id, "code") },
       { label: hidden()[p.id]?.result ? "Show result" : "Hide result",
         onClick: () => toggleHiddenOne(p.id, "result") },
+      { label: isDisabled(p) ? "Enable cell" : "Disable cell", disabled: isExecuting(p.status),
+        onClick: () => setEnabled(p.id, isDisabled(p)) },
       { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
         label, checked: columnWidth(p.config) === columns, onClick: () => setColumns(p.id, columns),
       })) },
@@ -1941,6 +1954,8 @@ export default function ZeppelinView(props: Props) {
                     const reported = runProgress();
                     return reported?.id === pid ? reported.percent : last;
                   }, 0);
+                  // Another client can disable a cell that runs. Its button must still cancel the run.
+                  const runBlocked = () => isDisabled(p()) && !isExecuting(p().status);
                   const runInfo = () => <RunInfo cell={p()} interpreter={editor.interpreter()} elapsed={elapsedTime(pid)} />;
                   return (
                   <>
@@ -2073,7 +2088,8 @@ export default function ZeppelinView(props: Props) {
                               <div class="pg-line1">
                               <button
                                 class="pg-glyph"
-                                title={isExecuting(p().status) ? "Cancel" : "Run cell"}
+                                title={runBlocked() ? "This cell is disabled" : isExecuting(p().status) ? "Cancel" : "Run cell"}
+                                disabled={runBlocked()}
                                 aria-label={`${isExecuting(p().status) ? "Cancel" : "Run"} cell ${i() + 1}`}
                                 onClick={(e) => { e.stopPropagation(); toggleRun(p()); }}
                               >

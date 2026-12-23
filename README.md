@@ -240,6 +240,7 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   Local analysis uses cell order, not execution order.
 - Press Shift+Enter or Command+Enter to save and run a cell. Press Escape to select its block.
   In the cell menu, **Run through this cell** runs enabled cells from the start through the selected cell.
+  **Disable cell** in the menu of a cell keeps it out of all runs.
   The queue retries status checks, not submissions. It stops after three consecutive failed checks.
   If the queue cannot confirm a start within 60 seconds, check the server before submitting again.
   This time limit does not stop a job that is already running.

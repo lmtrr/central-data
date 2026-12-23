@@ -4,7 +4,10 @@ import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
+import { headerActions } from "../../breadcrumb";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
+import { messages } from "../../status";
+import { setState } from "../../store";
 import { queryClient } from "../spark/query";
 import ZeppelinView from "./ZeppelinView";
 
@@ -164,4 +167,80 @@ it("offers to insert and join cells with their shortcuts", async () => {
   const buttons = [...container.querySelectorAll(".pg-pill button")];
   expect(buttons.map(button => button.textContent)).toEqual(["+ Insert cell ⌃⌥B", "Join cells ⇧⌘M"]);
   expect(buttons.map(button => button.querySelector(".kbd")?.textContent)).toEqual(["⌃⌥B", "⇧⌘M"]);
+});
+
+const callsOf = (name: string) => api.mock.calls.filter(([method]) => method === name).map(([, params]) => params);
+const finished = { ...cell, status: "FINISHED", dateStarted: STARTED, dateFinished: FINISHED };
+const disabled = { ...finished, config: { colWidth: 6, enabled: false } };
+
+it.each([
+  ["Disable cell", { colWidth: 6 }, false],
+  ["Enable cell", { colWidth: 6, enabled: false }, true],
+])("saves the full config from the menu item %s", async (label, config, enabled) => {
+  const { getByTitle, getByText } = await open({ ...finished, config });
+  fireEvent.click(getByTitle("Cell actions"));
+  fireEvent.click(getByText(label));
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.config")).toEqual([
+    expect.objectContaining({ paragraphId: "a", config: { colWidth: 6, enabled } }),
+  ]));
+});
+
+it.each(["RUNNING", "PENDING"])("does not offer to disable a cell with the status %s", async status => {
+  const { getByTitle, getByText } = await open({ ...cell, status });
+  fireEvent.click(getByTitle("Cell actions"));
+  expect(getByText("Disable cell").closest("[role=menuitem]")?.getAttribute("aria-disabled")).toBe("true");
+});
+
+it.each([["title", {}], ["collapsed", collapsed]])("shows Disabled in place of the run state in the %s row", async (_row, config) => {
+  const { container, state } = await open({ ...disabled, config: { ...disabled.config, ...config } });
+  expect(state()).toBe("Disabled");
+  expect(container.querySelector(".run-interpreter")?.textContent).toBe("spark.pyspark");
+});
+
+it("does not run a disabled cell and tells how to enable it", async () => {
+  const { container, getByRole } = await open(disabled);
+  const button = getByRole<HTMLButtonElement>("button", { name: "Run cell 1" });
+  expect(button.disabled).toBe(true);
+  expect(button.title).toBe("This cell is disabled");
+  fireEvent.keyDown(container.querySelector(".pblock.selected")!, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(messages().map(m => m.text)).toContain("This cell is disabled. Enable it in the menu of the cell."));
+  expect(callsOf("zeppelin.paragraph.run")).toEqual([]);
+});
+
+it("runs a cell only after the server saved that it is enabled", async () => {
+  const { container, getByTitle, getByText } = await open(disabled);
+  const save = Promise.withResolvers<null>();
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => method === "zeppelin.paragraph.config" ? save.promise : answer(method, params));
+  fireEvent.click(getByTitle("Cell actions"));
+  fireEvent.click(getByText("Enable cell"));
+  fireEvent.keyDown(container.querySelector(".pblock.selected")!, { key: "Enter", metaKey: true });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(callsOf("zeppelin.paragraph.run")).toEqual([]);
+  save.resolve(null);
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.run")).toHaveLength(1));
+});
+
+it.each([
+  ["Run through this cell", "zeppelin.paragraph.run"],
+  ["Run all", "zeppelin.note.runAll"],
+])("starts %s only after the server saved that a cell is enabled", async (label, method) => {
+  setState({ activeTab: "test:n" });
+  const { getByTitle, getByText } = await open(disabled);
+  const header = render(() => <>{headerActions()}</>);
+  const save = Promise.withResolvers<null>();
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation((name, params) => name === "zeppelin.paragraph.config" ? save.promise : answer(name, params));
+  fireEvent.click(getByTitle("Cell actions"));
+  fireEvent.click(getByText("Enable cell"));
+  if (label === "Run all") fireEvent.click(header.getByTitle(label));
+  else {
+    fireEvent.click(getByTitle("Cell actions"));
+    fireEvent.click(getByText(label));
+  }
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(callsOf(method)).toEqual([]);
+  save.resolve(null);
+  // waitFor needs a real setInterval.
+  await vi.waitFor(() => expect(callsOf(method)).toHaveLength(1));
 });

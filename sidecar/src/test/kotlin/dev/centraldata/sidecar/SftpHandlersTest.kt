@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir
 internal val SERVER_PROGRAMS = listOf("/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server")
 private const val HOST = "test-host"
 private const val LARGE_FILE_BYTES = 5_000_000
+private const val PARALLEL_FILES = 4
 private const val WAIT_SECONDS = 10L
 private const val TRANSFER_ID = "delete-1"
 
@@ -401,6 +402,28 @@ class SftpHandlersTest {
         first.waitFor()
         server.result("sftp.home")
         assertEquals(2, processes.size)
+    }
+
+    @Test
+    fun `parallel transfers on one connection keep the content of each file`() {
+        val contents = List(PARALLEL_FILES) { Random(it).nextBytes(LARGE_FILE_BYTES) }
+        contents.forEachIndexed { i, content -> Files.write(dir.resolve("local-$i"), content) }
+        val threads = Executors.newFixedThreadPool(PARALLEL_FILES)
+        fun inParallel(transfer: (Int) -> JsonNode) =
+            threads.invokeAll(contents.indices.map { Callable { transfer(it) } }).forEach { it.get() }
+        try {
+            inParallel { server.result("sftp.upload", "path" to path("remote-$it"), "source" to path("local-$it")) }
+            inParallel {
+                server.result("sftp.download", "path" to path("remote-$it"), "folder" to path("out"), "relativePath" to listOf("sub", "$it"))
+            }
+        } finally {
+            threads.shutdownNow()
+        }
+        contents.forEachIndexed { i, content ->
+            assertArrayEquals(content, Files.readAllBytes(dir.resolve("remote-$i")))
+            assertArrayEquals(content, Files.readAllBytes(dir.resolve("out/sub/$i")))
+        }
+        assertEquals(1, processes.size)
     }
 
     @Test

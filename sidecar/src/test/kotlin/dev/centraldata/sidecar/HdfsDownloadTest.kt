@@ -6,21 +6,29 @@ import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.HdfsDownloadHandler
 import java.io.File
 import java.net.InetSocketAddress
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+
+private const val WAIT_SECONDS = 10L
 
 class HdfsDownloadTest {
     @TempDir lateinit var dir: File
 
     private fun download(dest: File, status: Int): Long = download(status) { it.put("dest", dest.absolutePath) }
 
-    private fun download(status: Int, setDestination: (ObjectNode) -> Unit): Long {
+    private fun download(status: Int, beforeData: () -> Unit = {}, setDestination: (ObjectNode) -> Unit): Long {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
         server.createContext("/") { exchange ->
             val data = exchange.requestURI.path == "/data"
+            if (data) beforeData()
             val bytes = (if (data) "new" else """{"Location":"$base/data"}""").toByteArray()
             exchange.sendResponseHeaders(if (data) status else 200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -60,5 +68,40 @@ class HdfsDownloadTest {
             it.put("folder", folder.path).putArray("relativePath").add("day=1").add("f.csv")
         }
         assertEquals("new", File(folder, "day=1/f.csv").readText())
+    }
+
+    private fun downloadToFolder(name: String, beforeData: () -> Unit): Long =
+        download(200, beforeData) { it.put("folder", File(dir, "out").path).putArray("relativePath").add(name) }
+
+    @Test
+    fun `a file that appears during a folder download stays`() {
+        val local = File(dir, "out/f.csv")
+        val failure = assertThrows(RuntimeException::class.java) {
+            downloadToFolder(local.name) { local.writeText("other program") }
+        }
+        assertEquals("$local already exists.", failure.message)
+        assertEquals("other program", local.readText())
+        assertEquals(listOf(local.name), local.parentFile.list()?.toList())
+    }
+
+    @Test
+    fun `parallel downloads to one local name keep the first file`() {
+        File(dir, "probe").createNewFile()
+        val sameName = if (File(dir, "PROBE").exists()) "A.csv" else "a.csv"
+        File(dir, "out").mkdir()
+        // Both downloads find no local file before one of them saves its file.
+        val bothStarted = CyclicBarrier(2)
+        val threads = Executors.newFixedThreadPool(2)
+        try {
+            val results = threads.invokeAll(listOf("a.csv", sameName).map { name ->
+                Callable { runCatching { downloadToFolder(name) { bothStarted.await(WAIT_SECONDS, TimeUnit.SECONDS) } } }
+            }).map { it.get() }
+            assertEquals(listOf(3L), results.mapNotNull { it.getOrNull() })
+            val message = results.firstNotNullOf { it.exceptionOrNull() }.message.orEmpty()
+            assertTrue(message.endsWith(".csv already exists."), message)
+            assertEquals("new", File(dir, "out").listFiles()?.single()?.readText())
+        } finally {
+            threads.shutdownNow()
+        }
     }
 }

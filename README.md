@@ -20,7 +20,8 @@ The delete of an SFTP, S3 or Azure folder shows the number of deleted items, and
 After a stop, an upload of more than one file starts no other file.
 
 **Download…** in the menu of an HDFS, SFTP, S3 or Azure folder saves its files and subfolders to a new folder with the same name. The app does not replace a local folder or file.
-The app downloads one file after the other. A file that fails does not stop the other files, but the download ends after 5 failures in a row. After a stop, the complete files stay.
+The app downloads up to 4 files at the same time. A file that fails does not stop the other files, but the app starts no other file after 5 failures in a row. After a stop, the complete files stay.
+If the disk ignores the case of names, it cannot keep remote folders such as `Data` and `data` apart. The app then saves the files of only one of them, and reports the other files as failures.
 The app does not save links to folders, broken links and special items such as sockets. The message at the end gives their number. The app does not create empty folders.
 
 You can also drop a folder of this Mac on an open HDFS, SFTP, S3 or Azure folder. After a confirmation, the app uploads its files and subfolders to a new folder with the same name. If this name exists already, the app uploads nothing of that folder.

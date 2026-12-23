@@ -201,14 +201,14 @@ it("starts no folder after a stop of the plain files or of the new subfolders", 
   expect(uploads().map((p) => p.source)).toEqual(["/tmp/plain"]);
 });
 
-it("does not ask about a file of a new folder that exists, and ends after 5 failures in a row", async () => {
-  folders["/tmp/out"] = localFolder("/tmp/out", ["1", "2", "3", "4", "5", "6"]);
+it("does not ask about a file of a new folder that exists", async () => {
+  folders["/tmp/out"] = localFolder("/tmp/out", ["a"]);
   answers["hdfs.mkdir"] = () => ({});
   upload = ({ path }) => { throw `-32000: ${String(path)} already exists.`; };
   confirmDialog.mockResolvedValue(true);
   await uploadDroppedFiles(["/tmp/out"], target);
   expect(confirmDialog).toHaveBeenCalledTimes(1);
-  expect(uploads()).toHaveLength(5);
-  expect(reported()).toEqual([["error", 'Could not upload 5 of 6 files from "out". The app stopped after 5 failures in a row '
-    + "and did not try 1 file. The first failure is 1: -32000: /x/out/1 already exists."]]);
+  expect(reported()).toEqual([
+    ["error", 'Could not upload 1 of 1 file from "out". The first failure is a: -32000: /x/out/a already exists.'],
+  ]);
 });

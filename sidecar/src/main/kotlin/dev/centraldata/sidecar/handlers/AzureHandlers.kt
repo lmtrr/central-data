@@ -18,7 +18,6 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import java.nio.file.Files
-import java.nio.file.Path
 import java.time.Duration
 import java.time.OffsetDateTime
 
@@ -72,8 +71,8 @@ internal fun readPages(token: String?, timeLimit: Duration, isEnough: (BlobPage)
     return pages
 }
 
-internal fun AzureAccess.download(key: String, dest: Path, etag: String? = null, transfer: Transfer = Transfer(),
-                                  limit: Duration? = null): Long = replaceFile(dest) { temp ->
+internal fun AzureAccess.download(key: String, dest: LocalDestination, etag: String? = null, transfer: Transfer = Transfer(),
+                                  limit: Duration? = null): Long = dest.save { temp ->
     call(limit) {
         val options = BlobInputStreamOptions().setBlockSize(DOWNLOAD_BLOCK_BYTES)
             .setRequestConditions(BlobRequestConditions().setIfMatch(quoted(etag)))

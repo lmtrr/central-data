@@ -26,7 +26,8 @@ private const val MS_PER_SECOND = 1000L
 
 // Each SFTP server must accept this size.
 private const val PACKET_BYTES = 32 * 1024
-private const val PARALLEL_PACKETS = 64
+// A folder transfer sends 4 files at the same time. On a slow connection, each answer must still arrive before the time limit.
+private const val PARALLEL_PACKETS = 32
 
 // A stop waits for the answers of one batch.
 internal const val DELETE_BATCH_FILES = 256
@@ -52,8 +53,8 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         })
 
     // An interrupt breaks the connection that all requests to the server share, so a stop of a transfer sets only a flag.
-    fun registerTransfer(method: String, action: String, readOnly: Boolean, localFile: (JsonNode) -> Path,
-                         call: (SftpEngine, String, Path, JsonNode, Transfer) -> Long) =
+    fun <T> registerTransfer(method: String, action: String, readOnly: Boolean, localFile: (JsonNode) -> T,
+                             call: (SftpEngine, String, T, JsonNode, Transfer) -> Long) =
         dispatcher.register(method, RpcHandler { params ->
             requireNotNull(params) { "params are required" }
             // A download can run again after a lost connection. It must not refuse the file that its first run saved.
@@ -211,13 +212,13 @@ private fun preview(engine: SftpEngine, path: String, params: JsonNode, mapper: 
     }
 }
 
-private fun download(engine: SftpEngine, path: String, dest: Path, transfer: Transfer): Long {
+private fun download(engine: SftpEngine, path: String, dest: LocalDestination, transfer: Transfer): Long {
     transfer.checkStop()
     val size = requireRegularFile(engine, path).size
     return withFile(engine.open(path)) { file -> save(file, size, dest, transfer) }
 }
 
-private fun save(file: SftpFile, size: Long, dest: Path, transfer: Transfer): Long = replaceFile(dest) { temp ->
+private fun save(file: SftpFile, size: Long, dest: LocalDestination, transfer: Transfer): Long = dest.save { temp ->
     transfer.total = size
     val input = transfer.counted(file.ReadAheadRemoteFileInputStream(PARALLEL_PACKETS, 0, Long.MAX_VALUE))
     Files.newOutputStream(temp).use { input.copyTo(it, PACKET_BYTES) }

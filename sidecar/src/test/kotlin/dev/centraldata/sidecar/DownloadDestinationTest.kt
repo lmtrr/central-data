@@ -3,16 +3,27 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import dev.centraldata.sidecar.handlers.LocalDestination
 import dev.centraldata.sidecar.handlers.Transfers
 import dev.centraldata.sidecar.handlers.downloadDestination
 import dev.centraldata.sidecar.handlers.registerTransfers
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+
+private const val PARALLEL_FILES = 4
+private const val ROUNDS = 200
+private const val COMPOSED = "caf\u00e9"
+private const val DECOMPOSED = "cafe\u0301"
 
 class DownloadDestinationTest {
     @TempDir lateinit var dir: Path
@@ -20,7 +31,7 @@ class DownloadDestinationTest {
     private val folder by lazy { dir.resolve("out") }
 
     private fun destination(vararg names: String, folder: String = this.folder.toString()): Path =
-        downloadDestination(mapper.valueToTree(mapOf("folder" to folder, "relativePath" to names)))
+        downloadDestination(mapper.valueToTree(mapOf("folder" to folder, "relativePath" to names))).path
 
     private fun failure(vararg names: String, folder: String = this.folder.toString()): String? =
         assertThrows(Exception::class.java) { destination(*names, folder = folder) }.message
@@ -42,6 +53,59 @@ class DownloadDestinationTest {
     }
 
     @Test
+    fun `parallel files can make the same missing folders`() {
+        val threads = Executors.newFixedThreadPool(PARALLEL_FILES)
+        try {
+            repeat(ROUNDS) { round ->
+                val start = CyclicBarrier(PARALLEL_FILES)
+                val files = List(PARALLEL_FILES) { "part-$it" }
+                val saved = threads.invokeAll(files.map { name ->
+                    Callable {
+                        start.await()
+                        destination("round=$round", COMPOSED, name)
+                    }
+                }).map { it.get() }
+                assertEquals(files.map { folder.resolve("round=$round/$COMPOSED/$it") }, saved)
+            }
+        } finally {
+            threads.shutdownNow()
+        }
+    }
+
+    /** True when [other] finds the item [name], and the file system keeps [name] as it is. */
+    private fun ignoresDifference(name: String, other: String): Boolean {
+        val probe = Files.createDirectory(dir.resolve("probe"))
+        Files.createDirectory(probe.resolve(name))
+        val keepsName = Files.list(probe).use { items -> items.anyMatch { it.fileName.toString() == name } }
+        return keepsName && Files.exists(probe.resolve(other))
+    }
+
+    @Test
+    fun `remote folders with names that differ only in case do not become one folder`() {
+        assumeTrue(ignoresDifference("Data", "data"))
+        destination("Data", "x")
+        assertEquals("$folder/Data and $folder/data are the same folder on this disk.", failure("data", "y"))
+        assertEquals(folder.resolve("Data/y"), destination("Data", "y"))
+    }
+
+    @Test
+    fun `remote folders with names that differ only in the form of an accent do not become one folder`() {
+        assumeTrue(ignoresDifference(COMPOSED, DECOMPOSED))
+        destination(COMPOSED, "x")
+        assertEquals("$folder/$COMPOSED and $folder/$DECOMPOSED are the same folder on this disk.", failure(DECOMPOSED, "y"))
+    }
+
+    // HFS+ stores the decomposed form of each name.
+    @Test
+    fun `a remote folder with an accent does not conflict with itself`() {
+        for ((parent, name) in listOf("1" to COMPOSED, "2" to DECOMPOSED)) {
+            for (file in listOf("a", "b")) {
+                assertEquals(folder.resolve("$parent/$name/$file"), destination(parent, name, file))
+            }
+        }
+    }
+
+    @Test
     fun `a remote name that is not a file name is refused and makes no folder`() {
         for (name in listOf("", ".", "..", "/", "a/b", "../x", "a\u0000b")) {
             assertEquals("\"$name\" is not a valid file name on this Mac.", failure("sub", name))
@@ -59,6 +123,26 @@ class DownloadDestinationTest {
         assertEquals("$folder/broken already exists.", failure("broken"))
         assertEquals("$file is not a folder.", failure("a.csv", "b"))
         assertEquals("first", Files.readString(file))
+    }
+
+    @Test
+    fun `a new file does not replace a different file on a disk without hard links`() {
+        val file = destination("a.csv")
+        fun save(text: String) = LocalDestination(file, isNew = true) { _, _ -> throw FileSystemException("Operation not supported") }
+            .save { Files.writeString(it, text) }
+
+        assertEquals(5L, save("first"))
+        val failure = assertThrows(RuntimeException::class.java) { save("second") }
+        assertEquals("$file already exists.", failure.message)
+        assertEquals("first", Files.readString(file))
+        assertEquals(setOf("a.csv"), files(folder))
+    }
+
+    @Test
+    fun `a download that runs again replaces its own file`() {
+        val target = LocalDestination(destination("a.csv"), isNew = true)
+        for (text in listOf("first", "second")) target.save { Files.writeString(it, text) }
+        assertEquals("second", Files.readString(target.path))
     }
 
     @Test

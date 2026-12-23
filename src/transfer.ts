@@ -79,10 +79,10 @@ export interface TransferRunner {
   checkStop: () => void;
 }
 
-/** Runs transfers one after the other. After a stop, it starts no other transfer. */
+/** Runs transfers. A stop ends all running transfers, and the runner then starts no other transfer. */
 export function createTransferRunner(): TransferRunner {
   let stopRequested = false;
-  let current: FollowedTransfer | undefined;
+  const running = new Set<FollowedTransfer>();
 
   function checkStop() {
     if (stopRequested) throw new TransferStopped();
@@ -94,19 +94,19 @@ export function createTransferRunner(): TransferRunner {
     try {
       await transfer.ready;
       checkStop();
-      current = transfer;
+      running.add(transfer);
       return await callSidecar<T>(call.method, { ...call.params, transferId }, call.connectionId);
     } catch (e) {
       throw stoppedFrom(e) ?? e;
     } finally {
       transfer.end();
-      current = undefined;
+      running.delete(transfer);
     }
   }
 
   function stop() {
     stopRequested = true;
-    current?.stop();
+    running.forEach((transfer) => transfer.stop());
   }
 
   return { run, stop, checkStop };

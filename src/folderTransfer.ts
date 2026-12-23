@@ -1,9 +1,11 @@
 import { counted } from "./format";
 import { reportError, reportSuccess, updateTask } from "./status";
 import {
-  reportTransferError, stateOfFiles, stoppedFrom, TransferStopped, type TransferCall, type TransferRunner,
+  reportTransferError, stateOfFiles, stoppedFrom, TransferStopped, type TransferCall, type TransferProgress,
+  type TransferRunner,
 } from "./transfer";
 
+const PARALLEL_FILES = 4;
 const MAX_FAILURES_IN_A_ROW = 5;
 
 export interface Outcome {
@@ -22,27 +24,60 @@ interface FolderTransfer<File> {
   callOf: (file: File) => TransferCall;
 }
 
-/** Sends one file after the other. A file that fails does not stop the others. */
+/** Sends some files at the same time. A file that fails does not stop the others. */
 export async function transferFiles<File extends { relativePath: string[] }>(
   { files, label, runner, task, callOf }: FolderTransfer<File>,
 ): Promise<Outcome> {
   const outcome: Outcome = { complete: 0, bytes: 0, failed: 0, firstFailure: "", stopped: false };
+  // A stopped file keeps its part, so that the bar does not go back.
+  const parts = new Map<File, number>();
   let failuresInARow = 0;
-  for (const [index, file] of files.entries()) {
-    updateTask(task, stateOfFiles(label, index, files.length));
+  let startsFiles = true;
+  let next = 0;
+
+  function show(progress?: TransferProgress) {
+    if (files.length === 1) { updateTask(task, stateOfFiles(label, 0, 1, progress)); return; }
+    const sum = [...parts.values()].reduce((total, part) => total + part, outcome.complete + outcome.failed);
+    updateTask(task, { label: `${label} ${outcome.complete} complete`, progress: sum / files.length });
+  }
+
+  function follow(file: File, progress: TransferProgress) {
+    const part = progress.total ? progress.done / progress.total : 0;
+    parts.set(file, Math.min(1, Math.max(part, parts.get(file) ?? 0)));
+    show(progress);
+  }
+
+  function countFailure(file: File, reason: unknown) {
+    parts.delete(file);
+    outcome.failed++;
+    outcome.firstFailure ||= `${file.relativePath.join("/")}: ${String(reason)}`;
+    if (++failuresInARow === MAX_FAILURES_IN_A_ROW) startsFiles = false;
+  }
+
+  async function send(file: File) {
     try {
-      const { bytes } = await runner.run<{ bytes: number }>(callOf(file),
-        (progress) => updateTask(task, stateOfFiles(label, index, files.length, progress)));
+      const { bytes } = await runner.run<{ bytes: number }>(callOf(file), (progress) => follow(file, progress));
+      parts.delete(file);
       outcome.complete++;
       outcome.bytes += bytes;
       failuresInARow = 0;
     } catch (e) {
-      if (stoppedFrom(e)) return { ...outcome, stopped: true };
-      outcome.failed++;
-      outcome.firstFailure ||= `${file.relativePath.join("/")}: ${String(e)}`;
-      if (++failuresInARow === MAX_FAILURES_IN_A_ROW) return outcome;
+      if (stoppedFrom(e)) {
+        outcome.stopped = true;
+        startsFiles = false;
+        return;
+      }
+      countFailure(file, e);
     }
+    show();
   }
+
+  async function sendNextFiles() {
+    while (startsFiles && next < files.length) await send(files[next++]);
+  }
+
+  show();
+  await Promise.all(Array.from({ length: PARALLEL_FILES }, sendNextFiles));
   return outcome;
 }
 

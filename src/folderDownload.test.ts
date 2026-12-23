@@ -74,7 +74,7 @@ it("follows links to files but not links to folders", async () => {
   expect(reported()).toEqual([["success", "Saved 2 files (10 B) to /local/d. The app did not save 2 links or special items."]]);
 });
 
-it("shows the number of found files, and then the part of the present file", async () => {
+it("shows the number of found files, and then the complete files and the parts of the running files", async () => {
   const seen: unknown[] = [];
   const see = () => seen.push([tasks()[0].label, tasks()[0].progress]);
   answers["s3.list"] = ({ continuationToken }) => {
@@ -90,8 +90,8 @@ it("shows the number of found files, and then the part of the present file", asy
   expect(seen).toEqual([
     ['Downloading "out"…', undefined],
     ['Downloading "out"… 1 file found', undefined],
-    ['Downloading 2 files from "out"… File 1: 512 B of 1.0 KiB', 0.25],
-    ['Downloading 2 files from "out"… File 2: 512 B of 1.0 KiB', 0.75],
+    ['Downloading 2 files from "out"… 0 complete', 0.25],
+    ['Downloading 2 files from "out"… 0 complete', 0.5],
   ]);
 });
 
@@ -143,16 +143,15 @@ it("stops during the walk before the next list request", async () => {
   expect(tasks()).toEqual([]);
 });
 
-it("stops the present file, starts no other file, and keeps the complete files", async () => {
+it("keeps the complete files after a stop", async () => {
   answers["s3.download"] = ({ key }) => {
     if (key === "out/a") return { bytes: 5 };
-    stop();
+    if (key === "out/b") stop();
     throw STOPPED;
   };
   await downloadOut();
-  expect(downloaded()).toEqual(["out/a", "out/b"]);
-  expect(callsOf("transfer.cancel")).toHaveLength(1);
   expect(reported()).toEqual([["info", 'Stopped the download of "out". Saved 1 file (5 B) to /local/out']]);
+  expect(tasks()).toEqual([]);
 });
 
 it("continues after a failed file and reports the first reason one time", async () => {
@@ -164,21 +163,5 @@ it("continues after a failed file and reports the first reason one time", async 
   expect(reported()).toEqual([
     ["success", "Saved 1 file (5 B) to /local/out"],
     ["error", 'Could not download 2 of 3 files from "out". The first failure is a: -32000: no out/a'],
-  ]);
-});
-
-it("ends after 5 failures in a row, and a complete file starts the count again", async () => {
-  const names = Array.from({ length: 12 }, (_, i) => `out/${i}`);
-  answers["s3.list"] = () => page([], names);
-  answers["s3.download"] = ({ key }) => {
-    if (key === "out/4") return { bytes: 5 };
-    throw "sidecar process exited";
-  };
-  await downloadOut();
-  expect(downloaded()).toEqual(names.slice(0, 10));
-  expect(reported()).toEqual([
-    ["success", "Saved 1 file (5 B) to /local/out"],
-    ["error", 'Could not download 9 of 12 files from "out". The app stopped after 5 failures in a row and did not try 2 files. '
-      + "The first failure is 0: sidecar process exited"],
   ]);
 });

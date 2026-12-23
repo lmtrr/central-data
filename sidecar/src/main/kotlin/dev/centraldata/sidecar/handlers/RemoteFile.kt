@@ -17,6 +17,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFileAttributeView
+import java.text.Normalizer
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ExecutionException
@@ -49,33 +50,80 @@ internal fun rowLimit(params: JsonNode): Int =
 
 /** Downloads a small file, and reads only ranges of a file that is larger than the limit. */
 internal fun previewStoredFile(format: PreviewFormat, file: RemoteFile, params: JsonNode, mapper: ObjectMapper,
-                               download: (Path) -> Unit): JsonNode {
+                               download: (LocalDestination) -> Unit): JsonNode {
     val limit = rowLimit(params)
     if (file.size > file.limits.fileBytes) return previewRemoteFile(format, file, limit, mapper)
     val local = File.createTempFile("central-data-", ".${file.name.substringAfterLast('.')}")
     try {
-        download(local.toPath())
+        download(LocalDestination(local.toPath()))
         return format.preview(local, limit, mapper)
     } finally {
         local.delete()
     }
 }
 
-/** Keeps the old file at [dest] until [write] has written the complete new file. Returns the size of the new file. */
-internal fun replaceFile(dest: Path, write: (temp: Path) -> Unit): Long {
-    // Other users cannot open this folder, so the new file is not open to more users than the old file.
-    val folder = Files.createTempDirectory(dest.toAbsolutePath().parent, ".central-data-")
-    try {
-        val temp = folder.resolve(dest.fileName)
-        write(temp)
-        copyPermission(dest, temp)
-        val size = Files.size(temp)
-        Files.move(temp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        return size
-    } finally {
-        folder.toFile().deleteRecursively()
+/** The local file of a download. With [isNew], the first [save] fails when an item with this name exists. */
+class LocalDestination(
+    val path: Path,
+    private var isNew: Boolean = false,
+    private val link: (Path, Path) -> Path = Files::createLink,
+) {
+    /** Keeps an old file until [write] has written the complete new file. Returns the size of the new file. */
+    fun save(write: (temp: Path) -> Unit): Long {
+        // Other users cannot open this folder, so the new file is not open to more users than the old file.
+        val folder = Files.createTempDirectory(path.toAbsolutePath().parent, ".central-data-")
+        try {
+            val temp = folder.resolve(path.fileName)
+            write(temp)
+            val size = Files.size(temp)
+            if (isNew) addNew(temp) else replace(temp)
+            // A download that lost its connection can run again. It must not refuse its own file.
+            isNew = false
+            return size
+        } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    private fun replace(temp: Path) {
+        copyPermission(path, temp)
+        moveToPath(temp)
+    }
+
+    private fun moveToPath(temp: Path) {
+        Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    // Files.move without REPLACE_EXISTING looks for the file first, so it can replace a file that appears after that.
+    private fun addNew(temp: Path) {
+        try {
+            link(path, temp)
+        } catch (e: FileAlreadyExistsException) {
+            throw alreadyExists(path, e)
+        } catch (_: IOException) {
+            // Some file systems, for example exFAT, have no hard links.
+            reserveAndMove(temp)
+        } catch (_: UnsupportedOperationException) {
+            reserveAndMove(temp)
+        }
+    }
+
+    private fun reserveAndMove(temp: Path) {
+        try {
+            Files.createFile(path)
+        } catch (e: FileAlreadyExistsException) {
+            throw alreadyExists(path, e)
+        }
+        try {
+            moveToPath(temp)
+        } catch (e: IOException) {
+            Files.deleteIfExists(path)
+            throw e
+        }
     }
 }
+
+private fun alreadyExists(path: Path, cause: Exception? = null) = RuntimeException("$path already exists.", cause)
 
 private fun copyPermission(source: Path, target: Path) {
     if (!Files.isRegularFile(source)) return
@@ -88,12 +136,12 @@ internal fun tempSibling(path: String): String =
     path.substringBeforeLast('/') + "/.central-data-${UUID.randomUUID()}.part"
 
 /** Gives the local file `dest`, or the new file at `relativePath` in the local folder `folder`. */
-internal fun downloadDestination(params: JsonNode): Path {
-    if (params.has("folder")) return newFileInFolder(params)
+internal fun downloadDestination(params: JsonNode): LocalDestination {
+    if (params.has("folder")) return LocalDestination(newFileInFolder(params), isNew = true)
     val dest = Path.of(params.requireText("dest")).toAbsolutePath()
     if (Files.isDirectory(dest)) throw InvalidParamsException("The destination is a folder: $dest")
     if (!Files.isDirectory(dest.parent)) throw InvalidParamsException("The destination folder does not exist: ${dest.parent}")
-    return dest
+    return LocalDestination(dest)
 }
 
 private fun newFileInFolder(params: JsonNode): Path {
@@ -101,7 +149,7 @@ private fun newFileInFolder(params: JsonNode): Path {
     val folder = names.dropLast(1).fold(ensureFolder(localFolder(params))) { parent, name -> ensureFolder(parent.resolve(name)) }
     val dest = folder.resolve(names.last())
     // macOS ignores the case of names, so "a.csv" and "A.csv" of one remote folder are the same local file.
-    if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) throw RuntimeException("$dest already exists.")
+    if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) throw alreadyExists(dest)
     return dest
 }
 
@@ -129,9 +177,36 @@ private fun localFolder(params: JsonNode): Path {
 
 /** Refuses a link, because it can lead to a different place. */
 private fun ensureFolder(folder: Path): Path {
-    if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(folder)
-    if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) throw RuntimeException("$folder is not a folder.")
+    try {
+        return Files.createDirectory(folder)
+    } catch (_: FileAlreadyExistsException) {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) throw RuntimeException("$folder is not a folder.")
+    }
+    refuseOtherName(folder)
     return folder
+}
+
+/** macOS can ignore the case and the form of accents. Two remote folders must not become one local folder. */
+private fun refuseOtherName(folder: Path) {
+    val name = folder.fileName.toString()
+    val stored = folder.toRealPath().fileName.toString()
+    if (stored == name) return
+    if (composed(stored) == composed(name) && !keepsName(folder.parent, name)) return
+    throw RuntimeException("${folder.resolveSibling(stored)} and $folder are the same folder on this disk.")
+}
+
+private fun composed(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC)
+
+/** Gives false when the file system of [parent] stores [name] in a different form. HFS+ and exFAT do this. */
+private fun keepsName(parent: Path, name: String): Boolean {
+    val probe = Files.createTempDirectory(parent, ".central-data-")
+    try {
+        Files.createDirectory(probe.resolve(name))
+        // File.list() gives composed names, which can be different from the stored names.
+        return Files.list(probe).use { items -> items.anyMatch { it.fileName.toString() == name } }
+    } finally {
+        probe.toFile().deleteRecursively()
+    }
 }
 
 internal fun createLocalFolder(params: JsonNode) {
@@ -139,7 +214,7 @@ internal fun createLocalFolder(params: JsonNode) {
     try {
         Files.createDirectory(folder)
     } catch (e: FileAlreadyExistsException) {
-        throw RuntimeException("$folder already exists.", e)
+        throw alreadyExists(folder, e)
     }
 }
 

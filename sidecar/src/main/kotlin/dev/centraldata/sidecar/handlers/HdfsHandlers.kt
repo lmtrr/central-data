@@ -72,9 +72,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return response.body()
     }
 
-    protected fun download(params: JsonNode, dest: Path, transfer: Transfer = Transfer()): Long {
+    protected fun download(params: JsonNode, dest: LocalDestination, transfer: Transfer = Transfer()): Long {
         val request = request("GET", dataUrl(params), basicCredentials(params), null, params, acceptGzip = false)
-        return replaceFile(dest) { temp ->
+        return dest.save { temp ->
             // The client can write to a file for a short time after an interrupt, so this thread writes the file.
             val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
             response.body().use { body -> save(response, transfer.counted(body), temp, transfer) }

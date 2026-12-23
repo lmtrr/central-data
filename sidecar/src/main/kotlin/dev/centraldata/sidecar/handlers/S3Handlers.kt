@@ -47,8 +47,9 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
     // A private server often has no DNS name for each bucket, so the path is the default place for the bucket name.
     protected fun pathStyle(params: JsonNode): Boolean = params.get("bucketInHost")?.asBoolean() != true
 
-    protected fun download(s3: S3Client, params: JsonNode, key: String, dest: Path, transfer: Transfer = Transfer()): Long =
-        replaceFile(dest) { temp ->
+    protected fun download(s3: S3Client, params: JsonNode, key: String, dest: LocalDestination,
+                           transfer: Transfer = Transfer()): Long =
+        dest.save { temp ->
             s3.getObject(objectRequest(params, key).build(), countedFile(temp, transfer))
             transfer.checkStop()
         }

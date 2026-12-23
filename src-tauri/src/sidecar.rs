@@ -13,6 +13,13 @@ type PendingCalls = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>
 pub type NotificationHandler = Arc<dyn Fn(Value) + Send + Sync>;
 
 pub const SIDECAR_EXIT_METHOD: &str = "sidecar.exit";
+#[cfg(target_os = "macos")]
+const TRANSFER_STOPPED_PREFIX: &str = "-32011:";
+
+#[cfg(target_os = "macos")]
+pub fn is_transfer_stopped(error: &str) -> bool {
+    error.starts_with(TRANSFER_STOPPED_PREFIX)
+}
 
 const SIDECAR_JAR_NAME: &str = "central-data-sidecar-all.jar";
 const SIDECAR_JAR_ENV: &str = "CENTRAL_DATA_SIDECAR_JAR";

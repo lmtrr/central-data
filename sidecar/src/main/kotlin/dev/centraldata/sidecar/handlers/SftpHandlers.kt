@@ -34,17 +34,33 @@ private const val PARALLEL_PACKETS = 64
 
 private val SFTP_PERMISSION = Regex("[0-7]{3,4}")
 
-internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, pool: SftpPool = SftpPool(),
+internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers, pool: SftpPool = SftpPool(),
                           limits: PreviewLimits = PreviewLimits()) {
+    fun <T> request(params: JsonNode, action: String, readOnly: Boolean, transfer: Transfer,
+                    call: (SftpEngine, String) -> T): T {
+        val path = absolutePath(params, "path")
+        if (!readOnly) refuseRoot(path)
+        return pool.use(params.requireText("sshHost"), repeat = readOnly, transfer::isStopped) { engine ->
+            explain(action, path) { call(engine, path) }
+        }
+    }
+
     fun register(method: String, action: String, readOnly: Boolean, call: (SftpEngine, String, JsonNode) -> Any) =
         dispatcher.register(method, RpcHandler { params ->
             requireNotNull(params) { "params are required" }
-            val path = absolutePath(params, "path")
-            if (!readOnly) refuseRoot(path)
-            val result = pool.use(params.requireText("sshHost"), repeat = readOnly) { engine ->
-                explain(action, path) { call(engine, path, params) }
-            }
+            val result = request(params, action, readOnly, Transfer()) { engine, path -> call(engine, path, params) }
             if (result == Unit) mapper.createObjectNode() else mapper.valueToTree(result)
+        })
+
+    // An interrupt breaks the connection that all requests to the server share, so a stop of a transfer sets only a flag.
+    fun registerTransfer(method: String, action: String, readOnly: Boolean,
+                         call: (SftpEngine, String, JsonNode, Transfer) -> Long) =
+        dispatcher.register(method, RpcHandler { params ->
+            requireNotNull(params) { "params are required" }
+            val bytes = transfers.run(params) { transfer ->
+                request(params, action, readOnly, transfer) { engine, path -> call(engine, path, params, transfer) }
+            }
+            mapper.createObjectNode().put("bytes", bytes)
         })
 
     // Without this, an ssh process that waits for a server can continue for some time after the sidecar.
@@ -62,12 +78,12 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, pool: Sf
         engine.open(path).use { file -> readText(params) { offset, length -> readRange(file, offset, length) } }
     }
     register("sftp.preview", "read", readOnly = true) { engine, path, params -> preview(engine, path, params, mapper, limits) }
-    register("sftp.download", "download", readOnly = true) { engine, path, params ->
-        mapOf("bytes" to download(engine, path, downloadDestination(params)))
+    registerTransfer("sftp.download", "download", readOnly = true) { engine, path, params, transfer ->
+        download(engine, path, downloadDestination(params), transfer)
     }
-    register("sftp.upload", "upload", readOnly = false) { engine, path, params ->
+    registerTransfer("sftp.upload", "upload", readOnly = false) { engine, path, params, transfer ->
         val overwrite = params.get("overwrite")?.asBoolean() == true
-        mapOf("bytes" to upload(engine, path, uploadSource(params), overwrite))
+        upload(engine, path, uploadSource(params), overwrite, transfer)
     }
     register("sftp.mkdir", "create", readOnly = false) { engine, path, _ ->
         refuseExisting(engine, path)
@@ -212,22 +228,38 @@ private fun preview(engine: SftpEngine, path: String, params: JsonNode, mapper: 
     val size = requireRegularFile(engine, path).size
     return engine.open(path).use { file ->
         val remote = RemoteFile(name, size, limits) { offset, length -> readRange(file, offset, length.toLong()) }
-        previewStoredFile(format, remote, params, mapper) { save(file, size, it) }
+        previewStoredFile(format, remote, params, mapper) { save(file, size, it, Transfer()) }
     }
 }
 
-private fun download(engine: SftpEngine, path: String, dest: Path): Long {
+private fun download(engine: SftpEngine, path: String, dest: Path, transfer: Transfer): Long {
+    transfer.checkStop()
     val size = requireRegularFile(engine, path).size
-    return engine.open(path).use { file -> save(file, size, dest) }
+    return withFile(engine.open(path)) { file -> save(file, size, dest, transfer) }
 }
 
-private fun save(file: SftpFile, size: Long, dest: Path): Long = replaceFile(dest) { temp ->
-    Files.newOutputStream(temp).use { copyRange(file, it, 0, Long.MAX_VALUE) }
+private fun save(file: SftpFile, size: Long, dest: Path, transfer: Transfer): Long = replaceFile(dest) { temp ->
+    transfer.total = size
+    val input = transfer.counted(file.ReadAheadRemoteFileInputStream(PARALLEL_PACKETS, 0, Long.MAX_VALUE))
+    Files.newOutputStream(temp).use { input.copyTo(it, PACKET_BYTES) }
     val received = Files.size(temp)
     if (received < size) throw incompleteFile(received, size)
+    transfer.checkStop()
 }
 
-private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Boolean): Long {
+/** Closes [file], but not after a connection failure. The close would then wait for one more timeout. */
+private fun <T> withFile(file: SftpFile, action: (SftpFile) -> T): T {
+    try {
+        return action(file).also { file.close() }
+    } catch (e: Throwable) {
+        val isConnected = (e as? SFTPException)?.isConnectionFailure != true
+        if (isConnected) runCatching { file.close() }
+        throw e
+    }
+}
+
+private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Boolean, transfer: Transfer): Long {
+    transfer.checkStop()
     if (!overwrite) refuseExisting(engine, path)
     val isLink = existing(path, engine::lstat)?.type == FileMode.Type.SYMLINK
     val target = if (isLink) engine.canonicalize(path) else path
@@ -236,7 +268,8 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
     // The new file must not be open to more users than the old file, also during the transfer.
     val attributes = old?.let { permissionOnly(it.mode.permissionsMask) } ?: FileAttributes.EMPTY
     try {
-        val bytes = write(engine, temp, attributes, source)
+        val bytes = write(engine, temp, attributes, source, transfer)
+        transfer.checkStop()
         if (old == null) {
             engine.rename(temp, target, emptySet())
             return bytes
@@ -252,13 +285,16 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
     }
 }
 
-private fun write(engine: SftpEngine, path: String, attributes: FileAttributes, source: Path): Long =
-    engine.open(path, EnumSet.of(OpenMode.WRITE, OpenMode.CREAT, OpenMode.EXCL), attributes).use { file ->
+private fun write(engine: SftpEngine, path: String, attributes: FileAttributes, source: Path,
+                  transfer: Transfer): Long {
+    transfer.total = Files.size(source)
+    return withFile(engine.open(path, EnumSet.of(OpenMode.WRITE, OpenMode.CREAT, OpenMode.EXCL), attributes)) { file ->
         val output = file.RemoteFileOutputStream(0, PARALLEL_PACKETS)
-        val bytes = Files.newInputStream(source).use { it.copyTo(output, PACKET_BYTES) }
+        val bytes = Files.newInputStream(source).use { transfer.counted(it).copyTo(output, PACKET_BYTES) }
         output.flush()
         bytes
     }
+}
 
 private fun replace(engine: SftpEngine, source: String, target: String) {
     if (engine.supportsServerExtension("posix-rename", "openssh.com")) {

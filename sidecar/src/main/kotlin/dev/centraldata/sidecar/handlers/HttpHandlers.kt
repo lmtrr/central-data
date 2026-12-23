@@ -40,17 +40,17 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         mapper.readTree(getText(baseUrl, path, credentials, params))
 
     protected fun request(method: String, url: String, credentials: BasicCredentials?,
-                          body: JsonNode?, params: JsonNode?, file: java.nio.file.Path? = null,
+                          body: JsonNode?, params: JsonNode?, upload: HttpRequest.BodyPublisher? = null,
                           acceptGzip: Boolean = true): HttpRequest {
         // The timeout of the JDK client includes the time to send the body.
-        val limitSec = if (file == null) timeoutSec(params) else maxOf(timeoutSec(params), UPLOAD_TIMEOUT_SECONDS)
+        val limitSec = if (upload == null) timeoutSec(params) else maxOf(timeoutSec(params), UPLOAD_TIMEOUT_SECONDS)
         val uri = URI.create(url)
         val requestBuilder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(limitSec))
         tunneledAuthority(params, uri)?.let { requestBuilder.header("Host", it) }
         if (acceptGzip) requestBuilder.header("Accept-Encoding", "gzip")
-        if (file != null) {
+        if (upload != null) {
             requestBuilder.header("Content-Type", "application/octet-stream")
-            requestBuilder.method(method, HttpRequest.BodyPublishers.ofFile(file))
+            requestBuilder.method(method, upload)
         } else if (body == null) {
             requestBuilder.method(method, HttpRequest.BodyPublishers.noBody())
         } else {

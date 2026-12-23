@@ -15,8 +15,8 @@ import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyText } from "../contextmenu";
 import { pickAndUpload } from "../dragdrop";
-import { dragOut } from "../dragout";
-import { formatBytes } from "../format";
+import { dragOut, type DraggableFile } from "../dragout";
+import { downloadFile } from "../transfer";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest } from "../store";
@@ -141,18 +141,9 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
     go(normalizePrefix(draft(), bucket()));
   }
 
-  async function download(entry: S3Entry) {
-    try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const dest = await save({ defaultPath: entry.name });
-      if (!dest) return;
-      const result = await runTask(`Downloading "${entry.name}"…`, () => callSidecar<{ bytes: number }>(
-        "s3.download", { ...connExtras(conn()), key: entry.key, dest }, conn().id));
-      reportSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
-    } catch (e) {
-      reportError(e);
-    }
-  }
+  const downloadOf = (entry: S3Entry): Omit<DraggableFile, "name"> =>
+    ({ method: "s3.download", params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
+  const download = (entry: S3Entry) => downloadFile(entry.name, downloadOf(entry));
 
   async function change<T>(method: string, params: Record<string, unknown>, label: string, done: (result: T) => string) {
     try {
@@ -213,7 +204,7 @@ export default function S3View(props: { conn: Connection; tabKey: string }) {
   function dragEntry(entry: S3Entry, event: DragEvent) {
     event.preventDefault();
     if (entry.folder) return;
-    dragOut({ name: entry.name, method: "s3.download", params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
+    dragOut({ name: entry.name, ...downloadOf(entry) });
   }
 
   onCleanup(onRefreshRequest(props.tabKey, refresh));

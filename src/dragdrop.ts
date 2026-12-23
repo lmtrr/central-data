@@ -4,7 +4,10 @@ import type { Connection, FileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uiZoom } from "./appearance";
-import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
+import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask, type TaskState } from "./status";
+import {
+  createTransferRunner, reportStopped, stoppedFrom, transferState, TransferStopped, type TransferCall, type TransferProgress,
+} from "./transfer";
 import { queryClient } from "./views/spark/query";
 
 export interface DropTarget {
@@ -37,13 +40,15 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // The result is false when the user decides not to send the file.
-type Send = (source: string) => Promise<boolean>;
+type Send = (source: string, run: RunUpload) => Promise<boolean>;
+type RunUpload = (call: TransferCall) => Promise<unknown>;
 
 interface Transfer {
   noun: string;
   inProgress: string;
   done: string;
   place: string;
+  stoppable: boolean;
   send: Send;
   refresh: () => void;
 }
@@ -55,7 +60,7 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
     await send(false);
     return true;
   } catch (e) {
-    if (!FILE_EXISTS.test(String(e))) throw e;
+    if (e instanceof TransferStopped || !FILE_EXISTS.test(String(e))) throw e;
   }
   const replace = await confirmDialog({
     title: `Replace "${name}"?`,
@@ -68,19 +73,27 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
   return true;
 }
 
-function uploadToFileSystem(service: FileSystemType, conn: Connection, source: string, folder: string): Promise<boolean> {
+function uploadToFileSystem(
+  service: FileSystemType, conn: Connection, source: string, folder: string, run: RunUpload,
+): Promise<boolean> {
   const name = baseName(source);
   const parent = folder === ROOT ? "" : folder;
-  return uploadFile(name, folder, (overwrite) => callSidecar(
-    `${service}.upload`, { baseUrl: conn.url, ...connExtras(conn), path: `${parent}/${name}`, source, overwrite }, conn.id));
+  return uploadFile(name, folder, (overwrite) => run({
+    method: `${service}.upload`,
+    params: { baseUrl: conn.url, ...connExtras(conn), path: `${parent}/${name}`, source, overwrite },
+    connectionId: conn.id,
+  }));
 }
 
 const s3Place = (conn: Connection, prefix: string) => `s3://${conn.s3?.bucket ?? ""}/${prefix}`;
 
-function uploadToS3(conn: Connection, source: string, prefix: string): Promise<boolean> {
+function uploadToS3(conn: Connection, source: string, prefix: string, run: RunUpload): Promise<boolean> {
   const name = baseName(source);
-  return uploadFile(name, s3Place(conn, prefix), (overwrite) => callSidecar(
-    "s3.upload", { ...connExtras(conn), key: `${prefix}${name}`, source, overwrite }, conn.id));
+  return uploadFile(name, s3Place(conn, prefix), (overwrite) => run({
+    method: "s3.upload",
+    params: { ...connExtras(conn), key: `${prefix}${name}`, source, overwrite },
+    connectionId: conn.id,
+  }));
 }
 
 function transferFor(conn: Connection, target: DropTarget): Transfer {
@@ -90,6 +103,7 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
       inProgress: "Importing",
       done: "Imported",
       place: `into /${target.path}`,
+      stoppable: false,
       send: async (source) => {
         await callSidecar("zeppelin.note.import", { url: conn.url, ...connExtras(conn), source, folder: target.path }, conn.id);
         return true;
@@ -103,32 +117,48 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
     inProgress: "Uploading",
     done: "Uploaded",
     place: `to ${kind === "s3" ? s3Place(conn, path) : path}`,
-    send: (source) => (kind === "s3" ? uploadToS3(conn, source, path) : uploadToFileSystem(kind, conn, source, path)),
+    stoppable: true,
+    send: (source, run) =>
+      (kind === "s3" ? uploadToS3(conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
     refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] }),
   };
+}
+
+// The size of all files together is not known. Each file is thus an equal part of the progress.
+function stateOfFiles(label: string, index: number, count: number, progress?: TransferProgress): TaskState {
+  if (!progress) return { label, progress: count > 1 ? index / count : undefined };
+  if (count === 1) return transferState(label, progress);
+  const file = transferState(`${label} File ${index + 1}:`, progress);
+  return { label: file.label, progress: (index + (file.progress ?? 0)) / count };
 }
 
 export async function uploadDroppedFiles(files: string[], target: DropTarget): Promise<void> {
   const conn = connectionById(target.connId);
   if (!conn || files.length === 0) return;
   const transfer = transferFor(conn, target);
-  const task = startTask(`${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`);
+  const label = `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`;
+  const runner = createTransferRunner();
+  const task = startTask(label, undefined, transfer.stoppable ? runner.stop : undefined);
   let sent = 0;
+  let stopped: TransferStopped | null = null;
+  let stoppedFile = "";
   const failures: string[] = [];
   for (const [index, source] of files.entries()) {
-    // The size of a file is not known. Only a transfer of many files has a progress value.
-    if (files.length > 1) updateTask(task, { progress: index / files.length });
+    const show = (progress?: TransferProgress) => updateTask(task, stateOfFiles(label, index, files.length, progress));
+    show();
     try {
-      if (await transfer.send(source)) sent++;
+      if (await transfer.send(source, (call) => runner.run(call, show))) sent++;
     } catch (e) {
+      stopped = stoppedFrom(e);
+      stoppedFile = baseName(source);
+      if (stopped) break;
       failures.push(`${baseName(source)}: ${String(e)}`);
     }
   }
   endTask(task);
-  if (sent > 0) {
-    transfer.refresh();
-    reportSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
-  }
+  if (sent > 0 || stopped) transfer.refresh();
+  if (sent > 0) reportSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
+  if (stopped) reportStopped(`upload of "${stoppedFile}"`, stopped);
   failures.forEach(reportError);
 }
 

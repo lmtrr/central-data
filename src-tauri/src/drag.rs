@@ -19,6 +19,8 @@ use objc2_foundation::{
     NSString, NSURL,
 };
 
+use crate::sidecar::is_transfer_stopped;
+
 pub type WriteDone = Box<dyn FnOnce(Result<(), String>) + Send>;
 /// Writes the file to the path. Call the `WriteDone` on the main thread when the file is complete.
 pub type WriteFile = Box<dyn Fn(PathBuf, WriteDone)>;
@@ -32,6 +34,8 @@ pub struct PromisedFile {
 const PROMISED_FILE_TYPE: &str = "public.data";
 // NSFileWriteUnknownError
 const WRITE_FAILED_CODE: isize = 512;
+// NSUserCancelledError. macOS shows no alert for it.
+const USER_CANCELLED_CODE: isize = 3072;
 
 const IMAGE_HEIGHT: f64 = 26.0;
 const IMAGE_PADDING: f64 = 8.0;
@@ -85,7 +89,7 @@ define_class!(
             completion_handler: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
             let Some(path) = url.path() else {
-                completion_handler.call((Retained::as_ptr(&write_error()) as *mut NSError,));
+                completion_handler.call((Retained::as_ptr(&promise_error(WRITE_FAILED_CODE)) as *mut NSError,));
                 return;
             };
             let completion = CompletionBlock(completion_handler.copy());
@@ -93,7 +97,10 @@ define_class!(
                 let completion = completion;
                 match result {
                     Ok(()) => completion.0.call((std::ptr::null_mut(),)),
-                    Err(_) => completion.0.call((Retained::as_ptr(&write_error()) as *mut NSError,)),
+                    Err(reason) => {
+                        let error = promise_error(promise_error_code(&reason));
+                        completion.0.call((Retained::as_ptr(&error) as *mut NSError,))
+                    }
                 }
             });
             (self.ivars().write)(PathBuf::from(path.to_string()), done);
@@ -114,8 +121,15 @@ impl DragSource {
     }
 }
 
-fn write_error() -> Retained<NSError> {
-    NSError::new(WRITE_FAILED_CODE, unsafe { NSCocoaErrorDomain })
+fn promise_error_code(reason: &str) -> isize {
+    if is_transfer_stopped(reason) {
+        return USER_CANCELLED_CODE;
+    }
+    WRITE_FAILED_CODE
+}
+
+fn promise_error(code: isize) -> Retained<NSError> {
+    NSError::new(code, unsafe { NSCocoaErrorDomain })
 }
 
 thread_local! {
@@ -241,4 +255,15 @@ pub fn start_promise_drag(ns_window: *mut std::ffi::c_void, file: PromisedFile) 
     );
     SOURCE.with(|cell| cell.replace(Some(source)));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_download_ends_the_promise_as_cancelled_and_not_as_a_failure() {
+        assert_eq!(promise_error_code("-32011: The transfer was stopped."), USER_CANCELLED_CODE);
+        assert_eq!(promise_error_code("-32000: HTTP 403"), WRITE_FAILED_CODE);
+    }
 }

@@ -17,10 +17,15 @@ export interface TaskState {
   progress?: number;
 }
 
-export interface Task extends TaskState { id: number }
+export interface Task extends TaskState {
+  id: number;
+  stop?: () => void;
+  stopping?: boolean;
+}
 
 const MESSAGE_TTL_MS = 6000;
 const MESSAGE_LIMIT = 100;
+const STOPPING_LABEL = "Stopping…";
 
 let nextId = 1;
 
@@ -68,14 +73,23 @@ export const reportError = (reason: unknown): void => { report("error", String(r
 export const reportSuccess = (text: string): void => { report("success", text); };
 export const reportInfo = (text: string): void => { report("info", text); };
 
-export function startTask(label: string, progress?: number): number {
+export function startTask(label: string, progress?: number, stop?: () => void): number {
   const id = nextId++;
-  setTaskList((list) => [...list, { id, label, progress }]);
+  setTaskList((list) => [...list, { id, label, progress, stop }]);
   return id;
 }
 
 export function updateTask(id: number, state: Partial<TaskState>): void {
   setTaskList((list) => list.map((t) => (t.id === id ? { ...t, ...state } : t)));
+}
+
+export const taskLabel = (task: Task): string => (task.stopping ? STOPPING_LABEL : task.label);
+
+export function stopTask(id: number): void {
+  const task = taskList().find((t) => t.id === id);
+  if (!task?.stop || task.stopping) return;
+  setTaskList((list) => list.map((t) => (t.id === id ? { ...t, stopping: true } : t)));
+  task.stop();
 }
 
 export function endTask(id: number): void {

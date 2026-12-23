@@ -40,6 +40,7 @@ object Methods {
     const val HDFS_RENAME = "hdfs.rename"
     const val HDFS_DELETE = "hdfs.delete"
     const val HDFS_SET_PERMISSION = "hdfs.setPermission"
+    const val TRANSFER_CANCEL = "transfer.cancel"
     const val YARN_APPLICATION_ATTEMPTS = "yarn.application.attempts"
     const val YARN_APPLICATION_KILL = "yarn.application.kill"
     const val ZEPPELIN_NOTE_EXPORT = "zeppelin.note.export"
@@ -78,6 +79,8 @@ object Methods {
 }
 
 fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Notifier = Notifier { _, _ -> }) {
+    val transfers = Transfers(mapper, notifier)
+    registerTransfers(dispatcher, mapper, transfers)
     dispatcher.register(Methods.PING, PingHandler())
     dispatcher.register(Methods.FILE_PREVIEW, FilePreviewHandler(mapper))
     dispatcher.register(Methods.SPARK_APPLICATIONS, SparkApplicationsHandler(mapper))
@@ -102,8 +105,8 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.HDFS_SUMMARY, HdfsSummaryHandler(mapper))
     dispatcher.register(Methods.HDFS_READ, HdfsReadHandler(mapper))
     dispatcher.register(Methods.HDFS_PREVIEW, HdfsPreviewHandler(mapper))
-    dispatcher.register(Methods.HDFS_DOWNLOAD, HdfsDownloadHandler(mapper))
-    dispatcher.register(Methods.HDFS_UPLOAD, HdfsUploadHandler(mapper))
+    dispatcher.register(Methods.HDFS_DOWNLOAD, HdfsDownloadHandler(mapper, transfers))
+    dispatcher.register(Methods.HDFS_UPLOAD, HdfsUploadHandler(mapper, transfers))
     dispatcher.register(Methods.HDFS_MKDIR, HdfsMkdirHandler(mapper))
     dispatcher.register(Methods.HDFS_RENAME, HdfsRenameHandler(mapper))
     dispatcher.register(Methods.HDFS_SET_PERMISSION, HdfsSetPermissionHandler(mapper))
@@ -118,8 +121,8 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.SPARK_LOGS, SparkLogsHandler(mapper))
     registerHive(dispatcher, mapper)
     registerKafka(dispatcher, mapper)
-    registerS3(dispatcher, mapper)
-    registerSftp(dispatcher, mapper)
+    registerS3(dispatcher, mapper, transfers)
+    registerSftp(dispatcher, mapper, transfers)
     registerGlue(dispatcher, mapper)
     registerFlink(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))

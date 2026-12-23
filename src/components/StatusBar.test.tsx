@@ -127,6 +127,25 @@ describe("progress in the status bar", () => {
     expect(container.querySelector(".sb-activity")!.textContent).toContain("+2");
   });
 
+  it("stops a task from the bar or from the panel, and only a task that can stop has the button", () => {
+    render(() => <StatusBar />);
+    const stopUpload = vi.fn();
+    const stopDownload = vi.fn();
+    startTask("Uploading…", undefined, stopUpload);
+    const download = startTask("Downloading…", undefined, stopDownload);
+    fireEvent.click(screen.getByRole("button", { name: "Stop: Downloading…" }));
+    expect(stopDownload).toHaveBeenCalledOnce();
+    updateTask(download, { label: "Downloading… 1 B" });
+    expect(screen.getByTitle("Stopping…")).toBeTruthy();
+    expect((screen.getByTitle("Stop") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTitle("Notifications"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop: Uploading…" }));
+    expect(stopUpload).toHaveBeenCalledOnce();
+    tasks().forEach((t) => endTask(t.id));
+    startTask("Importing…");
+    expect(screen.queryByTitle("Stop")).toBeNull();
+  });
+
   it("shows a loading indicator for a view that loads slowly, and a task replaces it", () => {
     vi.useFakeTimers();
     const [viewLoads, setViewLoads] = createSignal(true);

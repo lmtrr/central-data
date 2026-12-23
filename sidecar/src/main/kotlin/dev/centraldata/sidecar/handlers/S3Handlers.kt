@@ -7,23 +7,26 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.sync.ResponseTransformer
+import software.amazon.awssdk.http.AbortableInputStream
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.GetObjectResponse
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.nio.file.Path
 import java.time.Duration
 
 internal const val DELIMITER = "/"
 
-internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper) {
+internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers) {
     dispatcher.register("s3.list", S3ListHandler(mapper))
     dispatcher.register("s3.folderSize", S3FolderSizeHandler(mapper))
     dispatcher.register("s3.read", S3ReadHandler(mapper))
     dispatcher.register("s3.preview", S3PreviewHandler(mapper))
-    dispatcher.register("s3.download", S3DownloadHandler(mapper))
+    dispatcher.register("s3.download", S3DownloadHandler(mapper, transfers))
     dispatcher.register("s3.link", S3LinkHandler(mapper))
-    dispatcher.register("s3.upload", S3UploadHandler(mapper))
+    dispatcher.register("s3.upload", S3UploadHandler(mapper, transfers))
     dispatcher.register("s3.mkdir", S3MkdirHandler(mapper))
     dispatcher.register("s3.rename", S3RenameHandler(mapper))
     dispatcher.register("s3.delete", S3DeleteHandler(mapper))
@@ -54,8 +57,19 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         return prefix
     }
 
-    protected fun download(s3: S3Client, params: JsonNode, key: String, dest: Path): Long =
-        replaceFile(dest) { temp -> s3.getObject(objectRequest(params, key).build(), temp) }
+    protected fun download(s3: S3Client, params: JsonNode, key: String, dest: Path, transfer: Transfer = Transfer()): Long =
+        replaceFile(dest) { temp ->
+            s3.getObject(objectRequest(params, key).build(), countedFile(temp, transfer))
+            transfer.checkStop()
+        }
+
+    private fun countedFile(file: Path, transfer: Transfer): ResponseTransformer<GetObjectResponse, GetObjectResponse> {
+        val toFile = ResponseTransformer.toFile<GetObjectResponse>(file)
+        return ResponseTransformer { response, body ->
+            transfer.total = response.contentLength()
+            toFile.transform(response, AbortableInputStream.create(transfer.counted(body), body))
+        }
+    }
 
     protected fun readRange(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long): ByteArray {
         val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").build()
@@ -162,12 +176,17 @@ class S3PreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits =
     }
 }
 
-class S3DownloadHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+class S3DownloadHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val key = params.requireText("key")
         val dest = downloadDestination(params)
-        return mapper.createObjectNode().put("bytes", withS3(params, limit = null) { download(it, params, key, dest) })
+        val bytes = transfers.run(params) { transfer ->
+            withS3(params, limit = null) { s3 ->
+                transfer.interruptible(s3::close) { download(s3, params, key, dest, transfer) }
+            }
+        }
+        return mapper.createObjectNode().put("bytes", bytes)
     }
 }
 

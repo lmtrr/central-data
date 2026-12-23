@@ -148,14 +148,17 @@ internal class SftpPool(
 ) {
     private val connections = HashMap<String, Connection>()
 
-    /** Set [repeat] only for an [action] without an effect. It then runs again when an old connection does not work. */
-    fun <T> use(sshHost: String, repeat: Boolean, action: (SftpEngine) -> T): T {
+    /**
+     * Set [repeat] only for an [action] without an effect. It then runs again when an old connection does not work,
+     * but not when the user stopped it.
+     */
+    fun <T> use(sshHost: String, repeat: Boolean, isStopped: () -> Boolean = { false }, action: (SftpEngine) -> T): T {
         val connection = acquire(sshHost)
         val canRepeat = repeat && connection.requests > 1
         try {
             return run(connection, action)
         } catch (e: ConnectionLostException) {
-            if (!canRepeat) throw e
+            if (!canRepeat || isStopped()) throw e
         }
         return run(acquire(sshHost), action)
     }

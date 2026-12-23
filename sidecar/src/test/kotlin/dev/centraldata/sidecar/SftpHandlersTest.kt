@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.PreviewLimits
 import dev.centraldata.sidecar.handlers.SftpPool
+import dev.centraldata.sidecar.handlers.Transfers
 import dev.centraldata.sidecar.handlers.registerSftp
 import dev.centraldata.sidecar.handlers.sftpArguments
 import java.io.File
@@ -25,7 +26,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
-private val SERVER_PROGRAMS = listOf("/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server")
+internal val SERVER_PROGRAMS = listOf("/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server")
 private const val HOST = "test-host"
 private const val LARGE_FILE_BYTES = 5_000_000
 private const val WAIT_SECONDS = 10L
@@ -48,7 +49,7 @@ class SftpHandlersTest {
         ProcessBuilder("sh", "-c", script).start().also { processes += it }
 
     private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits()) =
-        Dispatcher(mapper).also { registerSftp(it, mapper, pool, limits) }
+        Dispatcher(mapper).also { registerSftp(it, mapper, Transfers(mapper), pool, limits) }
 
     private fun Dispatcher.call(method: String, vararg params: Pair<String, Any>): JsonNode =
         mapper.readTree(mapper.writeValueAsString(dispatch(mapper.writeValueAsString(

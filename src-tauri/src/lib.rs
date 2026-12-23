@@ -449,9 +449,11 @@ async fn secret_reveal(
     reveal_password(&state.vault, connection_id, device_confirms(&reason)).await
 }
 
-const DRAG_METHODS: [&str; 4] = ["zeppelin.note.export", "hdfs.download", "sftp.download", "s3.download"];
+const DRAG_TRANSFER_METHODS: [&str; 3] = ["hdfs.download", "sftp.download", "s3.download"];
+const DRAG_NOTE_EXPORT_METHOD: &str = "zeppelin.note.export";
 const DRAG_DOWNLOAD_EVENT: &str = "drag-download";
 const DEST_PARAM: &str = "dest";
+const TRANSFER_ID_PARAM: &str = "transferId";
 const DEFAULT_DRAG_NAME: &str = "download";
 
 // "/" and ":" are path separators for macOS.
@@ -490,12 +492,22 @@ fn publish_download(
     Err("no free file name".to_string())
 }
 
+fn gives_a_file(method: &str) -> bool {
+    method == DRAG_NOTE_EXPORT_METHOD || DRAG_TRANSFER_METHODS.contains(&method)
+}
+
+// The export of a note has no progress and no stop.
+fn drag_transfer_id(method: &str, id: u64) -> Option<String> {
+    DRAG_TRANSFER_METHODS.contains(&method).then(|| format!("drag-{id}"))
+}
+
 fn promised_download_params(
     method: &str,
     params: Value,
     dest: &std::path::Path,
+    transfer_id: Option<&str>,
 ) -> Result<Value, String> {
-    if !DRAG_METHODS.contains(&method) {
+    if !gives_a_file(method) {
         return Err(format!("{method} does not give a file"));
     }
     let Value::Object(mut map) = params else {
@@ -503,14 +515,20 @@ fn promised_download_params(
     };
     let dest = Value::String(dest.to_string_lossy().into_owned());
     map.insert(DEST_PARAM.to_string(), dest);
+    if let Some(transfer_id) = transfer_id {
+        map.insert(TRANSFER_ID_PARAM.to_string(), Value::from(transfer_id));
+    }
     Ok(Value::Object(map))
 }
 
 static NEXT_DRAG_DOWNLOAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 #[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DragDownload {
     id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transfer_id: Option<String>,
     name: String,
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -531,6 +549,7 @@ impl PromisedDownload {
     fn notify(&self, id: u64, state: &'static str, error: Option<String>) {
         let event = DragDownload {
             id,
+            transfer_id: drag_transfer_id(&self.method, id),
             name: self.name.clone(),
             state,
             error,
@@ -543,7 +562,7 @@ impl PromisedDownload {
     async fn run(&self, dest: std::path::PathBuf) -> Result<(), String> {
         let id = NEXT_DRAG_DOWNLOAD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.notify(id, "started", None);
-        let result = self.download(&dest).await;
+        let result = self.download(id, &dest).await;
         match &result {
             Ok(()) => self.notify(id, "finished", None),
             Err(e) => self.notify(id, "failed", Some(e.clone())),
@@ -551,14 +570,15 @@ impl PromisedDownload {
         result
     }
 
-    async fn download(&self, dest: &std::path::Path) -> Result<(), String> {
+    async fn download(&self, id: u64, dest: &std::path::Path) -> Result<(), String> {
         let folder = dest.parent().ok_or("the destination has no folder")?;
         let draft_folder = tempfile::Builder::new()
             .prefix(".central-data-")
             .tempdir_in(folder)
             .map_err(|e| e.to_string())?;
         let draft = draft_folder.path().join("download");
-        let params = promised_download_params(&self.method, self.params.clone(), &draft)?;
+        let transfer_id = drag_transfer_id(&self.method, id);
+        let params = promised_download_params(&self.method, self.params.clone(), &draft, transfer_id.as_deref())?;
         let state = self.app.state::<SidecarState>();
         call_sidecar(&state, &self.method, params, self.connection_id.as_deref()).await?;
         publish_download(&draft, dest).map(|_| ())
@@ -586,7 +606,7 @@ fn drag_file_promise(
     params: Value,
     connection_id: Option<String>,
 ) -> Result<(), String> {
-    if !DRAG_METHODS.contains(&method.as_str()) {
+    if !gives_a_file(&method) {
         return Err(format!("{method} does not give a file"));
     }
     let name = file_name_for_drag(&name);
@@ -883,6 +903,8 @@ mod tests {
         }
         let login = json!({"username": "me"});
         assert_eq!(add_stored_passwords(&vault, None, login.clone()).await, Ok(login.clone()));
+        let cancel = json!({"id": "drag-1"});
+        assert_eq!(add_stored_passwords(&vault, None, cancel.clone()).await, Ok(cancel));
         assert!(add_stored_passwords(&vault, Some("c1"), login).await.is_err());
     }
 
@@ -939,11 +961,24 @@ mod tests {
     #[test]
     fn a_drag_runs_only_a_download_method_and_adds_the_destination() {
         let dest = std::path::Path::new("/Users/me/Desktop/a.csv");
-        let params = promised_download_params("hdfs.download", json!({"path": "/a.csv"}), dest).unwrap();
+        let params = promised_download_params("hdfs.download", json!({"path": "/a.csv"}), dest, None).unwrap();
         assert_eq!(params, json!({"path": "/a.csv", "dest": "/Users/me/Desktop/a.csv"}));
-        assert!(promised_download_params("sftp.download", json!({"path": "/a.csv"}), dest).is_ok());
-        assert!(promised_download_params("hdfs.upload", json!({}), dest).is_err());
-        assert!(promised_download_params("hdfs.download", json!("text"), dest).is_err());
+        assert!(promised_download_params("sftp.download", json!({"path": "/a.csv"}), dest, None).is_ok());
+        assert!(promised_download_params("hdfs.upload", json!({}), dest, None).is_err());
+        assert!(promised_download_params("hdfs.download", json!("text"), dest, None).is_err());
+    }
+
+    #[test]
+    fn a_dragged_file_has_a_transfer_id_but_a_dragged_note_has_none() {
+        let dest = std::path::Path::new("/tmp/a");
+        let sent = |method: &str| {
+            let id = drag_transfer_id(method, 7);
+            promised_download_params(method, json!({}), dest, id.as_deref()).unwrap()
+        };
+        for method in ["hdfs.download", "sftp.download", "s3.download"] {
+            assert_eq!(sent(method), json!({"dest": "/tmp/a", "transferId": "drag-7"}));
+        }
+        assert_eq!(sent("zeppelin.note.export"), json!({"dest": "/tmp/a"}));
     }
 
     #[test]

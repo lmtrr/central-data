@@ -38,8 +38,13 @@ private class ObjectTarget(val bucket: String, val key: String, val overwrite: B
     val ifNoneMatch: String? = if (conditional && !overwrite) "*" else null
 }
 
+private class LocalFile(val path: Path) {
+    val size: Long = Files.size(path)
+}
+
 class S3UploadHandler(
     mapper: ObjectMapper,
+    private val transfers: Transfers = Transfers(mapper),
     private val multipartThreshold: Long = MULTIPART_THRESHOLD,
     private val minPartBytes: Long = MIN_PART_BYTES,
 ) : S3ChangeHandler(mapper) {
@@ -49,63 +54,79 @@ class S3UploadHandler(
         // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
         val conditional = optionalText(params, "endpoint") == null
         val target = ObjectTarget(params.requireText("bucket"), objectKey(params), overwrite, conditional)
-        val source = uploadSource(params)
-        val size = Files.size(source)
+        val source = LocalFile(uploadSource(params))
+        transfers.run(params) { transfer ->
+            transfer.total = source.size
+            upload(params, target, source, transfer)
+        }
+        return mapper.createObjectNode().put("bytes", source.size)
+    }
+
+    private fun upload(params: JsonNode, target: ObjectTarget, source: LocalFile, transfer: Transfer) =
         withS3(params, limit = null) { s3 ->
-            if (!overwrite) refuseExisting(s3, target.bucket, target.key)
+            if (!target.overwrite) transfer.interruptible(s3::close) { refuseExisting(s3, target.bucket, target.key) }
             try {
-                if (size > multipartThreshold) uploadInParts(s3, target, source, size) else uploadAtOnce(s3, target, source)
+                if (source.size > multipartThreshold) uploadInParts(s3, params, target, source, transfer)
+                else transfer.interruptible(s3::close) { uploadAtOnce(s3, target, source.path) }
             } catch (e: AwsServiceException) {
                 if (target.ifNoneMatch == null || e.statusCode() !in CONDITION_FAILURES) throw e
                 throw RuntimeException("${target.key} already exists.", e)
             }
         }
-        return mapper.createObjectNode().put("bytes", size)
-    }
 
     private fun uploadAtOnce(s3: S3Client, target: ObjectTarget, source: Path) {
         val body = RequestBody.fromFile(source)
         s3.putObject({ it.bucket(target.bucket).key(target.key).ifNoneMatch(target.ifNoneMatch).contentType(body.contentType()) }, body)
     }
 
-    private fun uploadInParts(s3: S3Client, target: ObjectTarget, source: Path, size: Long) {
-        val contentType = RequestBody.fromFile(source).contentType()
-        val uploadId = s3.createMultipartUpload {
-            it.bucket(target.bucket).key(target.key).contentType(contentType)
-        }.uploadId()
+    private fun uploadInParts(s3: S3Client, params: JsonNode, target: ObjectTarget, source: LocalFile, transfer: Transfer) {
+        val contentType = RequestBody.fromFile(source.path).contentType()
+        val uploadId = transfer.interruptible(s3::close) {
+            s3.createMultipartUpload { it.bucket(target.bucket).key(target.key).contentType(contentType) }.uploadId()
+        }
         try {
-            val parts = sendParts(s3, target, uploadId, source, size)
-            // The parts of a large file can take hours, and a different program can make the object in that time.
-            if (!target.overwrite) refuseExisting(s3, target.bucket, target.key)
+            val parts = transfer.interruptible(s3::close) {
+                val parts = sendParts(s3, target, uploadId, source, transfer)
+                // The parts of a large file can take hours, and a different program can make the object in that time.
+                if (!target.overwrite) refuseExisting(s3, target.bucket, target.key)
+                parts
+            }
+            transfer.checkStop()
+            // A stop does not interrupt this request, because the server can make the object before its answer arrives.
             s3.completeMultipartUpload { request ->
                 request.bucket(target.bucket).key(target.key).uploadId(uploadId).ifNoneMatch(target.ifNoneMatch)
                     .multipartUpload { it.parts(parts) }
             }
         } catch (e: Throwable) {
-            abort(s3, target, uploadId, e)
+            abort(params, target, uploadId, e)
             throw e
         }
     }
 
-    private fun sendParts(s3: S3Client, target: ObjectTarget, uploadId: String, source: Path, size: Long): List<CompletedPart> {
+    private fun sendParts(s3: S3Client, target: ObjectTarget, uploadId: String, source: LocalFile,
+                          transfer: Transfer): List<CompletedPart> {
+        val size = source.size
         val partBytes = maxOf(minPartBytes, Math.ceilDiv(size, MAX_PARTS))
         return (0 until size step partBytes).mapIndexed { index, offset ->
             val number = index + 1
             val length = minOf(partBytes, size - offset)
-            val etag = FilePart(source, offset, length).use { part ->
+            val etag = FilePart(source.path, offset, length).use { part ->
                 s3.uploadPart(
                     { it.bucket(target.bucket).key(target.key).uploadId(uploadId).partNumber(number) },
                     RequestBody.fromContentProvider(part, length, PART_CONTENT_TYPE),
                 ).eTag()
             }
+            transfer.progress(offset + length)
             CompletedPart.builder().partNumber(number).eTag(etag).build()
         }
     }
 
-    // The server keeps, and bills, the parts of an upload that has no end.
-    private fun abort(s3: S3Client, target: ObjectTarget, uploadId: String, cause: Throwable) {
+    // The server keeps, and bills, the parts of an upload that has no end. A stop closes the client of the upload.
+    private fun abort(params: JsonNode, target: ObjectTarget, uploadId: String, cause: Throwable) {
         try {
-            s3.abortMultipartUpload { it.bucket(target.bucket).key(target.key).uploadId(uploadId) }
+            withS3(params, metadataLimit(params)) { s3 ->
+                s3.abortMultipartUpload { it.bucket(target.bucket).key(target.key).uploadId(uploadId) }
+            }
         } catch (e: Exception) {
             cause.addSuppressed(e)
         }

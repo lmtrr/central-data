@@ -10,8 +10,8 @@ import { tabStatus } from "../breadcrumb";
 import { copyText } from "../contextmenu";
 import { formatTime } from "../format";
 import {
-  acknowledgeAllMessages, acknowledgeMessage, clearMessages, currentMessage, loading, messages, removeMessage, tasks,
-  unreadErrorCount, type MessageKind,
+  acknowledgeAllMessages, acknowledgeMessage, clearMessages, currentMessage, loading, messages, removeMessage, stopTask,
+  taskLabel, tasks, unreadErrorCount, type MessageKind, type Task,
 } from "../status";
 
 const LOADING_LABEL = "Loading…";
@@ -61,6 +61,22 @@ function Progress(props: { label: string; progress: number | undefined }) {
   );
 }
 
+function StopButton(props: { task: Task }) {
+  return (
+    <Show when={props.task.stop}>
+      <button
+        class="sb-btn sb-dismiss"
+        title="Stop"
+        aria-label={`Stop: ${props.task.label}`}
+        disabled={props.task.stopping}
+        onClick={() => stopTask(props.task.id)}
+      >
+        <X size={DISMISS_ICON_SIZE} />
+      </button>
+    </Show>
+  );
+}
+
 function NotificationPanel(props: { onClose: () => void }) {
   const newestFirst = () => [...messages()].reverse();
 
@@ -95,8 +111,9 @@ function NotificationPanel(props: { onClose: () => void }) {
           <Index each={tasks()}>
             {(task) => (
               <div class="sp-task">
-                <span class="sb-text" title={task().label}>{task().label}</span>
-                <Progress label={task().label} progress={task().progress} />
+                <span class="sb-text" title={taskLabel(task())}>{taskLabel(task())}</span>
+                <Progress label={taskLabel(task())} progress={task().progress} />
+                <StopButton task={task()} />
               </div>
             )}
           </Index>
@@ -126,7 +143,10 @@ export default function StatusBar() {
   const togglePanel = () => setPanelOpen(!panelOpen());
   const task = () => tasks().at(-1);
   const otherTaskCount = () => tasks().length - 1;
-  const activityLabel = () => task()?.label ?? LOADING_LABEL;
+  const activityLabel = () => {
+    const newest = task();
+    return newest ? taskLabel(newest) : LOADING_LABEL;
+  };
   const [loadingShown, setLoadingShown] = createSignal(false);
 
   createEffect(() => {
@@ -160,6 +180,7 @@ export default function StatusBar() {
           <Show when={otherTaskCount() > 0}><span class="sb-count">+{otherTaskCount()}</span></Show>
         </button>
       </Show>
+      <Show when={task()}>{(newest) => <StopButton task={newest()} />}</Show>
       <button class="sb-btn sb-bell" title="Notifications" aria-expanded={panelOpen()} onClick={togglePanel}>
         <Bell size={ICON_SIZE} />
         <Show when={unreadErrorCount() > 0}><span class="sb-badge">{unreadErrorCount()}</span></Show>

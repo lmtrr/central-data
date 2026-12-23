@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
+import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,9 +41,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return mapper.readTree(decodeBody(response.body(), response.headers()))
     }
 
-    protected fun bytes(params: JsonNode, url: String, method: String = "GET", file: Path? = null,
+    protected fun bytes(params: JsonNode, url: String, method: String = "GET", upload: HttpRequest.BodyPublisher? = null,
                         acceptGzip: Boolean = true): HttpResponse<ByteArray> =
-        exchange(request(method, url, basicCredentials(params), null, params, file, acceptGzip), params, null,
+        exchange(request(method, url, basicCredentials(params), null, params, upload, acceptGzip), params, null,
             HttpResponse.BodyHandlers.ofByteArray())
 
     protected fun failure(response: HttpResponse<ByteArray>): RuntimeException =
@@ -67,14 +70,22 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return response.body()
     }
 
-    protected fun download(params: JsonNode, dest: Path): Long {
+    protected fun download(params: JsonNode, dest: Path, transfer: Transfer = Transfer()): Long {
         val request = request("GET", dataUrl(params), basicCredentials(params), null, params, acceptGzip = false)
         return replaceFile(dest) { temp ->
-            val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofFile(temp))
-            if (response.statusCode() != java.net.HttpURLConnection.HTTP_OK) {
-                throw HttpStatusException(response.statusCode(), request.uri().toString())
-            }
+            // The client can write to a file for a short time after an interrupt, so this thread writes the file.
+            val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
+            response.body().use { body -> save(response, transfer.counted(body), temp, transfer) }
+            transfer.checkStop()
         }
+    }
+
+    private fun save(response: HttpResponse<*>, body: InputStream, temp: Path, transfer: Transfer) {
+        if (response.statusCode() != HttpURLConnection.HTTP_OK) {
+            throw HttpStatusException(response.statusCode(), response.request().uri().toString())
+        }
+        transfer.total = response.headers().firstValueAsLong("Content-Length").let { if (it.isPresent) it.asLong else null }
+        Files.copy(body, temp)
     }
 
     // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
@@ -181,15 +192,78 @@ internal fun uploadSource(params: JsonNode): Path {
     return source
 }
 
-class HdfsUploadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val source = uploadSource(params)
         val overwrite = params.get("overwrite")?.asBoolean() == true
-        val target = dataUrl(params, "&overwrite=$overwrite", op = "CREATE", method = "PUT")
-        val response = bytes(params, target, "PUT", source)
-        if (response.statusCode() !in 200..299) throw failure(response)
+        transfers.run(params) { transfer ->
+            if (transfer.canStop) uploadWithCleanup(params, source, overwrite, transfer)
+            else upload(params, source, overwrite, transfer)
+        }
         return mapper.createObjectNode().put("bytes", Files.size(source))
+    }
+
+    private fun upload(params: JsonNode, source: Path, overwrite: Boolean, transfer: Transfer) {
+        val target = dataUrl(params, "&overwrite=$overwrite", op = "CREATE", method = "PUT")
+        transfer.checkStop()
+        val response = bytes(params, target, "PUT", content(source, transfer))
+        if (response.statusCode() !in 200..299) throw failure(response)
+    }
+
+    private fun content(source: Path, transfer: Transfer): HttpRequest.BodyPublisher {
+        val size = Files.size(source)
+        transfer.total = size
+        // fromPublisher does not accept the length 0.
+        if (size == 0L) return HttpRequest.BodyPublishers.ofFile(source)
+        val stream = HttpRequest.BodyPublishers.ofInputStream { transfer.counted(Files.newInputStream(source)) }
+        return HttpRequest.BodyPublishers.fromPublisher(stream, size)
+    }
+
+    private fun uploadWithCleanup(params: JsonNode, source: Path, overwrite: Boolean, transfer: Transfer) {
+        val old = transfer.interruptible { fileStatus(params) }
+        try {
+            transfer.interruptible { upload(params, source, overwrite, transfer) }
+        } catch (e: Exception) {
+            if (!transfer.isStopped) throw e
+            throw transferStopped(removePartialFile(params, old, overwrite, transfer.done))
+        }
+    }
+
+    /** Gives null when nothing exists at the path. */
+    private fun fileStatus(params: JsonNode): JsonNode? {
+        val response = bytes(params, opUrl(params, "GETFILESTATUS"))
+        if (response.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return null
+        if (response.statusCode() !in 200..299) throw failure(response)
+        return mapper.readTree(decodeBody(response.body(), response.headers())).get("FileStatus")
+    }
+
+    /** WebHDFS writes to the final path, so a stopped upload leaves a part of the file there. Gives the message for the user. */
+    private fun removePartialFile(params: JsonNode, old: JsonNode?, overwrite: Boolean, sent: Long): String {
+        val path = fsPath(params)
+        try {
+            val current = fileStatus(params) ?: return TRANSFER_STOPPED_MESSAGE
+            if (!isPartialFile(current, old, overwrite, sent)) return TRANSFER_STOPPED_MESSAGE
+            change(params, "DELETE", "DELETE", "&recursive=false", "HDFS did not delete the item.")
+        } catch (_: Exception) {
+            return "$TRANSFER_STOPPED_MESSAGE The file $path can be incomplete, and the app could not remove it."
+        }
+        if (old == null) return TRANSFER_STOPPED_MESSAGE
+        return "$TRANSFER_STOPPED_MESSAGE The upload had already replaced the old file. " +
+            "The app removed the incomplete file $path."
+    }
+
+    /** Is false when the file can be the old file, or the file of a different program. */
+    private fun isPartialFile(current: JsonNode, old: JsonNode?, overwrite: Boolean, sent: Long): Boolean {
+        if (current.path("type").asText() == DIRECTORY || current.path("length").asLong() > sent) return false
+        if (old == null) return true
+        return overwrite && !isSameFile(current, old)
+    }
+
+    // HttpFS gives no file id.
+    private fun isSameFile(first: JsonNode, second: JsonNode): Boolean {
+        val key = if (first.has("fileId") && second.has("fileId")) "fileId" else "modificationTime"
+        return first.path(key) == second.path(key)
     }
 }
 
@@ -235,10 +309,11 @@ class HdfsSetPermissionHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     }
 }
 
-class HdfsDownloadHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
+class HdfsDownloadHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val dest = Path.of(params.requireText("dest"))
-        return mapper.createObjectNode().put("bytes", download(params, dest))
+        val bytes = transfers.run(params) { transfer -> transfer.interruptible { download(params, dest, transfer) } }
+        return mapper.createObjectNode().put("bytes", bytes)
     }
 }

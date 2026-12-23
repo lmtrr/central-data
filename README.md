@@ -15,8 +15,12 @@ Passwords and secret keys stay in the macOS keychain. The app reads the keychain
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.
 
+Downloads and uploads of HDFS, SFTP and S3 files show their progress in the status bar. The X next to the progress stops the transfer.
+After a stop, an upload of more than one file starts no other file.
+
 - **HDFS:** Browse, preview and download files. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   A delete asks for confirmation.
+  HDFS writes an upload directly to the final path. Thus, if you stop an upload that replaces a file, the old file is removed too.
   HDFS and S3 previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
 - **SFTP:** Browse, preview and download the files of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.
@@ -345,6 +349,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.open`, `zeppelin.live.close` | Start or stop a notebook WebSocket session |
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
+| `transfer.cancel` | Stop the download or upload with the given `id`. The result tells if the sidecar stopped it |
+| `transfer.progress` | Notification with the transfer id, the bytes that are done, and the total bytes or null |
 | `file.preview` | Preview parquet, avro, orc, csv, tsv, or JSON Lines files |
 | `spark.applications`, `spark.version` | List applications from a Spark History Server, and read its version |
 | `spark.application` | Read one application by its ID. The result is null when the server does not have it |
@@ -393,6 +399,9 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `s3.upload`, `s3.mkdir`, `s3.rename`, `s3.delete`, `s3.deleteFolder` | Upload and rename S3 objects, create folders, and delete objects and folders |
 | `s3.link` | Sign a link that reads one S3 object for one hour |
 | `cloud.*` | Reserved. Returns not implemented |
+
+The `download` and `upload` methods of `hdfs`, `sftp` and `s3` accept an optional `transferId`. With it, they send `transfer.progress`, and `transfer.cancel` can stop them.
+A stopped transfer fails with the error code -32011.
 
 ## Development setup
 

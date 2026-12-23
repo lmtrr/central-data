@@ -5,7 +5,8 @@ import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import Upload from "lucide-solid/icons/upload";
 import { pickAndUpload } from "../dragdrop";
-import { dragOut } from "../dragout";
+import { dragOut, type DraggableFile } from "../dragout";
+import { downloadFile } from "../transfer";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
@@ -100,18 +101,12 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     if (path() === null && folder !== undefined) go(folder);
   });
 
-  async function download(entry: FileEntry) {
-    try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const dest = await save({ defaultPath: entry.pathSuffix });
-      if (!dest) return;
-      const result = await runTask(`Downloading "${entry.pathSuffix}"…`, () => callSidecar<{ bytes: number }>(
-        method("download"), { baseUrl: conn().url, ...connExtras(conn()), path: entry.path, dest }, conn().id));
-      reportSuccess(`Saved ${formatBytes(result.bytes)} to ${dest}`);
-    } catch (e) {
-      reportError(e);
-    }
-  }
+  const downloadOf = (entry: FileEntry): Omit<DraggableFile, "name"> => ({
+    method: `${props.service}.download`,
+    params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
+    connectionId: conn().id,
+  });
+  const download = (entry: FileEntry) => downloadFile(entry.pathSuffix, downloadOf(entry));
 
   async function change(action: string, params: Record<string, unknown>, label: string, done: string) {
     try {
@@ -180,12 +175,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   function dragEntry(entry: FileEntry, event: DragEvent) {
     event.preventDefault();
     if (!isFile(entry)) return;
-    dragOut({
-      name: entry.pathSuffix,
-      method: `${props.service}.download`,
-      params: { baseUrl: conn().url, ...connExtras(conn()), path: entry.path },
-      connectionId: conn().id,
-    });
+    dragOut({ name: entry.pathSuffix, ...downloadOf(entry) });
   }
 
   const refresh = () => shown().reload();

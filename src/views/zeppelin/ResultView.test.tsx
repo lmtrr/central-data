@@ -3,12 +3,16 @@ import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
+import { messages } from "../../status";
 import { selectionExport } from "../../zeppelin/selectionExport";
 
 const invoke = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../../contextmenu", () => ({ copyText: copy }));
-const chart = vi.hoisted(() => ({ dispose: vi.fn(), setOption: vi.fn(), resize: vi.fn() }));
+const chart = vi.hoisted(() => ({
+  dispose: vi.fn(), setOption: vi.fn(), resize: vi.fn(), getDataURL: vi.fn(),
+  on: vi.fn((_event: string, listener: () => void) => listener()),
+}));
 vi.mock("./charts", () => ({ init: () => chart }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 afterEach(cleanup);
@@ -208,6 +212,36 @@ it("draws the filtered series and releases the canvas on return to the table", a
   })));
   fireEvent.click(getByText("Table"));
   expect(chart.dispose).toHaveBeenCalledOnce();
+});
+
+async function clickSaveImage(headers: string) {
+  chart.getDataURL.mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+  const { getByText } = mount(`${headers}\nMon\t1`);
+  fireEvent.click(getByText("Bar"));
+  const button = getByText("Save image") as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(button.disabled).toBe(true);
+  await waitFor(() => expect(button.disabled).toBe(false));
+}
+
+const savedMessages = () => messages().filter(message => message.text === "Saved the chart");
+
+it("saves the chart as an image with a safe file name", async () => {
+  invoke.mockReset().mockResolvedValue(true);
+  const before = savedMessages().length;
+  await clickSaveImage("day/hour\tsum:a\\b");
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("save_png", { name: "sum-a-b by day-hour.png", data: "iVBORw0KGgo=" });
+  expect(savedMessages()).toHaveLength(before + 1);
+});
+
+it("shows no success message when the user closes the image dialog", async () => {
+  invoke.mockReset().mockResolvedValue(false);
+  const before = savedMessages().length;
+  await clickSaveImage("day\tcount");
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(savedMessages()).toHaveLength(before);
 });
 
 it("splits a chart by a column, and keeps the choice for the next run", async () => {

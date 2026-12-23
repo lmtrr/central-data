@@ -1,6 +1,6 @@
 #[cfg(target_os = "macos")]
 mod certificates;
-mod connection_files;
+mod chosen_files;
 mod device_auth;
 #[cfg(target_os = "macos")]
 mod drag;
@@ -788,8 +788,9 @@ pub fn run() {
             export_result_csv,
             saved_state::saved_state_problem,
             saved_state::back_up_saved_state,
-            connection_files::save_json,
-            connection_files::open_json,
+            chosen_files::save_json,
+            chosen_files::save_png,
+            chosen_files::open_json,
             result_files::start_csv,
             result_files::append_csv,
             result_files::finish_csv,

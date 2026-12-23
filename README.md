@@ -339,6 +339,7 @@ Blank and invalid chart values do not count as zero.
 For a bar or a line chart, **Split** draws one series for each value of a column, and adds up equal rows.
 A chart shows the seven largest series or slices, and one more for the others.
 This limit does not change the grid or the export.
+**Save image** saves the chart as a PNG file.
 Enter a page number to jump to it. The grid builds row controls only for the current page.
 Sorting uses natural text order. Filtering, sorting and table exports include all matching pages.
 Drag across cells on one page to select a rectangle. Or focus the table and press an arrow key.

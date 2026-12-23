@@ -62,7 +62,23 @@ function ansiFor(theme: ThemeName): AnsiUp {
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const CHART_MODES = ["Table", "Bar", "Line", "Pie"] as const;
+const PNG_URL_PREFIX = "data:image/png;base64,";
+const IMAGE_PIXEL_RATIO = 2;
+const MAX_IMAGE_NAME_LENGTH = 100;
 const CHART_TYPES = { Bar: "bar", Line: "line", Pie: "pie" } as const;
+
+type Chart = import("echarts/core").ECharts;
+
+function imageName(x: string, y: string): string {
+  const name = `${y} by ${x}`.replace(/[/:\\\p{Cc}]/gu, "-");
+  return `${[...name].slice(0, MAX_IMAGE_NAME_LENGTH).join("")}.png`;
+}
+
+/** The result is false when the user closes the file dialog. */
+function saveChartImage(chart: Chart, name: string): Promise<boolean> {
+  const url = chart.getDataURL({ type: "png", pixelRatio: IMAGE_PIXEL_RATIO, backgroundColor: token("--content") });
+  return invoke<boolean>("save_png", { name, data: url.slice(PNG_URL_PREFIX.length) });
+}
 
 interface Props {
   results: ZeppelinResults | null | undefined;
@@ -322,6 +338,18 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
       return data.slice(row, row + 1)[0];
     });
   });
+  const [drawnChart, setDrawnChart] = createSignal<Chart>();
+  const [savingImage, setSavingImage] = createSignal(false);
+  async function saveImage() {
+    const chart = drawnChart();
+    if (!chart || savingImage()) return;
+    setSavingImage(true);
+    try {
+      const { headers } = table();
+      if (await saveChartImage(chart, imageName(headers[xCol()], headers[yCol()]))) reportSuccess("Saved the chart");
+    } catch (error) { reportError(error); }
+    finally { setSavingImage(false); }
+  }
   createEffect(() => {
     const m = mode();
     if (m === "Table" || (large() && !index())) return;
@@ -335,12 +363,14 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     });
     const groups = m === "Pie" || splitCol() === NO_SPLIT ? undefined : sample.map((r) => r[splitCol()] ?? "");
     let cancelled = false;
-    let chart: import("echarts/core").ECharts | undefined;
+    let chart: Chart | undefined;
     let observer: ResizeObserver | undefined;
-    onCleanup(() => { cancelled = true; observer?.disconnect(); chart?.dispose(); });
+    onCleanup(() => { cancelled = true; observer?.disconnect(); setDrawnChart(undefined); chart?.dispose(); });
     void import("./charts").then(({ init }) => {
       if (cancelled || !chartHost) return;
       chart = init(chartHost, undefined, { renderer: "canvas" });
+      // An image from before the end of the first animation shows an incomplete chart.
+      chart.on("finished", () => { setDrawnChart(chart); });
       chart.setOption(chartOption({ type: CHART_TYPES[m], name, labels: xs, values: ys, groups }, theme, token));
       if (typeof ResizeObserver === "undefined") return;
       // A hidden tab has no width. The chart keeps its size then.
@@ -398,6 +428,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
               <For each={table().headers}>{(h, i) => <option value={i()}>Split: {h}</option>}</For>
             </select>
           </Show>
+          <button disabled={!drawnChart() || savingImage()} onClick={() => void saveImage()}>Save image</button>
         </Show>
       </div>
       <Show when={mode() === "Table"} fallback={<div ref={chartHost} class="chart" />}>

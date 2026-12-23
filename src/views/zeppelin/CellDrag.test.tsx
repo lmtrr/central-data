@@ -161,3 +161,37 @@ it("scrolls near the bottom edge and updates the place until the drag ends", asy
   expect(frames.size).toBe(0);
   expect(moves()).toEqual([["a", 2]]);
 });
+
+it("captures the pointer, because an HTML output below it is a different document", async () => {
+  const { grips } = await openNote();
+  const capture = vi.fn();
+  grips[0].setPointerCapture = capture;
+  const press = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
+  fireEvent(grips[0], Object.assign(press, { pointerId: 7 }));
+  expect(capture).toHaveBeenCalledWith(7);
+});
+
+it("does not move a cell after a release beside the note", async () => {
+  const { grips } = await openNote();
+  drag(grips[0], 2 * CELL_HEIGHT + 80);
+  fireEvent.pointerMove(grips[0], { clientX: -50, clientY: 2 * CELL_HEIGHT + 80 });
+  expect(marks()).toBe(0);
+  fireEvent.pointerUp(grips[0], { clientX: -50, clientY: 2 * CELL_HEIGHT + 80 });
+  expect(moves()).toEqual([]);
+});
+
+it("does not start a drag with Control, because it opens the menu", async () => {
+  const { grips } = await openNote();
+  fireEvent.pointerDown(grips[0], { button: 0, ctrlKey: true, clientX: 700, clientY: 10 });
+  fireEvent.pointerMove(grips[0], { clientX: 700, clientY: 2 * CELL_HEIGHT + 80 });
+  expect(marks()).toBe(0);
+});
+
+it("keeps the mark after the last cell when the selection changes", async () => {
+  const { grips, blocks } = await openNote();
+  drag(grips[0], CELLS.length * CELL_HEIGHT - 10);
+  expect(blocks[3].classList.contains("drop-after")).toBe(true);
+  fireEvent.click(blocks[3]);
+  expect(blocks[3].classList.contains("selected")).toBe(true);
+  expect(blocks[3].classList.contains("drop-after")).toBe(true);
+});

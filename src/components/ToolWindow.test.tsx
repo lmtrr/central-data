@@ -318,11 +318,24 @@ it.each([
   render(() => <ToolWindow />);
   const queue = await row("queue");
   fireEvent.mouseDown(queue, { button: 0, clientX: 0, clientY: 0 });
-  fireEvent.mouseMove(window, { clientX: 50, clientY: 50 });
+  fireEvent.mouseMove(window, { clientX: 50, clientY: 50, buttons: 1 });
   beforeRelease();
   fireEvent.mouseUp(window);
   fireEvent.click(queue);
   expect(tabKeys()).toEqual([]);
+});
+
+it("ends the drag of a row when the button is up, because a release above an HTML output sends no event to the page", async () => {
+  document.elementFromPoint = () => null;
+  setState("connections", [kafka("queue")]);
+  const { container } = render(() => <ToolWindow />);
+  const queue = await row("queue");
+  fireEvent.mouseDown(queue, { button: 0, clientX: 0, clientY: 0 });
+  fireEvent.mouseMove(window, { clientX: 50, clientY: 50, buttons: 1 });
+  const ghost = () => container.ownerDocument.querySelector(".drag-ghost");
+  expect(ghost()).toBeTruthy();
+  fireEvent.mouseMove(window, { clientX: 60, clientY: 60, buttons: 0 });
+  expect(ghost()).toBeNull();
 });
 
 it("moves only the focus with the arrow keys, and opens with Command+O", async () => {

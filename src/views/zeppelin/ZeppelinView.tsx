@@ -1234,10 +1234,10 @@ export default function ZeppelinView(props: Props) {
   }
 
   // Two adjacent cells share a place, so only the last cell has a mark after it.
-  const dropMark = (index: number) => ({
-    "drop-before": dropIndex() === index,
-    "drop-after": dropIndex() === index + 1 && index === ids().length - 1,
-  });
+  const dropMark = (index: number) => {
+    if (dropIndex() === index) return "drop-before";
+    return dropIndex() === index + 1 && index === ids().length - 1 ? "drop-after" : "";
+  };
 
   const cellLayout: CellLayout = {
     ids: () => ids(),
@@ -1976,8 +1976,7 @@ export default function ZeppelinView(props: Props) {
                     <Show
                       when={!isCollapsed(p().config ?? undefined)}
                       fallback={
-                        <div class={`pcollapsed-row ${selected() === p().id ? "selected" : ""} ${blockState(p())}`} tabindex="-1"
-                          classList={dropMark(i())}
+                        <div class={`pcollapsed-row ${selected() === p().id ? "selected" : ""} ${blockState(p())} ${dropMark(i())}`} tabindex="-1"
                           onContextMenu={openCellMenu}
                           role="group" aria-label={`Collapsed cell ${i() + 1}: ${cellTitle(p())}`} ref={el => {
                           blockEls.set(pid, el);
@@ -2004,8 +2003,7 @@ export default function ZeppelinView(props: Props) {
                       }
                     >
                       <div
-                        class={`pblock ${selected() === p().id ? "selected" : ""} ${blockState(p())}`}
-                        classList={dropMark(i())}
+                        class={`pblock ${selected() === p().id ? "selected" : ""} ${blockState(p())} ${dropMark(i())}`}
                         ref={el => {
                           blockEls.set(pid, el);
                           observer?.observe(el);

@@ -47,6 +47,12 @@ function nearestIndex(layout: CellLayout, point: Point): number | undefined {
   return index + Number(after);
 }
 
+function isBeside(scroller: HTMLElement | undefined, { x }: Point): boolean {
+  if (!scroller) return false;
+  const { left, right } = scroller.getBoundingClientRect();
+  return x < left || x > right;
+}
+
 function scrollDirection(scroller: HTMLElement, { y }: Point): number {
   const { top, bottom } = scroller.getBoundingClientRect();
   if (y < top + SCROLL_EDGE_PX) return -1;
@@ -60,6 +66,7 @@ export default function CellGrip(props: Props) {
   let frame: number | undefined;
 
   function target(point: Point): number | undefined {
+    if (isBeside(props.layout.scroller(), point)) return undefined;
     const from = props.layout.ids().indexOf(props.cellId);
     const index = nearestIndex(props.layout, point);
     const staysInPlace = index === from || index === from + 1;
@@ -95,7 +102,8 @@ export default function CellGrip(props: Props) {
   }
 
   function onPointerDown(e: PointerEvent & { currentTarget: HTMLElement }) {
-    if (e.button !== LEFT_BUTTON) return;
+    // On macOS, a click with Control opens the menu.
+    if (e.button !== LEFT_BUTTON || e.ctrlKey) return;
     e.preventDefault();
     stop();
     // The capture keeps the drag when the pointer is above an HTML output, which is a different document.

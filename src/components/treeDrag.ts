@@ -23,6 +23,7 @@ interface Options {
 const DRAG_THRESHOLD_PX = 4;
 const SPRING_OPEN_MS = 700;
 const LEFT_BUTTON = 0;
+const LEFT_BUTTON_HELD = 1;
 
 // The place in the tree at a point: a group id, null for the top level, undefined outside the tree.
 function placeAt(x: number, y: number): string | null | undefined {
@@ -61,6 +62,8 @@ export function createTreeDrag(options: Options) {
 
   function onMove(e: MouseEvent) {
     if (!pending) return;
+    // A release above an HTML output, which is a different document, sends no event to this window.
+    if ((e.buttons & LEFT_BUTTON_HELD) === 0) { stop(); return; }
     const distance = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
     if (!drag() && distance < DRAG_THRESHOLD_PX) return;
     const { startX: _x, startY: _y, ...item } = pending;
@@ -93,7 +96,8 @@ export function createTreeDrag(options: Options) {
   }
 
   function start(e: MouseEvent, item: DragItem) {
-    if (e.button !== LEFT_BUTTON) return;
+    // On macOS, a click with Control opens the menu.
+    if (e.button !== LEFT_BUTTON || e.ctrlKey) return;
     if ((e.target as HTMLElement).closest("input, .tree-chev:not(:empty)")) return;
     pending = { ...item, startX: e.clientX, startY: e.clientY };
     window.addEventListener("mousemove", onMove);

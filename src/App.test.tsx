@@ -142,25 +142,27 @@ function release(element: HTMLElement) {
   fireEvent.click(element);
 }
 
+const moveTo = (clientX: number, buttons = 1) => fireEvent.mouseMove(window, { clientX, buttons });
+
 it("moves a dragged tab when the pointer passes the middle of a neighbor, and does not swap back at once", () => {
   renderTabs();
   const dragged = pill("a");
   fireEvent.mouseDown(dragged, { clientX: 30 });
-  fireEvent.mouseMove(window, { clientX: 159 });
+  moveTo(159);
   expect(tabOrder()).toBe("abc");
   expect(dragged.classList.contains("dragging")).toBe(true);
-  fireEvent.mouseMove(window, { clientX: 161 });
+  moveTo(161);
   expect(tabOrder()).toBe("bac");
-  fireEvent.mouseMove(window, { clientX: 160 });
+  moveTo(160);
   expect(tabOrder()).toBe("bac");
-  fireEvent.mouseMove(window, { clientX: 99 });
+  moveTo(99);
   expect(tabOrder()).toBe("abc");
-  fireEvent.mouseMove(window, { clientX: 350 });
+  moveTo(350);
   expect(tabOrder()).toBe("bca");
   release(dragged);
   expect(state.activeTab).toBe("b");
   expect(dragged.classList.contains("dragging")).toBe(false);
-  fireEvent.mouseMove(window, { clientX: 0 });
+  moveTo(0);
   expect(tabOrder()).toBe("bca");
 });
 
@@ -168,10 +170,10 @@ it("restores the order of the tabs when Escape stops a drag", () => {
   renderTabs();
   const dragged = pill("a");
   fireEvent.mouseDown(dragged, { clientX: 30 });
-  fireEvent.mouseMove(window, { clientX: 350 });
+  moveTo(350);
   expect(tabOrder()).toBe("bca");
   fireEvent.keyDown(document.body, { key: "Escape" });
-  fireEvent.mouseMove(window, { clientX: 350 });
+  moveTo(350);
   release(dragged);
   expect(tabOrder()).toBe("abc");
   expect(state.activeTab).toBe("b");
@@ -180,7 +182,7 @@ it("restores the order of the tabs when Escape stops a drag", () => {
 it("activates a tab after a press that moves less than the drag threshold", () => {
   renderTabs();
   fireEvent.mouseDown(pill("a"), { clientX: 30 });
-  fireEvent.mouseMove(window, { clientX: 33 });
+  moveTo(33);
   release(pill("a"));
   expect(state.activeTab).toBe("a");
 });
@@ -191,7 +193,7 @@ it.each([
 ])("does not start a drag with %s", (_name, target, button) => {
   renderTabs();
   fireEvent.mouseDown(target(), { clientX: 30, button });
-  fireEvent.mouseMove(window, { clientX: 350 });
+  moveTo(350);
   expect(tabOrder()).toBe("abc");
 });
 
@@ -203,10 +205,35 @@ it("prevents the native drag of the icon in a tab", () => {
 it("stops a drag when the app unmounts", () => {
   renderTabs();
   fireEvent.mouseDown(pill("a"), { clientX: 30 });
-  fireEvent.mouseMove(window, { clientX: 161 });
+  moveTo(161);
   cleanup();
   fireEvent.keyDown(document.body, { key: "Escape" });
   expect(tabOrder()).toBe("bac");
+});
+
+it("ends the drag when the button is up, because a release above an HTML output sends no event to the page", () => {
+  renderTabs();
+  fireEvent.mouseDown(pill("a"), { clientX: 30 });
+  moveTo(161);
+  moveTo(350, 0);
+  moveTo(350);
+  expect(tabOrder()).toBe("bac");
+  expect(pill("a").classList.contains("dragging")).toBe(false);
+});
+
+it("activates a tab after a small drag that does not change the order", () => {
+  renderTabs();
+  fireEvent.mouseDown(pill("a"), { clientX: 30 });
+  moveTo(38);
+  release(pill("a"));
+  expect(state.activeTab).toBe("a");
+});
+
+it("does not start a drag with Control, because it opens the menu", () => {
+  renderTabs();
+  fireEvent.mouseDown(pill("a"), { clientX: 30, ctrlKey: true });
+  moveTo(350);
+  expect(tabOrder()).toBe("abc");
 });
 
 it("moves the focused tab with Alt+Shift and an arrow key, and keeps its focus", () => {
@@ -229,6 +256,18 @@ it("moves a tab from its menu, but not past the ends", () => {
   expect(screen.getByRole("menuitem", { name: "Move Left" }).matches(":disabled, [aria-disabled=true]")).toBe(true);
   fireEvent.click(screen.getByRole("menuitem", { name: "Move Right" }));
   expect(tabOrder()).toBe("bac");
+});
+
+it("keeps the focus and the visibility of a tab that moves from its menu", () => {
+  renderTabs();
+  const tab = pill("a");
+  const show = vi.fn();
+  tab.scrollIntoView = show;
+  tab.focus();
+  fireEvent.contextMenu(tab);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move Right" }));
+  expect(document.activeElement).toBe(tab);
+  expect(show).toHaveBeenCalled();
 });
 
 it("does not move or replace the panes in the DOM when a tab moves", () => {

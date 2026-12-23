@@ -3,6 +3,7 @@ import { moveTab, state } from "../store";
 
 const DRAG_THRESHOLD_PX = 4;
 const LEFT_BUTTON = 0;
+const LEFT_BUTTON_HELD = 1;
 
 interface Press {
   key: string;
@@ -47,6 +48,8 @@ export function createTabDrag() {
 
   function onMove(e: MouseEvent) {
     if (!press) return;
+    // A release above an HTML output, which is a different document, sends no event to this window.
+    if ((e.buttons & LEFT_BUTTON_HELD) === 0) { stop(); return; }
     if (draggedKey() === null && Math.abs(e.clientX - press.startX) < DRAG_THRESHOLD_PX) return;
     setDraggedKey(press.key);
     const index = indexAt(press.element, e.clientX);
@@ -60,7 +63,8 @@ export function createTabDrag() {
   }
 
   function onUp() {
-    if (draggedKey() !== null) ignoreNextClick();
+    const hasMoved = press !== null && state.tabs[press.startIndex]?.key !== press.key;
+    if (hasMoved) ignoreNextClick();
     stop();
   }
 
@@ -74,7 +78,8 @@ export function createTabDrag() {
   }
 
   function start(e: MouseEvent, key: string) {
-    if (e.button !== LEFT_BUTTON) return;
+    // On macOS, a click with Control opens the menu.
+    if (e.button !== LEFT_BUTTON || e.ctrlKey) return;
     press = {
       key,
       element: e.currentTarget as HTMLElement,

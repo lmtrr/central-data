@@ -27,7 +27,7 @@ import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  flushState, loadState, moveTab, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
+  flushState, loadState, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, type SidebarMode, upsertConnection,
 } from "./store";
 import { requestRefresh } from "./refresh";
@@ -336,7 +336,7 @@ export default function App() {
     openContextMenu(e, items);
   }
 
-  function tabMenuItems(tab: OpenTab): MenuItem[] {
+  function tabMenuItems(tab: OpenTab, element: HTMLElement): MenuItem[] {
     const index = state.tabs.findIndex((t) => t.key === tab.key);
     return [
       { label: "Close", accelerator: "CmdOrCtrl+W", onClick: () => closeTab(tab.key) },
@@ -345,10 +345,10 @@ export default function App() {
         disabled: index < 0 || index === state.tabs.length - 1,
         onClick: () => closeTabsToRight(tab.key) },
       { label: "", separator: true },
-      { label: "Move Left", disabled: index <= 0, onClick: () => moveTab(tab.key, index - 1) },
+      { label: "Move Left", disabled: index <= 0, onClick: () => moveTabElement(element, tab.key, index - 1) },
       { label: "Move Right",
         disabled: index < 0 || index === state.tabs.length - 1,
-        onClick: () => moveTab(tab.key, index + 1) },
+        onClick: () => moveTabElement(element, tab.key, index + 1) },
       { label: "", separator: true },
       { label: "Close All", onClick: closeAllTabs },
       { label: "Reopen Closed Tab", accelerator: "Shift+CmdOrCtrl+T", onClick: reopenTab },
@@ -395,7 +395,7 @@ export default function App() {
                 onMouseDown={(e) => onTabMouseDown(e, tab.key)}
                 // A native drag of the icon image stops the mouse events.
                 onDragStart={(e) => e.preventDefault()}
-                onContextMenu={(e) => openContextMenu(e, tabMenuItems(tab))}
+                onContextMenu={(e) => openContextMenu(e, tabMenuItems(tab, e.currentTarget))}
               >
                 {tab.kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={tab.connectionType} />}
                 <span class="pill-title">{tabTitle(tab)}</span>

@@ -17,7 +17,9 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.time.Duration
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -173,6 +175,7 @@ class TransfersTest {
         val base = serve {
             when {
                 it.requestURI.query.orEmpty().contains("GETFILESTATUS") -> it.reply(404)
+                it.requestURI.query.orEmpty().contains("RENAME") -> it.reply("""{"boolean":true}""")
                 it.requestURI.path != "/data" -> it.dataLocation()
                 it.requestMethod == "GET" -> it.reply(200, content)
                 else -> {
@@ -253,58 +256,169 @@ class TransfersTest {
         }
     }
 
-    /** An HDFS with one path. An upload changes the file only when [creates] is true, and then waits. */
-    private inner class FakeHdfs(private var file: String?, private val creates: Boolean) {
-        val uploadStarted = CountDownLatch(1)
+    /** An HDFS in memory. Without [supportsOverwrite], it ignores the rename options as HttpFS does. */
+    private inner class FakeHdfs(private val supportsOverwrite: Boolean = true, vararg old: Pair<String, String>) {
+        val files: MutableMap<String, String> = ConcurrentHashMap(old.toMap())
+        val folders = CopyOnWriteArraySet<String>()
+        var beforeCreate: () -> Unit = {}
+        var onData: () -> Unit = {}
+        var onRename: (from: String, to: String) -> Unit = { _, _ -> }
+        var allowRename: (from: String, to: String) -> Boolean = { _, _ -> true }
+        var allowDelete = true
 
         fun answer(exchange: HttpExchange) {
-            val query = exchange.requestURI.query.orEmpty()
-            when {
-                exchange.requestURI.path == "/data" -> startUpload()
-                exchange.requestMethod == "DELETE" -> exchange.reply("""{"boolean":true}""")
-                query.contains("GETFILESTATUS") -> file?.let { exchange.reply("""{"FileStatus":$it}""") } ?: exchange.reply(404)
-                else -> exchange.dataLocation()
+            val path = exchange.requestURI.path.removePrefix("/webhdfs/v1").removePrefix("/data")
+            if (exchange.requestURI.path.startsWith("/data")) return receive(exchange, path)
+            val query = exchange.requestURI.query.split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
+            when (query["op"]) {
+                "GETFILESTATUS" -> status(exchange, path)
+                "CREATE" -> exchange.reply("""{"Location":"http://127.0.0.1:${exchange.localAddress.port}/data$path"}""")
+                "RENAME" -> rename(exchange, path, query.getValue("destination"), query["renameoptions"] == "OVERWRITE")
+                "DELETE" -> if (allowDelete) exchange.replyBoolean(files.remove(path) != null) else exchange.reply(403)
             }
         }
 
-        private fun startUpload() {
-            if (creates) file = """{"type":"FILE","fileId":2,"length":0,"modificationTime":2}"""
-            uploadStarted.countDown()
-            testEnd.await()
+        private fun HttpExchange.replyBoolean(value: Boolean) = reply("""{"boolean":$value}""")
+
+        private fun status(exchange: HttpExchange, path: String) = when (path) {
+            in folders -> exchange.reply("""{"FileStatus":{"type":"DIRECTORY"}}""")
+            in files -> exchange.reply("""{"FileStatus":{"type":"FILE"}}""")
+            else -> exchange.reply(404)
+        }
+
+        private fun receive(exchange: HttpExchange, path: String) {
+            beforeCreate()
+            files[path] = ""
+            onData()
+            files[path] = exchange.requestBody.readBytes().decodeToString()
+            exchange.reply(201)
+        }
+
+        private fun rename(exchange: HttpExchange, from: String, to: String, overwrite: Boolean) {
+            onRename(from, to)
+            val replaces = overwrite && supportsOverwrite
+            val isPossible = from in files && allowRename(from, to) && (replaces || to !in files)
+            if (isPossible) files[to] = files.remove(from)!!
+            // The NameNode gives no body for a rename with options.
+            if (replaces) exchange.reply(if (isPossible) 200 else 403) else exchange.replyBoolean(isPossible)
         }
     }
 
-    private fun stopHdfsUpload(old: String?, creates: Boolean, overwrite: Boolean): String {
-        requests.clear()
-        val hdfs = FakeHdfs(old, creates)
-        val base = serve(hdfs::answer)
-        val upload = start("hdfs.upload", hdfs(base) + mapOf("source" to source().path, "overwrite" to overwrite))
-        return stopAfter(hdfs.uploadStarted, upload)
-    }
+    private fun hdfsUpload(hdfs: FakeHdfs, overwrite: Boolean) = start("hdfs.upload", hdfs(serve(hdfs::answer)) +
+        mapOf("source" to File(dir, "source").apply { writeText("new") }.path, "overwrite" to overwrite))
 
-    private fun deletes() = requests.filter { it.startsWith("DELETE") }
+    private fun Future<Outcome>.error(): String = get(WAIT_SECONDS, TimeUnit.SECONDS).response.at("/error/message").asText()
 
-    private val oldFile = """{"type":"FILE","fileId":1,"length":3,"modificationTime":1}"""
-
-    @Test
-    fun `a stopped HDFS upload removes its partial file`() {
-        assertEquals(STOPPED, stopHdfsUpload(old = null, creates = true, overwrite = false))
-        assertEquals(listOf("DELETE /webhdfs/v1/remote op=DELETE&recursive=false"), deletes())
-
-        val message = stopHdfsUpload(old = oldFile, creates = true, overwrite = true)
-        assertEquals("$STOPPED The upload had already replaced the old file. The app removed the incomplete file /remote.", message)
-        assertEquals(1, deletes().size)
+    /** Stops the upload when the server has a part of the new file. */
+    private fun stopHdfsUpload(hdfs: FakeHdfs, overwrite: Boolean): String {
+        val uploadStarted = CountDownLatch(1)
+        val change = hdfs.onData
+        hdfs.onData = {
+            change()
+            uploadStarted.countDown()
+            testEnd.await()
+        }
+        return stopAfter(uploadStarted, hdfsUpload(hdfs, overwrite))
     }
 
     @Test
-    fun `a stopped HDFS upload does not remove a file that it did not make`() {
-        val withoutId = """{"type":"FILE","length":3,"modificationTime":1}"""
-        assertEquals(STOPPED, stopHdfsUpload(old = oldFile, creates = false, overwrite = true))
-        assertEquals(STOPPED, stopHdfsUpload(old = withoutId, creates = false, overwrite = true))
-        assertEquals(emptyList<String>(), deletes())
-        // The file of a different program can take the place of the old file.
-        assertEquals(STOPPED, stopHdfsUpload(old = oldFile, creates = true, overwrite = false))
-        assertEquals(emptyList<String>(), deletes())
+    fun `an HDFS upload replaces a file only with overwrite`() {
+        for (supportsOverwrite in listOf(true, false)) {
+            val hdfs = FakeHdfs(supportsOverwrite, "/remote" to "old")
+            requests.clear()
+            assertEquals("/remote already exists.", hdfsUpload(hdfs, overwrite = false).error())
+            assertEquals(listOf("GET /webhdfs/v1/remote op=GETFILESTATUS"), requests)
+            assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+            assertEquals(mapOf("/remote" to "new"), hdfs.files)
+        }
+    }
+
+    @Test
+    fun `an HDFS upload to the path of a folder is refused`() {
+        val hdfs = FakeHdfs()
+        hdfs.folders += "/remote"
+        assertEquals("/remote is a folder and not a file.", hdfsUpload(hdfs, overwrite = true).error())
+        // A rename to this folder would move the new file into it.
+        hdfs.folders.clear()
+        hdfs.onData = { hdfs.folders += "/remote" }
+        assertEquals("/remote is a folder and not a file.", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(emptyMap<String, String>(), hdfs.files)
+    }
+
+    @Test
+    fun `an HDFS upload keeps a file that a different program creates during the upload`() {
+        val hdfs = FakeHdfs()
+        hdfs.onData = { hdfs.files["/remote"] = "other" }
+        assertEquals("/remote already exists.", hdfsUpload(hdfs, overwrite = false).error())
+        hdfs.files.clear()
+        hdfs.onData = {}
+        hdfs.onRename = { _, to -> hdfs.files[to] = "other" }
+        assertEquals("/remote already exists.", hdfsUpload(hdfs, overwrite = false).error())
+        assertEquals(mapOf("/remote" to "other"), hdfs.files)
+    }
+
+    @Test
+    fun `a stopped HDFS upload keeps a file that a different program creates`() {
+        val hdfs = FakeHdfs()
+        hdfs.onData = { hdfs.files["/remote"] = "" }
+        assertEquals(STOPPED, stopHdfsUpload(hdfs, overwrite = false))
+        assertEquals(mapOf("/remote" to ""), hdfs.files)
+    }
+
+    @Test
+    fun `a stopped HDFS overwrite keeps the old file and leaves no temporary file`() {
+        val hdfs = FakeHdfs(old = arrayOf("/remote" to "old"))
+        assertEquals(STOPPED, stopHdfsUpload(hdfs, overwrite = true))
+        assertEquals(mapOf("/remote" to "old"), hdfs.files)
+    }
+
+    @Test
+    fun `a stopped HDFS upload removes a temporary file that appears after the stop`() {
+        val hdfs = FakeHdfs()
+        val dataArrived = CountDownLatch(1)
+        hdfs.beforeCreate = {
+            dataArrived.countDown()
+            Thread.sleep(300)
+        }
+        hdfs.onData = { testEnd.await() }
+        assertEquals(STOPPED, stopAfter(dataArrived, hdfsUpload(hdfs, overwrite = false)))
+        Thread.sleep(300)
+        assertEquals(emptyMap<String, String>(), hdfs.files)
+    }
+
+    @Test
+    fun `an HDFS upload names a temporary file that it cannot remove`() {
+        val hdfs = FakeHdfs().apply { allowDelete = false }
+        val stopped = stopHdfsUpload(hdfs, overwrite = false)
+        assertEquals("$STOPPED\nThe app could not remove the temporary file ${hdfs.files.keys.single()}.", stopped)
+        hdfs.files.clear()
+        hdfs.onData = { hdfs.files["/remote"] = "other" }
+        val failed = hdfsUpload(hdfs, overwrite = false).error()
+        val temp = hdfs.files.keys.single { it != "/remote" }
+        assertEquals("/remote already exists.\nThe app could not remove the temporary file $temp.", failed)
+    }
+
+    @Test
+    fun `an HDFS server without rename options gets the old file back after a failure`() {
+        val hdfs = FakeHdfs(supportsOverwrite = false, "/remote" to "old")
+        hdfs.allowRename = { from, to -> to != "/remote" || hdfs.files[from] == "old" }
+        val message = hdfsUpload(hdfs, overwrite = true).error()
+        assertTrue(message.startsWith("HDFS did not rename "), message)
+        assertEquals(mapOf("/remote" to "old"), hdfs.files)
+
+        hdfs.allowRename = { _, to -> to != "/remote" }
+        val backup = hdfsUpload(hdfs, overwrite = true).error().substringAfter("look for it in ").removeSuffix(".")
+        assertEquals(mapOf(backup to "old"), hdfs.files)
+    }
+
+    @Test
+    fun `a stop has no effect when an HDFS upload replaces the file`() {
+        val hdfs = FakeHdfs(old = arrayOf("/remote" to "old"))
+        val stopped = CopyOnWriteArrayList<Boolean>()
+        hdfs.onRename = { _, _ -> stopped += cancel().asBoolean() }
+        assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(listOf(false), stopped)
+        assertEquals(mapOf("/remote" to "new"), hdfs.files)
     }
 
     @Test

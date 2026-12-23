@@ -35,8 +35,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun getJson(params: JsonNode, op: String): JsonNode = json(params, opUrl(params, op))
 
-    protected fun json(params: JsonNode, url: String, method: String = "GET"): JsonNode {
-        val response = bytes(params, url, method)
+    protected fun json(params: JsonNode, url: String, method: String = "GET"): JsonNode = content(bytes(params, url, method))
+
+    protected fun content(response: HttpResponse<ByteArray>): JsonNode {
         if (response.statusCode() !in 200..299) throw failure(response)
         return mapper.readTree(decodeBody(response.body(), response.headers()))
     }
@@ -51,8 +52,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             ?: HttpStatusException(response.statusCode(), response.uri().toString())
 
     // The NameNode does not serve file data. It gives the address of a DataNode.
-    protected fun dataUrl(params: JsonNode, range: String = "", op: String = "OPEN", method: String = "GET"): String {
-        val response = bytes(params, opUrl(params, op, "&noredirect=true$range"), method)
+    protected fun dataUrl(params: JsonNode, range: String = "", op: String = "OPEN", method: String = "GET",
+                          path: String = fsPath(params)): String {
+        val response = bytes(params, opUrl(params, op, "&noredirect=true$range", path), method)
         val location = when (response.statusCode()) {
             in 200..299 -> mapper.readTree(decodeBody(response.body(), response.headers())).get("Location")?.asText()
             in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
@@ -192,26 +194,44 @@ internal fun uploadSource(params: JsonNode): Path {
     return source
 }
 
+/** Writes to a temporary file in the folder of the target. Thus a stop or a failure does not change the target. */
 class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers = Transfers(mapper)) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val source = uploadSource(params)
+        val path = fsPath(params).trimEnd('/')
+        refuseRoot(path)
         val overwrite = params.get("overwrite")?.asBoolean() == true
         transfers.run(params) { transfer ->
-            if (transfer.canStop) uploadWithCleanup(params, source, overwrite, transfer)
-            else upload(params, source, overwrite, transfer)
+            transfer.interruptible { replacesFile(params, path, overwrite) }
+            upload(params, source, path, overwrite, transfer)
         }
         return mapper.createObjectNode().put("bytes", Files.size(source))
     }
 
-    private fun upload(params: JsonNode, source: Path, overwrite: Boolean, transfer: Transfer) {
-        val target = dataUrl(params, "&overwrite=$overwrite", op = "CREATE", method = "PUT")
+    private fun upload(params: JsonNode, source: Path, path: String, overwrite: Boolean, transfer: Transfer) {
+        val temp = tempSibling(path)
+        try {
+            transfer.interruptible { write(params, source, temp, transfer) }
+            transfer.refuseStop()
+            moveToTarget(params, temp, path, overwrite)
+        } catch (e: Exception) {
+            val error = if (transfer.isStopped) transferStopped() else e
+            val attempts = if (transfer.isStopped) DELETE_ATTEMPTS_AFTER_STOP else 1
+            if (removeTemporary(params, temp, attempts)) throw error
+            val message = "${error.message}\nThe app could not remove the temporary file $temp."
+            throw if (transfer.isStopped) transferStopped(message) else RuntimeException(message, e)
+        }
+    }
+
+    private fun write(params: JsonNode, source: Path, temp: String, transfer: Transfer) {
+        val target = dataUrl(params, "&overwrite=false", op = "CREATE", method = "PUT", path = temp)
         transfer.checkStop()
-        val response = bytes(params, target, "PUT", content(source, transfer))
+        val response = bytes(params, target, "PUT", body(source, transfer))
         if (response.statusCode() !in 200..299) throw failure(response)
     }
 
-    private fun content(source: Path, transfer: Transfer): HttpRequest.BodyPublisher {
+    private fun body(source: Path, transfer: Transfer): HttpRequest.BodyPublisher {
         val size = Files.size(source)
         transfer.total = size
         // fromPublisher does not accept the length 0.
@@ -220,50 +240,84 @@ class HdfsUploadHandler(mapper: ObjectMapper, private val transfers: Transfers =
         return HttpRequest.BodyPublishers.fromPublisher(stream, size)
     }
 
-    private fun uploadWithCleanup(params: JsonNode, source: Path, overwrite: Boolean, transfer: Transfer) {
-        val old = transfer.interruptible { fileStatus(params) }
-        try {
-            transfer.interruptible { upload(params, source, overwrite, transfer) }
-        } catch (e: Exception) {
-            if (!transfer.isStopped) throw e
-            throw transferStopped(removePartialFile(params, old, overwrite, transfer.done))
-        }
+    /** Gives false when nothing exists at [path]. */
+    private fun replacesFile(params: JsonNode, path: String, overwrite: Boolean): Boolean {
+        val old = status(params, path) ?: return false
+        // A rename to a folder moves the file into this folder.
+        if (old.path("type").asText() == DIRECTORY) throw RuntimeException("$path is a folder and not a file.")
+        if (!overwrite) throw RuntimeException("$path already exists.")
+        return true
     }
 
-    /** Gives null when nothing exists at the path. */
-    private fun fileStatus(params: JsonNode): JsonNode? {
-        val response = bytes(params, opUrl(params, "GETFILESTATUS"))
+    /** Gives null when nothing exists at [path]. */
+    private fun status(params: JsonNode, path: String): JsonNode? {
+        val response = bytes(params, opUrl(params, "GETFILESTATUS", path = path))
         if (response.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return null
-        if (response.statusCode() !in 200..299) throw failure(response)
-        return mapper.readTree(decodeBody(response.body(), response.headers())).get("FileStatus")
+        return content(response).get("FileStatus")
     }
 
-    /** WebHDFS writes to the final path, so a stopped upload leaves a part of the file there. Gives the message for the user. */
-    private fun removePartialFile(params: JsonNode, old: JsonNode?, overwrite: Boolean, sent: Long): String {
-        val path = fsPath(params)
-        try {
-            val current = fileStatus(params) ?: return TRANSFER_STOPPED_MESSAGE
-            if (!isPartialFile(current, old, overwrite, sent)) return TRANSFER_STOPPED_MESSAGE
-            change(params, "DELETE", "DELETE", "&recursive=false", "HDFS did not delete the item.")
-        } catch (_: Exception) {
-            return "$TRANSFER_STOPPED_MESSAGE The file $path can be incomplete, and the app could not remove it."
+    private fun moveToTarget(params: JsonNode, temp: String, path: String, overwrite: Boolean) {
+        if (replacesFile(params, path, overwrite)) {
+            if (!renameOver(params, temp, path)) replaceWithBackup(params, temp, path)
+            return
         }
-        if (old == null) return TRANSFER_STOPPED_MESSAGE
-        return "$TRANSFER_STOPPED_MESSAGE The upload had already replaced the old file. " +
-            "The app removed the incomplete file $path."
+        if (rename(params, temp, path)) return
+        // The rename also fails when a different program created the target after the check.
+        replacesFile(params, path, overwrite = false)
+        throw renameFailure(temp, path)
     }
 
-    /** Is false when the file can be the old file, or the file of a different program. */
-    private fun isPartialFile(current: JsonNode, old: JsonNode?, overwrite: Boolean, sent: Long): Boolean {
-        if (current.path("type").asText() == DIRECTORY || current.path("length").asLong() > sent) return false
-        if (old == null) return true
-        return overwrite && !isSameFile(current, old)
+    private fun renameUrl(params: JsonNode, from: String, to: String, options: String = ""): String =
+        opUrl(params, "RENAME", "&destination=${encode(to)}$options", from)
+
+    private fun rename(params: JsonNode, from: String, to: String): Boolean =
+        json(params, renameUrl(params, from, to), "PUT").path("boolean").asBoolean()
+
+    private fun renameFailure(from: String, to: String) = RuntimeException("HDFS did not rename $from to $to.")
+
+    /** Gives false when the server does not support this, for example HttpFS. */
+    private fun renameOver(params: JsonNode, from: String, to: String): Boolean {
+        val response = bytes(params, renameUrl(params, from, to, "&renameoptions=OVERWRITE"), "PUT")
+        // The NameNode gives no body after a success.
+        return response.statusCode() in 200..299 && content(response).path("boolean").asBoolean(true)
     }
 
-    // HttpFS gives no file id.
-    private fun isSameFile(first: JsonNode, second: JsonNode): Boolean {
-        val key = if (first.has("fileId") && second.has("fileId")) "fileId" else "modificationTime"
-        return first.path(key) == second.path(key)
+    private fun replaceWithBackup(params: JsonNode, temp: String, path: String) {
+        val backup = tempSibling(path)
+        try {
+            if (!rename(params, path, backup)) throw renameFailure(path, backup)
+            if (!rename(params, temp, path)) throw renameFailure(temp, path)
+        } catch (e: Exception) {
+            if (restore(params, backup, path)) throw e
+            throw RuntimeException(
+                "Could not replace $path: ${e.message} If $path does not have its old content, look for it in $backup.", e)
+        }
+        // The new file is complete, so a backup that stays is not a failure of the upload.
+        runCatching { delete(params, backup) }
+    }
+
+    /** Gives true also when the old file did not move to [backup]. */
+    private fun restore(params: JsonNode, backup: String, path: String): Boolean =
+        runCatching { status(params, backup) == null || rename(params, backup, path) }.getOrDefault(false)
+
+    /** Gives false when nothing exists at [path]. */
+    private fun delete(params: JsonNode, path: String): Boolean =
+        json(params, opUrl(params, "DELETE", "&recursive=false", path), "DELETE").path("boolean").asBoolean()
+
+    /** Gives false when the file stays. */
+    private fun removeTemporary(params: JsonNode, temp: String, attempts: Int): Boolean {
+        repeat(attempts) { attempt ->
+            if (attempt > 0) Thread.sleep(DELETE_INTERVAL_MS)
+            if (runCatching { delete(params, temp) }.getOrDefault(false)) return true
+        }
+        // Without write permission, HDFS refuses the delete also when the file does not exist.
+        return runCatching { status(params, temp) == null }.getOrDefault(false)
+    }
+
+    private companion object {
+        // A DataNode can create the file a short time after a stop ended the request.
+        const val DELETE_ATTEMPTS_AFTER_STOP = 6
+        const val DELETE_INTERVAL_MS = 200L
     }
 }
 

@@ -43,7 +43,7 @@ class HdfsTransferTest {
         val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${s.address.port}"
         s.executor = pool
-        s.createContext("/webhdfs") { it.reply(200, """{"Location":"$base/data"}""".toByteArray()) }
+        s.createContext("/webhdfs") { it.reply(200, """{"Location":"$base/data","boolean":true}""".toByteArray()) }
         s.createContext("/data", data)
         s.start()
         server = s

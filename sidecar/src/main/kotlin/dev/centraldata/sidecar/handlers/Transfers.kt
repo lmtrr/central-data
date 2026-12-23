@@ -69,16 +69,20 @@ class Transfer(
     /** The number of bytes in the transfer, or null when it is not known. */
     @Volatile var total: Long? = null
 
-    @Volatile var done = 0L
-        private set
+    private var done = 0L
 
     @Volatile var isStopped = false
         private set
 
-    val canStop: Boolean get() = send != null
-
     fun checkStop() {
         if (isStopped) throw transferStopped()
+    }
+
+    /** After this, a stop has no effect. Use it before the last step, which must be complete or fail with its own error. */
+    @Synchronized
+    fun refuseStop() {
+        checkStop()
+        ended = true
     }
 
     // A retry starts again from zero, so only a larger value is progress.

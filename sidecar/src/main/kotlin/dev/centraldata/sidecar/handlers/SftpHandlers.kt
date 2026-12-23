@@ -270,7 +270,7 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
     val attributes = old?.let { permissionOnly(it.mode.permissionsMask) } ?: FileAttributes.EMPTY
     try {
         val bytes = write(engine, temp, attributes, source, transfer)
-        transfer.checkStop()
+        transfer.refuseStop()
         if (old == null) {
             engine.rename(temp, target, emptySet())
             return bytes
@@ -296,8 +296,6 @@ private fun write(engine: SftpEngine, path: String, attributes: FileAttributes, 
         bytes
     }
 }
-
-private fun tempSibling(path: String): String = path.substringBeforeLast('/') + "/" + tempName()
 
 private fun replace(engine: SftpEngine, source: String, target: String) {
     if (engine.supportsServerExtension("posix-rename", "openssh.com")) {

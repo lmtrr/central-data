@@ -74,7 +74,9 @@ private fun copyPermission(source: Path, target: Path) {
     Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(source))
 }
 
-internal fun tempName(): String = ".central-data-${UUID.randomUUID()}.part"
+/** Gives a new name in the folder of the remote file [path]. */
+internal fun tempSibling(path: String): String =
+    path.substringBeforeLast('/') + "/.central-data-${UUID.randomUUID()}.part"
 
 internal fun downloadDestination(params: JsonNode): Path {
     val dest = Path.of(params.requireText("dest")).toAbsolutePath()

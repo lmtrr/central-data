@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { keepKeys } from "../../keys";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
@@ -215,11 +215,12 @@ export default function NotebookNavigator(props: Props) {
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
         </Show>
       </div>
-      <div class="note-hits"><For each={visible()}>{hit =>
-        <button class="note-hit" classList={{ active: hit === active() }} onClick={() => visit(hit)}>
-          <span>Cell {hit.index + 1}</span><Show when={hit.line}><span>Line {hit.line}</span></Show>{hit.label}
+      {/* A replacement changes most hits, so the rows stay and only their text changes. */}
+      <div class="note-hits"><Index each={visible()}>{hit =>
+        <button class="note-hit" classList={{ active: hit() === active() }} onClick={() => visit(hit())}>
+          <span>Cell {hit().index + 1}</span><Show when={hit().line}><span>Line {hit().line}</span></Show>{hit().label}
         </button>
-      }</For></div>
+      }</Index></div>
     </section>
   );
 }

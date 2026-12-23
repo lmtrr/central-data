@@ -1,0 +1,90 @@
+import { expect, it } from "vitest";
+import { parseAddress, type ServiceName } from "./serviceAddress";
+
+it.each([
+  ["namenode:9870", "http://namenode:9870"],
+  [" namenode:9870 ", "http://namenode:9870"],
+  ["namenode:9871", "https://namenode:9871"],
+  ["namenode:50470", "https://namenode:50470"],
+  ["namenode", "http://namenode:9870"],
+  ["gateway:8443/gateway/default", "http://gateway:8443/gateway/default"],
+  ["gateway/gateway/default", "http://gateway:9870/gateway/default"],
+  ["10.0.0.5:9870", "http://10.0.0.5:9870"],
+  ["[::1]:9870", "http://[::1]:9870"],
+  ["[::1]", "http://[::1]:9870"],
+  ["webhdfs://namenode:9870", "http://namenode:9870"],
+  ["swebhdfs://namenode", "https://namenode:9871"],
+])("reads the NameNode address %s as %s", (text, url) => {
+  expect(parseAddress(text, "nameNode")).toEqual({ url });
+});
+
+it.each([
+  ["datanode:9864", "http://datanode:9864"],
+  ["datanode:9865", "https://datanode:9865"],
+  ["datanode:50475", "https://datanode:50475"],
+  ["datanode", "http://datanode:9864"],
+  ["swebhdfs://datanode", "https://datanode:9865"],
+])("reads the DataNode address %s as %s", (text, url) => {
+  expect(parseAddress(text, "dataNode")).toEqual({ url });
+});
+
+it.each(["http://namenode", "https://namenode/", "http://namenode:9871", "HTTPS://gateway:8443/gateway/default"])(
+  "does not change the full URL %s", (url) => {
+    expect(parseAddress(url, "nameNode")).toEqual({ url });
+  });
+
+it("tells which address to enter in place of an RPC address", () => {
+  expect(parseAddress("hdfs://namenode:8020", "nameNode").error).toMatch(/web address of the NameNode.*namenode:9870/);
+  expect(parseAddress("hdfs://datanode:9866", "dataNode").error).toMatch(/web address of the DataNode.*datanode:9864/);
+});
+
+it.each([
+  "name node:9870", "namenode:port", "namenode:", "namenode:0", "namenode:70000", "::1", "http:/namenode", "ftp://namenode",
+  "http://", "http:///namenode", "http://name node", "http://namenode:70000",
+])("refuses %s and keeps its text", (text) => {
+  expect(parseAddress(text, "nameNode")).toEqual({ url: text, error: expect.any(String) });
+});
+
+it.each<[ServiceName, string, string]>([
+  ["sparkHistory", "spark", "http://spark:18080"],
+  ["zeppelin", "zeppelin", "http://zeppelin:8080"],
+  ["sparkMaster", "master", "http://master:8080"],
+  ["resourceManager", "rm", "http://rm:8088"],
+  ["resourceManager", "rm:8090", "https://rm:8090"],
+  ["nodeManager", "nm", "http://nm:8042"],
+  ["nodeManager", "nm:8044", "https://nm:8044"],
+  ["jobHistory", "jh", "http://jh:19888"],
+  ["jobHistory", "jh:19890", "https://jh:19890"],
+  ["flink", "flink", "http://flink:8081"],
+  ["schemaRegistry", "registry", "http://registry:8081"],
+  ["resourceManager", "rm:9000/yarn", "http://rm:9000/yarn"],
+  ["resourceManager", "https://rm", "https://rm"],
+  ["kafkaBroker", "broker", "broker:9092"],
+  ["kafkaBroker", " b1:9093 , b2,[::1],[::1]:9094 ", "b1:9093,b2:9092,[::1]:9092,[::1]:9094"],
+  ["hiveMetastore", "metastore", "thrift://metastore:9083"],
+  ["hiveMetastore", "thrift://m1, m_2:9084,THRIFT://[::1]:9083/", "thrift://m1:9083,thrift://m_2:9084,thrift://[::1]:9083"],
+  ["hiveMetastore", "metastore:0009083", "thrift://metastore:9083"],
+])("reads the %s address %s as %s", (service, text, url) => {
+  expect(parseAddress(text, service)).toEqual({ url });
+});
+
+it("tells which address to enter in place of the RPC address of a Spark master", () => {
+  expect(parseAddress("spark://master:7077", "sparkMaster").error).toMatch(/^spark:\/\/ is the RPC address.*Spark master.*master:8080/);
+});
+
+it.each<[ServiceName, string]>([
+  ["resourceManager", "ftp://rm:8088"], ["resourceManager", "hdfs://rm:8088"], ["flink", "webhdfs://flink:8081"],
+])("refuses the scheme of the %s address %s", (service, text) => {
+  expect(parseAddress(text, service)).toEqual({ url: text, error: expect.stringMatching(/^Enter a valid address, for example /) });
+});
+
+it.each([
+  "http://broker:9092", "SASL_SSL://broker:9092", "bro ker:9092", "b1:9092 b2:9092", "broker:port", "broker:0", "b1:9092,b2:70000", "broker/a", ",",
+])("refuses the Kafka servers %s", (text) => {
+  expect(parseAddress(text, "kafkaBroker")).toEqual({ url: text, error: "Enter host:port, for example broker:9092" });
+});
+
+it.each(["http://metastore:9083", "thrift://m1,ftp://m2", "thrift://metastore:70000", "thrift://metastore/db", "thrift://"])(
+  "refuses the metastore address %s", (text) => {
+    expect(parseAddress(text, "hiveMetastore")).toEqual({ url: text, error: "Enter host:port, for example metastore:9083" });
+  });

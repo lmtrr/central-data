@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addImported, state } from "../store";
 import type { ConnectionGroup } from "./groups";
-import { withHdfsUrls } from "./hdfsAddress";
+import { withHdfsUrls } from "./serviceAddress";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./types";
 
 const FILE_FORMAT = "central-data-connections";

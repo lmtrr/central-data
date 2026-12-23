@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "solid-js/store";
 import { batch, createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
-import { withHdfsUrls } from "./connections/hdfsAddress";
+import { withHdfsUrls } from "./connections/serviceAddress";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
 import { reportError, reportInfo } from "./status";
 import { forgetWorkspaces } from "./zeppelin/workspace";

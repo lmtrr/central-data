@@ -81,10 +81,10 @@ it("tests a Kafka connection with its security settings and its stored password"
 
 it("keeps the login of the schema registry apart from the login of Kafka", async () => {
   const onSaved = open({ type: "kafka", kafka: { bootstrapServers: "broker:9092" } });
-  type(/^Schema registry URL/, "registry:8081");
+  type(/^Schema registry URL/, "ftp://registry:8081");
   fireEvent.click(screen.getByText("Save"));
-  expect(await screen.findByText("The URL must start with http:// or https://")).toBeTruthy();
-  type(/^Schema registry URL/, "http://registry:8081");
+  expect(await screen.findByText("Enter a valid address, for example registry:8081")).toBeTruthy();
+  type(/^Schema registry URL/, "registry:8081");
   type("Registry user (optional)", "me");
   type("Registry password", "hidden");
   fireEvent.click(screen.getByText("Save"));
@@ -225,10 +225,11 @@ it.each([["devstoreaccount1", "my-data-1"], ["acct", "$root"], ["acct", "$web"],
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-it("refuses a URL without http and a port that does not exist, and shows the error of a closed section", async () => {
-  const onSaved = open({ type: "yarn", url: "rm:8088", jobHistoryUrl: "jh:19888", proxy: { mode: "http", host: "proxy", port: 70000 } });
+it("refuses a URL with another scheme and a port that does not exist, and shows the error of a closed section", async () => {
+  const onSaved = open({ type: "yarn", url: "ftp://rm:8088", jobHistoryUrl: "ftp://jh:19888", proxy: { mode: "http", host: "proxy", port: 70000 } });
   fireEvent.click(screen.getByText("Save"));
-  await waitFor(() => expect(screen.getAllByText("The URL must start with http:// or https://")).toHaveLength(2));
+  await screen.findByText("Enter a valid address, for example resourcemanager:8088");
+  screen.getByText("Enter a valid address, for example jobhistory:19888");
   screen.getByText("Port must be a number from 1 to 65535");
   type(/^URL/, "http://rm:8088");
   type(/^JobHistory URL/, "https://jh:19888");
@@ -245,10 +246,42 @@ it("saves an HDFS address without a scheme as a full URL", async () => {
   expect(onSaved.mock.calls[0][0].url).toBe("http://namenode:9870");
 });
 
+it.each<[Partial<Connection>, object, object]>([
+  [
+    { type: "spark-history", url: "spark", masterUrl: "master", nodeManagerUrl: "nm:8044", jobHistoryUrl: "jh" },
+    { url: "http://spark:18080", masterUrl: "http://master:8080", nodeManagerUrl: "https://nm:8044", jobHistoryUrl: "http://jh:19888" },
+    { baseUrl: "http://spark:18080", masterUrl: "http://master:8080", nodeManagerUrl: "https://nm:8044", jobHistoryUrl: "http://jh:19888" },
+  ],
+  [
+    { type: "kafka", kafka: { bootstrapServers: "b1, b2:9093", schemaRegistryUrl: "registry" } },
+    { kafka: { bootstrapServers: "b1:9092,b2:9093", schemaRegistryUrl: "http://registry:8081" } },
+    { bootstrapServers: "b1:9092,b2:9093", schemaRegistryUrl: "http://registry:8081" },
+  ],
+  [{ type: "hive", hive: { uri: "metastore" } }, { hive: { uri: "thrift://metastore:9083" } }, { uri: "thrift://metastore:9083" }],
+])("tests and saves the short addresses of %o as full addresses", async (conn, saved, params) => {
+  const onSaved = open(conn);
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("sidecar_call")[0]).toMatchObject({ params }));
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toMatchObject(saved);
+});
+
+it.each<[Partial<Connection>, string]>([
+  [{ type: "kafka", kafka: { bootstrapServers: "http://broker:9092" } }, "Enter host:port, for example broker:9092"],
+  [{ type: "hive", hive: { uri: "http://metastore:9083" } }, "Enter host:port, for example metastore:9083"],
+  [{ s3: { region: "us-east-1", bucket: "logs", endpoint: "minio:9000" } }, "The URL must start with http:// or https://"],
+])("does not save the address of %o", async (conn, error) => {
+  const onSaved = open(conn);
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(error);
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
 it.each(["http://rm2 :8088", "http://rm2:port", "http://rm2:8088/a b"])("refuses the URL %s, which no server can have", async (standbyUrl) => {
   const onSaved = open({ type: "yarn", url: "http://rm1:8088", standbyUrl });
   fireEvent.click(screen.getByText("Save"));
-  await waitFor(() => screen.getByText("Enter a valid URL, for example http://host:8080"));
+  await waitFor(() => screen.getByText("Enter a valid address, for example resourcemanager:8088"));
   expect(onSaved).not.toHaveBeenCalled();
 });
 
@@ -265,10 +298,10 @@ it("saves the second NameNode as a full URL, and a test sends it", async () => {
 });
 
 it("shows the error of the second ResourceManager in a closed section", async () => {
-  const onSaved = open({ type: "yarn", url: "http://rm1:8088", standbyUrl: "rm2:8088" });
+  const onSaved = open({ type: "yarn", url: "http://rm1:8088", standbyUrl: "ftp://rm2:8088" });
   fireEvent.click(screen.getByText("Save"));
-  await waitFor(() => screen.getByText("The URL must start with http:// or https://"));
-  type(/^Second ResourceManager URL/, "http://rm2:8088");
+  await waitFor(() => screen.getByText("Enter a valid address, for example resourcemanager:8088"));
+  type(/^Second ResourceManager URL/, "rm2:8088");
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].standbyUrl).toBe("http://rm2:8088");

@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
 import { CONNECTION_TYPE_LABELS, SASL_MECHANISMS } from "../connections/types";
-import { isUrl, parseHdfsAddress, withHdfsUrls } from "../connections/hdfsAddress";
+import { addressErrors, isUrl, withFullAddresses } from "../connections/serviceAddress";
 import { s3Provider } from "../connections/s3Providers";
 import { testConnection } from "../connections/test";
 import { tunnelTarget } from "../connections/params";
@@ -107,11 +107,11 @@ function formFrom(conn: Connection): FormState {
 }
 
 const URL_PLACEHOLDERS: Partial<Record<Connection["type"], string>> = {
-  "spark-history": "http://localhost:18080",
-  zeppelin: "http://localhost:8080",
-  "spark-master": "http://master:8080",
-  yarn: "http://localhost:8088",
-  flink: "http://localhost:8081",
+  "spark-history": "localhost:18080",
+  zeppelin: "localhost:8080",
+  "spark-master": "master:8080",
+  yarn: "localhost:8088",
+  flink: "localhost:8081",
   hdfs: "namenode:9870",
 };
 
@@ -136,7 +136,6 @@ const HTTP_URL = /^https?:\/\/[^/]/i;
 const URL_WITH_LOGIN = /[?#@]/;
 const AZURE_ACCOUNT = /^[a-z0-9]{3,24}$/;
 const AZURE_CONTAINER = /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$|^\$(root|web|logs)$/;
-const URL_FIELDS = ["url", "registryUrl", "endpoint", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl", "standbyUrl"] as const;
 const EXTENDED_FIELDS = ["timeoutSec", "masterUrl", "nodeManagerUrl", "jobHistoryUrl", "dataNodeUrl", "standbyUrl"];
 const ZEPPELIN_EXTENDED_FIELDS = ["username", "sshHost", "proxyHost", "proxyPort"];
 const MAX_PORT = 65535;
@@ -209,7 +208,7 @@ export default function ConnectionDialog(props: Props) {
   }
 
   function buildConnection(): Connection {
-    const f = form();
+    const f = withFullAddresses(type(), form());
     if (isSftp()) return { ...connectionWithoutLogin(f), sftp: { sshHost: f.sshHost.trim() } };
     if (isLocal()) {
       const folder = f.startFolder.trim();
@@ -222,7 +221,7 @@ export default function ConnectionDialog(props: Props) {
     };
     const registryUrl = f.registryUrl.trim();
     const port = f.proxyPort.trim() ? Number(f.proxyPort) : undefined;
-    return withHdfsUrls({
+    return {
       ...props.conn,
       name: f.name.trim(),
       url: f.url.trim() || undefined,
@@ -257,25 +256,21 @@ export default function ConnectionDialog(props: Props) {
       emr: type() === "emr" ? aws : undefined,
       s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
       azure: isAzure() ? { container: f.container.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
-    });
+    };
   }
 
-  function urlError(field: (typeof URL_FIELDS)[number], text: string): string | undefined {
+  function endpointError(text: string): string | undefined {
     if (!text) return undefined;
-    if (isHdfs() && (field === "url" || field === "standbyUrl")) return parseHdfsAddress(text, "nameNode").error;
-    if (isHdfs() && field === "dataNodeUrl") return parseHdfsAddress(text, "dataNode").error;
     if (!HTTP_URL.test(text)) return "The URL must start with http:// or https://";
     return isUrl(text) ? undefined : "Enter a valid URL, for example http://host:8080";
   }
 
   function validate(): boolean {
     const f = form();
-    const errs: Record<string, string> = {};
+    const errs: Record<string, string> = { ...addressErrors(type(), f) };
     if (!f.name.trim()) errs.name = "Name is required";
-    for (const field of URL_FIELDS) {
-      const error = urlError(field, f[field].trim());
-      if (error) errs[field] = error;
-    }
+    const invalidEndpoint = endpointError(f.endpoint.trim());
+    if (invalidEndpoint) errs.endpoint = invalidEndpoint;
     if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
@@ -647,7 +642,7 @@ export default function ConnectionDialog(props: Props) {
         </Show>
         <Show when={type() === "hive"}>
           <Field label="Metastore URI" error={errors().hiveUri}>
-            <input value={form().hiveUri} placeholder="thrift://localhost:9083"
+            <input value={form().hiveUri} placeholder="localhost:9083"
               onInput={(e) => patch({ hiveUri: e.currentTarget.value })} />
           </Field>
         </Show>
@@ -674,7 +669,7 @@ export default function ConnectionDialog(props: Props) {
             </Field>
           </Show>
           <Field label="Schema registry URL" error={errors().registryUrl}>
-            <input value={form().registryUrl} placeholder="http://localhost:8081"
+            <input value={form().registryUrl} placeholder="localhost:8081"
               onInput={(e) => patch({ registryUrl: e.currentTarget.value })} />
             <span class="cf-hint">Optional. Decodes Avro, Protobuf and JSON Schema messages.</span>
           </Field>
@@ -748,9 +743,9 @@ export default function ConnectionDialog(props: Props) {
               </Field>
             </Show>
             <Show when={type() === "yarn"}>
-              <StandbyField server="ResourceManager" example="http://resourcemanager2:8088" />
+              <StandbyField server="ResourceManager" example="resourcemanager2:8088" />
               <Field label="JobHistory URL" error={errors().jobHistoryUrl}>
-                <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
+                <input value={form().jobHistoryUrl} placeholder="localhost:19888"
                   onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
                 <span class="cf-hint cf-hint-wrap">YARN can move the logs of a finished application to the JobHistory server.</span>
               </Field>
@@ -761,15 +756,15 @@ export default function ConnectionDialog(props: Props) {
           <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
             <Field label="Spark Master UI URL" error={errors().masterUrl}>
-              <input value={form().masterUrl} placeholder="http://localhost:8080"
+              <input value={form().masterUrl} placeholder="localhost:8080"
                 onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
             </Field>
             <Field label="YARN NodeManager URL" error={errors().nodeManagerUrl}>
-              <input value={form().nodeManagerUrl} placeholder="http://localhost:8042"
+              <input value={form().nodeManagerUrl} placeholder="localhost:8042"
                 onInput={(e) => patch({ nodeManagerUrl: e.currentTarget.value })} />
             </Field>
             <Field label="YARN JobHistory URL" error={errors().jobHistoryUrl}>
-              <input value={form().jobHistoryUrl} placeholder="http://localhost:19888"
+              <input value={form().jobHistoryUrl} placeholder="localhost:19888"
                 onInput={(e) => patch({ jobHistoryUrl: e.currentTarget.value })} />
             </Field>
           </Section>

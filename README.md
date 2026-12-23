@@ -32,7 +32,11 @@ The rules for failures, stops and links are the same as for a download. S3 and A
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.
 
-- **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster. The URL of a connection can be an address without a scheme, for example `namenode:9870`.
+The address of an HDFS, YARN, Spark, Flink, Zeppelin, Kafka, schema registry or Hive Metastore server does not need a scheme or a port, for example `namenode:9870` or `namenode`.
+The app adds the usual port of the service. It also adds `thrift://` for a Hive Metastore and `http://` for the other services, but no scheme for Kafka. For https, start the address with `https://`. The usual TLS ports of HDFS and YARN use https without it.
+The app does not add a port to an address that starts with `http://` or `https://`. The endpoint of an S3, Glue, EMR or Azure connection must start with `http://` or `https://`.
+
+- **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   If the cluster has two NameNodes, set the second address in **Second NameNode URL**. The app uses the active one.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
@@ -51,7 +55,7 @@ The app forwards the host and port of the server through the `ssh` program, with
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
   For a Spark application, **Open in Spark** shows it in a Spark History connection.
-- **Spark Standalone:** See the applications, drivers and workers of a standalone cluster. Use the URL of the master web UI, for example `http://master:8080`.
+- **Spark Standalone:** See the applications, drivers and workers of a standalone cluster. Use the URL of the master web UI, for example `master:8080`.
   **Stop** ends an application or a driver after confirmation. The master refuses this if its setting `spark.ui.killEnabled` is `false` or if your user has no permission.
   **Open in Spark** shows an application in a Spark History connection.
   A standby master has no data. Use the address of the active master.

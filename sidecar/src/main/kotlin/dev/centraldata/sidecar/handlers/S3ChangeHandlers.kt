@@ -10,6 +10,7 @@ import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.http.ContentStreamProvider
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.CompletedPart
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier
 import java.io.FileInputStream
 import java.io.InputStream
@@ -17,10 +18,15 @@ import java.net.HttpURLConnection
 import java.nio.file.Files
 import java.nio.file.Path
 
+private val CONDITION_FAILURES = setOf(HttpURLConnection.HTTP_PRECON_FAILED, HttpURLConnection.HTTP_CONFLICT)
+
 abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     // Without a key, the path of a request is the path of the bucket itself.
     protected fun objectKey(params: JsonNode): String =
         params.requireText("key").ifEmpty { throw InvalidParamsException("key must not be empty") }
+
+    // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
+    protected fun supportsConditions(params: JsonNode): Boolean = optionalText(params, "endpoint") == null
 
     protected fun refuseExisting(s3: S3Client, bucket: String, key: String) {
         try {
@@ -51,9 +57,7 @@ class S3UploadHandler(
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val overwrite = params.get("overwrite")?.asBoolean() == true
-        // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
-        val conditional = optionalText(params, "endpoint") == null
-        val target = ObjectTarget(params.requireText("bucket"), objectKey(params), overwrite, conditional)
+        val target = ObjectTarget(params.requireText("bucket"), objectKey(params), overwrite, supportsConditions(params))
         val source = LocalFile(uploadSource(params))
         transfers.run(params) { transfer ->
             transfer.total = source.size
@@ -136,7 +140,6 @@ class S3UploadHandler(
         const val MULTIPART_THRESHOLD = 64L * HdfsPreviewHandler.BYTES_PER_MB
         const val MIN_PART_BYTES = 16L * HdfsPreviewHandler.BYTES_PER_MB
         const val MAX_PARTS = 10_000L
-        private val CONDITION_FAILURES = setOf(HttpURLConnection.HTTP_PRECON_FAILED, HttpURLConnection.HTTP_CONFLICT)
         private const val PART_CONTENT_TYPE = "application/octet-stream"
     }
 }
@@ -185,25 +188,47 @@ class S3RenameHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
         // The server can need a long time to copy a large object.
         withS3(params, limit = null) { s3 ->
             refuseExisting(s3, bucket, destination)
-            copy(s3, bucket, key, destination)
-            try {
-                s3.deleteObject { it.bucket(bucket).key(key) }
-            } catch (e: AwsServiceException) {
-                throw RuntimeException("The copy $destination is complete, but the old object $key stays. ${e.awsErrorDetails()?.errorMessage() ?: e.message}", e)
-            }
+            val source = s3.headObject { it.bucket(bucket).key(key) }
+            if ((source.contentLength() ?: 0L) > MAX_COPY_BYTES) throw RuntimeException("S3 cannot rename an object that is larger than 5 GB.")
+            val conditional = supportsConditions(params)
+            copy(s3, bucket, key, destination, source, conditional)
+            deleteSource(s3, bucket, key, destination, source.eTag(), conditional)
         }
         return mapper.createObjectNode()
     }
 
-    private fun copy(s3: S3Client, bucket: String, key: String, destination: String) {
-        val source = s3.headObject { it.bucket(bucket).key(key) }
-        if ((source.contentLength() ?: 0L) > MAX_COPY_BYTES) throw RuntimeException("S3 cannot rename an object that is larger than 5 GB.")
-        s3.copyObject {
-            it.sourceBucket(bucket).sourceKey(key).destinationBucket(bucket).destinationKey(destination)
-                .copySourceIfMatch(source.eTag())
-                // S3 does not copy these two settings from the old object.
-                .storageClass(source.storageClassAsString())
-                .serverSideEncryption(source.serverSideEncryptionAsString()).ssekmsKeyId(source.ssekmsKeyId())
+    private fun copy(s3: S3Client, bucket: String, key: String, destination: String, source: HeadObjectResponse,
+                     conditional: Boolean) {
+        try {
+            s3.copyObject { request ->
+                request.sourceBucket(bucket).sourceKey(key).destinationBucket(bucket).destinationKey(destination)
+                    .copySourceIfMatch(source.eTag())
+                    // S3 does not copy these two settings from the old object.
+                    .storageClass(source.storageClassAsString())
+                    .serverSideEncryption(source.serverSideEncryptionAsString()).ssekmsKeyId(source.ssekmsKeyId())
+                // This version of the SDK has no setter for this condition of a copy.
+                if (conditional) request.overrideConfiguration { it.putHeader("If-None-Match", "*") }
+            }
+        } catch (e: AwsServiceException) {
+            if (e.statusCode() !in CONDITION_FAILURES) throw e
+            // The status is the same for the condition of the old object and of the new one.
+            refuseExisting(s3, bucket, destination)
+            throw RuntimeException("A different program changed $key or $destination during the rename. The old object stays. Try again.", e)
+        }
+    }
+
+    /** Deletes the old object only when it is still the version with [etag], which the copy has. */
+    private fun deleteSource(s3: S3Client, bucket: String, key: String, destination: String, etag: String?, conditional: Boolean) {
+        val stays = "The copy $destination is complete, but the old object $key"
+        val changed = "$stays changed in that time and stays."
+        try {
+            if (!conditional && s3.headObject { it.bucket(bucket).key(key) }.eTag() != etag) throw RuntimeException(changed)
+            s3.deleteObject { it.bucket(bucket).key(key).ifMatch(etag.takeIf { conditional }) }
+        } catch (e: AwsServiceException) {
+            // The old object is gone already, for example because of a retry of the SDK.
+            if (e.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return
+            if (e.statusCode() in CONDITION_FAILURES) throw RuntimeException(changed, e)
+            throw RuntimeException("$stays stays. ${e.awsErrorDetails()?.errorMessage() ?: e.message}", e)
         }
     }
 

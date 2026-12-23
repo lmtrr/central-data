@@ -25,7 +25,8 @@ object JsonLinesPreview : PreviewFormat {
     private fun readJson(input: InputStream, name: String, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
         input.use { raw ->
             val records = try {
-                objects(textReader(raw, name), mapper).drop(offset).take(limit).toList()
+                val text = previewText(raw, name)
+                text.page(objects(text.reader(), mapper), offset, limit).toList()
             } catch (e: JsonParseException) {
                 throw RuntimeException("The JSON is not valid in line ${e.location.lineNr}. Open the file as text.", e)
             }

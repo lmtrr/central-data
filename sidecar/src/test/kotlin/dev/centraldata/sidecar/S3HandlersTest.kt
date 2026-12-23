@@ -3,8 +3,10 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.S3FolderSizeHandler
 import dev.centraldata.sidecar.handlers.S3UploadHandler
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
@@ -21,6 +23,7 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 
@@ -36,7 +39,8 @@ class S3HandlersTest {
     private var server: HttpServer? = null
 
     private data class Request(val method: String, val path: String, val query: String, val range: String?, val auth: String?,
-        val sessionToken: String?, val contentType: String?, val body: String, val uri: String)
+        val sessionToken: String?, val contentType: String?, val body: String, val uri: String,
+        val headers: Headers)
 
     @AfterEach
     fun stop() {
@@ -53,7 +57,8 @@ class S3HandlersTest {
                 requests += Request(exchange.requestMethod, exchange.requestURI.path, exchange.requestURI.query.orEmpty(),
                     exchange.requestHeaders.getFirst("Range"), exchange.requestHeaders.getFirst("Authorization"),
                     exchange.requestHeaders.getFirst("X-Amz-Security-Token"), exchange.requestHeaders.getFirst("Content-Type"),
-                    exchange.requestBody.readBytes().decodeToString(), exchange.requestURI.toString())
+                    exchange.requestBody.readBytes().decodeToString(), exchange.requestURI.toString(),
+                    exchange.requestHeaders)
                 exchange.use(answer)
             }
             start()
@@ -174,6 +179,18 @@ class S3HandlersTest {
         val last = result("s3.folderSize", "prefix" to "data/", "continuationToken" to "21")
         assertEquals(1, last["objects"].asInt())
         assertTrue(last["nextToken"].isNull)
+    }
+
+    @Test
+    fun `a folder size stops after its time limit but reads at least one page`() {
+        dispatcher.register("s3.folderSize", S3FolderSizeHandler(mapper, Duration.ZERO))
+        serve {
+            it.reply(200, listing("<IsTruncated>true</IsTruncated><NextContinuationToken>${requests.size + 1}</NextContinuationToken>" +
+                "<Contents><Key>data/a</Key><Size>5</Size></Contents>"))
+        }
+        val part = result("s3.folderSize", "prefix" to "data/")
+        assertEquals(listOf("1", "5", "2"), listOf("objects", "bytes", "nextToken").map { part[it].asText() })
+        assertEquals(1, requests.size)
     }
 
     @Test
@@ -368,6 +385,19 @@ class S3HandlersTest {
         serve { if (it.requestMethod == "HEAD") it.replySize(64 * MB + 1) else it.reply(206, block) }
         assertEquals("""[["1","a"],["1","a"]]""", result("s3.preview", "key" to "t.csv", "limit" to 2)["rows"].toString())
         assertEquals(listOf(null, "bytes=0-${MB - 1}"), requests.map { it.range })
+    }
+
+    @Test
+    fun `a preview does not mix two versions of an object`() {
+        serve {
+            it.responseHeaders.add("ETag", "\"v1\"")
+            when {
+                it.requestMethod == "HEAD" -> it.replySize(64 * MB + 1)
+                it.requestHeaders.getFirst("If-Match") == "\"v1\"" -> it.reply(412, error("PreconditionFailed", "It changed."))
+                else -> it.reply(206, "id\n1\n".repeat(MB.toInt()).toByteArray().copyOf(MB.toInt()))
+            }
+        }
+        assertEquals("The file changed during the preview. Try again.", failure("s3.preview", "key" to "t.csv"))
     }
 
     @Test
@@ -619,7 +649,7 @@ class S3HandlersTest {
         val headers = mutableMapOf<String, String?>()
         serveRename(copyHeaders = headers)
         result("s3.rename", *rename)
-        assertEquals(listOf("HEAD new.csv", "HEAD old é.csv", "PUT new.csv", "DELETE old é.csv"),
+        assertEquals(listOf("HEAD new.csv", "HEAD old é.csv", "PUT new.csv", "HEAD old é.csv", "DELETE old é.csv"),
             requests.map { "${it.method} ${it.path.substringAfterLast('/')}" })
         assertEquals(mapOf("source" to "my-bucket/data/old%20%C3%A9.csv", "source-if-match" to "\"tag\"", "class" to "STANDARD_IA"), headers)
     }
@@ -635,6 +665,90 @@ class S3HandlersTest {
     fun `a rename tells that the old object stays when its delete fails`() {
         serveRename(deleteStatus = 403)
         assertEquals("The copy data/new.csv is complete, but the old object data/old é.csv stays. Locked.", failure("s3.rename", *rename))
+    }
+
+    /** The endpoint in the parameters means a server that is not AWS. */
+    private fun awsAndOtherServer(): List<Array<Pair<String, Any>>> {
+        System.setProperty("aws.endpointUrlS3", "http://127.0.0.1:${server!!.address.port}")
+        return listOf(arrayOf(*rename, "endpoint" to ""), rename)
+    }
+
+    private fun HttpExchange.isOldObject() = requestURI.path.endsWith("/old é.csv")
+
+    @Test
+    fun `a rename keeps an old object that changes after the copy`() {
+        var version = "\"v1\""
+        var deleted = false
+        serve {
+            it.responseHeaders.add("ETag", version)
+            when (it.requestMethod) {
+                "HEAD" -> it.reply(if (it.isOldObject()) 200 else 404, "")
+                "PUT" -> { version = "\"v2\""; it.reply(200, "<CopyObjectResult/>") }
+                else -> {
+                    val condition = it.requestHeaders.getFirst("If-Match") ?: version
+                    if (condition == version) deleted = true
+                    it.reply(if (condition == version) 204 else 412, "")
+                }
+            }
+        }
+        for (params in awsAndOtherServer()) {
+            version = "\"v1\""
+            assertEquals("The copy data/new.csv is complete, but the old object data/old é.csv changed in that time and stays.",
+                failure("s3.rename", *params))
+            assertFalse(deleted)
+        }
+    }
+
+    @Test
+    fun `a rename is complete when a different program deletes the old object`() {
+        var copied = false
+        serve {
+            when (it.requestMethod) {
+                "HEAD" -> it.reply(if (it.isOldObject() && !copied) 200 else 404, "")
+                "PUT" -> { copied = true; it.reply(200, "<CopyObjectResult/>") }
+                else -> it.reply(404, error("NoSuchKey", "The key does not exist."))
+            }
+        }
+        for (params in awsAndOtherServer()) {
+            copied = false
+            result("s3.rename", *params)
+        }
+    }
+
+    @Test
+    fun `AWS itself refuses to rename to an object that appears after the check`() {
+        serve {
+            val isRefused = it.requestHeaders.getFirst("If-None-Match") == "*"
+            when (it.requestMethod) {
+                "HEAD" -> it.reply(if (it.isOldObject() || requests.any { request -> request.method == "PUT" }) 200 else 404, "")
+                "PUT" -> it.reply(if (isRefused) 412 else 200, if (isRefused) "" else "<CopyObjectResult/>")
+                else -> it.reply(204, "")
+            }
+        }
+        assertEquals("data/new.csv already exists.", failure("s3.rename", *awsAndOtherServer().first()))
+        val signedHeaders = requests.single { it.method == "PUT" }.auth!!.substringAfter("SignedHeaders=").substringBefore(",")
+        assertTrue("if-none-match" in signedHeaders.split(";"), signedHeaders)
+        assertTrue(requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `a rename does not name the destination as the reason when only the old object changes`() {
+        serve {
+            if (it.requestMethod == "HEAD") it.reply(if (it.isOldObject()) 200 else 404, "")
+            else it.reply(412, error("PreconditionFailed", "The condition did not hold."))
+        }
+        for (params in awsAndOtherServer()) {
+            assertEquals("A different program changed data/old é.csv or data/new.csv during the rename. " +
+                "The old object stays. Try again.", failure("s3.rename", *params))
+        }
+        assertTrue(requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `only AWS gets a condition for the new object of a rename`() {
+        serveRename()
+        awsAndOtherServer().forEach { result("s3.rename", *it) }
+        assertEquals(listOf("*", null), requests.filter { it.method == "PUT" }.map { it.headers.getFirst("If-None-Match") })
     }
 
     @Test

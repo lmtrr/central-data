@@ -19,6 +19,7 @@ import org.apache.avro.generic.GenericFixed
 import org.apache.avro.generic.GenericRecord
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.io.input.BOMInputStream
+import org.apache.commons.io.input.ProxyInputStream
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
@@ -46,7 +47,6 @@ import org.apache.parquet.schema.MessageType
 import org.apache.parquet.schema.Type
 import java.io.File
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -263,9 +263,32 @@ private fun int96Timestamp(bytes: ByteArray): String {
 }
 
 /** Opens the text of a file. It decompresses a gzip file and removes a byte order mark. */
-internal fun textReader(input: InputStream, name: String): InputStreamReader {
+internal fun previewText(input: InputStream, name: String): PreviewText {
     val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) GZIPInputStream(input) else input
-    return BOMInputStream.builder().setInputStream(content).get().reader()
+    return PreviewText(BOMInputStream.builder().setInputStream(content).get())
+}
+
+/**
+ * Limits the text that a preview keeps in memory. The parsers read a complete record before the row limit applies,
+ * and a small gzip file can hold a record that is larger than the memory.
+ */
+internal class PreviewText(input: InputStream) : ProxyInputStream(input) {
+    private var bytes = 0L
+
+    override fun afterRead(count: Int) {
+        if (count > 0) bytes += count
+        if (bytes <= MAX_BYTES) return
+        throw RuntimeException("A row or the first rows are larger than ${MAX_BYTES / HdfsPreviewHandler.BYTES_PER_MB} MB. " +
+            "Download the file to see its content.")
+    }
+
+    /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */
+    fun <T> page(records: Sequence<T>, offset: Int, limit: Int): Sequence<T> =
+        records.onEachIndexed { index, _ -> if (index < offset) bytes = 0 }.drop(offset).take(limit)
+
+    private companion object {
+        const val MAX_BYTES = 32L * HdfsPreviewHandler.BYTES_PER_MB
+    }
 }
 
 object CsvPreview : DelimitedPreview("csv", ',')
@@ -281,11 +304,12 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
 
     private fun readCsv(input: InputStream, name: String, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         input.use { raw ->
+            val text = previewText(raw, name)
             val parser = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true)
-                .setAllowMissingColumnNames(true).build().parse(textReader(raw, name))
+                .setAllowMissingColumnNames(true).build().parse(text.reader())
             val headers = parser.headerNames
             val schema = headers.map { it to "string" }
-            val rows = parser.asSequence().drop(offset).take(limit)
+            val rows = text.page(parser.asSequence(), offset, limit)
                 .map { rec -> headers.indices.map { i -> if (i < rec.size()) rec.get(i) else null } }
                 .toList()
             return result(format, schema, rows, mapper)

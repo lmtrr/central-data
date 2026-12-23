@@ -44,6 +44,10 @@ import org.apache.parquet.example.data.simple.SimpleGroupFactory
 import org.apache.parquet.hadoop.example.ExampleParquetWriter
 import org.apache.parquet.schema.MessageTypeParser
 
+private const val TOO_LARGE = "A row or the first rows are larger than 32 MB. Download the file to see its content."
+private const val LARGE_VALUE_CHARS = 400_000
+private const val LARGE_VALUES = 100
+
 class FilePreviewTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
@@ -66,6 +70,57 @@ class FilePreviewTest {
         val page = mapper.valueToTree<JsonNode>(response)["result"]
         assertEquals("""[["002","second"]]""", page["rows"].toString())
         assertEquals(true, page["hasMore"].asBoolean())
+    }
+
+    private fun largeTexts(): Map<String, Sequence<String>> {
+        val value = "a".repeat(LARGE_VALUE_CHARS)
+        val values = List(LARGE_VALUES) { value }.asSequence()
+        val fields = (0 until LARGE_VALUES).asSequence().map { "\"c$it\":\"$value\"," }
+        return mapOf(
+            "header.csv" to values,
+            "field.csv" to sequenceOf("id\n") + values,
+            "rows.csv" to sequenceOf("id\n") + values.map { "$it\n" },
+            "line.jsonl" to sequenceOf("{") + fields + "\"id\":1}",
+            "rows.jsonl" to values.map { "{\"id\":\"$it\"}\n" },
+        )
+    }
+
+    @Test
+    fun `text that is too large for the memory is refused in a plain and a compressed file`() {
+        for ((name, parts) in largeTexts()) {
+            val plain = File(dir, name)
+            plain.bufferedWriter().use { writer -> parts.forEach(writer::write) }
+            val compressed = File(dir, "$name.gz")
+            GZIPOutputStream(compressed.outputStream()).use { output -> plain.inputStream().use { it.copyTo(output) } }
+            for (file in listOf(plain, compressed)) {
+                val error = assertThrows(RuntimeException::class.java, { previewFormat(file.name).preview(file, 100, mapper) }, file.name)
+                assertEquals(TOO_LARGE, error.message, file.name)
+            }
+        }
+    }
+
+    @Test
+    fun `a large remote file without line ends is refused`() {
+        for (name in listOf("t.csv", "t.jsonl")) {
+            val start = if (name == "t.csv") "" else "{\"id\":1}"
+            val file = RemoteFile(name, 40L * 1024 * 1024, PreviewLimits()) { offset, length ->
+                ByteArray(length) { ' '.code.toByte() }.also { if (offset == 0L) start.toByteArray().copyInto(it) }
+            }
+            val error = assertThrows(RuntimeException::class.java, {
+                previewRemoteFile(previewFormat(name), file, 100, mapper)
+            }, name)
+            assertEquals(TOO_LARGE, error.message, name)
+        }
+    }
+
+    @Test
+    fun `rows before the offset do not count for the size of the text`() {
+        for (name in listOf("rows.csv", "rows.jsonl")) {
+            val file = File(dir, name)
+            file.bufferedWriter().use { writer -> largeTexts().getValue(name).forEach(writer::write) }
+            val rows = previewFormat(name).preview(file, 100, mapper, offset = LARGE_VALUES - 1)["rows"]
+            assertEquals(LARGE_VALUE_CHARS, rows.single().single().textValue().length, name)
+        }
     }
 
     private fun avroSchema(): Schema = SchemaBuilder.record("r").fields()

@@ -13,7 +13,9 @@ import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.GetObjectResponse
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import java.net.HttpURLConnection
 import java.nio.file.Path
 import java.time.Duration
 
@@ -71,8 +73,9 @@ abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
         }
     }
 
-    protected fun readRange(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long): ByteArray {
-        val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").build()
+    protected fun readRange(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long,
+                            etag: String? = null): ByteArray {
+        val request = objectRequest(params, key).range("bytes=$offset-${offset + length - 1}").ifMatch(etag).build()
         return s3.getObjectAsBytes(request).asByteArray()
     }
 
@@ -114,25 +117,38 @@ class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
 
 data class S3FolderSize(val objects: Int, val bytes: Long, val lastModified: String?, val nextToken: String?)
 
-/** Adds up the objects of a limited number of pages. The caller continues with the token and adds the parts. */
-class S3FolderSizeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
+/** Adds up the objects of a limited number of pages in a limited time. The caller continues with the token and adds the parts. */
+class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration = TIME_LIMIT) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val bucket = params.requireText("bucket")
         val prefix = folderPrefix(params)
         val pages = withS3(params, metadataLimit(params)) { s3 ->
-            s3.listObjectsV2Paginator {
+            readPages(s3.listObjectsV2Paginator {
                 it.bucket(bucket).prefix(prefix).maxKeys(S3ListHandler.MAX_KEYS)
                     .continuationToken(optionalText(params, "continuationToken"))
-            }.take(PAGES_PER_CALL)
+            })
         }
         val objects = pages.flatMap { it.contents() }.filter { it.key() != prefix }
         return mapper.valueToTree(S3FolderSize(objects.size, objects.sumOf { it.size() ?: 0L },
             objects.mapNotNull { it.lastModified() }.maxOrNull()?.toString(), pages.last().nextContinuationToken()))
     }
 
+    private fun readPages(source: Iterable<ListObjectsV2Response>): List<ListObjectsV2Response> {
+        val start = System.nanoTime()
+        val pages = mutableListOf<ListObjectsV2Response>()
+        for (page in source) {
+            pages += page
+            if (pages.size == PAGES_PER_CALL || System.nanoTime() - start >= timeLimit.toNanos()) break
+        }
+        return pages
+    }
+
     companion object {
         const val PAGES_PER_CALL = 20
+
+        // The Rust shell stops the call at 120 s plus timeoutSec, and one more page can need timeoutSec.
+        private val TIME_LIMIT = Duration.ofSeconds(60)
     }
 }
 
@@ -166,13 +182,20 @@ class S3PreviewHandler(mapper: ObjectMapper, private val limits: PreviewLimits =
         val key = params.requireText("key")
         val name = key.substringAfterLast('/')
         val format = previewFormat(name)
-        val size = withS3(params, metadataLimit(params)) { s3 ->
-            s3.headObject { it.bucket(bucket).key(key) }.contentLength() ?: 0L
-        }
+        val head = withS3(params, metadataLimit(params)) { s3 -> s3.headObject { it.bucket(bucket).key(key) } }
         return withS3(params, limits.time) { s3 ->
-            val file = RemoteFile(name, size, limits) { offset, length -> readRange(s3, params, key, offset, length.toLong()) }
+            val file = RemoteFile(name, head.contentLength() ?: 0L, limits) { offset, length ->
+                readVersion(s3, params, key, offset, length.toLong(), head.eTag())
+            }
             previewStoredFile(format, file, params, mapper) { download(s3, params, key, it) }
         }
+    }
+
+    private fun readVersion(s3: S3Client, params: JsonNode, key: String, offset: Long, length: Long, etag: String?): ByteArray = try {
+        readRange(s3, params, key, offset, length, etag)
+    } catch (e: AwsServiceException) {
+        if (e.statusCode() != HttpURLConnection.HTTP_PRECON_FAILED) throw e
+        throw RuntimeException("The file changed during the preview. Try again.", e)
     }
 }
 

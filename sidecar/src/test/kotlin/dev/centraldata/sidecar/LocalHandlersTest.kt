@@ -191,7 +191,8 @@ class LocalHandlersTest {
             assertEquals("Could not read $secret: permission denied.", failure(method, "path" to "$secret"))
         }
         assertEquals("Could not list ${path("no")}: no such file or folder.", failure("local.list", "path" to path("no")))
-        assertEquals("Could not list $secret: it is not a folder.", failure("local.list", "path" to "$secret"))
+        val file = write("file.csv", "x")
+        assertEquals("Could not list $file: it is not a folder.", failure("local.list", "path" to "$file"))
         assertEquals("path must start with /", failure("local.list", "path" to "folder"))
     }
 

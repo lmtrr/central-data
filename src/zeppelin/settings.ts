@@ -51,7 +51,7 @@ function repoComparable(r: ZeppelinRepository): string {
   });
 }
 
-const isNewId = (id: string) => id.startsWith("draft:");
+export const isNewId = (id: string) => id.startsWith("draft:");
 
 export function planChanges(original: SettingsDraft, draft: SettingsDraft): PlanOp[] {
   const ops: PlanOp[] = [];

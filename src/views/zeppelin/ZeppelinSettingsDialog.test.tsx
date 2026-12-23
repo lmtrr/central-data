@@ -259,3 +259,46 @@ it("gives the first focus to the title, and the first Tab goes to the tabs", asy
   fireEvent.keyDown(document.activeElement!, { key: "Tab" });
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Interpreter Bindings" }));
 });
+
+it("shows and changes a checkbox property that the server gives as a JSON boolean", async () => {
+  const spark = setting("spark");
+  spark.properties = { hive: { name: "hive", value: true, type: "checkbox" } };
+  const server = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [spark] : server(method)));
+  await open("Interpreter Settings");
+  await screen.findByText("hive");
+  const box = document.querySelector<HTMLInputElement>(".zs-props input")!;
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
+  expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties.hive.value).toBe(false);
+});
+
+it("does not restart a setting that is not on the server", async () => {
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  expect(screen.getByTitle("Restart")).toHaveProperty("disabled", false);
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  expect(screen.getByTitle("Save the setting before a restart")).toHaveProperty("disabled", true);
+});
+
+it("adds a setting with Enter, and refuses an empty name and a used name", async () => {
+  clearMessages();
+  await open("Interpreter Settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByTitle("Add"));
+  const name = screen.getByPlaceholderText("Setting name");
+  expect(document.activeElement).toBe(name);
+  expect(screen.getByText("Add")).toHaveProperty("disabled", true);
+  fireEvent.input(name, { target: { value: "spark" } });
+  fireEvent.submit(name.closest("form")!);
+  expect(messages().some((m) => m.text.includes('"spark" exists already'))).toBe(true);
+  expect(document.querySelectorAll(".zs-item")).toHaveLength(1);
+  fireEvent.input(name, { target: { value: "extra" } });
+  fireEvent.submit(name.closest("form")!);
+  expect(document.querySelectorAll(".zs-item")).toHaveLength(2);
+  expect(screen.queryByPlaceholderText("Setting name")).toBeNull();
+});

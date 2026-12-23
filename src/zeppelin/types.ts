@@ -70,12 +70,15 @@ export interface ZeppelinInterpreterRef {
   [key: string]: unknown;
 }
 
+// Zeppelin gives a checkbox as a JSON boolean and some numbers as JSON numbers.
+export type ZeppelinPropertyValue = string | number | boolean;
+
 export interface ZeppelinInterpreterProperty {
   name?: string;
-  value?: string;
+  value?: ZeppelinPropertyValue;
   type?: string;
   description?: string;
-  defaultValue?: string;
+  defaultValue?: ZeppelinPropertyValue;
   [key: string]: unknown;
 }
 

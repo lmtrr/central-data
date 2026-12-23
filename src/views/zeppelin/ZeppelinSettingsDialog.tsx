@@ -13,9 +13,9 @@ import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
 import type {
   ZeppelinDependency, ZeppelinInterpreterProperty, ZeppelinInterpreterSetting,
-  ZeppelinNote, ZeppelinRepository,
+  ZeppelinNote, ZeppelinPropertyValue, ZeppelinRepository,
 } from "../../zeppelin/types";
-import { applyToBaseline, bindingRows, planChanges, type PlanOp } from "../../zeppelin/settings";
+import { applyToBaseline, bindingRows, isNewId, planChanges, type PlanOp } from "../../zeppelin/settings";
 import { reportError, reportSuccess } from "../../status";
 import { confirmDialog, confirmDiscard, promptDialog } from "../../dialogs";
 
@@ -38,11 +38,13 @@ let draftCounter = 0;
 
 const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
 
+const reportUsedName = (name: string) => reportError(`The name "${name}" exists already`);
+
 async function askNewName(title: string, isUsed: (name: string) => boolean): Promise<string | null> {
   const name = (await promptDialog({ title, placeholder: "Name", confirmLabel: "Add" }))?.trim();
   if (!name) return null;
   if (isUsed(name)) {
-    reportError(`The name "${name}" exists already`);
+    reportUsedName(name);
     return null;
   }
   return name;
@@ -65,15 +67,18 @@ function CommaListInput(props: {
   );
 }
 
-function PropertyEditor(props: { property: ZeppelinInterpreterProperty; onChange: (value: string) => void }) {
+function PropertyEditor(props: { property: ZeppelinInterpreterProperty; onChange: (value: ZeppelinPropertyValue) => void }) {
   const type = () => props.property.type ?? "string";
-  const value = () => props.property.value ?? "";
+  const value = () => String(props.property.value ?? "");
   const inputType = () => (type() === "password" || type() === "number" ? type() : "text");
   return (
     <Switch fallback={<input type={inputType()} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />}>
       <Match when={type() === "checkbox"}>
         <input type="checkbox" checked={value() === "true"}
-          onChange={(e) => props.onChange(String(e.currentTarget.checked))} />
+          onChange={(e) => {
+            const { checked } = e.currentTarget;
+            props.onChange(typeof props.property.value === "string" ? String(checked) : checked);
+          }} />
       </Match>
       <Match when={type() === "textarea"}>
         <textarea rows={2} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />
@@ -145,6 +150,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
   onMount(() => void loadAll());
 
   const current = () => draftSettings().find((s) => s.id === selectedId()) ?? null;
+  const isUnsaved = () => isNewId(current()?.id ?? "");
   const currentRepo = () => draftRepos().find((r) => r.id === selectedRepoId()) ?? null;
 
   function patchSetting(patch: Partial<ZeppelinInterpreterSetting>) {
@@ -220,14 +226,16 @@ export default function ZeppelinSettingsDialog(props: Props) {
 
   function addSetting() {
     const g = groups()[addGroup()];
-    if (!g || !addName().trim()) return;
+    const name = addName().trim();
+    if (!g || !name) return;
+    if (draftSettings().some((s) => s.name === name)) return reportUsedName(name);
     const props: Record<string, ZeppelinInterpreterProperty> = {};
     for (const [k, v] of Object.entries(g.properties ?? {})) {
       props[k] = { name: v.name ?? k, value: v.value ?? v.defaultValue ?? "", type: v.type ?? "string", description: v.description ?? "" };
     }
     const setting: ZeppelinInterpreterSetting = {
       id: `draft:${draftCounter++}`,
-      name: addName().trim(),
+      name,
       group: g.group ?? g.id ?? addGroup(),
       properties: props,
       dependencies: structuredClone(g.dependencies ?? []),
@@ -355,7 +363,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
         <Show when={!loaded() && loading()}><div class="nothing">Loading…</div></Show>
         <Show when={loaded() && tab() === "Interpreter Bindings"}>
           <p class="zs-info">
-            Zeppelin 0.12 makes every interpreter available to every note.
+            Every interpreter of the server is available to every note.
             The note's default interpreter is shown first.
           </p>
           <table class="zs-table">
@@ -419,7 +427,8 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     setSelectedId(draftSettings().find((x) => x.id !== s.id)?.id ?? null);
                   }
                 }}><Minus size={13} /></button>
-                <button class="icon-btn" title="Restart" onClick={() => { const s = current(); if (s) void restartSetting(s.id); }}><Power size={13} /></button>
+                <button class="icon-btn" title={isUnsaved() ? "Save the setting before a restart" : "Restart"}
+                  disabled={!current() || isUnsaved()} onClick={() => void restartSetting(current()!.id)}><Power size={13} /></button>
                 <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
               </div>
               <div class="zs-list">
@@ -497,7 +506,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                               return (
                                 <tr>
                                   <td title={p().name ?? key}>{p().name ?? key}</td>
-                                  <td title={p().value ?? ""}>
+                                  <td title={String(p().value ?? "")}>
                                     <PropertyEditor property={p()} onChange={(value) => setProperty(key, { value })} />
                                   </td>
                                   <td title={p().type ?? "string"}>{p().type ?? "string"}</td>
@@ -606,14 +615,14 @@ export default function ZeppelinSettingsDialog(props: Props) {
         </Show>
       </div>
       <Show when={adding()}>
-        <div class="zs-add">
-          <select value={addGroup()} onChange={(e) => setAddGroup(e.currentTarget.value)}>
+        <form class="zs-add" onSubmit={(e) => { e.preventDefault(); addSetting(); }}>
+          <select aria-label="Interpreter group" value={addGroup()} onChange={(e) => setAddGroup(e.currentTarget.value)}>
             <For each={Object.keys(groups())}>{(g) => <option value={g}>{g}</option>}</For>
           </select>
-          <input placeholder="Setting name" value={addName()} onInput={(e) => setAddName(e.currentTarget.value)} />
-          <button onClick={addSetting}>Add</button>
-          <button onClick={() => setAdding(false)}>Cancel</button>
-        </div>
+          <input ref={(el) => onMount(() => el.focus())} placeholder="Setting name" value={addName()} onInput={(e) => setAddName(e.currentTarget.value)} />
+          <button type="submit" disabled={!addName().trim()}>Add</button>
+          <button type="button" onClick={() => setAdding(false)}>Cancel</button>
+        </form>
       </Show>
       <div class="zs-footer">
         <Show when={busy()}><span class="zs-progress">Applying changes…</span></Show>

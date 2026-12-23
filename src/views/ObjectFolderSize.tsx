@@ -42,7 +42,13 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
   const [total, setTotal] = createSignal(EMPTY);
   const [error, setError] = createSignal("");
   const running = () => status() === "running";
-  const stop = () => setStatus("stopped");
+  // An answer counts only for the run that asked for it.
+  let run = 0;
+
+  function stop() {
+    run += 1;
+    setStatus("stopped");
+  }
   onCleanup(stop);
 
   const note = () => {
@@ -66,16 +72,17 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
   }
 
   async function calculate() {
+    const current = ++run;
     setStatus("running");
     try {
       do {
         const part = await nextPart();
-        if (!running()) return;
+        if (current !== run) return;
         setTotal((sum) => addPart(sum, part));
       } while (total().nextToken);
       setStatus("done");
     } catch (e) {
-      if (!running()) return;
+      if (current !== run) return;
       setError(String(e));
       setStatus("failed");
     }
@@ -92,6 +99,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
             <span>{text()}</span>
             <Show when={status() === "idle"}><button onClick={() => void calculate()}>Calculate Size</button></Show>
             <Show when={running()}><button onClick={stop}>Stop</button></Show>
+            <Show when={status() === "stopped"}><button onClick={() => void calculate()}>Continue</button></Show>
           </div>
         )}
       </Show>

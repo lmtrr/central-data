@@ -411,6 +411,24 @@ it("continues the size of a folder at the last token after an error", async () =
   expect(sizeTokens()).toEqual([undefined, "t1", "t1"]);
 });
 
+it("continues a stopped size calculation and does not count a late answer twice", async () => {
+  const waiting = holdSizeAnswers();
+  answers["s3.list"] = () => page([folder("data/")], []);
+  show();
+  await calculateSize("data");
+  waiting[0](sizePart(2, 10, null, "t1"));
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  fireEvent.click(screen.getByText("Stop"));
+  fireEvent.click(screen.getByText("Continue"));
+  await waitFor(() => expect(waiting).toHaveLength(3));
+  waiting[1](sizePart(3, 10, null, null));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(sizeRow("Objects")).toBe("2");
+  waiting[2](sizePart(3, 10, null, null));
+  await waitFor(() => expect(sizeRow("Objects")).toBe("5"));
+  expect(sizeTokens()).toEqual([undefined, "t1", "t1"]);
+});
+
 it("stops the size calculation when the selection changes or the view closes", async () => {
   const waiting = holdSizeAnswers();
   answers["s3.list"] = () => page([folder("data/"), folder("logs/")], []);

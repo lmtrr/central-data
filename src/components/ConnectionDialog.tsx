@@ -1,5 +1,5 @@
 import { accountsToDelete, registryAccount, secretAccounts, zeppelinAccount } from "../connections/secrets";
-import { createSignal, For, onMount, Show, untrack } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import type { Connection, SaslMechanism } from "../connections/types";
@@ -256,15 +256,15 @@ export default function ConnectionDialog(props: Props) {
     return Object.keys(errs).length === 0;
   }
 
-  let testedTunnel = false;
-  let closed = false;
-  // The props are empty after the dialog closes, but a test can end later.
-  const connectionId = untrack(() => props.conn.id);
-  const closeTunnel = () => void invoke("tunnel_close", { connectionId }).catch(() => {});
+  let testTunnelId: string | undefined;
+  const closeTunnel = (connectionId: string) => void invoke("tunnel_close", { connectionId }).catch(() => {});
+
+  function closeTestTunnel() {
+    if (testTunnelId) closeTunnel(testTunnelId);
+  }
 
   function cancel() {
-    closed = true;
-    if (testedTunnel) closeTunnel();
+    closeTestTunnel();
     props.onClose();
   }
 
@@ -276,16 +276,18 @@ export default function ConnectionDialog(props: Props) {
     try {
       let tunnelNote = "";
       if (conn.tunnel) {
-        testedTunnel = true;
+        // The views of the connection can use its own tunnel now, so a test must not replace or close that one.
+        testTunnelId = crypto.randomUUID();
+        conn.tunnel = { ...conn.tunnel, id: testTunnelId };
         const hp = urlHostPort(conn.url ?? "");
         if (!hp) throw new Error("Cannot parse the URL to tunnel to");
-        const port = await invoke<number>("tunnel_open", {
-          connectionId: conn.id,
+        await invoke<number>("tunnel_open", {
+          connectionId: testTunnelId,
           sshHost: conn.tunnel.sshHost,
           remoteHost: hp.host,
           remotePort: hp.port,
         });
-        tunnelNote = ` via SSH tunnel 127.0.0.1:${port}`;
+        tunnelNote = ` via an SSH tunnel to ${conn.tunnel.sshHost}`;
       }
       const f = form();
       const r = await testConnection(conn, {
@@ -299,7 +301,9 @@ export default function ConnectionDialog(props: Props) {
       setTestResult({ ok: false, text: String(e) });
     } finally {
       setTesting(false);
-      if (closed && testedTunnel) closeTunnel();
+      // After a cancel, a request of the test can open its tunnel again.
+      closeTestTunnel();
+      testTunnelId = undefined;
     }
   }
 
@@ -307,7 +311,7 @@ export default function ConnectionDialog(props: Props) {
     if (!validate()) return;
     const f = form();
     const conn = buildConnection();
-    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost || (!conn.enabled && props.conn.enabled !== false)) closeTunnel();
+    if (conn.tunnel?.sshHost !== props.conn.tunnel?.sshHost || (!conn.enabled && props.conn.enabled !== false)) closeTunnel(conn.id);
     // The keychain can show a prompt, so a connection that had no login must not touch it.
     const accounts = secretAccounts(conn);
     // The props follow the store, so read the old logins before the store changes.

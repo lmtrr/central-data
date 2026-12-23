@@ -179,16 +179,28 @@ it("refuses a URL without http and a port that does not exist, and shows the err
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
 });
 
-it("closes the tunnel of a test when the user cancels", async () => {
-  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
-  fireEvent.click(screen.getByText("Cancel"));
-  expect(invoke).not.toHaveBeenCalledWith("tunnel_close", expect.anything());
-  cleanup();
-  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
+const callsOf = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
+
+it("uses a separate tunnel for a test, and closes only this tunnel", async () => {
+  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } }, false);
   fireEvent.click(screen.getByText("Test connection"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tunnel_open", expect.objectContaining({ connectionId: "c1" })));
+  await waitFor(() => expect(callsOf("tunnel_close")).toHaveLength(1));
+  const [{ connectionId: testTunnel }] = callsOf("tunnel_open");
+  expect(testTunnel).not.toBe("c1");
+  expect(callsOf("tunnel_close")).toEqual([{ connectionId: testTunnel }]);
+  const [call] = callsOf("sidecar_call");
+  expect(call).toMatchObject({ connectionId: "c1", params: { tunnel: { sshHost: "jump", id: testTunnel } } });
   fireEvent.click(screen.getByText("Cancel"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tunnel_close", { connectionId: "c1" }));
+  expect(callsOf("tunnel_close")).toHaveLength(1);
+});
+
+it("closes the tunnel of a test that runs when the user cancels", async () => {
+  open({ type: "yarn", url: "http://rm:8088", tunnel: { sshHost: "jump" } });
+  invoke.mockImplementation(() => new Promise(() => {}));
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("tunnel_open")).toHaveLength(1));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(callsOf("tunnel_close")).toEqual([{ connectionId: callsOf("tunnel_open")[0].connectionId }]);
 });
 
 it("saves an SFTP connection with only its SSH host, and tells the home folder in a test", async () => {

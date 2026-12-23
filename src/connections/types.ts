@@ -21,7 +21,8 @@ export interface Connection {
   username?: string;
   authType: "none" | "basic";
   enabled?: boolean;
-  tunnel?: { sshHost: string };
+  // Only a connection test has an id. Its tunnel is separate from the tunnel of the connection.
+  tunnel?: { sshHost: string; id?: string };
   proxy?: { mode: "none" | "system" | "http"; host?: string; port?: number };
   timeoutSec?: number;
   zeppelinUser?: string;

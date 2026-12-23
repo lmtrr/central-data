@@ -25,11 +25,18 @@ fn belongs_to(tunnel_id: &str, connection_id: &str) -> bool {
     tunnel_id == connection_id || owner_of_second(tunnel_id) == Some(connection_id)
 }
 
+/// An open tunnel. A second tunnel is not stopped to make room for a new one while a caller keeps this value.
+#[derive(Debug, Clone)]
+pub struct TunnelLease {
+    pub local_port: u16,
+    users: Arc<()>,
+}
+
 pub struct Tunnel {
     pub ssh_host: String,
     pub remote_host: String,
     pub remote_port: u16,
-    pub local_port: u16,
+    lease: TunnelLease,
     last_used: Instant,
     child: Child,
 }
@@ -37,7 +44,12 @@ pub struct Tunnel {
 impl Tunnel {
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
-            && TcpStream::connect(("127.0.0.1", self.local_port)).is_ok()
+            && TcpStream::connect(("127.0.0.1", self.lease.local_port)).is_ok()
+    }
+
+    // The tunnel itself has one reference. Each lease of a caller has one more.
+    fn in_use(&self) -> bool {
+        Arc::strong_count(&self.lease.users) > 1
     }
 
     fn kill(&mut self) {
@@ -54,12 +66,16 @@ pub struct TunnelState {
 
 fn stop_least_recently_used(map: &mut HashMap<String, Tunnel>, connection_id: &str) {
     let second = || map.iter().filter(|(id, _)| owner_of_second(id) == Some(connection_id));
-    if second().count() <= MAX_SECOND_TUNNELS {
-        return;
-    }
-    let oldest = second().min_by_key(|(_, t)| t.last_used).map(|(id, _)| id.clone());
-    if let Some(mut t) = oldest.and_then(|id| map.remove(&id)) {
-        t.kill();
+    let excess = second().count().saturating_sub(MAX_SECOND_TUNNELS);
+    let mut idle: Vec<_> = second()
+        .filter(|(_, t)| !t.in_use())
+        .map(|(id, t)| (t.last_used, id.clone()))
+        .collect();
+    idle.sort();
+    for (_, id) in idle.into_iter().take(excess) {
+        if let Some(mut t) = map.remove(&id) {
+            t.kill();
+        }
     }
 }
 
@@ -70,7 +86,7 @@ impl TunnelState {
         ssh_host: &str,
         remote_host: &str,
         remote_port: u16,
-    ) -> Result<u16, String> {
+    ) -> Result<TunnelLease, String> {
         let destination = SshDestination::parse(ssh_host)?;
         self.open_with(tunnel_id, ssh_host, remote_host, remote_port, |local_port| {
             Command::new("ssh")
@@ -88,7 +104,7 @@ impl TunnelState {
         remote_host: &str,
         remote_port: u16,
         spawn: impl FnOnce(u16) -> std::io::Result<Child>,
-    ) -> Result<u16, String> {
+    ) -> Result<TunnelLease, String> {
         // Two callers that open the same tunnel at the same time must share one ssh process.
         let gate = self
             .open_gates
@@ -119,7 +135,7 @@ impl TunnelState {
                     && t.alive()
                 {
                     t.last_used = Instant::now();
-                    return Ok(t.local_port);
+                    return Ok(t.lease.clone());
                 }
                 t.kill();
                 map.remove(tunnel_id);
@@ -137,13 +153,14 @@ impl TunnelState {
                 return Err(format!("ssh tunnel to {ssh_host} was closed while it opened"));
             }
             drain_stderr(&mut child);
+            let lease = TunnelLease { local_port, users: Arc::new(()) };
             map.insert(
                 tunnel_id.to_string(),
                 Tunnel {
                     ssh_host: ssh_host.to_string(),
                     remote_host: remote_host.to_string(),
                     remote_port,
-                    local_port,
+                    lease: lease.clone(),
                     last_used: Instant::now(),
                     child,
                 },
@@ -151,7 +168,7 @@ impl TunnelState {
             if let Some(connection_id) = owner_of_second(tunnel_id) {
                 stop_least_recently_used(&mut map, connection_id);
             }
-            return Ok(local_port);
+            return Ok(lease);
         }
         let exited = !matches!(child.try_wait(), Ok(None));
         let _ = child.kill();
@@ -177,7 +194,7 @@ impl TunnelState {
     pub fn info(&self, connection_id: &str) -> Option<(String, u16)> {
         let mut map = self.map.lock().expect("tunnel map");
         map.get_mut(connection_id)
-            .and_then(|t| t.alive().then(|| (t.ssh_host.clone(), t.local_port)))
+            .and_then(|t| t.alive().then(|| (t.ssh_host.clone(), t.lease.local_port)))
     }
 
     pub fn close(&self, connection_id: &str) {
@@ -391,7 +408,7 @@ mod tests {
             .collect();
         let ports: Vec<u16> = callers
             .into_iter()
-            .map(|c| c.join().unwrap().expect("tunnel opens"))
+            .map(|c| c.join().unwrap().expect("tunnel opens").local_port)
             .collect();
         state.close_all();
         assert_eq!(spawned.load(Ordering::SeqCst), 1);
@@ -545,6 +562,22 @@ mod tests {
     }
 
     #[test]
+    fn a_tunnel_with_a_running_request_is_not_stopped_for_a_new_one() {
+        let mut tunnels = FakeTunnels::default();
+        let busy = tunnels.open_node("conn", "node-busy");
+        let lease = tunnels.state.map.lock().unwrap()[&second_tunnel_id("conn", "node", "node-busy", 8042)].lease.clone();
+        let open_nodes = |tunnels: &mut FakeTunnels, name: &str| -> Vec<u32> {
+            (0..MAX_SECOND_TUNNELS).map(|n| tunnels.open_node("conn", &format!("{name}-{n}"))).collect()
+        };
+        let idle = open_nodes(&mut tunnels, "idle");
+        assert!(running(busy));
+        assert!(!running(idle[0]));
+        drop(lease);
+        open_nodes(&mut tunnels, "later");
+        assert!(!running(busy));
+    }
+
+    #[test]
     fn a_close_stops_all_tunnels_of_its_connection_only() {
         let mut tunnels = FakeTunnels::default();
         let closed = [
@@ -639,11 +672,12 @@ mod tests {
         let state = TunnelState::default();
         let port = state
             .open("live-check", &ssh_host, "localhost", 18080)
-            .expect("tunnel opens");
+            .expect("tunnel opens")
+            .local_port;
         assert!(port > 0);
         eprintln!("local port: {port}");
         assert!(TcpStream::connect(("127.0.0.1", port)).is_ok());
-        let port2 = state.open("live-check", &ssh_host, "localhost", 18080).unwrap();
+        let port2 = state.open("live-check", &ssh_host, "localhost", 18080).unwrap().local_port;
         assert_eq!(port, port2);
         state.close("live-check");
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err());

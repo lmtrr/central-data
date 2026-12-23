@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
-use tunnel::TunnelState;
+use tunnel::{TunnelLease, TunnelState};
 
 const KEYCHAIN_SERVICE: &str = "dev.centraldata.desktop";
 
@@ -277,13 +277,18 @@ fn tunnel_target(params: &Value, keys: &[&str]) -> Result<Option<(String, u16)>,
     Ok(Some((host, port)))
 }
 
+/// A connection test has a separate tunnel, so that it does not change the tunnel that the connection uses.
+fn tunnel_owner<'a>(params: &'a Value, connection_id: &'a str) -> &'a str {
+    params.pointer("/tunnel/id").and_then(Value::as_str).unwrap_or(connection_id)
+}
+
 fn ensure_tunnel(
     state: &SidecarState,
     connection_id: &str,
     second_kind: Option<&str>,
     params: &Value,
     keys: &[&str],
-) -> Result<Option<u16>, String> {
+) -> Result<Option<TunnelLease>, String> {
     let Some(ssh_host) = params
         .pointer("/tunnel/sshHost")
         .and_then(|v| v.as_str())
@@ -294,9 +299,10 @@ fn ensure_tunnel(
     let Some((remote_host, remote_port)) = tunnel_target(params, keys)? else {
         return Ok(None);
     };
+    let owner = tunnel_owner(params, connection_id);
     let tunnel_id = match second_kind {
-        Some(kind) => tunnel::second_tunnel_id(connection_id, kind, &remote_host, remote_port),
-        None => connection_id.to_string(),
+        Some(kind) => tunnel::second_tunnel_id(owner, kind, &remote_host, remote_port),
+        None => owner.to_string(),
     };
     let tunnels = &state.tunnels;
     tokio::task::block_in_place(|| {
@@ -344,18 +350,23 @@ async fn call_sidecar(
     connection_id: Option<&str>,
 ) -> Result<Value, String> {
     let mut params = params;
+    // The request uses the tunnels until its answer arrives.
+    let mut leases = Vec::new();
     if let Some(conn_id) = connection_id {
-        if let Some(local_port) = ensure_tunnel(state, conn_id, None, &params, &PRIMARY_URL_KEYS)? {
-            params = through_tunnel(params, &PRIMARY_URL_KEYS, local_port);
+        if let Some(lease) = ensure_tunnel(state, conn_id, None, &params, &PRIMARY_URL_KEYS)? {
+            params = through_tunnel(params, &PRIMARY_URL_KEYS, lease.local_port);
+            leases.push(lease);
         }
         for SecondHost { url_key, tunnel_kind } in SECOND_HOSTS {
-            if let Some(local_port) = ensure_tunnel(state, conn_id, Some(tunnel_kind), &params, &[url_key])? {
-                params = through_tunnel(params, &[url_key], local_port);
+            if let Some(lease) = ensure_tunnel(state, conn_id, Some(tunnel_kind), &params, &[url_key])? {
+                params = through_tunnel(params, &[url_key], lease.local_port);
+                leases.push(lease);
             }
         }
     }
     let params = add_stored_passwords(&state.vault, connection_id, params).await?;
     let r = state.client().await?.call(method, params).await;
+    drop(leases);
     match &r {
         Ok(_) => log::debug!("[sidecar_call] {method} -> ok"),
         Err(e) => log::warn!("[sidecar_call] {method} -> err: {}", loggable_error(e)),
@@ -373,7 +384,9 @@ async fn tunnel_open(
 ) -> Result<u16, String> {
     let tunnels = &state.tunnels;
     tokio::task::block_in_place(|| {
-        tunnels.open(&connection_id, &ssh_host, &remote_host, remote_port)
+        tunnels
+            .open(&connection_id, &ssh_host, &remote_host, remote_port)
+            .map(|lease| lease.local_port)
     })
 }
 
@@ -1022,6 +1035,13 @@ mod tests {
             params["tunnelHosts"],
             json!({"50001": "namenode:9870", "50002": "datanode:9864"})
         );
+    }
+
+    #[test]
+    fn a_connection_test_has_its_own_tunnel() {
+        let params = json!({"tunnel": {"sshHost": "jump", "id": "test-1"}});
+        assert_eq!(tunnel_owner(&params, "conn"), "test-1");
+        assert_eq!(tunnel_owner(&json!({"tunnel": {"sshHost": "jump"}}), "conn"), "conn");
     }
 
     #[test]

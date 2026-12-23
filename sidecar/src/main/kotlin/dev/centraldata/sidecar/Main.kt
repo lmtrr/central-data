@@ -33,6 +33,8 @@ fun main() {
     trustSystemCertificates()
     val mapper = ObjectMapper().registerKotlinModule()
     val output = RpcOutput(System.out, mapper)
+    // The output has one JSON message in each line. A library that prints a text must not break a message.
+    System.setOut(System.err)
     val dispatcher = Dispatcher(mapper)
     registerHandlers(dispatcher, mapper, output)
     runSidecarLoop(System.`in`, output, dispatcher)

@@ -18,7 +18,6 @@ import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.generic.GenericEnumSymbol
 import org.apache.avro.generic.GenericFixed
 import org.apache.avro.generic.GenericRecord
-import org.apache.commons.csv.CSVFormat
 import org.apache.commons.io.input.BOMInputStream
 import org.apache.commons.io.input.ProxyInputStream
 import org.apache.hadoop.conf.Configuration
@@ -349,32 +348,6 @@ internal class PreviewText(input: InputStream) : ProxyInputStream(input) {
     /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */
     fun <T> page(records: Sequence<T>, offset: Int, limit: Int): Sequence<T> =
         records.onEachIndexed { index, _ -> if (index < offset) bytes = 0 }.drop(offset).take(limit)
-}
-
-object CsvPreview : DelimitedPreview("csv", ',')
-
-object TsvPreview : DelimitedPreview("tsv", '\t')
-
-sealed class DelimitedPreview(private val format: String, private val delimiter: Char) : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
-        readCsv(file.inputStream(), file.name, limit, mapper, offset)
-
-    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
-        readCsv(RemoteInputStream(file), file.name, limit, mapper, offset = 0)
-
-    private fun readCsv(input: InputStream, name: String, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        input.use { raw ->
-            val text = previewText(raw, name)
-            val parser = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true)
-                .setAllowMissingColumnNames(true).build().parse(text.reader())
-            val headers = parser.headerNames
-            val schema = headers.map { it to "string" }
-            val rows = text.page(parser.asSequence(), offset, limit)
-                .map { rec -> headers.indices.map { i -> if (i < rec.size()) rec.get(i) else null } }
-                .toList()
-            return result(format, schema, rows, mapper)
-        }
-    }
 }
 
 object OrcPreview : PreviewFormat {

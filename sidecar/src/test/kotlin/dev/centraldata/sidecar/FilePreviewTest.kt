@@ -586,6 +586,29 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `preview csv file reads quotes that Spark wrote with a backslash`() {
+        val text = """
+            id,body,path
+            1,"{\"a\":1,\"b\":\"C:\\new\"}",C:\new
+            2,"ends with \\",x
+        """.trimIndent()
+        val rows = preview(textFile("spark.csv", text))["rows"]
+        assertEquals(listOf("1", """{"a":1,"b":"C:\new"}""", """C:\new"""), rows[0].map { it.asText() })
+        assertEquals(listOf("2", """ends with \""", "x"), rows[1].map { it.asText() })
+    }
+
+    @Test
+    fun `preview csv file finds the delimiter in its header`() {
+        for (delimiter in listOf(";", "|", "\t")) {
+            val result = preview(textFile("data.csv", "id${delimiter}name\n1${delimiter}a,b\n"))
+            assertEquals(listOf("id", "name"), result["schema"].map { it["name"].asText() }, delimiter)
+            assertEquals(listOf("1", "a,b"), result["rows"][0].map { it.asText() }, delimiter)
+        }
+        val comma = preview(textFile("data.csv", "id,a;b;c\n1,x\n"))
+        assertEquals(listOf("id", "a;b;c"), comma["schema"].map { it["name"].asText() })
+    }
+
+    @Test
     fun `preview tsv file separates the cells at tabs`() {
         val result = preview(textFile("data.tsv", "id\tname\n1\ta,b\n"))
         assertEquals("tsv", result["format"].asText())

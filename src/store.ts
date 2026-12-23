@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "solid-js/store";
 import { batch, createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
@@ -104,6 +105,22 @@ function restoreState(saved: unknown) {
   setConnectionLoads((n) => n + 1);
 }
 
+type SavedStateProblem =
+  | { kind: "damaged"; file: string; restored: boolean }
+  | { kind: "unreadable"; reason: string };
+
+function damageMessage(problem: Extract<SavedStateProblem, { kind: "damaged" }>): string {
+  const outcome = problem.restored
+    ? "The app restored the copy of its last start. Check the newest changes."
+    : "The app has no copy, so it starts with new settings.";
+  return `The saved connections and settings were damaged. ${outcome} The damaged file is ${problem.file} in the data folder of the app.`;
+}
+
+async function savedStateProblem(): Promise<SavedStateProblem | null> {
+  try { return await invoke<SavedStateProblem | null>("saved_state_problem"); }
+  catch { return null; }
+}
+
 export type LoadResult = "loaded" | "failed" | "invalid";
 
 let unreadable: unknown;
@@ -111,11 +128,17 @@ let unreadable: unknown;
 export async function loadState(): Promise<LoadResult> {
   canSave = false;
   unreadable = undefined;
+  const problem = await savedStateProblem();
+  if (problem?.kind === "unreadable") {
+    reportError(`Could not read saved connections: ${problem.reason}. Settings will not be saved.`);
+    return "failed";
+  }
   let saved: unknown;
   try {
     saved = await (await persistentStore()).get(STATE_KEY);
     if (saved != null) restoreState(saved);
     canSave = true;
+    if (problem) reportError(damageMessage(problem));
     return "loaded";
   } catch {
     reportError("Could not read saved connections. Restart the app before making changes. Settings will not be saved.");

@@ -1,9 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { loadState, saveState, state } from "./store";
+import { messages } from "./status";
+import { flushState, loadState, saveState, state } from "./store";
 
 const load = vi.hoisted(() => vi.fn());
+const invoke = vi.hoisted(() => vi.fn());
 const get = vi.fn();
 const set = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load } }));
 
 it("retries the store after an initial load failure", async () => {
@@ -90,4 +93,24 @@ it("adds the scheme to a stored HDFS address", async () => {
   get.mockResolvedValue({ connections: [{ id: "h", type: "hdfs", name: "HDFS", url: "nn:9870", dataNodeUrl: "dn:9864" }] });
   await loadState();
   expect(state.connections[0]).toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864" });
+});
+
+it("tells that the settings file was damaged, and uses the restored copy", async () => {
+  invoke.mockResolvedValueOnce({ kind: "damaged", file: "connections.damaged-1.json", restored: true });
+  load.mockResolvedValue({ get, set, save: vi.fn() });
+  get.mockResolvedValue({ sidebarVisible: false });
+  expect(await loadState()).toBe("loaded");
+  expect(state.sidebarVisible).toBe(false);
+  expect(messages().at(-1)?.text).toContain("connections.damaged-1.json");
+});
+
+it("does not save when the settings file is not readable", async () => {
+  invoke.mockResolvedValueOnce({ kind: "unreadable", reason: "Permission denied" });
+  load.mockResolvedValue({ get, set, save: vi.fn() });
+  get.mockResolvedValue(undefined);
+  set.mockClear();
+  expect(await loadState()).toBe("failed");
+  saveState();
+  await flushState();
+  expect(set).not.toHaveBeenCalled();
 });

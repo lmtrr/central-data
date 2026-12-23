@@ -12,6 +12,7 @@ mod result_files;
 mod result_pages;
 #[cfg(target_os = "macos")]
 mod typed_text;
+mod saved_state;
 mod secrets;
 mod sidecar;
 mod tunnel;
@@ -742,6 +743,7 @@ pub fn run() {
         })
         .setup(|app| {
             logs::start(app.handle());
+            saved_state::prepare(app);
             if let Err(e) = open_files {
                 log::warn!("cannot raise the limit of open files: {e}");
             }
@@ -763,6 +765,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sidecar_call,
             export_result_csv,
+            saved_state::saved_state_problem,
             connection_files::save_json,
             connection_files::open_json,
             result_files::start_csv,

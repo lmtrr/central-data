@@ -18,6 +18,7 @@ import { confirmDialog } from "./dialogs";
 import { callSidecar } from "./sidecar";
 import ToolWindow from "./components/ToolWindow";
 import TypeIcon from "./components/TypeIcon";
+import { createTabDrag, moveTabElement } from "./components/tabDrag";
 import CommandPalette, { setPaletteOpen } from "./components/CommandPalette";
 import DialogHost from "./components/DialogHost";
 import ViewBoundary from "./components/ViewBoundary";
@@ -26,7 +27,7 @@ import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
 import {
   activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  flushState, loadState, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
+  flushState, loadState, moveTab, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
   saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, type SidebarMode, upsertConnection,
 } from "./store";
 import { requestRefresh } from "./refresh";
@@ -132,6 +133,11 @@ function tabTitle(tab: OpenTab): string {
   return tab.title;
 }
 
+function tabTooltip(tab: OpenTab): string {
+  const place = tab.kind === "note" ? tabConnection(tab)?.name : tab.filePath;
+  return place ? `${tabTitle(tab)}\n${place}` : tabTitle(tab);
+}
+
 function PanelButton(props: { mode: SidebarMode; label: string; children: JSX.Element }) {
   const active = () => state.sidebarVisible && sidebarMode() === props.mode;
   return (
@@ -215,8 +221,23 @@ export default function App() {
     window.addEventListener("pointerup", up);
   }
 
+  const tabDrag = createTabDrag();
+
+  // A pane that moves in the DOM loses its scroll positions, so the panes do not follow the order of the tabs.
+  const paneTabs = createMemo<OpenTab[]>((previous) => {
+    const added = new Set(state.tabs);
+    const kept = previous.filter((tab) => added.delete(tab));
+    return [...kept, ...added];
+  }, []);
+
   function onTabMouseDown(e: MouseEvent, key: string) {
     if (e.button === 1) { e.preventDefault(); closeTab(key); return; }
+    tabDrag.start(e, key);
+  }
+
+  function onTabClick(key: string) {
+    if (tabDrag.clickIsPartOfDrag()) return;
+    activateTab(key);
   }
 
   function onTabListKeyDown(e: KeyboardEvent) {
@@ -225,6 +246,10 @@ export default function App() {
     const i = pills.indexOf(e.target as HTMLElement);
     if (i < 0) return;
     e.preventDefault();
+    if (e.altKey && e.shiftKey) {
+      moveTabElement(pills[i] as HTMLElement, state.tabs[i].key, e.key === "ArrowRight" ? i + 1 : i - 1);
+      return;
+    }
     const next = e.key === "ArrowRight"
       ? (i + 1) % pills.length
       : (i - 1 + pills.length) % pills.length;
@@ -320,6 +345,11 @@ export default function App() {
         disabled: index < 0 || index === state.tabs.length - 1,
         onClick: () => closeTabsToRight(tab.key) },
       { label: "", separator: true },
+      { label: "Move Left", disabled: index <= 0, onClick: () => moveTab(tab.key, index - 1) },
+      { label: "Move Right",
+        disabled: index < 0 || index === state.tabs.length - 1,
+        onClick: () => moveTab(tab.key, index + 1) },
+      { label: "", separator: true },
       { label: "Close All", onClick: closeAllTabs },
       { label: "Reopen Closed Tab", accelerator: "Shift+CmdOrCtrl+T", onClick: reopenTab },
     ];
@@ -358,10 +388,13 @@ export default function App() {
                 role="tab"
                 tabindex={state.activeTab === tab.key ? 0 : -1}
                 aria-selected={state.activeTab === tab.key}
-                class={`tab-pill ${state.activeTab === tab.key ? "active" : ""}`}
-                onClick={() => activateTab(tab.key)}
+                class={`tab-pill ${state.activeTab === tab.key ? "active" : ""} ${tabDrag.draggedKey() === tab.key ? "dragging" : ""}`}
+                title={tabTooltip(tab)}
+                onClick={() => onTabClick(tab.key)}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateTab(tab.key); } }}
                 onMouseDown={(e) => onTabMouseDown(e, tab.key)}
+                // A native drag of the icon image stops the mouse events.
+                onDragStart={(e) => e.preventDefault()}
                 onContextMenu={(e) => openContextMenu(e, tabMenuItems(tab))}
               >
                 {tab.kind === "settings" ? <SettingsIcon size={14} /> : <TypeIcon type={tab.connectionType} />}
@@ -424,7 +457,7 @@ export default function App() {
             </div>
           </Show>
           <div class="editor-area">
-            <For each={state.tabs}>{(tab) => <EditorPane tab={tab} />}</For>
+            <For each={paneTabs()}>{(tab) => <EditorPane tab={tab} />}</For>
             <Show when={state.tabs.length === 0}>
               <ViewBoundary name="Home"><HomeView /></ViewBoundary>
             </Show>

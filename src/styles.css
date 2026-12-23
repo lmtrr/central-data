@@ -352,7 +352,8 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
   white-space: nowrap;
   transition: color var(--dur-snap) var(--ease-out);
 }
-.tab-pill:hover { color: var(--text); }
+.tab-pill:hover, .tab-pill.dragging { color: var(--text); }
+.titlebar-tabs:has(.dragging) { cursor: grabbing; }
 .tab-pill.active { background: var(--content); border-color: var(--border); box-shadow: inset 0 2px 0 var(--accent); color: var(--text); }
 .tab-pill:not(.active):not(:has(+ .active))::after {
   content: "";

@@ -3,14 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { registerBreadcrumb } from "./breadcrumb";
-import { setState, state } from "./store";
+import { closeTab, moveTab, setState, state } from "./store";
 
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
 vi.mock("./views/zeppelin/ZeppelinNotesView", () => ({ default: () => { mount(); return <div>Notes list</div>; } }));
 vi.mock("./views/FileView", () => ({ default: () => { mount(); return <div>File preview</div>; } }));
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
-afterEach(() => { cleanup(); mount.mockClear(); });
+afterEach(() => { cleanup(); mount.mockClear(); vi.restoreAllMocks(); });
 
 it.each(["file", "connection"] as const)("defers a restored %s until the first visit", async kind => {
   const key = kind === "file" ? "file:test" : "conn:local";
@@ -116,4 +116,144 @@ it("shows the content header only when a tab is open", () => {
   expect(container.querySelector(".content-header")).not.toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close tab" }));
   expect(container.querySelector(".content-header")).toBeNull();
+});
+
+const TAB_WIDTHS: Record<string, number> = { a: 60, b: 200, c: 100 };
+const tabOrder = () => state.tabs.map((tab) => tab.key).join("");
+const pill = (key: string) => screen.getByRole("tab", { name: new RegExp(`^${key}`) });
+
+function renderTabs() {
+  setState({ connections: [], tabs: ["a", "b", "c"].map(key => ({ key, title: key, kind: "file", filePath: `/data/${key}` })),
+    activeTab: "b", backStack: [], forwardStack: [] });
+  const { container } = render(() => <App />);
+  // jsdom has no layout, so each tab starts at the end of the tab before it.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const widths = [...container.querySelectorAll(".tab-pill")].map(tab => ({ tab, width: TAB_WIDTHS[tab.textContent!.trim()] }));
+    const index = widths.findIndex(({ tab }) => tab === this);
+    if (index < 0) return new DOMRect();
+    const left = widths.slice(0, index).reduce((sum, { width }) => sum + width, 0);
+    return new DOMRect(left, 0, widths[index].width, 30);
+  });
+  return container;
+}
+
+function release(element: HTMLElement) {
+  fireEvent.mouseUp(element);
+  fireEvent.click(element);
+}
+
+it("moves a dragged tab when the pointer passes the middle of a neighbor, and does not swap back at once", () => {
+  renderTabs();
+  const dragged = pill("a");
+  fireEvent.mouseDown(dragged, { clientX: 30 });
+  fireEvent.mouseMove(window, { clientX: 159 });
+  expect(tabOrder()).toBe("abc");
+  expect(dragged.classList.contains("dragging")).toBe(true);
+  fireEvent.mouseMove(window, { clientX: 161 });
+  expect(tabOrder()).toBe("bac");
+  fireEvent.mouseMove(window, { clientX: 160 });
+  expect(tabOrder()).toBe("bac");
+  fireEvent.mouseMove(window, { clientX: 99 });
+  expect(tabOrder()).toBe("abc");
+  fireEvent.mouseMove(window, { clientX: 350 });
+  expect(tabOrder()).toBe("bca");
+  release(dragged);
+  expect(state.activeTab).toBe("b");
+  expect(dragged.classList.contains("dragging")).toBe(false);
+  fireEvent.mouseMove(window, { clientX: 0 });
+  expect(tabOrder()).toBe("bca");
+});
+
+it("restores the order of the tabs when Escape stops a drag", () => {
+  renderTabs();
+  const dragged = pill("a");
+  fireEvent.mouseDown(dragged, { clientX: 30 });
+  fireEvent.mouseMove(window, { clientX: 350 });
+  expect(tabOrder()).toBe("bca");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  fireEvent.mouseMove(window, { clientX: 350 });
+  release(dragged);
+  expect(tabOrder()).toBe("abc");
+  expect(state.activeTab).toBe("b");
+});
+
+it("activates a tab after a press that moves less than the drag threshold", () => {
+  renderTabs();
+  fireEvent.mouseDown(pill("a"), { clientX: 30 });
+  fireEvent.mouseMove(window, { clientX: 33 });
+  release(pill("a"));
+  expect(state.activeTab).toBe("a");
+});
+
+it.each([
+  ["the close button", () => pill("a").querySelector("button")!, 0],
+  ["the right button", () => pill("a"), 2],
+])("does not start a drag with %s", (_name, target, button) => {
+  renderTabs();
+  fireEvent.mouseDown(target(), { clientX: 30, button });
+  fireEvent.mouseMove(window, { clientX: 350 });
+  expect(tabOrder()).toBe("abc");
+});
+
+it("prevents the native drag of the icon in a tab", () => {
+  renderTabs();
+  expect(fireEvent.dragStart(pill("a").firstElementChild!)).toBe(false);
+});
+
+it("stops a drag when the app unmounts", () => {
+  renderTabs();
+  fireEvent.mouseDown(pill("a"), { clientX: 30 });
+  fireEvent.mouseMove(window, { clientX: 161 });
+  cleanup();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(tabOrder()).toBe("bac");
+});
+
+it("moves the focused tab with Alt+Shift and an arrow key, and keeps its focus", () => {
+  renderTabs();
+  const tab = pill("b");
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "ArrowRight", altKey: true, shiftKey: true });
+  expect(tabOrder()).toBe("acb");
+  expect(document.activeElement).toBe(tab);
+  fireEvent.keyDown(tab, { key: "ArrowRight", altKey: true, shiftKey: true });
+  expect(tabOrder()).toBe("acb");
+  fireEvent.keyDown(tab, { key: "ArrowLeft", altKey: true, shiftKey: true });
+  expect(tabOrder()).toBe("abc");
+  expect(document.activeElement).toBe(tab);
+});
+
+it("moves a tab from its menu, but not past the ends", () => {
+  renderTabs();
+  fireEvent.contextMenu(pill("a"));
+  expect(screen.getByRole("menuitem", { name: "Move Left" }).matches(":disabled, [aria-disabled=true]")).toBe(true);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move Right" }));
+  expect(tabOrder()).toBe("bac");
+});
+
+it("does not move or replace the panes in the DOM when a tab moves", () => {
+  const container = renderTabs();
+  const area = container.querySelector(".editor-area")!;
+  const panes = [...area.children];
+  const changes = new MutationObserver(() => {});
+  changes.observe(area, { childList: true });
+  moveTab("a", 2);
+  expect([...area.children]).toEqual(panes);
+  expect(changes.takeRecords()).toEqual([]);
+  closeTab("b");
+  expect([...area.children]).toEqual([panes[0], panes[2]]);
+});
+
+it("shows the full title of a tab, with the connection of a note or the path of a file", () => {
+  setState({
+    connections: [{ id: "local", name: "Local", type: "zeppelin", authType: "none" }],
+    tabs: [
+      { key: "note:local:one", title: "One", kind: "note", connectionId: "local", noteId: "one" },
+      { key: "file:a", title: "a.csv", kind: "file", filePath: "/data/a.csv" },
+      { key: "conn:local", title: "Local", kind: "connection" },
+    ],
+    activeTab: null,
+  });
+  render(() => <App />);
+  expect(screen.getAllByRole("tab").map(tab => tab.title)).toEqual(["One\nLocal", "a.csv\n/data/a.csv", "Local"]);
 });

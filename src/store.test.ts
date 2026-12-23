@@ -1,6 +1,9 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
-import { activateTab, closeTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
+import { activateTab, closeTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, removeConnection, renameConnection, reopenTab, setSetting, setState, setting, state } from "./store";
+
+const saved = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
 
 beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [], settings: {} }));
 
@@ -107,4 +110,32 @@ it("opens the tree entry of a connection only for its first pinned folder", () =
 
 it.each([["/a/b", "b"], ["a/b/", "b"], ["/", "/"]])("labels the folder %s as %s", (folder, label) => {
   expect(folderLabel(folder)).toBe(label);
+});
+
+it("moves a tab to an index in the limits and keeps the tab objects, the active tab and the history", () => {
+  for (const key of ["a", "b", "c"]) openTab({ key, kind: "file", title: key });
+  const [a, b, c] = state.tabs;
+  moveTab("a", 1);
+  expect(state.tabs.map((t) => t.key)).toEqual(["b", "a", "c"]);
+  moveTab("a", 9);
+  expect(state.tabs.map((t) => t.key)).toEqual(["b", "c", "a"]);
+  moveTab("c", -1);
+  expect(state.tabs[0]).toBe(c);
+  expect(state.tabs[1]).toBe(b);
+  expect(state.tabs[2]).toBe(a);
+  expect(state.activeTab).toBe("c");
+  expect(state.backStack).toEqual(["a", "b"]);
+});
+
+it("saves a move only when the order changes", async () => {
+  for (const key of ["a", "b"]) openTab({ key, kind: "file", title: key });
+  await flushState();
+  saved.mockClear();
+  moveTab("b", 5);
+  moveTab("missing", 0);
+  await flushState();
+  expect(saved).not.toHaveBeenCalled();
+  moveTab("b", 0);
+  await flushState();
+  expect(saved).toHaveBeenCalledOnce();
 });

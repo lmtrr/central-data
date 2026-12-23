@@ -107,6 +107,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
 
 Use Command+K to find connections, tabs and commands, and the notes, Spark applications, YARN applications and EMR clusters that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
+Drag a tab to move it, or press Option+Shift+Left or Option+Shift+Right on a focused tab.
 Right-click a row of a table and select **Export All Rows as CSV…** to save the loaded rows that match the filter, with the visible columns.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.

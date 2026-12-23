@@ -412,6 +412,16 @@ export function openTab(tab: OpenTab): void {
   activateTab(tab.key);
 }
 
+export function moveTab(key: string, toIndex: number): void {
+  const from = state.tabs.findIndex((t) => t.key === key);
+  const to = Math.min(Math.max(toIndex, 0), state.tabs.length - 1);
+  if (from < 0 || from === to) return;
+  const tabs = [...state.tabs];
+  tabs.splice(to, 0, ...tabs.splice(from, 1));
+  setState("tabs", tabs);
+  saveState();
+}
+
 export function openConnectionTab(conn: Connection): void {
   openTab({ key: `conn:${conn.id}`, kind: "connection", title: conn.name, connectionType: conn.type });
   addRecentConnection(conn.id);

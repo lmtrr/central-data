@@ -59,7 +59,7 @@ export default function KafkaSettingDialog(props: Props) {
   return (
     <Modal class="conn-form" label={props.setting ? "Edit setting" : "Add setting"} onClose={close} busy={saving()}
       hasChanges={() => name() !== oldName() || value() !== oldValue()}>
-      <div class="modal-title">{props.setting ? "Edit a setting" : "Add a setting"} of {props.topic}</div>
+      <div class="modal-title">{props.setting ? "Edit a setting of" : "Add a setting to"} {props.topic}</div>
       <div class="modal-body">
         <label class="cf-row">
           <span class="cf-label">Name</span>

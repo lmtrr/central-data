@@ -116,8 +116,8 @@ const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
 ];
 
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
-  { id: "name", header: "Name", accessor: (c) => c.name, width: 280 },
-  { id: "value", header: "Value", accessor: (c) => c.value, width: 280 },
+  { id: "name", header: "Name", accessor: (c) => c.name, width: 220 },
+  { id: "value", header: "Value", accessor: (c) => c.value, width: 200 },
   { id: "origin", header: "Set by", accessor: (c) => (c.ofTopic ? "Topic" : "Broker"), width: 90 },
 ];
 

@@ -176,7 +176,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     return [...all.values()].sort((a, b) => a.path.localeCompare(b.path));
   });
   function save() {
-    const snapshot = { saved: Date.now(), tables: tables() };
+    const snapshot = { saved: Date.now(), tables: tables(), shared: read(storageKey)?.shared };
     const raw = JSON.stringify(snapshot);
     if (new Blob([raw]).size > MAX_BYTES) return reportError("The workspace exceeds the 512 KiB local limit.");
     try {

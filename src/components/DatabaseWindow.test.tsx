@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { setState } from "../store";
-import { sparkWorkspace } from "../zeppelin/workspace";
+import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
 import DatabaseWindow from "./DatabaseWindow";
 
 afterEach(() => { cleanup(); localStorage.clear(); setState("connections", []); });
@@ -30,4 +30,15 @@ it("browses closed notes and shares only the selected snapshot on this connectio
     fireEvent.click(getByLabelText("Share for completion"));
     expect(local.shared()).toEqual([]);
   } finally { dispose(); }
+});
+
+it("keeps the sharing when the user saves the metadata of the note again", () => {
+  createRoot(dispose => {
+    const source = sparkWorkspace("note:a:source", () => [], () => null);
+    source.save();
+    shareSnapshot("a", "source", true);
+    source.save();
+    expect(snapshots("a")[0].shared).toBe(true);
+    dispose();
+  });
 });

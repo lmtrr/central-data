@@ -1554,7 +1554,7 @@ export default function ZeppelinView(props: Props) {
       { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
       { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
         onClick: () => void splitCell(p.id) },
-      { label: `Paste Below (${copies().length})`, disabled: !copies().length,
+      { label: copies().length ? `Paste Below (${copies().length})` : "Paste Below", disabled: !copies().length,
         onClick: atCell(index => insertCells(copies(), index + 1)) },
       { label: "Move Up", onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move Down", onClick: () => void moveParagraph(p.id, 1) },

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
-import DataTable, { type Col } from "../components/DataTable";
+import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
@@ -8,7 +8,7 @@ import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { confirmDialog } from "../dialogs";
-import { formatBytes, statusLabel, statusTone } from "../format";
+import { formatBytes, formatUsage, statusLabel, statusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
@@ -72,9 +72,8 @@ interface MasterState {
 interface StopRequest { kind: "application" | "driver"; id: string; name: string; method: string; params: Record<string, string> }
 
 const megabytes = (mb: number | null) => (mb == null ? null : mb * BYTES_PER_MB);
-const coresOf = (o: { cores: number | null; coresUsed: number | null }) => `${o.coresUsed ?? 0} / ${o.cores ?? 0}`;
-const memoryOf = (o: { memoryMB: number | null; memoryUsedMB: number | null }) =>
-  `${formatBytes(megabytes(o.memoryUsedMB))} / ${formatBytes(megabytes(o.memoryMB))}`;
+const memoryUsage = (o: { memoryMB: number | null; memoryUsedMB: number | null }) =>
+  ({ used: megabytes(o.memoryUsedMB), total: megabytes(o.memoryMB) });
 
 function inState(app: MasterApplication, filter: AppStateFilter): boolean {
   if (filter === "All") return true;
@@ -108,8 +107,8 @@ const WORKER_COLUMNS: Col<MasterWorker>[] = [
   { id: "id", header: "ID", accessor: (w) => w.id, width: 320 },
   { id: "host", header: "Host", accessor: (w) => [w.host, w.port].filter((part) => part != null).join(":"), width: 180 },
   { id: "state", header: "State", kind: "status", accessor: (w) => w.state, width: 140 },
-  { id: "cores", header: "Cores used", accessor: coresOf, width: 100 },
-  { id: "memory", header: "Memory used", accessor: memoryOf, sortValue: (w) => w.memoryUsedMB, width: 170 },
+  usageColumn("cores", "Cores used", 140, (w) => ({ used: w.coresUsed, total: w.cores })),
+  usageColumn("memory", "Memory used", 210, memoryUsage, formatBytes),
   { id: "heartbeat", header: "Last heartbeat", kind: "date", accessor: (w) => w.lastHeartbeat, width: 170 },
   { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), href: (w) => w.webUiAddress, width: 110 },
 ];
@@ -167,10 +166,11 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   const summary = createMemo<Metric[]>(() => {
     const m = master.data();
     if (!m) return [];
+    const memory = memoryUsage(m);
     return [
       { label: "Workers alive", value: String(m.aliveWorkers ?? 0) },
-      { label: "Cores", value: coresOf(m), used: m.coresUsed, total: m.cores },
-      { label: "Memory", value: memoryOf(m), used: megabytes(m.memoryUsedMB), total: megabytes(m.memoryMB) },
+      { label: "Cores", value: `${m.coresUsed ?? 0} / ${m.cores ?? 0}`, used: m.coresUsed, total: m.cores },
+      { label: "Memory", value: formatUsage(memory.used, memory.total, formatBytes) ?? "—", ...memory },
       { label: "Running apps", value: String(m.applications.filter((a) => a.state === "RUNNING").length) },
       m.status
         ? { label: "Status", value: statusLabel(m.status), tone: statusTone(m.status) }

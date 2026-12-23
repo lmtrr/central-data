@@ -54,6 +54,16 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${value.toFixed(1)} ${UNITS[unit]}`;
 }
 
+/** For example "12.0 / 64.0 GiB". The used part has its own unit only when the units are different. */
+export function formatUsage(
+  used: number | null | undefined, total: number | null | undefined, format: (value: number) => string = String,
+): string | null {
+  if (used == null && total == null) return null;
+  const [usedText, totalText] = [used, total].map((value) => (value == null ? "—" : format(value)));
+  const unit = / \S+$/.exec(totalText)?.[0];
+  return `${unit && usedText.endsWith(unit) ? usedText.slice(0, -unit.length) : usedText} / ${totalText}`;
+}
+
 function pad(n: number): string {
   return n.toString().padStart(2, "0");
 }
@@ -97,7 +107,7 @@ export function parseDateTimeInput(value: string): number | null {
 }
 
 export function statusLabel(status: string): string {
-  const words = status.replace(/_/g, " ").toLowerCase();
+  const words = status.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

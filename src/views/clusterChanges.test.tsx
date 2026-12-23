@@ -273,3 +273,30 @@ it("closes the YARN application after an edit of the URL, but not after a rename
   setEdited({ ...yarn, url: "http://new" });
   expect(document.querySelector(".detail-header")).toBeNull();
 });
+
+it("shows the used part of the memory and the cores of a YARN node", async () => {
+  answer({ "yarn.applications": [], "yarn.nodes": [
+    { id: "n1", usedMemoryMB: 12 * 1024, availMemoryMB: 52 * 1024, usedVirtualCores: 3, availableVirtualCores: 5 },
+  ] });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("Nodes", { selector: ".subtab-label" }));
+  await screen.findByText("12.0 / 64.0 GiB");
+  await screen.findByText("3 / 8");
+});
+
+it("shows a full error meter for a YARN queue over its capacity", async () => {
+  answer({ "yarn.applications": [], "yarn.scheduler": { queues: [{ path: "root.prod", capacity: 40, usedCapacity: 130 }] } });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("Queues", { selector: ".subtab-label" }));
+  await screen.findByText("130.0 %");
+  const fill = screen.getByRole("meter", { name: "Used" }).firstElementChild as HTMLElement;
+  expect([fill.className, fill.style.width]).toEqual(["fill error", "100%"]);
+});
+
+it("shows a YARN queue that runs as healthy, without a spinner", async () => {
+  answer({ "yarn.applications": [], "yarn.scheduler": { queues: [{ path: "root.prod", state: "RUNNING" }] } });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("Queues", { selector: ".subtab-label" }));
+  const state = await screen.findByText("Running", { selector: "td .status-cell" });
+  expect(state.querySelector(".status-icon.success")).not.toBeNull();
+});

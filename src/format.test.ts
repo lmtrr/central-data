@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { formatDuration, formatTime, parseDateTimeInput, toDateTimeInput } from "./format";
+import { formatBytes, formatDuration, formatTime, formatUsage, parseDateTimeInput, statusLabel, toDateTimeInput } from "./format";
 import { setSetting } from "./store";
 
 const systemZone = process.env.TZ;
@@ -74,4 +74,17 @@ it("shows a duration of 24 hours or more in days and hours", () => {
   const minute = 60_000;
   const hour = 60 * minute;
   expect([24 * hour - minute, 24 * hour, 84 * hour + 51 * minute].map(formatDuration)).toEqual(["23 h 59 min", "1 d", "3 d 12 h"]);
+});
+
+it("writes the unit of a usage one time when both values have the same unit", () => {
+  const MIB = 1024 ** 2;
+  expect(formatUsage(12 * MIB, 64 * MIB, formatBytes)).toBe("12.0 / 64.0 MiB");
+  expect(formatUsage(12, 64 * MIB, formatBytes)).toBe("12 B / 64.0 MiB");
+  expect(formatUsage(3, 8)).toBe("3 / 8");
+  expect(formatUsage(3, null)).toBe("3 / —");
+  expect(formatUsage(null, undefined)).toBeNull();
+});
+
+it("splits the words of a status in camel case", () => {
+  expect(statusLabel("CompletingRebalance")).toBe("Completing rebalance");
 });

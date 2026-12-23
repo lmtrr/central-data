@@ -34,7 +34,10 @@ async function openIn(active: () => boolean, ...cells: object[]) {
   });
   const ui = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" active={active()} />);
   await waitFor(() => expect(ui.container.querySelectorAll(".run-info")).toHaveLength(cells.length));
-  await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.live.open")).toBe(true));
+  for (const name of ["zeppelin.note.get", "zeppelin.live.open"]) {
+    await vi.waitUntil(() => api.mock.calls.some(([method]) => method === name));
+  }
+  await Promise.all(api.mock.results.map(result => result.value));
   await new Promise(resolve => setTimeout(resolve, 0));
   const state = () => ui.container.querySelector(".run-state")!.textContent;
   return { ...ui, state };

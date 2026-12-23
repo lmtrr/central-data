@@ -1,13 +1,13 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import DataTable, { type Col } from "../../components/DataTable";
+import DataTable, { usageColumn, type Col } from "../../components/DataTable";
 import DetailGrid, { type Detail } from "../../components/DetailGrid";
 import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
-import SummaryStrip from "../../components/SummaryStrip";
+import SummaryStrip, { type Metric } from "../../components/SummaryStrip";
 import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
-import { formatDuration, formatTime, latestAttempt } from "../../format";
+import { formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
 import type {
   EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, StageData,
 } from "../../spark/types";
@@ -148,7 +148,7 @@ export function JobsPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+        <Show when={selected()} fallback={<div class="nothing">Select a job to see its stages and DAG</div>}>
           <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
             <PaneHeader
               right={(
@@ -246,7 +246,7 @@ export function StagesPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+        <Show when={selected()} fallback={<div class="nothing">Select a stage to see its tasks and metrics</div>}>
           {(s) => <StageDetail conn={props.conn} app={props.app} stage={s()} onStageClick={props.onStageClick} />}
         </Show>
       }
@@ -254,17 +254,18 @@ export function StagesPane(props: PaneProps) {
   );
 }
 
+// Dynamic allocation removes idle executors, so a dead executor is not an error.
 const EXECUTOR_COLUMNS: Col<ExecutorSummary>[] = [
   { id: "id", header: LABELS.executor.id, accessor: (e) => e.id, width: 90 },
   { id: "address", header: LABELS.executor.address, accessor: (e) => e.address, width: 170 },
-  { id: "active", header: LABELS.executor.active, accessor: (e) => (e.active ? "Yes" : "No"), width: 70 },
+  { id: "active", header: LABELS.executor.active, kind: "status", accessor: (e) => (e.active ? "Active" : "Dead"),
+    tone: (e) => (e.active ? "success" : "neutral"), width: 120 },
+  usageColumn("memoryUsed", LABELS.executor.storageMemory, 210, (e) => ({ used: e.memoryUsed, total: e.maxMemory }), formatBytes),
   { id: "activeTasks", header: LABELS.executor.activeTasks, kind: "number", accessor: (e) => e.activeTasks, width: 100 },
   { id: "failedTasks", header: LABELS.executor.failedTasks, kind: "number", accessor: (e) => e.failedTasks, width: 100 },
   { id: "completedTasks", header: LABELS.executor.completedTasks, kind: "number", accessor: (e) => e.completedTasks, width: 130 },
   { id: "totalTasks", header: LABELS.executor.totalTasks, kind: "number", accessor: (e) => e.totalTasks, width: 90 },
   { id: "cores", header: LABELS.executor.cores, kind: "number", accessor: (e) => e.totalCores, width: 90 },
-  { id: "memoryUsed", header: LABELS.executor.memoryUsed, kind: "bytes", accessor: (e) => e.memoryUsed, width: 110 },
-  { id: "maxMemory", header: LABELS.executor.maxMemory, kind: "bytes", accessor: (e) => e.maxMemory, width: 110 },
   { id: "diskUsed", header: LABELS.executor.diskUsed, kind: "bytes", accessor: (e) => e.diskUsed, width: 100 },
   { id: "taskTime", header: LABELS.executor.taskTime, kind: "duration", accessor: (e) => e.totalDuration, width: 100 },
   { id: "gcTime", header: LABELS.executor.gcTime, kind: "duration", accessor: (e) => e.totalGCTime, width: 90 },
@@ -276,22 +277,26 @@ const EXECUTOR_COLUMNS: Col<ExecutorSummary>[] = [
 
 export function ExecutorsPane(props: PaneProps) {
   const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const counts = createMemo(() => {
+  const metrics = createMemo<Metric[]>(() => {
     const list = executors.data() ?? [];
-    return {
-      active: list.filter((e) => e.active).length,
-      dead: list.filter((e) => !e.active).length,
-      total: list.length,
-    };
+    const active = list.filter((e) => e.active);
+    const sum = (value: (e: ExecutorSummary) => number | undefined) => active.reduce((total, e) => total + (value(e) ?? 0), 0);
+    const dead = list.length - active.length;
+    const failedTasks = sum((e) => e.failedTasks);
+    const memory = { used: sum((e) => e.memoryUsed), total: sum((e) => e.maxMemory) };
+    return [
+      { label: "Active", value: String(active.length) },
+      { label: "Dead", value: String(dead) },
+      { label: "Cores", value: String(sum((e) => e.totalCores)) },
+      { label: "Storage memory", value: formatUsage(memory.used, memory.total, formatBytes)!, ...memory },
+      { label: "Tasks running", value: String(sum((e) => e.activeTasks)) },
+      { label: "Failed tasks", value: String(failedTasks), tone: failedTasks > 0 ? "error" : undefined },
+    ];
   });
-  reportCount(props, "Executors", () => (executors.data() ? counts().total : undefined));
+  reportCount(props, "Executors", () => executors.data()?.length);
   return (
     <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0 }}>
-      <SummaryStrip metrics={[
-        { label: "Active", value: String(counts().active) },
-        { label: "Dead", value: String(counts().dead), tone: counts().dead > 0 ? "error" : undefined },
-        { label: "Total", value: String(counts().total) },
-      ]} />
+      <SummaryStrip metrics={metrics()} />
       <DataTable
         tableKey={`spark-executors:${props.conn().id}`}
         data={executors.data() ?? []}

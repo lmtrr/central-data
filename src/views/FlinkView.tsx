@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
-import DataTable, { type Col } from "../components/DataTable";
+import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PopupMenu from "../components/PopupMenu";
 import SplitPane from "../components/SplitPane";
@@ -97,10 +97,12 @@ const CHECKPOINT_COLUMNS: Col<FlinkCheckpoint>[] = [
   { id: "failure", header: "Failure", accessor: (c) => c.failure, width: 260 },
 ];
 
+const usedSlots = ({ slots, freeSlots }: FlinkTaskManager) =>
+  ({ used: slots == null || freeSlots == null ? null : slots - freeSlots, total: slots });
+
 const TASK_MANAGER_COLUMNS: Col<FlinkTaskManager>[] = [
   { id: "id", header: "ID", accessor: (t) => t.id, width: 260 },
-  { id: "slots", header: "Slots", kind: "number", accessor: (t) => t.slots, width: 80 },
-  { id: "freeSlots", header: "Free Slots", kind: "number", accessor: (t) => t.freeSlots, width: 100 },
+  usageColumn("slots", "Used Slots", 140, usedSlots),
   { id: "cpuCores", header: "CPU Cores", kind: "number", accessor: (t) => t.cpuCores, width: 100 },
   { id: "memory", header: "Physical Memory", kind: "bytes", accessor: (t) => t.memory, width: 140 },
   { id: "managedMemory", header: "Managed Memory", kind: "bytes", accessor: (t) => t.managedMemory, width: 140 },

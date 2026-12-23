@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
-import DataTable, { type Col } from "../components/DataTable";
+import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
@@ -10,7 +10,7 @@ import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
-import { formatBytes, formatDuration, formatTime } from "../format";
+import { formatBytes, formatDuration, formatTime, formatUsage } from "../format";
 import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
@@ -21,6 +21,8 @@ import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
 const BYTES_PER_MB = 1024 * 1024;
+// The used capacity of a queue is over this value when the queue borrows from other queues.
+const FULL_PERCENT = 100;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
 type Tab = (typeof TABS)[number];
 const DETAIL_TABS = ["Details", "Logs", "Attempts"] as const;
@@ -107,6 +109,15 @@ const megabytes = (mb: number | null | undefined) => (mb == null ? null : mb * B
 const percent = (value: number | null | undefined) => (value == null ? null : `${value.toFixed(1)} %`);
 const count = (value: number | undefined) => (value == null || value < 0 ? null : value);
 
+const nodeTotal = (used: number | undefined, available: number | undefined) =>
+  (used == null || available == null ? null : used + available);
+const nodeMemory = (n: YarnNode) => ({
+  used: megabytes(n.usedMemoryMB), total: megabytes(nodeTotal(n.usedMemoryMB, n.availMemoryMB)),
+});
+const nodeCores = (n: YarnNode) => ({
+  used: n.usedVirtualCores, total: nodeTotal(n.usedVirtualCores, n.availableVirtualCores),
+});
+
 const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "id", header: "ID", accessor: (a) => a.id, width: 230 },
   { id: "name", header: "Name", accessor: (a) => a.name, width: 220 },
@@ -114,31 +125,35 @@ const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 110 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },
   { id: "finalStatus", header: "Final Status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
-  { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), progressTotal: () => 100, width: 130 },
+  { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 130 },
   { id: "startedTime", header: "Start Time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
   { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: (a) => a.elapsedTime, width: 100 },
   { id: "applicationType", header: "Type", accessor: (a) => a.applicationType, width: 90 },
 ];
 
+/** A node or a queue that runs is healthy. It has no end to wait for, as an application has. */
+const serviceTone = ({ state }: { state?: string | null }) => (state === "RUNNING" ? "success" : undefined);
+
 const NODE_COLUMNS: Col<YarnNode>[] = [
   { id: "id", header: "Node", accessor: (n) => n.id, width: 200 },
-  { id: "state", header: "State", kind: "status", accessor: (n) => n.state, width: 110 },
+  { id: "state", header: "State", kind: "status", accessor: (n) => n.state, tone: serviceTone, width: 110 },
   { id: "rack", header: "Rack", accessor: (n) => n.rack, width: 130 },
   { id: "http", header: "HTTP Address", accessor: (n) => n.nodeHTTPAddress, width: 160 },
   { id: "containers", header: "Containers", kind: "number", accessor: (n) => n.numContainers, width: 100 },
-  { id: "memUsed", header: "Memory Used", kind: "bytes", accessor: (n) => megabytes(n.usedMemoryMB), width: 120 },
-  { id: "memAvail", header: "Memory Available", kind: "bytes", accessor: (n) => megabytes(n.availMemoryMB), width: 140 },
-  { id: "coresUsed", header: "VCores Used", kind: "number", accessor: (n) => n.usedVirtualCores, width: 110 },
-  { id: "coresAvail", header: "VCores Available", kind: "number", accessor: (n) => n.availableVirtualCores, width: 130 },
+  usageColumn("memUsed", "Memory Used", 210, nodeMemory, formatBytes),
+  usageColumn("coresUsed", "VCores Used", 140, nodeCores),
   { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
   { id: "health", header: "Last Health Update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
 ];
 
 const QUEUE_COLUMNS: Col<YarnQueue>[] = [
   { id: "path", header: "Queue", accessor: (q) => q.path, width: 260 },
-  { id: "state", header: "State", kind: "status", accessor: (q) => q.state, width: 110 },
+  { id: "state", header: "State", kind: "status", accessor: (q) => q.state, tone: serviceTone, width: 110 },
   { id: "capacity", header: "Capacity", accessor: (q) => percent(q.capacity), width: 100 },
-  { id: "used", header: "Used", accessor: (q) => percent(q.usedCapacity), width: 100 },
+  {
+    id: "used", header: "Used", kind: "usage", accessor: (q) => percent(q.usedCapacity),
+    usage: (q) => ({ used: q.usedCapacity, total: FULL_PERCENT }), width: 150,
+  },
   { id: "max", header: "Max Capacity", accessor: (q) => percent(q.maxCapacity), width: 120 },
   { id: "apps", header: "Applications", kind: "number", accessor: (q) => q.numApplications, width: 110 },
   { id: "memory", header: "Memory Used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 120 },
@@ -232,7 +247,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       { label: "Running apps", value: String(m.appsRunning ?? 0) },
       { label: "Pending apps", value: String(m.appsPending ?? 0) },
       {
-        label: "Memory", value: `${formatBytes(megabytes(m.allocatedMB))} / ${formatBytes(megabytes(m.totalMB))}`,
+        label: "Memory", value: formatUsage(megabytes(m.allocatedMB), megabytes(m.totalMB), formatBytes) ?? "—",
         used: megabytes(m.allocatedMB), total: megabytes(m.totalMB),
       },
       {

@@ -5,6 +5,8 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import RotateCw from "lucide-solid/icons/rotate-cw";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Modal from "../../components/Modal";
+import Tabs from "../../components/Tabs";
+import TypeIcon from "../../components/TypeIcon";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
@@ -23,7 +25,8 @@ interface Props {
   onClose: () => void;
 }
 
-type Tab = "bindings" | "dependencies" | "settings" | "repositories";
+const TABS = ["Interpreter Bindings", "Dependencies", "Interpreter Settings", "Repository Settings"] as const;
+type Tab = (typeof TABS)[number];
 
 interface ApplyError {
   op: string;
@@ -78,8 +81,12 @@ function PropertyEditor(props: { property: ZeppelinInterpreterProperty; onChange
   );
 }
 
+function EmptyTableRow(props: { columns: number; text: string }) {
+  return <tr><td colspan={props.columns}><div class="zs-empty">{props.text}</div></td></tr>;
+}
+
 export default function ZeppelinSettingsDialog(props: Props) {
-  const [tab, setTab] = createSignal<Tab>("bindings");
+  const [tab, setTab] = createSignal<Tab>("Interpreter Bindings");
   const [settings, setSettings] = createSignal<ZeppelinInterpreterSetting[]>([]);
   const [draftSettings, setDraftSettings] = createSignal<ZeppelinInterpreterSetting[]>([]);
   const [repos, setRepos] = createSignal<ZeppelinRepository[]>([]);
@@ -95,6 +102,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
   const [addName, setAddName] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [applyErrors, setApplyErrors] = createSignal<ApplyError[]>([]);
+  const [loaded, setLoaded] = createSignal(false);
+  const [loading, setLoading] = createSignal(false);
+  const [loadError, setLoadError] = createSignal("");
   const [proxyOpen, setProxyOpen] = createSignal(false);
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
@@ -102,6 +112,8 @@ export default function ZeppelinSettingsDialog(props: Props) {
   }
 
   async function loadAll() {
+    setLoading(true);
+    setLoadError("");
     try {
       const [s, g, r, v] = await Promise.all([
         api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters"),
@@ -119,8 +131,12 @@ export default function ZeppelinSettingsDialog(props: Props) {
       setVersion(v.version ?? "");
       if (!selectedId() && s.length > 0) setSelectedId(s[0].id);
       if (!selectedRepoId() && r.length > 0) setSelectedRepoId(r[0].id);
+      setLoaded(true);
     } catch (e) {
+      setLoadError(String(e));
       reportError(e);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -315,27 +331,20 @@ export default function ZeppelinSettingsDialog(props: Props) {
     if (errors.length === 0) props.onClose();
   }
 
-  const TABS: { id: Tab; label: string }[] = [
-    { id: "bindings", label: "Interpreter Bindings" },
-    { id: "dependencies", label: "Dependencies" },
-    { id: "settings", label: "Interpreter Settings" },
-    { id: "repositories", label: "Repository Settings" },
-  ];
-
   return (
-    <Modal class="zep-settings" label="Dependencies and Interpreter Settings" onClose={props.onClose}
+    <Modal class="zep-settings" label="Zeppelin settings" onClose={props.onClose}
       busy={busy()} hasChanges={hasChanges}>
-      <div class="zs-tabs">
-        <For each={TABS}>
-          {(t) => (
-            <button class={`zs-tab ${tab() === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          )}
-        </For>
+      {/* The title takes the first focus, so no tab has a focus ring before the user presses Tab. */}
+      <div class="modal-title" tabIndex={-1} autofocus>
+        <TypeIcon type={props.conn.type} /> Zeppelin settings <span class="zs-conn">{props.conn.name}</span>
       </div>
+      <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
+      <Show when={loadError()}>
+        <div class="error-banner"><span class="msg">{loadError()}</span><button onClick={() => void refresh()}>Retry</button></div>
+      </Show>
       <div class="zs-body">
-        <Show when={tab() === "bindings"}>
+        <Show when={!loaded() && loading()}><div class="nothing">Loading…</div></Show>
+        <Show when={loaded() && tab() === "Interpreter Bindings"}>
           <p class="zs-info">
             Zeppelin 0.12 makes every interpreter available to every note.
             The note's default interpreter is shown first.
@@ -344,7 +353,8 @@ export default function ZeppelinSettingsDialog(props: Props) {
             <colgroup><col style={{ width: "64px" }} /><col style={{ width: "64px" }} /><col /></colgroup>
             <thead><tr><th>Restart</th><th>Default</th><th>Name</th></tr></thead>
             <tbody>
-              <For each={bindingRows(settings(), props.note?.defaultInterpreterGroup ?? null)}>
+              <For each={bindingRows(settings(), props.note?.defaultInterpreterGroup ?? null)}
+                fallback={<EmptyTableRow columns={3} text="No interpreters" />}>
                 {(r) => (
                   <tr>
                     <td>
@@ -364,12 +374,12 @@ export default function ZeppelinSettingsDialog(props: Props) {
             </tbody>
           </table>
         </Show>
-        <Show when={tab() === "dependencies"}>
+        <Show when={loaded() && tab() === "Dependencies"}>
           <p class="zs-info">Server: Zeppelin {version()}</p>
           <table class="zs-table">
             <thead><tr><th>Artifact</th><th>Excludes</th><th>From</th></tr></thead>
             <tbody>
-              <For each={depRows()}>
+              <For each={depRows()} fallback={<EmptyTableRow columns={3} text="No dependencies" />}>
                 {(d) => (
                   <tr>
                     <td title={d.artifact}>{d.artifact}</td>
@@ -378,23 +388,20 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       <a href="#" onClick={(e) => {
                         e.preventDefault();
                         setSelectedId(d.settingId);
-                        setTab("settings");
+                        setTab("Interpreter Settings");
                       }}>{d.from}</a>
                     </td>
                   </tr>
                 )}
               </For>
-              <Show when={depRows().length === 0}>
-                <tr><td colspan={3}><div class="zs-empty">No dependencies</div></td></tr>
-              </Show>
             </tbody>
           </table>
         </Show>
-        <Show when={tab() === "settings"}>
+        <Show when={loaded() && tab() === "Interpreter Settings"}>
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy() || loading()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const s = current();
@@ -407,7 +414,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
               </div>
               <div class="zs-list">
-                <For each={filteredSettings()}>
+                <For each={filteredSettings()} fallback={<div class="zs-empty">{search().trim() ? "No settings match" : "No settings"}</div>}>
                   {(s) => (
                     <button class={`zs-item ${s.id === selectedId() ? "active" : ""}`} aria-current={s.id === selectedId()} onClick={() => setSelectedId(s.id)}>
                       {s.name}
@@ -418,7 +425,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               </div>
             </div>
             <div class="zs-right">
-              <Show when={current()} fallback={<div class="zs-empty">Select a setting</div>}>
+              <Show when={current()} fallback={<Show when={draftSettings().length > 0}><div class="zs-empty">Select a setting</div></Show>}>
                 {(s) => (
                   <>
                     <div class="zs-row">
@@ -475,7 +482,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         </colgroup>
                         <thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Description</th><th /></tr></thead>
                         <tbody>
-                          <For each={Object.keys(s().properties ?? {})}>
+                          <For each={Object.keys(s().properties ?? {})} fallback={<EmptyTableRow columns={5} text="No properties" />}>
                             {(key) => {
                               const p = () => s().properties?.[key] ?? {};
                               return (
@@ -504,7 +511,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         <colgroup><col /><col /><col class="c-act" /></colgroup>
                         <thead><tr><th>Artifact</th><th>Exclude</th><th /></tr></thead>
                         <tbody>
-                          <Index each={s().dependencies ?? []}>
+                          <Index each={s().dependencies ?? []} fallback={<EmptyTableRow columns={3} text="No dependencies" />}>
                             {(d, i) => (
                               <tr>
                                 <td>
@@ -530,11 +537,11 @@ export default function ZeppelinSettingsDialog(props: Props) {
             </div>
           </div>
         </Show>
-        <Show when={tab() === "repositories"}>
+        <Show when={loaded() && tab() === "Repository Settings"}>
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
-                <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
+                <button class="icon-btn" title="Refresh" disabled={busy() || loading()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
                 <button class="icon-btn" title="Remove" onClick={async () => {
                   const r = currentRepo();
@@ -546,7 +553,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 <input class="zs-search" placeholder="Search" value={repoSearch()} onInput={(e) => setRepoSearch(e.currentTarget.value)} />
               </div>
               <div class="zs-list">
-                <For each={filteredRepos()}>
+                <For each={filteredRepos()} fallback={<div class="zs-empty">{repoSearch().trim() ? "No repositories match" : "No repositories"}</div>}>
                   {(r) => (
                     <button class={`zs-item ${r.id === selectedRepoId() ? "active" : ""}`} aria-current={r.id === selectedRepoId()} onClick={() => setSelectedRepoId(r.id)}>
                       {r.id}
@@ -556,7 +563,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               </div>
             </div>
             <div class="zs-right">
-              <Show when={currentRepo()} fallback={<div class="zs-empty">Select a repository</div>}>
+              <Show when={currentRepo()} fallback={<Show when={draftRepos().length > 0}><div class="zs-empty">Select a repository</div></Show>}>
                 {(r) => (
                   <>
                     <div class="zs-row"><label>ID</label><input value={r().id} disabled /></div>
@@ -608,7 +615,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
         </Show>
         <span class="zs-spacer" />
         <button disabled={busy()} onClick={() => props.onClose()}>Cancel</button>
-        <button class="primary" disabled={busy()} onClick={() => void onOk()}>OK</button>
+        <button class="primary" disabled={busy()} onClick={() => void onOk()}>Save</button>
       </div>
     </Modal>
   );

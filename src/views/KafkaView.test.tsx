@@ -239,8 +239,44 @@ it("shows the lag of each partition of a consumer group", async () => {
   fireEvent.click(screen.getByText("Consumer groups"));
   fireEvent.click(await screen.findByText("billing"));
   expect(await screen.findByText("client-a")).toBeTruthy();
-  expect(screen.getByText("Coordinator: broker:9093")).toBeTruthy();
+  expect(screen.getByTitle("Coordinator").textContent).toBe("broker:9093");
   expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
+});
+
+const groupSummary = () => [...document.querySelectorAll(".metric")]
+  .map((m) => `${m.querySelector(".label")!.textContent}: ${m.querySelector(".value")!.textContent}`);
+
+it("shows the state, the members and the known lag of a consumer group", async () => {
+  const offset = { topic: "orders", partition: 0, committed: 1, end: 8, clientId: null };
+  overrides["kafka.group"] = {
+    state: "PreparingRebalance", coordinator: null,
+    offsets: [{ ...offset, lag: 7 }, { ...offset, partition: 1, lag: null }, { ...offset, partition: 2, lag: 5 }],
+  };
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  await waitFor(() => expect(groupSummary()).toEqual(["State: Preparing rebalance", "Members: 2", "Total lag: 12"]));
+});
+
+it("shows no total lag when no lag of the group is known", async () => {
+  overrides["kafka.group"] = { state: "Empty", coordinator: null, offsets: [groupOffset("orders", 0, null)] };
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  await waitFor(() => expect(groupSummary()).toContain("Total lag: —"));
+});
+
+it("shows the state of each consumer group with its tone", async () => {
+  const tones = { Stable: "success", Empty: "neutral", PreparingRebalance: "running", CompletingRebalance: "running", Dead: "error" };
+  overrides["kafka.groups"] = {
+    groups: Object.keys(tones).map((state) => ({ groupId: state, state, members: 0, lag: null })), complete: true,
+  };
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  await waitFor(() => expect(document.querySelector("tr[data-row=Dead]")).not.toBeNull());
+  for (const [state, tone] of Object.entries(tones)) {
+    expect(document.querySelector(`tr[data-row=${state}] .status-icon`)!.classList, state).toContain(tone);
+  }
 });
 
 function menuItem(cell: HTMLElement, label: string) {
@@ -279,7 +315,7 @@ async function openSendDialog(kafka = conn.kafka) {
   mount(kafka);
   fireEvent.click(await screen.findByText("orders"));
   await screen.findByText("42");
-  fireEvent.click(screen.getByText("Send Message…"));
+  fireEvent.click(screen.getByText("Send message…"));
 }
 
 it("sends a message with a partition, a key and headers, and reads the topic again but not its messages", async () => {
@@ -309,7 +345,7 @@ it("sends no key and no partition by default, and tells an empty value from a to
   await openSendDialog();
   fireEvent.click(dialogButton("Send"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByText("Send Message…"));
+  fireEvent.click(screen.getByText("Send message…"));
   fireEvent.click(screen.getByLabelText("No value (tombstone)"));
   fireEvent.click(dialogButton("Send"));
   await waitFor(() => expect(callsOf("kafka.produce").map((p) => p.value)).toEqual(["", null]));
@@ -341,7 +377,7 @@ it("does not offer to send a message to an internal topic", async () => {
   fireEvent.click(screen.getByLabelText("Show internal topics"));
   fireEvent.click(screen.getByText("__consumer_offsets"));
   await screen.findByText("42");
-  expect(screen.queryByText("Send Message…")).toBeNull();
+  expect(screen.queryByText("Send message…")).toBeNull();
 });
 
 const groupOffset = (topic: string, partition: number, committed: number | null) =>
@@ -351,8 +387,8 @@ async function openGroup() {
   mount();
   fireEvent.click(screen.getByText("Consumer groups"));
   fireEvent.click(await screen.findByText("billing"));
-  await screen.findByText("Coordinator: broker:9093");
-  return screen.getByText<HTMLButtonElement>("Reset Offsets…");
+  await screen.findByText("broker:9093");
+  return screen.getByText<HTMLButtonElement>("Reset offsets…");
 }
 
 const emptyGroup = {
@@ -403,7 +439,7 @@ const topicRow = (name: string, internal = false) => ({ name, partitions: 1, rep
 async function openTopicDialog() {
   mount();
   await topicCell("orders");
-  fireEvent.click(screen.getByText("New Topic…"));
+  fireEvent.click(screen.getByText("New topic…"));
 }
 
 it("creates a topic with settings, reads the list again and selects the topic", async () => {
@@ -510,7 +546,7 @@ it.each<[string, (cell: HTMLElement) => void]>([
 ])("opens the consumer group of a topic with %s", async (_action, open) => {
   await openTopic("Consumers");
   open(await screen.findByText("billing"));
-  expect(await screen.findByText("Coordinator: broker:9093")).toBeTruthy();
+  expect(await screen.findByText("broker:9093")).toBeTruthy();
   expect(screen.getByPlaceholderText("Filter groups")).toBeTruthy();
   expect((await screen.findByText("billing", { selector: "td" })).closest("tr")!.getAttribute("aria-selected")).toBe("true");
 });

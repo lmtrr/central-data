@@ -15,19 +15,27 @@ it("browses closed notes and shares only the selected snapshot on this connectio
       results: { msg: [{ type: "TABLE", data: "col_name\tdata_type\namount\tint" }] } }], () => null).save();
     dispose();
   });
-  const { getByText, getByLabelText, queryByText } = render(() => <DatabaseWindow />);
+  const { getByText, getByRole, getByLabelText, queryByText } = render(() => <DatabaseWindow />);
+  const share = () => getByRole("treeitem", { name: "Share for completion" });
   const open = (id: string) => sparkWorkspace(`note:${id}:target`, () => [], () => null);
   const { local, other, dispose } = createRoot(dispose => ({ local: open("a"), other: open("b"), dispose }));
   try {
+    fireEvent.click(getByText("Note source"));
+    fireEvent.click(getByText("db.sales"));
     expect(getByText("amount")).toBeTruthy();
-    fireEvent.input(getByLabelText("Find saved schemas"), { target: { value: "missing" } });
+    fireEvent.input(getByLabelText("Filter tables or columns"), { target: { value: "missing" } });
     expect(queryByText("amount")).toBeNull();
+    expect(getByText("No tables or columns match")).toBeTruthy();
+    fireEvent.click(getByLabelText("Clear filter"));
     expect(local.shared()).toEqual([]);
-    fireEvent.click(getByLabelText("Share for completion"));
+    share().focus();
+    fireEvent.keyDown(share(), { key: " " });
+    expect(share().getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(share());
     expect(local.shared()[0].path).toBe("db.sales");
     expect(other.shared()).toEqual([]);
     expect(local.tables()).toEqual([]);
-    fireEvent.click(getByLabelText("Share for completion"));
+    fireEvent.click(share());
     expect(local.shared()).toEqual([]);
   } finally { dispose(); }
 });
@@ -53,9 +61,54 @@ it("shows the time of a snapshot in the time zone of the settings", () => {
       dispose();
     });
     const { getByText } = render(() => <DatabaseWindow />);
-    expect(getByText("Note source · 2026-01-02 03:04:05")).toBeTruthy();
+    expect(getByText("2026-01-02 03:04:05")).toBeTruthy();
   } finally {
     vi.useRealTimers();
     setSetting("timeZone", "local");
   }
+});
+
+const zeppelin = (id: string) => ({ id, name: id, type: "zeppelin" as const, authType: "none" as const });
+const save = (id: string, tables: object[]) =>
+  localStorage.setItem(`zeppelin.workspace.v1:note:${id}:n1`, JSON.stringify({ saved: 1, tables }));
+const TABLES = [
+  { path: "db.sales", fields: [{ name: "amount", type: "int", partition: false }, { name: "day", type: "date", partition: true }] },
+  { path: "db.users", fields: [] },
+];
+
+it("moves through the levels of the tree with the arrow keys", () => {
+  save("a", TABLES);
+  setState("connections", [zeppelin("a")]);
+  const { getByText } = render(() => <DatabaseWindow />);
+  const row = (name: string) => getByText(name, { selector: ".name" }).closest<HTMLElement>(".tree-item")!;
+  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+  row("Note n1").focus();
+  press("ArrowRight");
+  expect(row("Note n1").getAttribute("aria-expanded")).toBe("true");
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(document.activeElement).toBe(row("db.sales"));
+  press("Enter");
+  expect(row("amount").getAttribute("aria-level")).toBe("4");
+  expect(row("day").textContent).toContain("date · Partition key");
+  press("ArrowLeft");
+  expect(row("db.sales").getAttribute("aria-expanded")).toBe("false");
+  press("ArrowLeft");
+  expect(document.activeElement).toBe(row("Note n1"));
+});
+
+it("shows only the tables that match the filter, with their columns", () => {
+  save("a", TABLES);
+  setState("connections", [zeppelin("a"), zeppelin("b")]);
+  const { getByLabelText } = render(() => <DatabaseWindow />);
+  fireEvent.input(getByLabelText("Filter tables or columns"), { target: { value: "AMOUNT" } });
+  expect([...document.querySelectorAll(".tree-item .name")].map((e) => e.textContent))
+    .toEqual(["a", "Note n1", "Share for completion", "db.sales", "amount", "day"]);
+});
+
+it("shows one empty state for the panel when no connection has saved metadata", () => {
+  setState("connections", [zeppelin("a"), zeppelin("b")]);
+  const { getAllByText, queryByRole } = render(() => <DatabaseWindow />);
+  expect(getAllByText(/Save metadata/)).toHaveLength(1);
+  expect(queryByRole("tree")).toBeNull();
 });

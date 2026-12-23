@@ -68,11 +68,11 @@ The app forwards the host and port of the server through the `ssh` program, with
   For a cluster with instance fleets, the numbers of the instances are capacity units.
   The view does not refresh automatically, because EMR has low request limits. EMR Serverless and EMR on EKS are not supported.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
-  **New Topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
+  **New topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
   Double-click a group in the **Consumers** tab of a topic to open it in **Consumer groups**. The view can refresh automatically, but it does not load messages again.
-  **Send Message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
-  **Reset Offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
+  **Send message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
+  **Reset offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   Read messages from an offset or a time, and search for text in the keys and values. A search reads for up to 20 seconds.
   It supports TLS and SASL with PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512. With the URL of a schema registry, it decodes Avro, Protobuf and JSON Schema messages and shows the schemas.

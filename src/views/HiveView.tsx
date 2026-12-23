@@ -15,7 +15,6 @@ import { onRefreshRequest } from "../refresh";
 import { reportError, trackLoading } from "../status";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
-import { LABELS } from "../spark/labels";
 import { createTable, ddlGap, type DdlTable, quoted } from "./tableDdl";
 
 interface HiveColumn { name: string; type: string | null; comment: string | null }
@@ -119,7 +118,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
           </div>
         }
         second={
-          <Show when={database()} keyed fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+          <Show when={database()} keyed fallback={<div class="nothing">Select a database to see its tables</div>}>
             {(name) => (
               <SplitPane
                 direction="horizontal"

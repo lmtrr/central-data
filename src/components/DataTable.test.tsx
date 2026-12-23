@@ -5,7 +5,8 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fallbackMenu } from "../contextmenu";
 import { formatBytes } from "../format";
-import DataTable, { type Col } from "./DataTable";
+import { setSetting } from "../store";
+import DataTable, { usageColumn, type Col } from "./DataTable";
 
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 const invoke = vi.hoisted(() => vi.fn(async (_method: string, _args?: unknown) => true));
@@ -380,4 +381,45 @@ it("shows a short duration, and gives the exact one in the tooltip, the copy and
   expect(copyText).toHaveBeenLastCalledWith("1 d 0 h 55 min");
   run("Export All Rows as CSV…");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("export_result_csv", { csv: "Time\r\n1 d 0 h 55 min" }));
+});
+
+interface Load { id: string; used: number | null; total: number | null }
+const LOAD_COLUMNS = [usageColumn<Load>("load", "Load", 200, (r) => r, formatBytes)];
+const GIB = 1024 ** 3;
+
+it("shows a usage as a text with a meter, and copies only the text", () => {
+  const rows = [{ id: "a", used: 12 * GIB, total: 64 * GIB }, { id: "b", used: null, total: null }];
+  render(() => <DataTable tableKey="usage" data={rows} columns={LOAD_COLUMNS} rowKey={(r) => r.id} />);
+  const [known, unknown] = document.querySelectorAll("tr[data-row] td");
+  expect(known.textContent).toBe("12.0 / 64.0 GiB");
+  expect(known.querySelector<HTMLElement>(".meter .fill")!.style.width).toBe("18.75%");
+  expect(unknown.textContent).toBe("—");
+  expect(unknown.querySelector(".meter")).toBeNull();
+  fireEvent.contextMenu(known);
+  fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.onClick!();
+  expect(copyText).toHaveBeenLastCalledWith("12.0 / 64.0 GiB");
+});
+
+it("sorts a usage by the used part", () => {
+  const rows = [{ id: "large", used: 2 * GIB, total: 4 * GIB }, { id: "small", used: 900, total: 4 * GIB }];
+  render(() => <DataTable tableKey="usage-sort" data={rows} columns={LOAD_COLUMNS} rowKey={(r) => r.id} />);
+  fireEvent.click(screen.getByText("Load"));
+  expect(shown()).toEqual(["small", "large"]);
+});
+
+it("shows a progress without a total as a percentage, and other progress as a count", () => {
+  const columns: Col<Row>[] = [
+    { id: "percent", header: "Percent", kind: "progress", accessor: () => 40 },
+    { id: "count", header: "Count", kind: "progress", accessor: () => 40, progressTotal: () => 100 },
+  ];
+  render(() => <DataTable tableKey="progress" data={ROWS.slice(0, 1)} columns={columns} rowKey={(r) => r.id} />);
+  expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["40 %", "40/100"]);
+});
+
+it("keeps the saved column settings when a column is gone", () => {
+  setSetting("columns:old", { id: false, gone: false });
+  setSetting("widths:old", { load: 260, gone: 90 });
+  const columns: Col<Load>[] = [{ id: "id", header: "ID", accessor: (r) => r.id }, ...LOAD_COLUMNS];
+  render(() => <DataTable tableKey="old" data={[{ id: "a", used: 1, total: 2 }]} columns={columns} rowKey={(r) => r.id} />);
+  expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["1 / 2 B"]);
 });

@@ -11,7 +11,8 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import { formatBytes, formatDuration, formatExactDuration, formatTime, type StatusTone } from "../format";
+import { formatBytes, formatDuration, formatExactDuration, formatTime, formatUsage, type StatusTone } from "../format";
+import Meter from "./Meter";
 import { StatusLabel } from "./StatusIcon";
 import { createRightEdge } from "./rightEdge";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
@@ -32,12 +33,13 @@ const VIRTUAL_OVERSCAN = 15;
 const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 30;
 const CELL_ICON_SIZE = 14;
+const PERCENT_TOTAL = 100;
 const SKELETON_ROWS = 6;
 // Different widths make the bars look like text.
 const SKELETON_WIDTHS = ["72%", "48%", "60%", "36%", "54%"];
 
 export type CellKind =
-  | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "link";
+  | "text" | "number" | "date" | "duration" | "bytes" | "status" | "progress" | "usage" | "link";
 
 export interface Col<T> {
   id: string;
@@ -46,7 +48,10 @@ export interface Col<T> {
   /** The value for the sort when the text of the accessor has a different order. */
   sortValue?: (row: T) => unknown;
   kind?: CellKind;
+  /** Without a total, the progress is a percentage. */
   progressTotal?: (row: T) => number;
+  /** The numbers for the meter of a usage cell. The accessor gives the text, and a sort uses the used part. */
+  usage?: (row: T) => { used?: number | null; total?: number | null };
   /** The address that a click on the text of a link cell opens in the browser. */
   href?: (row: T) => string | null | undefined;
   /** The tone of a status that has a special meaning in one service. */
@@ -57,6 +62,16 @@ export interface Col<T> {
   /** The cell shows only the start of a longer text. A copy has the complete text. */
   maxChars?: number;
   defaultHidden?: boolean;
+}
+
+export function usageColumn<T>(
+  id: string, header: string, width: number, usage: NonNullable<Col<T>["usage"]>, format?: (value: number) => string,
+): Col<T> {
+  const accessor = (row: T) => {
+    const { used, total } = usage(row);
+    return formatUsage(used, total, format);
+  };
+  return { id, header, width, kind: "usage", usage, accessor };
 }
 
 export type RowSource<T> = { length: number; slice(start?: number, end?: number): T[] };
@@ -117,7 +132,12 @@ function exactText(kind: CellKind, raw: unknown): string {
   return isDuration ? formatExactDuration(Number(raw)) : cellText(kind, raw);
 }
 
-const cellSortKey = <T,>(col: Col<T>, row: T) => sortKey(String((col.sortValue ?? col.accessor)(row) ?? ""));
+function sortValue<T>(col: Col<T>, row: T): unknown {
+  if (col.sortValue) return col.sortValue(row);
+  return col.usage ? col.usage(row).used : col.accessor(row);
+}
+
+const cellSortKey = <T,>(col: Col<T>, row: T) => sortKey(String(sortValue(col, row) ?? ""));
 
 // A spreadsheet reads a quoted cell as one cell, also with a line break in it.
 const tsvLine = (cells: string[]) =>
@@ -152,12 +172,23 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
       return <StatusLabel status={raw == null ? "—" : String(raw)} tone={props.col.tone?.(props.row)} />;
     case "progress": {
       const done = Number(raw ?? 0);
-      const total = props.col.progressTotal ? props.col.progressTotal(props.row) : 0;
+      const total = props.col.progressTotal?.(props.row) ?? PERCENT_TOTAL;
       const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
       return (
         <span class="progress-cell">
-          {`${done}/${total}`}
+          {props.col.progressTotal ? `${done}/${total}` : `${done} %`}
           <span class="progress-bar"><span class="fill" style={{ width: `${pct}%` }} /></span>
+        </span>
+      );
+    }
+    case "usage": {
+      const text = cellText(kind, raw);
+      const { used, total } = props.col.usage?.(props.row) ?? {};
+      if (used == null || !total) return <>{text}</>;
+      return (
+        <span class="usage-cell">
+          <Meter label={props.col.header} text={text} used={used} total={total} />
+          {text}
         </span>
       );
     }

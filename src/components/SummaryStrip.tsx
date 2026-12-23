@@ -1,9 +1,8 @@
 import { Index, Show } from "solid-js";
 import type { StatusTone } from "../format";
+import Meter from "./Meter";
 import StatusIcon from "./StatusIcon";
 
-const WARNING_SHARE = 0.8;
-const ERROR_SHARE = 0.95;
 const ICON_SIZE = 16;
 
 export interface Metric {
@@ -14,22 +13,6 @@ export interface Metric {
   total?: number | null;
   /** Shows the icon of this status before the value. */
   tone?: StatusTone;
-}
-
-function meterLevel(share: number): string {
-  if (share >= ERROR_SHARE) return "error";
-  return share >= WARNING_SHARE ? "warning" : "";
-}
-
-function Meter(props: { label: string; text: string; used: number; total: number }) {
-  const used = () => Math.min(Math.max(props.used, 0), props.total);
-  const share = () => used() / props.total;
-  return (
-    <div class="meter" role="meter" aria-label={props.label} aria-valuetext={props.text}
-      aria-valuenow={used()} aria-valuemin={0} aria-valuemax={props.total}>
-      <div class={`fill ${meterLevel(share())}`} style={{ width: `${share() * 100}%` }} />
-    </div>
-  );
 }
 
 // Each refresh makes new metrics. Index keeps the nodes, so the transition of the meter runs.

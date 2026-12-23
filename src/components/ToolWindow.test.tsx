@@ -19,6 +19,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../contextmenu", () => ({
   copyText: vi.fn(),
   openContextMenu: (event: Event, items: MenuItem[]) => { event.stopPropagation(); menus.items = items; },
+  openMenuBelow: (_button: HTMLElement, items: MenuItem[]) => { menus.items = items; },
 }));
 
 const zeppelin = (id: string): Connection =>
@@ -529,4 +530,61 @@ it("moves the focus from a group to its parent with the left arrow during a filt
   child.focus();
   fireEvent.keyDown(child, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(await row("parent"));
+});
+
+function openNotebooks(...ids: string[]) {
+  setState("connections", ids.map(zeppelin));
+  setSidebarModeRaw("notebooks");
+  onTestFinished(() => { setSidebarModeRaw("connections"); });
+  render(() => <><ToolWindow /><DialogHost /></>);
+}
+
+it("filters the notes by their full path and shows the folders of the matches open", async () => {
+  call.mockResolvedValue([{ id: "1", path: "/team/report" }, { id: "2", path: "/scratch" }]);
+  openNotebooks("lab");
+  await row("team");
+  const input = screen.getByPlaceholderText<HTMLInputElement>("Filter notes");
+  const type = (value: string) => fireEvent.input(input, { target: { value } });
+  type("TEAM/rep");
+  expect(rowNames()).toEqual(["lab", "team", "report"]);
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(await row("lab"));
+  type("nothing");
+  expect(rowNames()).toEqual([]);
+  screen.getByText("No notes match");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(rowNames()).toEqual(["lab", "team", "scratch"]);
+});
+
+it("collapses the notes of a connection with a click on its heading", async () => {
+  call.mockResolvedValue([{ id: "1", path: "/first" }]);
+  openNotebooks("lab", "prod");
+  await waitFor(() => expect(rowNames()).toEqual(["lab", "first", "prod", "first"]));
+  fireEvent.click(await row("lab"));
+  expect(rowNames()).toEqual(["lab", "prod", "first"]);
+});
+
+it("creates a note from the header, and asks for the connection only when there are more", async () => {
+  zeppelinServer();
+  openNotebooks("lab");
+  await row("first");
+  fireEvent.click(screen.getByTitle("New note"));
+  await answer("second", "Create");
+  await row("second");
+
+  setState("connections", [zeppelin("lab"), zeppelin("prod")]);
+  fireEvent.click(screen.getByTitle("New note"));
+  expect(menus.items.map((item) => item.label)).toEqual(["lab", "prod"]);
+  menus.items[1].onClick!();
+  await answer("third", "Create");
+  await waitFor(() => expect(call).toHaveBeenCalledWith("zeppelin.note.create", expect.objectContaining({ path: "/third" }), "prod"));
+});
+
+it("reads the notes again with the refresh button of the header", async () => {
+  call.mockResolvedValue([{ id: "1", path: "/first" }]);
+  openNotebooks("lab");
+  await row("first");
+  call.mockResolvedValue([{ id: "2", path: "/new" }]);
+  fireEvent.click(screen.getByTitle("Refresh"));
+  await row("new");
 });

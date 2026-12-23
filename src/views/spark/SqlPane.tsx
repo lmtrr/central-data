@@ -55,7 +55,7 @@ export default function SqlPane(props: PaneProps) {
         </div>
       }
       second={
-        <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+        <Show when={selected()} fallback={<div class="nothing">Select a query to see its details</div>}>
           {(execution) => <SqlDetail {...props} execution={execution()} />}
         </Show>
       }

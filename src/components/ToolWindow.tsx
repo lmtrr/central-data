@@ -1,11 +1,11 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import Plus from "lucide-solid/icons/plus";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import Folder from "lucide-solid/icons/folder";
 import FolderOpen from "lucide-solid/icons/folder-open";
-import FileIcon from "lucide-solid/icons/file";
+import Notebook from "lucide-solid/icons/notebook";
 import ExternalLink from "lucide-solid/icons/external-link";
 import Pencil from "lucide-solid/icons/pencil";
 import PencilLine from "lucide-solid/icons/pencil-line";
@@ -25,7 +25,6 @@ import CopyPlus from "lucide-solid/icons/copy-plus";
 import ChevronsDownUp from "lucide-solid/icons/chevrons-down-up";
 import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
-import X from "lucide-solid/icons/x";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { s3Defaults } from "../connections/s3Providers";
@@ -45,12 +44,14 @@ import {
   childConnections, childGroups, containerOf, groupPath, isInsideGroup, numberedName, SORT_MODES,
   type ConnectionGroup, type SortMode,
 } from "../connections/groups";
+import FilterField from "./FilterField";
+import { focusFirstRow, moveInTree, treeKeyHandler } from "./treeKeys";
 import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
 import { connExtras, tunnelTarget } from "../connections/params";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
-import { notesTree, type NoteNode } from "../zeppelin/helpers";
+import { filterNotesTree, notesTree, type NoteNode } from "../zeppelin/helpers";
 import { noteListQuery, openNote } from "../zeppelin/noteList";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../format";
 import { treeIndent } from "../tree";
@@ -58,7 +59,7 @@ import ConnectionDialog from "./ConnectionDialog";
 import StatusIcon from "./StatusIcon";
 import AddConnectionMenu from "./AddConnectionMenu";
 import { type MenuItem } from "./PopupMenu";
-import { copyText, openContextMenu } from "../contextmenu";
+import { copyText, openContextMenu, openMenuBelow } from "../contextmenu";
 import { reportError, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { isDropKind } from "../dragdrop";
@@ -67,8 +68,8 @@ const NEW_GROUP_NAME = "New Group";
 const GROUP_KEY_PREFIX = "group:";
 const groupKey = (id: string) => `${GROUP_KEY_PREFIX}${id}`;
 const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}`;
+const notebooksKey = (connId: string) => `notebooks:${connId}`;
 const noteKey = (connId: string, noteId: string) => `note:${connId}:${noteId}`;
-const FOCUSABLE_ROW = ".tree-item[tabindex]";
 const indentStyle = (depth: number) =>
   (depth === 0 ? undefined : { "padding-left": `calc(${treeIndent(depth)}px + var(--s-2))` });
 
@@ -93,6 +94,8 @@ const publicUrl = (url: string) => url.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/]*@/
 const connectionTooltip = (conn: Connection) =>
   [conn.name, CONNECTION_TYPE_LABELS[conn.type], publicUrl(conn.url ?? "")].filter(Boolean).join("\n");
 
+const ROOT_FOLDER: NoteNode = { name: "", path: "", children: [] };
+
 type NoteLoad = "loading" | "failed" | "loaded";
 
 export default function ToolWindow() {
@@ -115,11 +118,13 @@ export default function ToolWindow() {
     setAddMenu({ x, y });
   }
   const [filter, setFilter] = createSignal("");
+  const [noteFilter, setNoteFilter] = createSignal("");
+  const noteQuery = () => (sidebarMode() === "notebooks" ? noteFilter().trim() : "");
   const [tunnelInfo, setTunnelInfo] = createSignal<Record<string, string>>({});
 
   let addBtn: HTMLButtonElement | undefined;
-  let filterInput: HTMLInputElement | undefined;
   let connectionTree: HTMLDivElement | undefined;
+  let notebooksTree: HTMLDivElement | undefined;
   // A click from the keyboard has no mouse position.
   function openAddMenuBelow(button?: HTMLElement) {
     const r = button?.getBoundingClientRect();
@@ -388,7 +393,6 @@ export default function ToolWindow() {
 
   function menuItems(conn: Connection): MenuItem[] {
     const enabled = conn.enabled !== false;
-    const rootFolder: NoteNode = { name: "", path: "", children: [] };
     return [
       { label: "Open", icon: FolderOpen, accelerator: "CmdOrCtrl+O", onClick: () => openConnection(conn) },
       { label: "Open in Browser", icon: ExternalLink, disabled: !conn.url, onClick: () => void openLink(trimmedUrl(conn)) },
@@ -419,7 +423,7 @@ export default function ToolWindow() {
       SEPARATOR,
       ...(conn.type === "zeppelin"
         ? [
-          { label: "New Note…", icon: FilePlus, onClick: () => void newNoteHere(conn, rootFolder) },
+          { label: "New Note…", icon: FilePlus, onClick: () => newNoteAtRoot(conn) },
           { label: "Upload from Disk…", icon: Upload, onClick: () => void pickAndUpload({ kind: "zeppelin", connId: conn.id, path: "" }) },
         ]
         : []),
@@ -442,11 +446,7 @@ export default function ToolWindow() {
     if (command && key === "backspace" && group) { void confirmRemoveGroup(group); return true; }
     if (command && key === "d" && conn) { duplicate(conn); return true; }
     if (command) return false;
-    if (key === "arrowdown") return focusNeighbor(row, 1);
-    if (key === "arrowup") return focusNeighbor(row, -1);
-    if (key === "arrowright") return setRowOpen(row, true) || focusNeighbor(row, 1);
-    if (key === "arrowleft") return setRowOpen(row, false) || focusParent(row);
-    if (key !== "enter" && key !== "f2") return false;
+    if (key !== "enter" && key !== "f2") return moveInTree(e, row);
     if (conn || group) { setRenaming(row.dataset.key ?? null); return true; }
     return openRow(row, conn, group);
   }
@@ -458,56 +458,7 @@ export default function ToolWindow() {
     return true;
   }
 
-  const rowsOf = (row: HTMLElement) =>
-    Array.from(row.closest(".tree")?.querySelectorAll<HTMLElement>(FOCUSABLE_ROW) ?? []);
-
-  function focusNeighbor(row: HTMLElement, step: 1 | -1): boolean {
-    const rows = rowsOf(row);
-    rows[rows.indexOf(row) + step]?.focus();
-    return true;
-  }
-
-  function focusParent(row: HTMLElement): boolean {
-    const rows = rowsOf(row);
-    const depth = Number(row.dataset.depth ?? 0);
-    const above = rows.slice(0, rows.indexOf(row)).reverse();
-    above.find((r) => Number(r.dataset.depth ?? 0) < depth)?.focus();
-    return true;
-  }
-
-  // The result is false when the row has no content, is in that state already, or stays open for the filter.
-  function setRowOpen(row: HTMLElement, open: boolean): boolean {
-    const state = row.getAttribute("aria-expanded");
-    if (state === null || state === String(open)) return false;
-    if (row.dataset.kind === "group" && filter() !== "") return false;
-    const toggle = row.dataset.kind === "note" ? row : row.querySelector<HTMLElement>(".tree-chev");
-    toggle?.click();
-    return true;
-  }
-
-  function onTreeKeyDown(e: KeyboardEvent) {
-    const target = e.target as HTMLElement;
-    if (target.closest("input, button")) return;
-    const row = target.closest<HTMLElement>(".tree-item");
-    if (row && rowAction(e, row)) e.preventDefault();
-  }
-
-  function onFilterKeyDown(e: KeyboardEvent) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      connectionTree?.querySelector<HTMLElement>(FOCUSABLE_ROW)?.focus();
-      return;
-    }
-    if (e.key !== "Escape" || filter() === "") return;
-    e.preventDefault();
-    e.stopPropagation();
-    setFilter("");
-  }
-
-  function clearFilter() {
-    setFilter("");
-    filterInput?.focus();
-  }
+  const onTreeKeyDown = treeKeyHandler(rowAction);
 
   const rowClass = (key: string) => `tree-item ${selected() === key ? "selected" : ""}`;
 
@@ -674,6 +625,7 @@ export default function ToolWindow() {
 
   function ZeppelinNotes(props: { conn: Connection; depth: number }) {
     const nodes = () => notes()[props.conn.id];
+    const shownNodes = createMemo(() => filterNotesTree(nodes() ?? [], noteQuery()));
     const load = () => noteLoads()[props.conn.id];
     return (
       <>
@@ -686,7 +638,7 @@ export default function ToolWindow() {
         <Show when={load() !== "failed" && nodes()?.length === 0}>
           <StatusRow depth={props.depth} text="No notes" />
         </Show>
-        <NoteTree conn={props.conn} nodes={nodes() ?? []} depth={props.depth} />
+        <NoteTree conn={props.conn} nodes={shownNodes()} depth={props.depth} />
       </>
     );
   }
@@ -733,7 +685,7 @@ export default function ToolWindow() {
                 </Show>
               </span>
               <span class="tree-ic">
-                {node.note ? <FileIcon size={16} class="tree-icon" /> : isFolderOpen(props.conn, node) ? <FolderOpen size={16} class="tree-icon" /> : <Folder size={16} class="tree-icon" />}
+                {node.note ? <Notebook size={16} class="tree-icon" /> : isFolderOpen(props.conn, node) ? <FolderOpen size={16} class="tree-icon" /> : <Folder size={16} class="tree-icon" />}
               </span>
               <span class="name">{node.name}</span>
             </div>
@@ -822,10 +774,11 @@ export default function ToolWindow() {
   }
 
   function isFolderOpen(conn: Connection, node: NoteNode): boolean {
-    return expanded()[noteFolderKey(conn.id, node.path)] === true;
+    return noteQuery() !== "" || expanded()[noteFolderKey(conn.id, node.path)] === true;
   }
 
   function toggleNoteDir(conn: Connection, node: NoteNode) {
+    if (noteQuery() !== "") return;
     setExpandedEntry(noteFolderKey(conn.id, node.path), !isFolderOpen(conn, node));
   }
   const hasFilterText = (text: string) => text.toLowerCase().includes(filter().toLowerCase());
@@ -840,6 +793,25 @@ export default function ToolWindow() {
   const groupIsShown = (groupId: string) => filter() === "" || connectionsIn(groupId).some(matches);
 
   const zeppelinConns = () => state.connections.filter((c) => c.type === "zeppelin" && c.enabled !== false);
+
+  // A connection stays in the list when its notes are not known.
+  const hasShownNotes = (conn: Connection) => noteQuery() === "" || noteLoads()[conn.id] === "failed" ||
+    !notes()[conn.id] || filterNotesTree(notes()[conn.id], noteQuery()).length > 0;
+  const notebookConns = createMemo(() => zeppelinConns().filter(hasShownNotes));
+  const isNotebooksOpen = (conn: Connection) => noteQuery() !== "" || expanded()[notebooksKey(conn.id)] !== false;
+
+  function toggleNotebooks(conn: Connection) {
+    if (noteQuery() !== "") return;
+    setExpandedEntry(notebooksKey(conn.id), !isNotebooksOpen(conn));
+  }
+
+  const newNoteAtRoot = (conn: Connection) => void newNoteHere(conn, ROOT_FOLDER);
+
+  function newNoteFrom(button: HTMLElement) {
+    const conns = zeppelinConns();
+    if (conns.length === 1) { newNoteAtRoot(conns[0]); return; }
+    openMenuBelow(button, conns.map((conn) => ({ label: conn.name, onClick: () => newNoteAtRoot(conn) })));
+  }
 
   const showsNotes = (c: Connection) => sidebarMode() === "notebooks" || expanded()[c.id] === true;
   // The saved connections come after the first mount. A new or copied connection does not start this, because its password can come later.
@@ -977,20 +949,8 @@ export default function ToolWindow() {
         <button class="icon-btn" title="New group (⇧⌘N)" onClick={() => newGroup(null)}><FolderPlus /></button>
         <button class="icon-btn" title="Open file" onClick={() => void openLocalFile()}><FolderOpen /></button>
       </div>
-      <div class="explorer-filter">
-        <SearchIcon size={14} class="explorer-filter-icon" />
-        <input
-          ref={filterInput}
-          placeholder="Filter connections"
-          aria-label="Filter connections"
-          value={filter()}
-          onInput={(e) => setFilter(e.currentTarget.value)}
-          onKeyDown={onFilterKeyDown}
-        />
-        <Show when={filter() !== ""}>
-          <button class="icon-btn" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><X /></button>
-        </Show>
-      </div>
+      <FilterField label="Filter connections" value={filter()} onChange={setFilter}
+        onArrowDown={() => focusFirstRow(connectionTree)} />
       <div
         ref={connectionTree}
         class={`tree ${treeDrag.drag()?.target === null ? "drop-root" : ""} ${treeDrag.drag() ? "dragging" : ""}`}
@@ -1022,20 +982,53 @@ export default function ToolWindow() {
     </>
   );
 
+  function NotebooksHeading(props: { conn: Connection }) {
+    const key = () => notebooksKey(props.conn.id);
+    const open = () => isNotebooksOpen(props.conn);
+    return (
+      <div
+        class={rowClass(key())}
+        role="treeitem"
+        aria-selected={selected() === key()}
+        aria-expanded={open()}
+        title={connectionTooltip(props.conn)}
+        data-depth={0}
+        tabIndex={0}
+        onFocus={() => setSelected(key())}
+        onClick={(e) => onRowClick(e, key(), () => toggleNotebooks(props.conn))}
+      >
+        <span class="tree-chev">{open() ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
+        <span class="tree-ic"><TypeIcon type={props.conn.type} /></span>
+        <span class="name">{props.conn.name}</span>
+      </div>
+    );
+  }
+
   const notebooksPanel = (
     <>
       <div class="explorer-header">
         <span class="explorer-title">Notebooks</span>
+        <Show when={zeppelinConns().length > 0}>
+          <button class="icon-btn" title="New note" onClick={(e) => newNoteFrom(e.currentTarget)}><FilePlus /></button>
+          <button class="icon-btn" title="Refresh" onClick={() => zeppelinConns().forEach((c) => void refreshNotes(c))}><RefreshCw /></button>
+        </Show>
       </div>
-      <div class="tree" role="tree">
+      <FilterField label="Filter notes" value={noteFilter()} onChange={setNoteFilter}
+        onArrowDown={() => focusFirstRow(notebooksTree)} />
+      <div ref={notebooksTree} class="tree" role="tree" onKeyDown={treeKeyHandler(moveInTree)}>
         <Show when={zeppelinConns().length === 0}>
           <div class="tree-empty">No Zeppelin connections</div>
         </Show>
-        <For each={zeppelinConns()}>
+        <Show when={zeppelinConns().length > 0 && notebookConns().length === 0}>
+          <div class="tree-empty">No notes match</div>
+        </Show>
+        <For each={notebookConns()}>
           {(conn) => (
             <>
-              <div class="tree-group">{conn.name}</div>
-              <ZeppelinNotes conn={conn} depth={1} />
+              <NotebooksHeading conn={conn} />
+              <Show when={isNotebooksOpen(conn)}>
+                <ZeppelinNotes conn={conn} depth={1} />
+              </Show>
             </>
           )}
         </For>

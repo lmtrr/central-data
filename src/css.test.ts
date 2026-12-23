@@ -49,14 +49,6 @@ describe("zeppelin settings dialog layout", () => {
     expect(rule).toContain("height: min(680px, 88vh)");
   });
 
-  it("the active tab is a filled accent pill", () => {
-    const rule = css.match(/\.zs-tab\.active\s*\{[^}]*\}/)![0];
-    expect(rule).toContain("background:");
-    expect(rule).toContain("rgba(79, 140, 255");
-    const tab = css.match(/\.zs-tab\s*\{[^}]*\}/)![0];
-    expect(tab).toContain("border-radius: 14px");
-  });
-
   it("the properties table is fixed-layout with set column widths", () => {
     expect(css).toMatch(/\.zs-table\s*\{[^}]*table-layout:\s*fixed/);
     expect(css).toMatch(/\.zs-props col\.c-name\s*\{[^}]*width:\s*28%/);

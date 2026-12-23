@@ -194,3 +194,11 @@ it("shows the used task slots of the cluster in a meter", async () => {
   expect(meter.getAttribute("aria-valuenow")).toBe("3");
   expect(screen.getByText("3 / 4")).toBeTruthy();
 });
+
+it("shows the used slots of a task manager", async () => {
+  results["flink.taskmanagers"] = [{ id: "host:1-a", slots: 4, freeSlots: 1 }];
+  open();
+  await click("Task managers");
+  await screen.findByText("3 / 4");
+  expect(screen.getByRole("meter", { name: "Used Slots" }).getAttribute("aria-valuenow")).toBe("3");
+});

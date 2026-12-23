@@ -55,7 +55,7 @@ it("shows the summary, the drivers and the workers with one request", async () =
   show();
   await screen.findByText("name of run");
   const summary = [...document.querySelectorAll(".metric")].map((m) => m.querySelector(".label")!.textContent + ": " + m.querySelector(".value")!.textContent);
-  expect(summary).toEqual(["Workers alive: 1", "Cores: 3 / 8", "Memory: 1.0 GiB / 4.0 GiB", "Running apps: 1", "Status: Alive"]);
+  expect(summary).toEqual(["Workers alive: 1", "Cores: 3 / 8", "Memory: 1.0 / 4.0 GiB", "Running apps: 1", "Status: Alive"]);
   await openTab("Drivers");
   await screen.findByText("main.d-run");
   await openTab("Workers");

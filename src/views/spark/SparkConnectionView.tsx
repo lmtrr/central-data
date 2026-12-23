@@ -323,7 +323,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
           />
         }
         second={
-          <Show when={selected()} fallback={<div class="nothing">{LABELS.nothingSelected}</div>}>
+          <Show when={selected()} fallback={<div class="nothing">Select an application to see its details</div>}>
             {(app) => (
               <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0, "min-width": 0 }}>
                 <div class="detail-header">

@@ -3,12 +3,13 @@ import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PaneHeader from "../components/PaneHeader";
 import SplitPane from "../components/SplitPane";
+import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyText } from "../contextmenu";
 import { confirmDialog } from "../dialogs";
-import { formatTime, parseDateTimeInput, showsUtc } from "../format";
+import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import KafkaResetDialog from "./KafkaResetDialog";
@@ -115,9 +116,19 @@ const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
   { id: "value", header: "Value", accessor: (c) => c.value, width: 280 },
 ];
 
+const GROUP_TONES: Record<string, StatusTone> = {
+  Stable: "success",
+  PreparingRebalance: "running",
+  CompletingRebalance: "running",
+  Assigning: "running",
+  Reconciling: "running",
+  Dead: "error",
+};
+const groupTone = (state: string | null): StatusTone => GROUP_TONES[state ?? ""] ?? "neutral";
+
 const GROUP_COLUMNS: Col<KafkaGroup>[] = [
   { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 240 },
-  { id: "state", header: "State", accessor: (g) => g.state, width: 130 },
+  { id: "state", header: "State", kind: "status", accessor: (g) => g.state, tone: (g) => groupTone(g.state), width: 170 },
   { id: "members", header: "Members", kind: "number", accessor: (g) => g.members, width: 90 },
   { id: "lag", header: "Lag", kind: "number", accessor: (g) => g.lag, width: 100 },
 ];
@@ -125,9 +136,9 @@ const GROUP_COLUMNS: Col<KafkaGroup>[] = [
 const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
   { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 220 },
   { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 90 },
+  { id: "lag", header: "Lag", kind: "number", accessor: (o) => o.lag, width: 90 },
   { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 110 },
   { id: "end", header: "End Offset", kind: "number", accessor: (o) => o.end, width: 110 },
-  { id: "lag", header: "Lag", kind: "number", accessor: (o) => o.lag, width: 90 },
   { id: "clientId", header: "Client", accessor: (o) => o.clientId, width: 180 },
 ];
 
@@ -265,7 +276,7 @@ function TopicsTab(props: { conn: () => Connection; onOpenGroup: (groupId: strin
           <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
           Show internal topics
         </label>
-        <button onClick={() => setCreateOpen(true)}>New Topic…</button>
+        <button onClick={() => setCreateOpen(true)}>New topic…</button>
       </div>
       <Show when={createOpen()}>
         <KafkaTopicDialog conn={props.conn()} onCreated={showNewTopic} onClose={() => setCreateOpen(false)} />
@@ -323,7 +334,7 @@ function TopicDetail(props: TopicDetailProps) {
       <div class="detail-header">
         <span class="app-name">{props.topic}</span>
         <Show when={!props.internal}>
-          <span class="detail-actions"><button onClick={() => setSendOpen(true)}>Send Message…</button></span>
+          <span class="detail-actions"><button onClick={() => setSendOpen(true)}>Send message…</button></span>
         </Show>
       </div>
       <Show when={sendOpen()}>
@@ -578,6 +589,7 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
 function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string) => void }) {
   const [filter, setFilter] = createSignal("");
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
+  const members = (groupId: string) => groups.data()?.groups.find((g) => g.groupId === groupId)?.members;
 
   return (
     <>
@@ -606,7 +618,7 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
         }
         second={
           <Show when={props.selected} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
-            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} />}
+            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)} />}
           </Show>
         }
       />
@@ -684,7 +696,17 @@ function SchemaDetail(props: { conn: () => Connection; subject: string }) {
   );
 }
 
-function GroupDetail(props: { conn: () => Connection; groupId: string }) {
+function groupMetrics(group: KafkaGroupDetail, members: number | null | undefined): Metric[] {
+  const lags = group.offsets.flatMap((o) => o.lag ?? []);
+  return [
+    { label: "State", value: statusLabel(group.state), tone: groupTone(group.state) },
+    ...(members == null ? [] : [{ label: "Members", value: String(members) }]),
+    { label: "Total lag", value: lags.length ? lags.reduce((sum, lag) => sum + lag, 0).toLocaleString() : "—" },
+  ];
+}
+
+// The list of groups has the number of members, and the detail does not.
+function GroupDetail(props: { conn: () => Connection; groupId: string; members: number | null | undefined }) {
   const detail = sparkQuery<KafkaGroupDetail>(props.conn, "kafka.group", () => ({
     ...connectionParams(props.conn()), groupId: props.groupId,
   }));
@@ -701,21 +723,17 @@ function GroupDetail(props: { conn: () => Connection; groupId: string }) {
     <div class="pane">
       <div class="detail-header">
         <span class="app-name">{props.groupId}</span>
+        <Show when={detail.data()?.coordinator}>{(address) => <span class="app-id" title="Coordinator">{address()}</span>}</Show>
         {/* A disabled button gets no pointer events, so the hint is on its parent. */}
         <span class="detail-actions" title={resetBlock()}>
-          <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset Offsets…</button>
+          <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset offsets…</button>
         </span>
       </div>
       <Show when={resetOpen()}>
         <KafkaResetDialog conn={props.conn()} groupId={props.groupId} topics={committedTopics()} onClose={() => setResetOpen(false)} />
       </Show>
       <Show when={detail.data()}>
-        {(group) => (
-          <PaneHeader>
-            <span class="pane-title">State: {group().state}</span>
-            <span class="pane-title">Coordinator: {group().coordinator ?? "—"}</span>
-          </PaneHeader>
-        )}
+        {(group) => <SummaryStrip metrics={groupMetrics(group(), props.members)} />}
       </Show>
       <DataTable
         tableKey={`kafka-group-offsets:${props.conn().id}`}

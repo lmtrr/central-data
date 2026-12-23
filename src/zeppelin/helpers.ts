@@ -34,6 +34,17 @@ export function notesTree(notes: ZeppelinNoteInfo[]): NoteNode[] {
   return root.children;
 }
 
+/** Keeps the notes with the text in their full path, and the folders of these notes. */
+export function filterNotesTree(nodes: NoteNode[], text: string): NoteNode[] {
+  if (text === "") return nodes;
+  const needle = text.toLowerCase();
+  return nodes.flatMap((node) => {
+    if (node.note) return `/${node.path}`.toLowerCase().includes(needle) ? [node] : [];
+    const children = filterNotesTree(node.children, text);
+    return children.length > 0 ? [{ ...node, children }] : [];
+  });
+}
+
 export function parseInterpreter(text: string | null | undefined): string | null {
   const first = (text ?? "").trimStart().split("\n", 1)[0].trim();
   const match = /^%([\w.-]+)/.exec(first);

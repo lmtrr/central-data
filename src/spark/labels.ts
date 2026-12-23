@@ -1,7 +1,6 @@
 // Labels copied from JetBrains bigdatatools spark-monitoring
 // (SparkMonitoringBundle.properties, Apache-2.0).
 export const LABELS = {
-  nothingSelected: "Nothing is selected",
   app: {
     status: "Status",
     id: "App ID",
@@ -60,14 +59,13 @@ export const LABELS = {
   executor: {
     id: "ID",
     address: "Address",
-    active: "Active",
+    active: "Status",
     activeTasks: "Active Tasks",
     failedTasks: "Failed Tasks",
     completedTasks: "Completed Tasks",
     totalTasks: "Total Tasks",
     cores: "Total Cores",
-    memoryUsed: "Memory Used",
-    maxMemory: "Max Memory",
+    storageMemory: "Storage Memory",
     diskUsed: "Disk Used",
     taskTime: "Task Time",
     gcTime: "GC Time",

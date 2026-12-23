@@ -70,7 +70,7 @@ it("adds a property with the name that the user gives", async () => {
   fireEvent.click(screen.getByTitle("Add property"));
   await answer("spark.executor.cores");
   await screen.findByText("spark.executor.cores");
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties).toHaveProperty(["spark.executor.cores"]);
 });
@@ -82,7 +82,7 @@ it("does not replace a repository of the server when the user adds one", async (
   fireEvent.click(screen.getByTitle("Add"));
   await answer("mirror");
   await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(2));
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(calls("zeppelin.repository.add")).toHaveLength(1));
   expect(calls("zeppelin.repository.add")[0].repository.id).toBe("mirror");
   expect(calls("zeppelin.repository.delete")).toHaveLength(0);
@@ -95,10 +95,10 @@ it("applies only the failed changes again", async () => {
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
   expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(2);
@@ -112,7 +112,7 @@ it("lets the user type a comma in the exclusions", async () => {
     fireEvent.input(input, { target: { value: text } });
     expect(input.value).toBe(text);
   }
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.dependencies[0].exclusions).toEqual(["a", "b"]);
 });
@@ -151,10 +151,10 @@ it("does not create a setting twice when the reply has no id", async () => {
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
 });
@@ -164,10 +164,10 @@ it("adds a changed repository again after its add and its restore fail", async (
   failing = "zeppelin.repository.add";
   const close = await open("Repository Settings");
   fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: "http://new" } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.repository.delete")).toHaveLength(1);
   expect(calls("zeppelin.repository.add").map((p) => p.repository.url)).toEqual(["http://new", "http://old", "http://new"]);
@@ -182,7 +182,7 @@ it("lets the user type a comma in the owners", async () => {
     fireEvent.input(input, { target: { value: text } });
     expect(input.value).toBe(text);
   }
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.option.owners).toEqual(["ann", "bob"]);
 });
@@ -201,11 +201,11 @@ it("changes a created setting by its server id when the reply has no id", async 
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/refused/);
   failing = "";
   fireEvent.input(screen.getByDisplayValue("a:b:1"), { target: { value: "a:b:2" } });
-  fireEvent.click(screen.getByText("OK"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update").map((p) => p.settingId)).toContain("server-id"));
 });
 
@@ -225,4 +225,35 @@ it("asks before a refresh or Escape removes changes that are not saved", async (
   expect(screen.getByDisplayValue("yarn")).toBeTruthy();
   expect(calls("zeppelin.interpreters")).toHaveLength(1);
   expect(close).not.toHaveBeenCalled();
+});
+
+it("shows the loading, and an error with a retry, in the dialog", async () => {
+  failing = "zeppelin.interpreters";
+  const opened = open("Interpreter Settings");
+  screen.getByText("Loading…");
+  await opened;
+  await screen.findByText(/refused/);
+  expect(screen.queryByText("Loading…")).toBeNull();
+  failing = "";
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByDisplayValue("local");
+  expect(screen.queryByText(/refused/)).toBeNull();
+});
+
+it("shows a text in the empty tables and lists", async () => {
+  const server = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [] : server(method)));
+  await open("Interpreter Bindings");
+  await screen.findByText("No interpreters");
+  for (const [tab, text] of [["Dependencies", "No dependencies"], ["Interpreter Settings", "No settings"], ["Repository Settings", "No repositories"]]) {
+    fireEvent.click(screen.getByRole("tab", { name: tab }));
+    screen.getByText(text);
+  }
+});
+
+it("gives the first focus to the title, and the first Tab goes to the tabs", async () => {
+  await open("Interpreter Bindings");
+  expect(document.activeElement?.textContent).toContain("Zeppelin settings");
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Interpreter Bindings" }));
 });

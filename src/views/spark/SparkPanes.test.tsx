@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
-import { LABELS } from "../../spark/labels";
 import { clearMessages, messages } from "../../status";
 import { pendingAppSelection, requestAppSelection } from "../../store";
 import { queryClient } from "./query";
@@ -76,10 +75,10 @@ it("shows nothing selected when the selected job is gone after a refresh", async
   call.mockImplementation(async (method: string) => (method === "spark.jobs" ? jobs : []));
   render(() => <JobsPane conn={() => conn} app={app} />);
   fireEvent.click(await screen.findByText("count"));
-  await waitFor(() => expect(screen.queryByText(LABELS.nothingSelected)).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Select a job to see its stages and DAG")).toBeNull());
   jobs = [];
   await queryClient.invalidateQueries({ queryKey: ["s"] });
-  await screen.findByText(LABELS.nothingSelected);
+  await screen.findByText("Select a job to see its stages and DAG");
 });
 
 it("selects the stage of a jump", async () => {
@@ -343,7 +342,7 @@ it("does not use a jump to a missing job in the next application", async () => {
   await screen.findByText("No jobs");
   fireEvent.click(screen.getByText("other job"));
   await screen.findByText("count");
-  expect(screen.getByText(LABELS.nothingSelected)).toBeTruthy();
+  expect(screen.getByText("Select a job to see its stages and DAG")).toBeTruthy();
 });
 
 const appIdShown = () => document.querySelector(".detail-header .app-id")?.textContent;
@@ -417,13 +416,24 @@ it("shows an active stage as running", async () => {
   expect(status.querySelector(".status-icon.running")).not.toBeNull();
 });
 
-it("marks the number of dead executors only when there are some", async () => {
-  let executors = [{ id: "1", active: true }];
-  call.mockImplementation(async () => executors);
+it("does not show a dead executor as an error, because dynamic allocation removes idle executors", async () => {
+  call.mockResolvedValue([{ id: "1", active: true }, { id: "2", active: false }]);
   const { container } = render(() => <ExecutorsPane conn={() => conn} app={app} />);
-  await screen.findByText("Yes");
-  expect(container.querySelector(".summary-strip .status-icon")).toBeNull();
-  executors = [...executors, { id: "2", active: false }];
-  await queryClient.invalidateQueries({ queryKey: ["s"] });
-  await waitFor(() => expect(container.querySelector(".summary-strip .status-icon.error")).not.toBeNull());
+  const dead = await screen.findByText("Dead", { selector: "td .status-cell" });
+  expect(dead.querySelector(".status-icon.neutral")).not.toBeNull();
+  expect(container.querySelector(".status-icon.error")).toBeNull();
+});
+
+it("adds the cores, the memory and the tasks of the active executors only", async () => {
+  const executor = { active: true, totalCores: 4, activeTasks: 3, failedTasks: 1, memoryUsed: 1024 ** 3, maxMemory: 4 * 1024 ** 3 };
+  call.mockResolvedValue([{ ...executor, id: "1" }, { ...executor, id: "2" }, { ...executor, id: "3", active: false }]);
+  const { container } = render(() => <ExecutorsPane conn={() => conn} app={app} />);
+  await screen.findByText("Dead", { selector: "td .status-cell" });
+  const metrics = [...container.querySelectorAll(".metric")]
+    .map((m) => `${m.querySelector(".label")!.textContent}: ${m.querySelector(".value")!.textContent}`);
+  expect(metrics).toEqual([
+    "Active: 2", "Dead: 1", "Cores: 8", "Storage memory: 2.0 / 8.0 GiB", "Tasks running: 6", "Failed tasks: 2",
+  ]);
+  expect(screen.getByRole("meter", { name: "Storage memory" }).getAttribute("aria-valuenow")).toBe(String(2 * 1024 ** 3));
+  expect(screen.getByText("2", { selector: ".value:has(.error)" })).toBeTruthy();
 });

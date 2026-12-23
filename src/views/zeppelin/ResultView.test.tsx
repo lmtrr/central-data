@@ -204,10 +204,25 @@ it("draws the filtered series and releases the canvas on return to the table", a
   fireEvent.input(getByLabelText("Filter results"), { target: { value: "two" } });
   fireEvent.click(getByText("Bar"));
   await waitFor(() => expect(chart.setOption).toHaveBeenCalledWith(expect.objectContaining({
-    series: [{ type: "bar", name: "value", data: [2] }],
+    series: [expect.objectContaining({ type: "bar", name: "value", data: [2] })],
   })));
   fireEvent.click(getByText("Table"));
   expect(chart.dispose).toHaveBeenCalledOnce();
+});
+
+it("splits a chart by a column, and keeps the choice for the next run", async () => {
+  const show = () => render(() => <ResultView noteKey="n" paragraphId="chart-split"
+    results={{ msg: [{ type: "TABLE", data: "day\tamount\tcountry\nmon\t1\tvn\nmon\t2\tus\ntue\t3\tvn" }] }} />);
+  const drawn = () => chart.setOption.mock.calls.at(-1)?.[0];
+  const first = show();
+  fireEvent.click(first.getByText("Bar"));
+  fireEvent.change(first.getByLabelText("Split by"), { target: { value: "2" } });
+  const split = { xAxis: { data: ["mon", "tue"] }, series: [{ name: "vn", data: [1, 3] }, { name: "us", data: [2, null] }] };
+  await waitFor(() => expect(drawn()).toMatchObject(split));
+  first.unmount();
+  chart.setOption.mockClear();
+  show();
+  await waitFor(() => expect(drawn()).toMatchObject(split));
 });
 
 it("leaves missing and invalid chart values empty instead of showing false zeros", async () => {

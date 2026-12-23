@@ -334,6 +334,8 @@ Table results show 100 rows per page. Filter one column or the whole result and 
 Charts show the first 5,000 matching rows by default. For larger results, select **Evenly spaced rows**
 to sample the full range in display order. Neither preview aggregates the omitted rows.
 Blank and invalid chart values do not count as zero.
+For a bar or a line chart, **Split** draws one series for each value of a column, and adds up equal rows.
+A chart shows the seven largest series or slices, and one more for the others.
 This limit does not change the grid or the export.
 Enter a page number to jump to it. The grid builds row controls only for the current page.
 Sorting uses natural text order. Filtering, sorting and table exports include all matching pages.

@@ -1,0 +1,140 @@
+import type { ThemeName } from "../../appearance";
+
+export type ChartType = "bar" | "line" | "pie";
+type Value = number | null;
+
+export interface ChartData {
+  type: ChartType;
+  name: string;
+  labels: string[];
+  values: Value[];
+  /** The series of each row. Rows with the same label and the same series are added up. */
+  groups?: string[];
+}
+
+// The order of the hues keeps neighbors different also for a color-blind reader.
+const CATEGORY_COLORS: Record<ThemeName, string[]> = {
+  dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"],
+  light: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"],
+};
+const COMPACT_FROM = 10_000;
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const LABEL_FONT_SIZE = 11.5;
+const BAR_MAX_WIDTH = 24;
+const BAR_RADIUS = 3;
+
+type Slice = { name: string; value: number };
+
+/** The largest parts of the whole. A reader cannot compare more slices, so the rest is one slice. */
+function pieSlices(labels: string[], values: Value[], limit: number): { slices: Slice[]; rest?: Slice } {
+  const slices = labels.flatMap((name, i) => {
+    const value = values[i];
+    // A circle cannot show a part that is negative.
+    return value !== null && value > 0 ? [{ name, value }] : [];
+  }).sort((a, b) => b.value - a.value);
+  if (slices.length <= limit) return { slices };
+  const others = slices.slice(limit);
+  return {
+    slices: slices.slice(0, limit),
+    rest: { name: `${others.length} others`, value: others.reduce((sum, slice) => sum + slice.value, 0) },
+  };
+}
+
+interface Series { name: string; values: Value[]; isRest?: boolean }
+
+const magnitude = (values: Value[]) => values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0);
+
+function addValues(a: Value, b: Value): Value {
+  if (a === null || b === null) return a ?? b;
+  return a + b;
+}
+
+/** One series for each group in the order of the rows. The smallest groups above the limit are one series. */
+function splitSeries(rows: { labels: string[]; values: Value[]; groups: string[] }, limit: number): { labels: string[]; series: Series[] } {
+  const positions = new Map<string, number>();
+  for (const label of rows.labels) if (!positions.has(label)) positions.set(label, positions.size);
+  const empty = () => Array<Value>(positions.size).fill(null);
+  const byGroup = new Map<string, Value[]>();
+  rows.groups.forEach((group, row) => {
+    const values = byGroup.get(group) ?? empty();
+    const position = positions.get(rows.labels[row])!;
+    values[position] = addValues(values[position], rows.values[row]);
+    byGroup.set(group, values);
+  });
+  const labels = [...positions.keys()];
+  const all = [...byGroup].map(([name, values]) => ({ name, values }));
+  if (all.length <= limit) return { labels, series: all };
+  const largest = new Set(all.toSorted((a, b) => magnitude(b.values) - magnitude(a.values)).slice(0, limit));
+  const others = all.filter((series) => !largest.has(series));
+  const rest = others.reduce((sum, { values }) => sum.map((value, i) => addValues(value, values[i])), empty());
+  return {
+    labels,
+    series: [...all.filter((series) => largest.has(series)), { name: `${others.length} others`, values: rest, isRest: true }],
+  };
+}
+
+function axisFormat(values: Value[]): (value: number) => string {
+  const isLarge = values.some((value) => value !== null && Math.abs(value) >= COMPACT_FROM);
+  return (value) => (isLarge ? compact.format(value) : value.toLocaleString());
+}
+
+export function chartOption(data: ChartData, theme: ThemeName, token: (name: string) => string) {
+  const text = { color: token("--muted"), fontFamily: token("--ui-font"), fontSize: LABEL_FONT_SIZE };
+  const line = { color: token("--border") };
+  const base = {
+    backgroundColor: "transparent",
+    textStyle: { fontFamily: text.fontFamily },
+    tooltip: {
+      trigger: data.type === "pie" ? "item" : "axis",
+      // The result can have any text, so the tooltip must not read it as HTML.
+      renderMode: "richText",
+      confine: true,
+      backgroundColor: token("--raised"),
+      borderColor: line.color,
+      textStyle: { ...text, color: token("--text") },
+      axisPointer: { type: data.type === "bar" ? "shadow" : "line", lineStyle: line },
+    },
+  };
+
+  if (data.type === "pie") {
+    const colors = CATEGORY_COLORS[theme];
+    const { slices, rest } = pieSlices(data.labels, data.values, colors.length);
+    return {
+      ...base,
+      series: [{
+        type: "pie", name: data.name, radius: "72%", label: text, labelLine: { lineStyle: line },
+        itemStyle: { borderColor: token("--content"), borderWidth: 2 },
+        data: [
+          ...slices.map((slice, i) => ({ ...slice, itemStyle: { color: colors[i] } })),
+          ...(rest ? [{ ...rest, itemStyle: { color: token("--faint") } }] : []),
+        ],
+      }],
+    };
+  }
+
+  const colors = CATEGORY_COLORS[theme];
+  const { labels, series } = data.groups
+    ? splitSeries({ ...data, groups: data.groups }, colors.length)
+    : { labels: data.labels, series: [{ name: data.name, values: data.values } as Series] };
+  const isSplit = !!data.groups;
+  const seriesColor = (item: Series, index: number) => {
+    if (!isSplit) return token("--accent");
+    return item.isRest ? token("--faint") : colors[index];
+  };
+  const isRounded = !isSplit && data.values.every((value) => value === null || value >= 0);
+  // A line in the color of the page separates the parts of one bar.
+  const partGap = isSplit ? { borderColor: token("--content"), borderWidth: 1 } : {};
+  const mark = data.type === "bar"
+    ? { barMaxWidth: BAR_MAX_WIDTH, stack: isSplit ? "all" : undefined,
+        itemStyle: { ...partGap, borderRadius: isRounded ? [BAR_RADIUS, BAR_RADIUS, 0, 0] : 0 } }
+    : { symbol: "circle", symbolSize: isSplit ? 6 : 8, lineStyle: { width: 2 } };
+  return {
+    ...base,
+    color: series.map(seriesColor),
+    legend: isSplit ? { type: "scroll", top: 0, left: 0, icon: "roundRect", itemWidth: 10, itemHeight: 10, textStyle: text } : undefined,
+    grid: { left: 4, right: 12, top: isSplit ? 36 : 16, bottom: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
+    xAxis: { type: "category", data: labels, axisLabel: text, axisLine: { lineStyle: line }, axisTick: { show: false } },
+    yAxis: { type: "value", axisLabel: { ...text, formatter: axisFormat(series.flatMap((item) => item.values)) }, splitLine: { lineStyle: line } },
+    series: series.map((item) => ({ type: data.type, name: item.name, data: item.values, ...mark })),
+  };
+}

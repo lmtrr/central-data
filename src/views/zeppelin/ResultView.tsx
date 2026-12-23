@@ -14,6 +14,7 @@ import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failur
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
 import ResizeHandle from "./ResizeHandle";
+import { chartOption } from "./chartOption";
 import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
 import type { ZeppelinParagraphConfig, ZeppelinResults } from "../../zeppelin/types";
 import { themeName, type ThemeName } from "../../appearance";
@@ -61,6 +62,7 @@ function ansiFor(theme: ThemeName): AnsiUp {
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const CHART_MODES = ["Table", "Bar", "Line", "Pie"] as const;
+const CHART_TYPES = { Bar: "bar", Line: "line", Pie: "pie" } as const;
 
 interface Props {
   results: ZeppelinResults | null | undefined;
@@ -74,7 +76,7 @@ interface Props {
 
 type ChartMode = (typeof CHART_MODES)[number];
 interface ChartColumn { index: number; header: string }
-interface ChartChoice { mode: ChartMode; x: ChartColumn; y?: ChartColumn }
+interface ChartChoice { mode: ChartMode; x: ChartColumn; y?: ChartColumn; split?: ChartColumn }
 // Each run makes a new grid. The chart of the cell must stay as the user set it.
 const chartChoices = new Map<string, ChartChoice>();
 
@@ -82,6 +84,7 @@ const PAGE_SIZE = 100;
 const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
 type Row = string[];
+const NO_SPLIT = -1;
 const SAMPLE_LENGTH = 64 * 1024;
 
 /** A streaming output changes often, so only the start of the text gives the column types. */
@@ -231,10 +234,12 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     column && table().headers[column.index] === column.header ? column.index : initial;
   const [xCol, setXCol] = createSignal(keptColumn(choice?.x, 0));
   const [yCol, setYCol] = createSignal(keptColumn(choice?.y, Math.min(1, table().headers.length - 1)));
+  const [splitCol, setSplitCol] = createSignal(keptColumn(choice?.split, NO_SPLIT));
   createEffect(() => {
     const column = (index: number) => ({ index, header: table().headers[index] });
     chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()),
-      y: table().headers.length > 1 ? column(yCol()) : undefined });
+      y: table().headers.length > 1 ? column(yCol()) : undefined,
+      split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
   const [query, setQuery] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(-1);
@@ -328,23 +333,15 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
       const value = r[yCol()]?.trim();
       return value && Number.isFinite(Number(value)) ? Number(value) : null;
     });
+    const groups = m === "Pie" || splitCol() === NO_SPLIT ? undefined : sample.map((r) => r[splitCol()] ?? "");
     let cancelled = false;
     let chart: import("echarts/core").ECharts | undefined;
     let observer: ResizeObserver | undefined;
     onCleanup(() => { cancelled = true; observer?.disconnect(); chart?.dispose(); });
     void import("./charts").then(({ init }) => {
       if (cancelled || !chartHost) return;
-      chart = init(chartHost, theme === "dark" ? "dark" : undefined, { renderer: "canvas" });
-      chart.setOption({
-        backgroundColor: "transparent",
-        // The result can have any text, so the tooltip must not read it as HTML.
-        tooltip: { trigger: m === "Pie" ? "item" : "axis", renderMode: "richText", confine: true },
-        xAxis: m === "Pie" ? { show: false } : { type: "category", data: xs },
-        yAxis: m === "Pie" ? { show: false } : { type: "value" },
-        series: [m === "Pie"
-          ? { type: "pie", name, data: xs.map((x, i) => ({ name: x, value: ys[i] })) }
-          : { type: m === "Bar" ? "bar" : "line", name, data: ys }],
-      });
+      chart = init(chartHost, undefined, { renderer: "canvas" });
+      chart.setOption(chartOption({ type: CHART_TYPES[m], name, labels: xs, values: ys, groups }, theme, token));
       if (typeof ResizeObserver === "undefined") return;
       // A hidden tab has no width. The chart keeps its size then.
       observer = new ResizeObserver(([entry]) => { if (entry.contentRect.width) chart?.resize(); });
@@ -394,6 +391,13 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           <select value={yCol()} onChange={(e) => setYCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
           </select>
+          <Show when={mode() !== "Pie" && table().headers.length > 2}>
+            <select aria-label="Split by" title="Shows one series for each value of this column. Equal rows are added up."
+              value={splitCol()} onChange={(e) => setSplitCol(Number(e.currentTarget.value))}>
+              <option value={NO_SPLIT}>No split</option>
+              <For each={table().headers}>{(h, i) => <option value={i()}>Split: {h}</option>}</For>
+            </select>
+          </Show>
         </Show>
       </div>
       <Show when={mode() === "Table"} fallback={<div ref={chartHost} class="chart" />}>

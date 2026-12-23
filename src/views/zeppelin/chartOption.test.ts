@@ -1,0 +1,39 @@
+import { expect, it } from "vitest";
+import { chartOption, type ChartType } from "./chartOption";
+
+const option = (type: ChartType, labels: string[], values: (number | null)[], groups?: string[]) =>
+  chartOption({ type, name: "n", labels, values, groups }, "dark", (name) => name) as any;
+
+it("shows the seven largest parts of a pie and one slice for the rest", () => {
+  const values = [1, 9, null, 8, 7, 6, 5, 4, 3, 2, -5];
+  const [series] = option("pie", values.map((value) => `v${value}`), values).series;
+  expect(series.data.map((slice: { name: string }) => slice.name)).toEqual(["v9", "v8", "v7", "v6", "v5", "v4", "v3", "2 others"]);
+  expect(series.data.at(-1).value).toBe(3);
+  expect(new Set(series.data.map((slice: any) => slice.itemStyle.color)).size).toBe(8);
+});
+
+it("shortens the numbers of the axis only when they are large", () => {
+  const label = (values: number[], tick: number) => option("bar", ["a"], values).yAxis.axisLabel.formatter(tick);
+  expect(label([9000], 5000)).toBe((5000).toLocaleString());
+  expect(label([98_000], 50_000)).toBe("50K");
+});
+
+it("rounds the top of the bars only when no bar goes down", () => {
+  const radius = (values: number[]) => option("bar", ["a", "b"], values).series[0].itemStyle.borderRadius;
+  expect(radius([1, 2])).toEqual([3, 3, 0, 0]);
+  expect(radius([1, -2])).toBe(0);
+});
+
+it("splits the rows into one series for each group and adds up equal rows", () => {
+  const { xAxis, series, legend } = option("bar", ["mon", "mon", "tue", "mon"], [1, 2, 3, 4], ["vn", "us", "vn", "vn"]);
+  expect(xAxis.data).toEqual(["mon", "tue"]);
+  expect(series.map((item: any) => [item.name, item.data, item.stack])).toEqual([["vn", [5, 3], "all"], ["us", [2, null], "all"]]);
+  expect(legend).toBeDefined();
+});
+
+it("keeps the seven largest groups in their order and puts the others in one series", () => {
+  const groups = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+  const { series } = option("line", groups.map(() => "x"), [9, 1, 8, 7, 2, 6, 5, 4, 3], groups);
+  expect(series.map((item: any) => item.name)).toEqual(["a", "c", "d", "f", "g", "h", "i", "2 others"]);
+  expect(series.at(-1).data).toEqual([3]);
+});

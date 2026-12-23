@@ -32,6 +32,7 @@ type ColumnRow = HiveColumn & { position: number; partitionKey: boolean };
 type DetailTab = "Columns" | "Partitions" | "Properties" | "DDL" | "View SQL";
 
 const PARTITION_LIMIT = 10_000;
+const FILTER_DELAY_MS = 300;
 const SAMPLE_ROWS = 100;
 const LIST_PAGE_SIZE = 500;
 
@@ -243,12 +244,25 @@ function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
 
 function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
   const [filter, setFilter] = createSignal("");
+  // The server searches only when the complete list is too long for the app.
+  const [serverFilter, setServerFilter] = createSignal("");
+  const [tooLong, setTooLong] = createSignal(false);
   const partitioned = () => props.table.partitionKeys.length > 0;
   const partitions = sparkQuery<HivePartitions>(props.conn, method(props.conn, "partitions"), () => ({
     database: props.table.database,
     table: props.table.name,
     limit: PARTITION_LIMIT,
+    ...(tooLong() && serverFilter() ? { filter: serverFilter() } : {}),
   }), undefined, partitioned);
+  createEffect(() => {
+    const list = partitions.data();
+    if (list && list.total > list.names.length) setTooLong(true);
+  });
+  createEffect(() => {
+    const text = filter().trim();
+    const timer = setTimeout(() => setServerFilter(text), FILTER_DELAY_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
   const rows = createMemo(() => (partitions.data()?.names ?? []).map(toRow));
   return (
     <Show when={partitioned()} fallback={<div class="nothing">This table has no partition keys.</div>}>
@@ -257,7 +271,7 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
       </div>
       <Show when={(partitions.data()?.total ?? 0) > rows().length}>
         <div class="console-note">
-          {`The list has the ${rows().length.toLocaleString()} newest partitions of ${partitions.data()!.total.toLocaleString()}.`}
+          {`The list has the last ${rows().length.toLocaleString()} of ${partitions.data()!.total.toLocaleString()} partitions in the order of their names. Use the filter to find the others.`}
         </div>
       </Show>
       <DataTable

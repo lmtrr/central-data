@@ -1,4 +1,5 @@
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { keepKeys } from "../../keys";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
@@ -174,7 +175,7 @@ export default function NotebookNavigator(props: Props) {
   }
   return (
     <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {
-      e.stopPropagation();
+      keepKeys(e);
       if (e.key === "Escape") return props.close();
       if (!(e.target instanceof HTMLInputElement) || e.target.type !== "text" || e.isComposing) return;
       if (e.key === "Enter") { e.preventDefault(); go(e.target !== input); }

@@ -80,14 +80,18 @@ it("reads the partitions only when their tab is open", async () => {
   await screen.findByText("day=2");
   expect(call).toHaveBeenLastCalledWith("hive.partitions",
     expect.objectContaining({ uri: "thrift://localhost:9083", database: "sales", table: "orders", limit: 10000 }), "c");
-  expect(screen.queryByText(/newest partitions/)).toBeNull();
+  expect(screen.queryByText(/of 2 partitions/)).toBeNull();
 });
 
-it("tells the user when the partition list is partial", async () => {
+it("tells the user when the partition list is partial, and lets the server search all partitions", async () => {
   partitions = { names: ["day=2", "day=1"], total: 12000 };
   await openTable("orders");
   await click("Partitions");
-  expect((await screen.findByText(/newest partitions/)).textContent).toBe("The list has the 2 newest partitions of 12,000.");
+  expect((await screen.findByText(/last 2 of 12,000 partitions/))).toBeTruthy();
+  partitions = { names: ["day=0"], total: 1 };
+  fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value: "day=0" } });
+  await screen.findByText("day=0");
+  expect(call).toHaveBeenLastCalledWith("hive.partitions", expect.objectContaining({ filter: "day=0" }), "c");
 });
 
 it("filters the partitions by name", async () => {
@@ -97,6 +101,7 @@ it("filters the partitions by name", async () => {
   fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value: "=2" } });
   await waitFor(() => expect(screen.queryByText("day=1")).toBeNull());
   expect(screen.getByText("day=2")).toBeTruthy();
+  expect(methods().filter((method) => method === "hive.partitions")).toHaveLength(1);
 });
 
 it("does not read partitions of a table without partition keys", async () => {

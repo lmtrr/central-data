@@ -2,10 +2,11 @@ import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, ty
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
 import type { SortingState } from "@tanstack/solid-table";
-import { indexedRows, type IndexRequest, type IndexResponse } from "../../zeppelin/resultIndex";
+import { columnIndex, indexedRows, type IndexRequest, type IndexResponse } from "../../zeppelin/resultIndex";
 import { invoke } from "@tauri-apps/api/core";
 import { openLink } from "../../links";
 import { state } from "../../store";
+import { sortKey, sortRows } from "../../sortOrder";
 import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
@@ -211,7 +212,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const keptColumn = (column: ChartColumn | undefined, initial: number) =>
     column && table().headers[column.index] === column.header ? column.index : initial;
   const [xCol, setXCol] = createSignal(keptColumn(choice?.x, 0));
-  const [yCol, setYCol] = createSignal(keptColumn(choice?.y, 1));
+  const [yCol, setYCol] = createSignal(keptColumn(choice?.y, Math.min(1, table().headers.length - 1)));
   createEffect(() => {
     const column = (index: number) => ({ index, header: table().headers[index] });
     chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()), y: column(yCol()) });
@@ -278,7 +279,11 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     return table().rows.filter(row => index < 0 ? row.some(includes) : includes(row[index] ?? ""));
   });
 
-  const chartSource = () => large() ? indexed() : rows();
+  const sortedRows = createMemo(() => mode() === "Table" ? [] : sortRows(rows(), sort().map(({ id, desc }) => {
+    const column = columnIndex(id);
+    return { key: (row: Row) => sortKey(row[column] ?? ""), descending: desc };
+  })));
+  const chartSource = () => large() ? indexed() : sortedRows();
   const [spread, setSpread] = createSignal(false);
   const preview = createMemo(() => {
     if (mode() === "Table") return [];

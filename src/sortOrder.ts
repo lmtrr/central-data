@@ -45,3 +45,19 @@ function compareLargeNumbers(a: string, b: string): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;
 }
+
+export interface SortColumn<T> { key: (row: T) => SortKey; descending: boolean }
+
+/** Sorts by the first column, then by the next columns for equal values. Rows with equal values keep their order. */
+export function sortRows<T>(rows: T[], columns: SortColumn<T>[]): T[] {
+  if (columns.length === 0) return rows;
+  const keyed = rows.map((row) => ({ row, keys: columns.map(({ key }) => key(row)) }));
+  keyed.sort((a, b) => {
+    for (const [i, { descending }] of columns.entries()) {
+      const compared = compareSortKeys(a.keys[i], b.keys[i]);
+      if (compared) return descending ? -compared : compared;
+    }
+    return 0;
+  });
+  return keyed.map(({ row }) => row);
+}

@@ -1,3 +1,4 @@
+import { isMac } from "./keys";
 import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
 import PanelLeft from "lucide-solid/icons/panel-left";
 import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
@@ -216,7 +217,8 @@ export default function App() {
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey)) return;
+    // An editor that handled the key marks the event. On a Mac, Control has the cursor keys of a text field.
+    if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
     const key = e.key.toLowerCase();
     if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
     if (key === ",") { e.preventDefault(); openSettingsTab(); return; }

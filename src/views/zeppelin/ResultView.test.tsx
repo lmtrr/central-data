@@ -216,6 +216,19 @@ it("leaves missing and invalid chart values empty instead of showing false zeros
   await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toEqual([0, null, null, null, null, -4]));
 });
 
+it("draws a chart in the order of the table, also for one column", async () => {
+  const show = (id: string, data: string) =>
+    render(() => <ResultView results={{ msg: [{ type: "TABLE", data }] }} noteKey="n" paragraphId={id} />);
+  const drawn = () => chart.setOption.mock.calls.at(-1)?.[0];
+  const sorted = show("chart-sorted", "day\tn\n10\t30\n2\t10\n3\t20");
+  fireEvent.click(sorted.getByText("day", { selector: "th *, th" }));
+  fireEvent.click(sorted.getByText("Line"));
+  await waitFor(() => expect(drawn()).toMatchObject({ xAxis: { data: ["2", "3", "10"] }, series: [{ data: [10, 20, 30] }] }));
+  sorted.unmount();
+  fireEvent.click(show("chart-single", "count\n10\n20").getByText("Bar"));
+  await waitFor(() => expect(drawn().series[0].data).toEqual([10, 20]));
+});
+
 it("fits a chart to its pane and names the values in the tooltip", async () => {
   let resized: (entries: unknown[]) => void = () => {};
   vi.stubGlobal("ResizeObserver", class {

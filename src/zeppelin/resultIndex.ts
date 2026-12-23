@@ -57,7 +57,7 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
     return index;
   }
   const offsets: number[] = [];
-  const keys = sorting.map(s => ({ column: Number(s.id.slice(1)), direction: s.desc ? -1 : 1, values: [] as SortKey[] }));
+  const keys = sorting.map(s => ({ column: columnIndex(s.id), direction: s.desc ? -1 : 1, values: [] as SortKey[] }));
   while (start < data.length) {
     const newline = data.indexOf("\n", start);
     const end = newline < 0 ? data.length : newline - Number(data[newline - 1] === "\r");
@@ -94,6 +94,9 @@ export function indexResult(data: string, { query, column, sorting }: IndexReque
   });
   return sorted;
 }
+
+/** The grid gives its columns the ids c0, c1 and so on. */
+export const columnIndex = (id: string) => Number(id.slice(1));
 
 export function indexedRows(data: string, offsets: Uint32Array) {
   const length = offsets.length / 2;

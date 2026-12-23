@@ -1,4 +1,5 @@
 import { onMount } from "solid-js";
+import { keepKeys } from "../keys";
 
 interface Props {
   name: string;
@@ -32,7 +33,7 @@ export default function RenameInput(props: Props) {
       onDblClick={(e) => e.stopPropagation()}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
-        e.stopPropagation();
+        keepKeys(e);
         if (e.key === "Enter") finish(true);
         if (e.key === "Escape") finish(false);
       }}

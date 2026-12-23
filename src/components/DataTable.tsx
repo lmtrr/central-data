@@ -13,7 +13,7 @@ import { createVirtualizer } from "@tanstack/solid-virtual";
 import { formatBytes, formatDuration, formatTime, statusLabel, type StatusTone } from "../format";
 import StatusIcon from "./StatusIcon";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
-import { compareSortKeys, sortKey, type SortKey } from "../sortOrder";
+import { compareSortKeys, sortKey, sortRows, type SortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
@@ -213,19 +213,10 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     if (props.indexRows) return props.indexRows;
     const rows = visibleData();
     if (!props.pageSize || !sorting().length) return rows;
-    const keys = sorting().flatMap(sort => {
+    return sortRows(rows, sorting().flatMap(sort => {
       const col = props.columns.find(c => c.id === sort.id);
-      return col ? [{ col, direction: sort.desc ? -1 : 1 }] : [];
-    });
-    const keyed = rows.map(row => ({ row, values: keys.map(({ col }) => cellSortKey(col, row)) }));
-    keyed.sort((a, b) => {
-      for (const [i, { direction }] of keys.entries()) {
-        const compared = compareSortKeys(a.values[i], b.values[i]);
-        if (compared) return compared * direction;
-      }
-      return 0;
-    });
-    return keyed.map(({ row }) => row);
+      return col ? [{ key: (row: T) => cellSortKey(col, row), descending: sort.desc }] : [];
+    }));
   });
   const windowRows = createMemo(() => {
     const size = props.pageSize;

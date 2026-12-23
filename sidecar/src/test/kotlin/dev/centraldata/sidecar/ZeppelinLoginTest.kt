@@ -143,6 +143,83 @@ class ZeppelinLoginTest {
         assertEquals(1, logins.get())
     }
 
+    @Test
+    fun `a refused password goes to zeppelin only one time`() {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pool = java.util.concurrent.Executors.newCachedThreadPool()
+        server.executor = pool
+        server.createContext("/api/") { exchange ->
+            if (exchange.requestURI.path == "/api/login") {
+                passwords.add(exchange.requestBody.readBytes().decodeToString().substringAfter("password="))
+                Thread.sleep(200)
+                exchange.sendResponseHeaders(403, -1)
+            } else {
+                exchange.sendResponseHeaders(401, -1)
+            }
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        fun read(method: String, password: String) = call(method, mapOf("url" to "http://127.0.0.1:${server.address.port}",
+            "noteId" to "n", "zeppelinUser" to "dev", "zeppelinPassword" to password)).at("/error/message").asText()
+        try {
+            // An open notebook sends some requests at the same time, and then it polls.
+            val messages = pool.invokeAll(List(3) { java.util.concurrent.Callable { read("zeppelin.notes", "old") } }).map { it.get() }
+            assertEquals(listOf("old"), passwords.toList())
+            assertTrue(messages.all { it.startsWith("Zeppelin refused the login of dev.") }, messages.toString())
+            assertTrue(read("zeppelin.note.jobs", "old").startsWith("Zeppelin refused the login of dev."))
+            assertEquals(listOf("old"), passwords.toList())
+
+            read("zeppelin.notes", "new")
+            assertEquals(listOf("old", "new"), passwords.toList())
+            // A connection test sends this method. The user asks for a new try there.
+            read("zeppelin.version", "new")
+            assertEquals(listOf("old", "new", "new"), passwords.toList())
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    @Test
+    fun `a refused zeppelin login names the user and asks to check the password`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/") { exchange ->
+            exchange.sendResponseHeaders(if (exchange.requestURI.path == "/api/login") 403 else 401, -1)
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        val res = call("zeppelin.version", mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "zeppelinUser" to "dev", "zeppelinPassword" to "old"))
+        assertEquals("Zeppelin refused the login of dev. Check the user name and the password in the connection settings. " +
+            "Use Test connection to try the same password again.",
+            res.at("/error/message").asText())
+    }
+
+    @Test
+    fun `a note without permission gives the reason of zeppelin after one login and one repeat`() {
+        val paths = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/") { exchange ->
+            val path = exchange.requestURI.path
+            paths.add(path)
+            val reply = """{"status":"FORBIDDEN","message":"You cannot read this note"}""".toByteArray()
+            exchange.sendResponseHeaders(if (path == "/api/login") 200 else 403, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        server.start()
+        servers.add(server)
+        val expected = listOf("/api/notebook/n", "/api/login", "/api/notebook/n")
+        repeat(2) {
+            paths.clear()
+            val res = call("zeppelin.note.get", mapOf("url" to "http://127.0.0.1:${server.address.port}",
+                "noteId" to "n", "zeppelinUser" to "dev", "zeppelinPassword" to "secret"))
+            assertEquals("You cannot read this note (HTTP 403)", res.at("/error/message").asText())
+            assertEquals(expected, paths.toList())
+        }
+    }
+
     private fun shiroServer(logins: java.util.concurrent.atomic.AtomicInteger): HttpServer {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/login") { exchange ->

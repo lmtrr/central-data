@@ -11,8 +11,11 @@ import dev.centraldata.sidecar.model.ZeppelinNoteJobs
 import dev.centraldata.sidecar.model.ZeppelinTicket
 import dev.centraldata.sidecar.requireText
 import dev.centraldata.sidecar.requireNode
+import java.net.HttpURLConnection
 
 abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    protected open val sendsRefusedPasswordAgain = false
+
     protected fun api(params: JsonNode): String =
         params.requireText("url").trimEnd('/') + "/api"
 
@@ -66,6 +69,12 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             ?: throw RuntimeException("Zeppelin login failed: no user name configured")
         val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
             ?: throw RuntimeException("Zeppelin login failed: no password configured")
+        val client = httpClient(params, java.net.URI.create(api(params)), sessionKey(params))
+        val credentials = ZeppelinCredentials(sessionKey(params), user, password)
+        logins.login(credentials, client, sendsRefusedPasswordAgain) { sendLogin(params, client, user, password) }
+    }
+
+    private fun sendLogin(params: JsonNode, client: java.net.http.HttpClient, user: String, password: String) {
         val form = "userName=${java.net.URLEncoder.encode(user, Charsets.UTF_8)}" +
             "&password=${java.net.URLEncoder.encode(password, Charsets.UTF_8)}"
         val requestBuilder = java.net.http.HttpRequest
@@ -77,9 +86,16 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         tunneledAuthority(params, java.net.URI.create(api(params)))?.let { requestBuilder.header("Host", it) }
         val request = requestBuilder.build()
         val response = try {
-            httpClient(params, request.uri(), sessionKey(params)).send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+            client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
         } catch (e: java.net.http.HttpTimeoutException) {
             throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
+        } catch (e: InterruptedException) {
+            // The requests that wait for this login also get this exception, but nothing interrupted their threads.
+            Thread.currentThread().interrupt()
+            throw RuntimeException("The Zeppelin login was interrupted", e)
+        }
+        if (response.statusCode() == HttpURLConnection.HTTP_FORBIDDEN) {
+            throw ZeppelinLoginRefusedException(user)
         }
         if (response.statusCode() !in 200..299) {
             throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()))
@@ -87,6 +103,8 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     private companion object {
+        val logins = ZeppelinLogins()
+
         // Zeppelin with Shiro form authentication answers a request without a session
         // with a redirect to the login page, not with 401.
         val REDIRECTS = 300..399
@@ -97,6 +115,9 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 }
 
 class ZeppelinVersionHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    // The connection test and the settings window send this method.
+    override val sendsRefusedPasswordAgain = true
+
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         return unwrap("GET", params, "/version")

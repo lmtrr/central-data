@@ -85,6 +85,7 @@ export default function PopupMenu(props: Props) {
     const cur = list.findIndex(({ i }) => i === hl());
     const next = cur < 0 ? (dir === 1 ? 0 : list.length - 1) : (cur + dir + list.length) % list.length;
     setHl(list[next].i);
+    rows[list[next].i]?.scrollIntoView?.({ block: "nearest" });
   }
 
   function openSubmenu(index: number) {
@@ -115,6 +116,11 @@ export default function PopupMenu(props: Props) {
 
   function close() { props.onClose(); }
 
+  // Not the scroll event: the app also scrolls, for example to a selected row or to a new log line.
+  function onWheel(e: WheelEvent) {
+    if (!(e.target as Element).closest(".popup")) close();
+  }
+
   onMount(() => {
     clamp();
     el?.focus();
@@ -123,13 +129,13 @@ export default function PopupMenu(props: Props) {
     window.addEventListener("mousedown", outside);
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("wheel", onWheel, { passive: true });
   });
   onCleanup(() => {
     window.removeEventListener("mousedown", outside);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("blur", close);
-    window.removeEventListener("scroll", close, true);
+    window.removeEventListener("wheel", onWheel);
     if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
   });
 

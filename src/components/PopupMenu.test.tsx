@@ -79,3 +79,22 @@ it("tells a screen reader the highlighted item, and returns the focus when it cl
   expect(document.activeElement).toBe(button);
   button.remove();
 });
+
+it("closes when the user turns the wheel outside it, and not when the app scrolls an area", () => {
+  render(() => <div data-testid="table" />);
+  const { onClose, menus } = mount();
+  fireEvent.scroll(screen.getByTestId("table"));
+  fireEvent.wheel(menus()[0]);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.wheel(screen.getByTestId("table"));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("scrolls a long menu to the item that an arrow key selects", () => {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+  const { container } = mount();
+  key("ArrowDown");
+  expect(scrolled).toEqual([container.querySelector(".popup .item")]);
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+});

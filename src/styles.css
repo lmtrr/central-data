@@ -828,6 +828,8 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
   position: absolute;
   z-index: 40;
   min-width: 180px;
+  max-height: calc(100vh - 2 * var(--s-1));
+  overflow-y: auto;
   background: var(--raised);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-lg);

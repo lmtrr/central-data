@@ -15,6 +15,7 @@ import { compareSortKeys, sortKey } from "../sortOrder";
 import { setSetting, setting } from "../store";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
 import { copyText, openContextMenu } from "../contextmenu";
+import { openLink } from "../links";
 import type { MenuItem } from "./PopupMenu";
 import { reportError, trackLoading } from "../status";
 import { exportCsv } from "../csv";
@@ -36,6 +37,8 @@ export interface Col<T> {
   accessor: (row: T) => unknown;
   kind?: CellKind;
   progressTotal?: (row: T) => number;
+  /** The address that a click on the text of a link cell opens in the browser. */
+  href?: (row: T) => string | null | undefined;
   /** The tone of a status that has a special meaning in one service. */
   tone?: (row: T) => StatusTone | undefined;
   width?: number;
@@ -137,8 +140,10 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
         </span>
       );
     }
-    case "link":
-      return <span class="link">{cellText(kind, raw)}</span>;
+    case "link": {
+      const url = props.col.href?.(props.row);
+      return <span class="link" onClick={() => { if (url) void openLink(url); }}>{cellText(kind, raw)}</span>;
+    }
     default:
       return <>{cellText(kind, raw)}</>;
   }

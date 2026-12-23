@@ -8,7 +8,6 @@ import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { confirmDialog } from "../dialogs";
 import { formatBytes, statusLabel } from "../format";
-import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
@@ -109,8 +108,14 @@ const WORKER_COLUMNS: Col<MasterWorker>[] = [
   { id: "cores", header: "Cores used", accessor: coresOf, width: 100 },
   { id: "memory", header: "Memory used", accessor: memoryOf, width: 170 },
   { id: "heartbeat", header: "Last heartbeat", kind: "date", accessor: (w) => w.lastHeartbeat, width: 170 },
-  { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), width: 110 },
+  { id: "webUi", header: "Web UI", kind: "link", accessor: (w) => (w.webUiAddress ? "Open web UI" : null), href: (w) => w.webUiAddress, width: 110 },
 ];
+
+/** The application or the driver can end by itself before the master stops it. */
+function stopResult(id: string, state: string | null): string {
+  if (state === "KILLED") return `The Spark master stopped ${id}`;
+  return state ? `${id} ended with the state ${statusLabel(state)}` : `${id} ended`;
+}
 
 function SelectionHeader(props: { id: string; name: string; onStop?: () => void; children?: JSX.Element }) {
   return (
@@ -134,6 +139,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedAppId, setSelectedAppId] = createSignal<string | null>(null);
   const [selectedDriverId, setSelectedDriverId] = createSignal<string | null>(null);
+  const [selectedWorkerId, setSelectedWorkerId] = createSignal<string | null>(null);
 
   const master = sparkQuery<MasterState>(conn, "sparkMaster.state", () => ({}), APPS_STALE_MS);
   const applications = () => master.data()?.applications ?? [];
@@ -165,9 +171,9 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
     });
     if (!confirmed) return;
     try {
-      await runTask(`Stopping ${id}…`, () => callSidecar(
+      const { state } = await runTask(`Stopping ${id}…`, () => callSidecar<{ state: string | null }>(
         request.method, { baseUrl: conn().url, ...connExtras(conn()), ...request.params }, conn().id));
-      reportSuccess(`The Spark master stopped ${id}`);
+      reportSuccess(stopResult(id, state));
     } catch (e) {
       reportError(e);
     }
@@ -259,7 +265,8 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           error={master.error()}
           onRetry={master.reload}
           emptyText="No workers"
-          onSelect={(w) => { if (w.webUiAddress) void openLink(w.webUiAddress); }}
+          selectedKey={selectedWorkerId()}
+          onSelect={(w) => setSelectedWorkerId(w.id)}
         />
       </Show>
     </div>

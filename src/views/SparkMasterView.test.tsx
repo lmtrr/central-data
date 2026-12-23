@@ -32,7 +32,7 @@ const master = {
 let results: Record<string, unknown>;
 
 beforeEach(() => {
-  results = { "sparkMaster.state": master, "sparkMaster.application.kill": {}, "sparkMaster.driver.kill": {} };
+  results = { "sparkMaster.state": master, "sparkMaster.application.kill": { state: "KILLED" }, "sparkMaster.driver.kill": { state: "KILLED" } };
   call.mockImplementation(async (method: string) => results[method]);
 });
 afterEach(() => {
@@ -58,6 +58,9 @@ it("shows the summary, the drivers and the workers with one request", async () =
   await openTab("Drivers");
   await screen.findByText("main.d-run");
   await openTab("Workers");
+  await click("10.0.0.1:7078");
+  expect(openUrl).not.toHaveBeenCalled();
+  expect(row("worker-1").classList).toContain("selected");
   await click("Open web UI");
   expect(openUrl).toHaveBeenCalledWith("http://10.0.0.1:8081");
   expect(calls("sparkMaster.state")).toHaveLength(1);
@@ -87,6 +90,19 @@ it("stops only an active application, and only after a confirmation", async () =
   await waitFor(() => expect(calls("sparkMaster.application.kill")).toEqual([
     expect.objectContaining({ baseUrl: "http://master:8080", appId: "run" })]));
   await waitFor(() => expect(calls("sparkMaster.state")).toHaveLength(2));
+});
+
+it.each([
+  ["KILLED", "The Spark master stopped run"],
+  ["FINISHED", "run ended with the state Finished"],
+  [null, "run ended"],
+])("tells how an application ended when its state after a stop is %s", async (appState, text) => {
+  results["sparkMaster.application.kill"] = { state: appState };
+  show();
+  await click("name of run");
+  await click("Stop");
+  await click("Stop application", ".modal button");
+  await waitFor(() => expect(messages()).toMatchObject([{ kind: "success", text }]));
 });
 
 it("shows the error when the master did not stop a driver", async () => {

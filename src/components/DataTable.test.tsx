@@ -11,6 +11,9 @@ const invoke = vi.hoisted(() => vi.fn(async (_method: string, _args?: unknown) =
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<object>(), invoke }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
+const openUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+
 interface Row { id: string }
 
 const ROWS = Array.from({ length: 5000 }, (_, i) => ({ id: `row-${i}` }));
@@ -77,6 +80,24 @@ it("opens a row with Enter or a double-click", () => {
   fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
   fireEvent.dblClick(document.querySelector("tr[data-row=row-2] td")!);
   expect(onOpen.mock.calls.map(([row]) => row.id)).toEqual(["row-1", "row-2"]);
+});
+
+it("opens the address of a link cell only with a click on its text", () => {
+  const onSelect = vi.fn();
+  const columns: Col<Row>[] = [
+    { id: "link", header: "Link", kind: "link", accessor: (r) => `Open ${r.id}`, href: (r) => (r.id === "row-1" ? null : `http://${r.id}`) },
+  ];
+  render(() => <DataTable tableKey="href" data={ROWS.slice(0, 2)} columns={columns} rowKey={(r) => r.id} onSelect={onSelect} />);
+  const [link, noAddress] = document.querySelectorAll("td .link");
+  fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowDown" });
+  fireEvent.contextMenu(link);
+  fireEvent.click(link.closest("td")!);
+  fireEvent.click(noAddress);
+  expect(openUrl).not.toHaveBeenCalled();
+  onSelect.mockClear();
+  fireEvent.click(link);
+  expect(openUrl.mock.calls).toEqual([["http://row-0"]]);
+  expect(onSelect).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a cell with a tab, a line break or a quote as one cell in the copied text", () => {

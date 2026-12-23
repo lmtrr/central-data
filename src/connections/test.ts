@@ -1,5 +1,6 @@
 import { callSidecar } from "../sidecar";
 import { connExtras } from "./params";
+import { statusLabel } from "../format";
 import type { Connection } from "./types";
 
 export interface TestResult {
@@ -11,6 +12,12 @@ export interface TypedSecrets {
   password?: string;
   zeppelinPassword?: string;
   registryPassword?: string;
+}
+
+function masterStatusText(status: string | null): string {
+  if (status === "ALIVE") return "The master is alive.";
+  if (status === "STANDBY") return "This master is in standby.";
+  return `The status of the master is ${status ? statusLabel(status) : "unknown"}.`;
 }
 
 export async function testConnection(conn: Connection, typed: TypedSecrets = {}): Promise<TestResult> {
@@ -27,7 +34,7 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     case "spark-master": {
       const { status } = await callSidecar<{ status: string | null }>(
         "sparkMaster.state", { baseUrl: conn.url, ...extras }, conn.id);
-      return { text: status === "STANDBY" ? "Connected. This master is in standby." : "Connected. The master is alive." };
+      return { text: `Connected. ${masterStatusText(status)}` };
     }
     case "yarn": {
       const v = await callSidecar<{ resourceManagerVersion?: string }>(

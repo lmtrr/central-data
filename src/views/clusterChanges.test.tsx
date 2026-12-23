@@ -158,7 +158,11 @@ it("opens the logs of a YARN application attempt", async () => {
   await waitFor(() => expect(document.querySelector("tr[data-row=bad]")).not.toBeNull());
   fireEvent.click(document.querySelector("tr[data-row=bad]")!);
   fireEvent.click(await screen.findByText("Attempts"));
-  fireEvent.click(await screen.findByText("Open logs"));
+  const link = await screen.findByText("Open logs");
+  fireEvent.click(screen.getByText("node:8041"));
+  expect(openUrl).not.toHaveBeenCalled();
+  expect(link.closest("tr")!.classList).toContain("selected");
+  fireEvent.click(link);
   expect(openUrl).toHaveBeenCalledWith("http://node:8042/logs");
 });
 

@@ -7,9 +7,8 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection.HTTP_MOVED_TEMP
+import java.net.URLEncoder
 
-private val APPLICATION_ID = Regex("app-[A-Za-z0-9-]+")
-private val DRIVER_ID = Regex("driver-[A-Za-z0-9-]+")
 private const val ALIVE = "ALIVE"
 private const val NO_WORKER = "None"
 private const val STOP_CHECKS = 7
@@ -33,11 +32,18 @@ data class SparkMasterState(val url: String?, val status: String?, val aliveWork
 data class SparkWorker(val id: String, val host: String?, val port: Int?, val webUiAddress: String?, val state: String?,
     val cores: Int?, val coresUsed: Int?, val memoryMB: Long?, val memoryUsedMB: Long?, val lastHeartbeat: Long?)
 
-data class SparkMasterApplication(val id: String, val active: Boolean, val name: String?, val user: String?, val state: String?,
-    val cores: Int?, val memoryPerExecutorMB: Long?, val startTime: Long?, val duration: Long?)
+/** Something that the master can stop. */
+interface Stoppable {
+    val id: String
+    val active: Boolean
+    val state: String?
+}
 
-data class SparkMasterDriver(val id: String, val active: Boolean, val mainClass: String?, val state: String?, val cores: Int?,
-    val memoryMB: Long?, val worker: String?, val startTime: Long?)
+data class SparkMasterApplication(override val id: String, override val active: Boolean, val name: String?, val user: String?,
+    override val state: String?, val cores: Int?, val memoryPerExecutorMB: Long?, val startTime: Long?, val duration: Long?) : Stoppable
+
+data class SparkMasterDriver(override val id: String, override val active: Boolean, val mainClass: String?, override val state: String?,
+    val cores: Int?, val memoryMB: Long?, val worker: String?, val startTime: Long?) : Stoppable
 
 /** Reads the JSON page of the web UI of a Spark standalone master. */
 internal class SparkMasterHandler(
@@ -62,27 +68,24 @@ internal class SparkMasterHandler(
         throw IllegalStateException(NOT_A_MASTER)
     }
 
-    fun killApplication(params: JsonNode?): Any {
-        val appId = requireId(params, "appId", APPLICATION_ID)
-        return stop(params, "app", appId) { state -> state.applications.any { it.active && it.id == appId } }
-    }
+    fun killApplication(params: JsonNode?): Any = stop(params, "app", requireId(params, "appId")) { it.applications }
 
-    fun killDriver(params: JsonNode?): Any {
-        val driverId = requireId(params, "driverId", DRIVER_ID)
-        return stop(params, "driver", driverId) { state -> state.drivers.any { it.active && it.id == driverId } }
-    }
+    fun killDriver(params: JsonNode?): Any = stop(params, "driver", requireId(params, "driverId")) { it.drivers }
 
-    private fun requireId(params: JsonNode?, name: String, format: Regex): String {
-        val id = params.requireText(name)
-        if (!format.matches(id)) throw InvalidParamsException("Invalid $name: $id")
-        return id
-    }
+    // The settings of the master can change the format of the IDs.
+    private fun requireId(params: JsonNode?, name: String): String =
+        params.requireText(name).ifBlank { throw InvalidParamsException("Invalid $name: the ID is empty") }
 
-    private fun stop(params: JsonNode?, kind: String, id: String, isActive: (SparkMasterState) -> Boolean): Any {
-        requestStop(params, "/$kind/kill/?id=$id&terminate=true")
+    private fun stop(params: JsonNode?, kind: String, id: String, items: (SparkMasterState) -> List<Stoppable>): Any {
+        fun find() = items(aliveState(params)).find { it.id == id }
+        // The master gives the same answer to a stop of an ID that it does not know.
+        val before = find() ?: throw IllegalStateException("The master does not know $id. Refresh to see the present list.")
+        check(before.active) { "$id ended already with the state ${before.state}." }
+        requestStop(params, "/$kind/kill/?id=${URLEncoder.encode(id, Charsets.UTF_8)}&terminate=true")
         repeat(STOP_CHECKS) { attempt ->
             if (attempt > 0) Thread.sleep(STOP_CHECK_INTERVAL_MS)
-            if (isStopped(state(params), isActive)) return emptyMap<String, String>()
+            val now = find()
+            if (now?.active != true) return mapOf("state" to now?.state)
         }
         throw IllegalStateException("$id is still active. A driver can need more time to end. If it stays active, " +
             "the setting spark.ui.killEnabled of the master or the permissions of your user can be the reason.")
@@ -99,9 +102,8 @@ internal class SparkMasterHandler(
     }
 
     // A standby master has empty lists, so these lists do not show that something stopped.
-    private fun isStopped(state: SparkMasterState, isActive: (SparkMasterState) -> Boolean): Boolean {
-        check(state.status == ALIVE) { "The master cannot stop this now, because its status is ${state.status}." }
-        return !isActive(state)
+    private fun aliveState(params: JsonNode?): SparkMasterState = state(params).also {
+        check(it.status == ALIVE) { "The master cannot stop this now, because its status is ${it.status}." }
     }
 }
 

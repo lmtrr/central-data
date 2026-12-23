@@ -15,6 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 private const val APP = "app-20261223050113-0000"
 private const val DRIVER = "driver-20261223050113-0000"
 private const val IDLE = """{"status":"ALIVE","workers":[],"activeapps":[],"activedrivers":[]}"""
+private const val STOPPED = """{"status":"ALIVE","workers":[],"completedapps":[{"id":"$APP","state":"KILLED"}],
+    "completeddrivers":[{"id":"$DRIVER","state":"FINISHED"}]}"""
 private const val BUSY = """{"status":"ALIVE","workers":[],"activeapps":[{"id":"$APP"}],"activedrivers":[{"id":"$DRIVER"}]}"""
 
 class SparkMasterHandlersTest {
@@ -103,11 +105,28 @@ class SparkMasterHandlersTest {
     }
 
     @Test
-    fun `a stop sends a POST, does not follow the redirect, and reads the state again`() {
-        assertTrue(call("sparkMaster.application.kill", "appId" to APP).has("result"))
-        assertTrue(call("sparkMaster.driver.kill", "driverId" to DRIVER).has("result"))
-        assertEquals(listOf("POST /app/kill/?id=$APP&terminate=true", "GET /json/",
-            "POST /driver/kill/?id=$DRIVER&terminate=true", "GET /json/"), requests)
+    fun `a stop sends a POST, does not follow the redirect, and gives the state at the end`() {
+        pageAfterStop = STOPPED
+        assertEquals("KILLED", call("sparkMaster.application.kill", "appId" to APP)["result"]["state"].asText())
+        page = BUSY
+        assertEquals("FINISHED", call("sparkMaster.driver.kill", "driverId" to DRIVER)["result"]["state"].asText())
+        assertEquals(listOf("GET /json/", "POST /app/kill/?id=$APP&terminate=true", "GET /json/",
+            "GET /json/", "POST /driver/kill/?id=$DRIVER&terminate=true", "GET /json/"), requests)
+    }
+
+    @Test
+    fun `an application that is in no list after a stop has no state`() {
+        assertTrue(call("sparkMaster.application.kill", "appId" to APP)["result"]["state"].isNull)
+    }
+
+    @Test
+    fun `a stop of an application that is not active is an error without a POST`() {
+        page = IDLE
+        assertEquals("The master does not know $APP. Refresh to see the present list.",
+            error(call("sparkMaster.application.kill", "appId" to APP)))
+        page = STOPPED
+        assertEquals("$APP ended already with the state KILLED.", error(call("sparkMaster.application.kill", "appId" to APP)))
+        assertEquals(listOf("GET /json/", "GET /json/"), requests)
     }
 
     @Test
@@ -125,9 +144,16 @@ class SparkMasterHandlersTest {
     }
 
     @Test
-    fun `a stop refuses an ID that changes the request`() {
-        assertEquals("Invalid appId: app-1&x=2", error(call("sparkMaster.application.kill", "appId" to "app-1&x=2")))
-        assertEquals("Invalid driverId: $APP", error(call("sparkMaster.driver.kill", "driverId" to APP)))
+    fun `a stop accepts an ID of a custom pattern and encodes it`() {
+        page = """{"status":"ALIVE","workers":[],"activeapps":[{"id":"job 1&x=2"}]}"""
+        assertTrue(call("sparkMaster.application.kill", "appId" to "job 1&x=2").has("result"))
+        assertEquals("POST /app/kill/?id=job+1%26x%3D2&terminate=true", requests[1])
+    }
+
+    @Test
+    fun `a stop refuses an empty ID`() {
+        assertEquals("Invalid appId: the ID is empty", error(call("sparkMaster.application.kill", "appId" to "")))
+        assertEquals("Invalid driverId: the ID is empty", error(call("sparkMaster.driver.kill", "driverId" to " ")))
         assertEquals(0, requests.size)
     }
 }

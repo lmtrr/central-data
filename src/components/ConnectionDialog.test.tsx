@@ -245,6 +245,7 @@ it("uses a separate tunnel for a test, and closes only this tunnel", async () =>
 it.each([
   ["ALIVE", "Connected. The master is alive."],
   ["STANDBY", "Connected. This master is in standby."],
+  ["RECOVERING", "Connected. The status of the master is Recovering."],
 ])("tells in a test that a Spark master is %s", async (status, text) => {
   open({ type: "spark-master", url: "http://master:8080" });
   invoke.mockImplementation(async (command: string) => (command === "sidecar_call" ? { status } : undefined));

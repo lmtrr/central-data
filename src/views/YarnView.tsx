@@ -167,6 +167,7 @@ function appDetails(app: YarnApp): [string, string][] {
 }
 
 function Attempts(props: { conn: () => Connection; appId: string }) {
+  const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const attempts = sparkQuery<YarnAttempt[]>(
     props.conn, "yarn.application.attempts", () => ({ appId: props.appId }), APPS_STALE_MS);
   const columns: Col<YarnAttempt>[] = [
@@ -174,7 +175,7 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
     { id: "node", header: "Node", accessor: (a) => a.nodeId, width: 220 },
     { id: "start", header: "Start Time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
     { id: "finish", header: "Finish Time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
-    { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), width: 110 },
+    { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), href: (a) => a.logsLink, width: 110 },
   ];
   return (
     <DataTable
@@ -186,7 +187,8 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
       error={attempts.error()}
       onRetry={attempts.reload}
       emptyText="YARN has no attempts for this application"
-      onSelect={(a) => { if (a.logsLink) void openLink(a.logsLink); }}
+      selectedKey={selectedId()}
+      onSelect={(a) => setSelectedId(String(a.id))}
       hideChooser
     />
   );

@@ -2,11 +2,16 @@
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
+import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { setSetting, setState } from "../store";
+import { queryClient } from "../views/spark/query";
 import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
 import DatabaseWindow from "./DatabaseWindow";
 
-afterEach(() => { cleanup(); localStorage.clear(); setState("connections", []); });
+const copyText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
+
+afterEach(() => { cleanup(); localStorage.clear(); setState("connections", []); queryClient.clear(); setFallbackMenu(null); });
 
 it("browses closed notes and shares only the selected snapshot on this connection", () => {
   setState("connections", [{ id: "a", name: "Local", type: "zeppelin", authType: "none" }]);
@@ -111,4 +116,29 @@ it("shows one empty state for the panel when no connection has saved metadata", 
   const { getAllByText, queryByRole } = render(() => <DatabaseWindow />);
   expect(getAllByText(/Save metadata/)).toHaveLength(1);
   expect(queryByRole("tree")).toBeNull();
+});
+
+it("shows the name of a note that the app loaded before, and its ID without a name", () => {
+  save("a", TABLES);
+  save("b", TABLES);
+  setState("connections", [zeppelin("a"), zeppelin("b")]);
+  queryClient.setQueryData(["a", "zeppelin.notes"], [{ id: "n1", name: "Orders", path: "/Sales/Orders" }]);
+  const { getByText } = render(() => <DatabaseWindow />);
+  expect(getByText("Orders")).toBeTruthy();
+  expect(getByText("Note n1")).toBeTruthy();
+});
+
+it("copies the name of a table and of a column from the menu", () => {
+  save("a", TABLES);
+  setState("connections", [zeppelin("a")]);
+  const { getByText } = render(() => <DatabaseWindow />);
+  const copy = (row: string, label: string) => {
+    fireEvent.contextMenu(getByText(row));
+    fallbackMenu()!.items.find((item) => item.label === label)!.onClick!();
+  };
+  fireEvent.click(getByText("Note n1"));
+  copy("db.sales", "Copy Table Name");
+  fireEvent.click(getByText("db.sales"));
+  copy("amount", "Copy Column Name");
+  expect(copyText.mock.calls).toEqual([["db.sales"], ["amount"]]);
 });

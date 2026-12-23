@@ -2,11 +2,16 @@ import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Columns from "lucide-solid/icons/columns-3";
+import Copy from "lucide-solid/icons/copy";
 import Database from "lucide-solid/icons/database";
 import TableIcon from "lucide-solid/icons/table";
+import type { Connection } from "../connections/types";
+import { copyText, openContextMenu } from "../contextmenu";
 import { formatTime } from "../format";
+import { reportError } from "../status";
 import { state } from "../store";
 import { treeIndent } from "../tree";
+import { loadedNoteTitle } from "../zeppelin/noteList";
 import { shareSnapshot, snapshots } from "../zeppelin/workspace";
 import FilterField from "./FilterField";
 import { focusFirstRow, moveInTree, treeKeyHandler } from "./treeKeys";
@@ -27,6 +32,8 @@ interface RowProps {
   open?: boolean;
   checked?: boolean;
   onClick?: () => void;
+  /** The menu item that copies the name of the row. */
+  copyLabel?: string;
 }
 
 const SHARE_HINT = "Spark SQL cells of the other notes on this connection complete the names of these tables.";
@@ -67,6 +74,12 @@ export default function DatabaseWindow() {
     return true;
   });
 
+  function openRowMenu(e: MouseEvent, { key, name, copyLabel }: RowProps) {
+    if (!copyLabel) return;
+    setSelected(key);
+    openContextMenu(e, [{ label: copyLabel, icon: Copy, onClick: () => void copyText(name).catch(reportError) }]);
+  }
+
   function Row(props: RowProps) {
     return (
       <div
@@ -82,6 +95,7 @@ export default function DatabaseWindow() {
         tabIndex={0}
         onFocus={() => setSelected(props.key)}
         onClick={() => props.onClick?.()}
+        onContextMenu={(e) => openRowMenu(e, props)}
       >
         <span class="tree-chev">
           <Show when={props.open !== undefined}>
@@ -104,11 +118,11 @@ export default function DatabaseWindow() {
     return (
       <>
         <Row key={key()} depth={2} name={props.table.path} icon={<TableIcon size={16} class="tree-icon" />}
-          open={isOpen(key())} onClick={() => toggle(key())} />
+          open={isOpen(key())} onClick={() => toggle(key())} copyLabel="Copy Table Name" />
         <Show when={isOpen(key())}>
           <For each={props.table.fields} fallback={<EmptyRow parent={key()} depth={3} text="No saved columns" />}>
             {(field) => (
-              <Row key={`${key()}/${field.name}`} class="column" depth={3} name={field.name} detail={fieldDetail(field)}
+              <Row key={`${key()}/${field.name}`} class="column" depth={3} name={field.name} detail={fieldDetail(field)} copyLabel="Copy Column Name"
                 icon={<Columns size={16} class="tree-icon" />} />
             )}
           </For>
@@ -117,17 +131,17 @@ export default function DatabaseWindow() {
     );
   }
 
-  function SnapshotRows(props: { connection: string; snapshot: Snapshot }) {
-    const key = () => `${props.connection}/${props.snapshot.note}`;
+  function SnapshotRows(props: { connection: Connection; snapshot: Snapshot }) {
+    const key = () => `${props.connection.id}/${props.snapshot.note}`;
     const isShared = () => props.snapshot.shared === true;
     return (
       <>
-        <Row key={key()} depth={1} name={`Note ${props.snapshot.note}`} detail={formatTime(props.snapshot.saved)}
+        <Row key={key()} depth={1} name={loadedNoteTitle(props.connection, props.snapshot.note) ?? `Note ${props.snapshot.note}`} detail={formatTime(props.snapshot.saved)}
           icon={<Database size={16} class="tree-icon" />} open={isOpen(key())} onClick={() => toggle(key())} />
         <Show when={isOpen(key())}>
           <Row key={`${key()}:share`} depth={2} name="Share for completion" title={SHARE_HINT} checked={isShared()}
             icon={<input type="checkbox" checked={isShared()} tabIndex={-1} aria-hidden="true" />}
-            onClick={() => shareSnapshot(props.connection, props.snapshot.note, !isShared())} />
+            onClick={() => shareSnapshot(props.connection.id, props.snapshot.note, !isShared())} />
           <For each={props.snapshot.tables} fallback={<EmptyRow parent={key()} depth={2} text="No saved tables" />}>
             {(table) => <TableRows table={table} parent={key()} />}
           </For>
@@ -161,7 +175,7 @@ export default function DatabaseWindow() {
                 <Show when={isOpen(connection.id, true)}>
                   {/* Index keeps the row and its focus when the sharing of the snapshot changes. */}
                   <Index each={shown().get(connection.id)} fallback={<EmptyRow parent={connection.id} depth={1} text="No saved metadata" />}>
-                    {(snapshot) => <SnapshotRows connection={connection.id} snapshot={snapshot()} />}
+                    {(snapshot) => <SnapshotRows connection={connection} snapshot={snapshot()} />}
                   </Index>
                 </Show>
               </>

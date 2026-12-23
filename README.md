@@ -37,6 +37,8 @@ The app forwards the host and port of the server through the `ssh` program, with
 
 The address of an HDFS, YARN, Spark, Flink, Zeppelin, Kafka, schema registry or Hive Metastore server does not need a scheme or a port, for example `namenode:9870` or `namenode`.
 The app adds the usual port of the service. It also adds `thrift://` for a Hive Metastore and `http://` for the other services, but no scheme for Kafka. For https, start the address with `https://`. The usual TLS ports of HDFS and YARN use https without it.
+You can also paste the address of a web page of the service, for example `http://namenode:9870/dfshealth.html#tab-overview`. The app removes the page.
+Do not put a login in the address. The app saves addresses without encryption.
 The app does not add a port to an address that starts with `http://` or `https://`. The endpoint of an S3, Glue, EMR or Azure connection must start with `http://` or `https://`.
 
 - **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
@@ -105,9 +107,13 @@ The app does not add a port to an address that starts with `http://` or `https:/
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
   The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
 
-Use Command+K to find connections, tabs and commands, and the notes, Spark applications, YARN applications and EMR clusters that the app loaded before.
+Use Command+K to find connections, tabs and commands, and the notes, Spark applications, YARN applications, EMR clusters,
+Kafka topics, Hive and Glue tables, and Flink jobs that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
 Drag a tab to move it, or press Option+Shift+Left or Option+Shift+Right on a focused tab.
+Press Command+F to go to the filter or the search of the open tab.
+In a table, Command+C copies the selected rows as tab-separated text.
+Press Command+/ or select **Help > Keyboard Shortcuts** to see all shortcuts.
 Right-click a row of a table and select **Export All Rows as CSV…** to save the loaded rows that match the filter, with the visible columns.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.

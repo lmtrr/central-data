@@ -24,6 +24,7 @@ const dragOut = vi.hoisted(() => vi.fn());
 vi.mock("../dragout", () => ({ dragOut }));
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: async () => {} }) } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save, open }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
@@ -422,7 +423,7 @@ function holdSizeAnswers() {
 
 async function calculateSize(name: string) {
   fireEvent.click(await screen.findByText(name));
-  fireEvent.click(await screen.findByText("Calculate Size"));
+  fireEvent.click(await screen.findByText("Calculate size"));
 }
 
 it("calculates the size of a folder only on request and adds up all parts", async () => {
@@ -431,7 +432,7 @@ it("calculates the size of a folder only on request and adds up all parts", asyn
   fireEvent.click(await screen.findByText("data"));
   await screen.findByText(/S3 can charge for list requests/);
   expect(callsOf("s3.folderSize")).toEqual([]);
-  fireEvent.click(screen.getByText("Calculate Size"));
+  fireEvent.click(screen.getByText("Calculate size"));
   waiting[0](sizePart(2, 1024, "2024-01-02T00:00:00.500Z", "t1"));
   await waitFor(() => expect(sizeRow("Objects")).toBe("2"));
   expect(screen.getByText(/values so far/)).toBeTruthy();
@@ -525,7 +526,7 @@ it("shows an Azure container with its own methods, URI and names", async () => {
   showAzure();
   fireEvent.click(await screen.findByText("a.txt"));
   await screen.findByText("hello");
-  screen.getByText("Access Tier");
+  screen.getByText("Access tier");
   fireEvent.click(screen.getByText("Copy ABFS URI"));
   expect(copyText).toHaveBeenCalledWith(`${AZURE_ROOT}/a.txt`);
   fireEvent.input(pathInput(), { target: { value: `${AZURE_ROOT}/logs` } });

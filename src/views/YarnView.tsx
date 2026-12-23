@@ -126,9 +126,9 @@ const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
   { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 100 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },
-  { id: "finalStatus", header: "Final Status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
+  { id: "finalStatus", header: "Final status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
   { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 120 },
-  { id: "startedTime", header: "Start Time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
+  { id: "startedTime", header: "Start time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
   { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: (a) => a.elapsedTime, width: 100 },
   { id: "applicationType", header: "Type", accessor: (a) => a.applicationType, width: 90 },
 ];
@@ -140,12 +140,12 @@ const NODE_COLUMNS: Col<YarnNode>[] = [
   { id: "id", header: "Node", accessor: (n) => n.id, width: 132 },
   { id: "state", header: "State", kind: "status", accessor: (n) => n.state, tone: serviceTone, width: 110 },
   { id: "containers", header: "Containers", kind: "count", accessor: (n) => n.numContainers, width: 85 },
-  usageColumn("memUsed", "Memory Used", 185, nodeMemory, formatBytes),
-  usageColumn("coresUsed", "VCores Used", 125, nodeCores),
+  usageColumn("memUsed", "Memory used", 185, nodeMemory, formatBytes),
+  usageColumn("coresUsed", "VCores used", 125, nodeCores),
   { id: "rack", header: "Rack", accessor: (n) => n.rack, width: 130 },
-  { id: "http", header: "HTTP Address", accessor: (n) => n.nodeHTTPAddress, width: 160 },
+  { id: "http", header: "HTTP address", accessor: (n) => n.nodeHTTPAddress, width: 160 },
   { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
-  { id: "health", header: "Last Health Update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
+  { id: "health", header: "Last health update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
 ];
 
 const QUEUE_COLUMNS: Col<YarnQueue>[] = [
@@ -156,10 +156,10 @@ const QUEUE_COLUMNS: Col<YarnQueue>[] = [
     id: "used", header: "Used", kind: "usage", accessor: (q) => percent(q.usedCapacity),
     usage: (q) => ({ used: q.usedCapacity, total: FULL_PERCENT }), width: 140,
   },
-  { id: "max", header: "Max Capacity", accessor: (q) => percent(q.maxCapacity), width: 105 },
+  { id: "max", header: "Max capacity", accessor: (q) => percent(q.maxCapacity), width: 105 },
   { id: "apps", header: "Applications", kind: "count", accessor: (q) => q.numApplications, width: 95 },
-  { id: "memory", header: "Memory Used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 100 },
-  { id: "cores", header: "VCores Used", kind: "number", accessor: (q) => q.usedVCores, width: 95 },
+  { id: "memory", header: "Memory used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 100 },
+  { id: "cores", header: "VCores used", kind: "number", accessor: (q) => q.usedVCores, width: 95 },
 ];
 
 function appDetails(app: YarnApp): Detail[] {
@@ -171,17 +171,17 @@ function appDetails(app: YarnApp): Detail[] {
     ["Queue", text(app.queue)],
     ["Type", text(app.applicationType)],
     ["State", text(app.state), { status: true }],
-    ["Final Status", text(app.finalStatus), { status: true }],
-    ["Start Time", formatTime(app.startedTime || null)],
-    ["Finish Time", formatTime(app.finishedTime || null)],
+    ["Final status", text(app.finalStatus), { status: true }],
+    ["Start time", formatTime(app.startedTime || null)],
+    ["Finish time", formatTime(app.finishedTime || null)],
     ["Elapsed", formatDuration(app.elapsedTime)],
     ["Tracking URL", text(app.trackingUrl), { wide: true }],
-    ["Application Master", text(app.amHostHttpAddress)],
-    ["Running Containers", text(count(app.runningContainers))],
-    ["Allocated Memory", formatBytes(megabytes(count(app.allocatedMB)))],
+    ["Application master", text(app.amHostHttpAddress)],
+    ["Running containers", text(count(app.runningContainers))],
+    ["Allocated memory", formatBytes(megabytes(count(app.allocatedMB)))],
     ["Allocated VCores", text(count(app.allocatedVCores))],
-    ["Memory Seconds", text(app.memorySeconds)],
-    ["VCore Seconds", text(app.vcoreSeconds)],
+    ["Memory seconds", text(app.memorySeconds)],
+    ["VCore seconds", text(app.vcoreSeconds)],
     ["Diagnostics", text(app.diagnostics), { wide: true }],
   ];
 }
@@ -193,8 +193,8 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
   const columns: Col<YarnAttempt>[] = [
     { id: "id", header: "Attempt", kind: "number", accessor: (a) => a.id, width: 80 },
     { id: "node", header: "Node", accessor: (a) => a.nodeId, width: 220 },
-    { id: "start", header: "Start Time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
-    { id: "finish", header: "Finish Time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
+    { id: "start", header: "Start time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
+    { id: "finish", header: "Finish time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
     { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), href: (a) => a.logsLink, width: 110 },
   ];
   return (

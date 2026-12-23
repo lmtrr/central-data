@@ -53,7 +53,7 @@ async function answer(text: string) {
 }
 
 it("keeps the focus in a property and in a dependency while the user types", async () => {
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   for (const text of ["local", "a:b:1"]) {
     const input = await screen.findByDisplayValue(text) as HTMLInputElement;
     input.focus();
@@ -65,7 +65,7 @@ it("keeps the focus in a property and in a dependency while the user types", asy
 });
 
 it("adds a property with the name that the user gives", async () => {
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByTitle("Add property"));
   await answer("spark.executor.cores");
@@ -77,7 +77,7 @@ it("adds a property with the name that the user gives", async () => {
 
 it("does not replace a repository of the server when the user adds one", async () => {
   repositories = [{ id: "repo-0", url: "http://keep" }];
-  await open("Repository Settings");
+  await open("Repository settings");
   await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(1));
   fireEvent.click(screen.getByTitle("Add"));
   await answer("mirror");
@@ -90,7 +90,7 @@ it("does not replace a repository of the server when the user adds one", async (
 
 it("applies only the failed changes again", async () => {
   failing = "zeppelin.interpreter.setting.update";
-  const close = await open("Interpreter Settings");
+  const close = await open("Interpreter settings");
   fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
@@ -105,7 +105,7 @@ it("applies only the failed changes again", async () => {
 });
 
 it("lets the user type a comma in the exclusions", async () => {
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("a:b:1");
   const input = screen.getByTitle("Remove dependency").closest("tr")!.querySelectorAll("input")[1];
   for (const text of ["a", "a,", "a,b"]) {
@@ -123,7 +123,7 @@ it("shows the values of the setting that the user selects", async () => {
   other.dependencies = [{ groupArtifactVersion: "c:d:2", exclusions: ["x"] }];
   const server = call.getMockImplementation()!;
   call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [setting("spark"), other] : server(method)));
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByText("other"));
   expect(screen.queryByDisplayValue("local")).toBeNull();
@@ -134,7 +134,7 @@ it("shows the values of the setting that the user selects", async () => {
 
 it("reports a property name that exists already and keeps its value", async () => {
   clearMessages();
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByTitle("Add property"));
   await answer(" spark.master ");
@@ -146,7 +146,7 @@ it("does not create a setting twice when the reply has no id", async () => {
   const server = call.getMockImplementation()!;
   call.mockImplementation(async (method: string) => (method === "zeppelin.interpreter.setting.create" ? null : server(method)));
   failing = "zeppelin.interpreter.setting.update";
-  const close = await open("Interpreter Settings");
+  const close = await open("Interpreter settings");
   fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
@@ -162,7 +162,7 @@ it("does not create a setting twice when the reply has no id", async () => {
 it("adds a changed repository again after its add and its restore fail", async () => {
   repositories = [{ id: "central", url: "http://old" }];
   failing = "zeppelin.repository.add";
-  const close = await open("Repository Settings");
+  const close = await open("Repository settings");
   fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: "http://new" } });
   fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/refused/);
@@ -174,7 +174,7 @@ it("adds a changed repository again after its add and its restore fail", async (
 });
 
 it("lets the user type a comma in the owners", async () => {
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByText("Set permission").parentElement!.querySelector("input[type=checkbox]")!);
   const input = screen.getByPlaceholderText<HTMLInputElement>("owners, comma separated");
@@ -196,7 +196,7 @@ it("changes a created setting by its server id when the reply has no id", async 
     return server(method);
   });
   failing = "zeppelin.interpreter.setting.update";
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
@@ -210,7 +210,7 @@ it("changes a created setting by its server id when the reply has no id", async 
 });
 
 it("asks before a refresh or Escape removes changes that are not saved", async () => {
-  const close = await open("Interpreter Settings");
+  const close = await open("Interpreter settings");
   fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
   const actions = [
     () => fireEvent.click(screen.getByTitle("Refresh")),
@@ -229,7 +229,7 @@ it("asks before a refresh or Escape removes changes that are not saved", async (
 
 it("shows the loading, and an error with a retry, in the dialog", async () => {
   failing = "zeppelin.interpreters";
-  const opened = open("Interpreter Settings");
+  const opened = open("Interpreter settings");
   screen.getByText("Loading…");
   await opened;
   await screen.findByText(/refused/);
@@ -245,19 +245,19 @@ it("shows the loading, and an error with a retry, in the dialog", async () => {
 it("shows a text in the empty tables and lists", async () => {
   const server = call.getMockImplementation()!;
   call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [] : server(method)));
-  await open("Interpreter Bindings");
+  await open("Interpreter bindings");
   await screen.findByText("No interpreters");
-  for (const [tab, text] of [["Dependencies", "No dependencies"], ["Interpreter Settings", "No settings"], ["Repository Settings", "No repositories"]]) {
+  for (const [tab, text] of [["Dependencies", "No dependencies"], ["Interpreter settings", "No settings"], ["Repository settings", "No repositories"]]) {
     fireEvent.click(screen.getByRole("tab", { name: tab }));
     screen.getByText(text);
   }
 });
 
 it("gives the first focus to the title, and the first Tab goes to the tabs", async () => {
-  await open("Interpreter Bindings");
+  await open("Interpreter bindings");
   expect(document.activeElement?.textContent).toContain("Zeppelin settings");
   fireEvent.keyDown(document.activeElement!, { key: "Tab" });
-  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Interpreter Bindings" }));
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Interpreter bindings" }));
 });
 
 it("shows and changes a checkbox property that the server gives as a JSON boolean", async () => {
@@ -265,7 +265,7 @@ it("shows and changes a checkbox property that the server gives as a JSON boolea
   spark.properties = { hive: { name: "hive", value: true, type: "checkbox" } };
   const server = call.getMockImplementation()!;
   call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [spark] : server(method)));
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByText("hive");
   const box = document.querySelector<HTMLInputElement>(".zs-props input")!;
   expect(box.checked).toBe(true);
@@ -276,7 +276,7 @@ it("shows and changes a checkbox property that the server gives as a JSON boolea
 });
 
 it("does not restart a setting that is not on the server", async () => {
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   expect(screen.getByTitle("Restart")).toHaveProperty("disabled", false);
   fireEvent.click(screen.getByTitle("Add"));
@@ -287,7 +287,7 @@ it("does not restart a setting that is not on the server", async () => {
 
 it("adds a setting with Enter, and refuses an empty name and a used name", async () => {
   clearMessages();
-  await open("Interpreter Settings");
+  await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByTitle("Add"));
   const name = screen.getByPlaceholderText("Setting name");

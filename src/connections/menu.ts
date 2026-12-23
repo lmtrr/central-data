@@ -42,7 +42,7 @@ export function flatMenu(q: string): ConnectionMenuItem[] {
 export function connectionMenu(): ConnectionMenuGroup[] {
   return [
     {
-      title: "Data Processing Platforms",
+      title: "Data processing platforms",
       items: [
         item("emr", "AWS EMR", "aws-emr", true),
         item("dataproc", "Google Cloud Dataproc", "googledataproc"),
@@ -50,7 +50,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
       ],
     },
     {
-      title: "File Systems",
+      title: "File systems",
       items: [
         item("local", "Local", "home", true),
         item("sftp", "SFTP", "sftp", true),

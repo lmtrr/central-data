@@ -124,7 +124,7 @@ it("changes the keychain only when a connection stops its login", async () => {
 
 it("requires the endpoint of an S3 provider and keeps the provider", async () => {
   const onSaved = open({ authType: "basic", s3: { provider: "r2", region: "auto", bucket: "" } });
-  screen.getByText("New Cloudflare R2 Connection");
+  screen.getByText("New Cloudflare R2 connection");
   type("Bucket", "lake");
   type("Access key ID", "key");
   fireEvent.click(screen.getByText("Save"));
@@ -295,7 +295,7 @@ it.each(["http://rm2 :8088", "http://rm2:port", "http://rm2:8088/a b"])("refuses
 
 it("saves the second NameNode as a full URL, and a test sends it", async () => {
   const onSaved = open({ type: "hdfs", url: "http://nn1:9870" });
-  fireEvent.click(screen.getByText("Extended Connection Settings"));
+  fireEvent.click(screen.getByText("Extended connection settings"));
   type(/^Second NameNode URL/, "nn2:9870");
   fireEvent.click(screen.getByText("Test connection"));
   await waitFor(() => expect(callsOf("sidecar_call")).toMatchObject([{ params: { standbyUrl: "http://nn2:9870" } }]));
@@ -488,7 +488,7 @@ it.each([
   await waitFor(() => expect(screen.getByText<HTMLButtonElement>("Test connection").disabled).toBe(false));
   expect(document.querySelector(".test-result")).toBeNull();
   expect(callsOf("tunnel_close")).toEqual([{ connectionId: callsOf("tunnel_open")[0].connectionId }]);
-  fireEvent.click(screen.getByText("Extended Connection Settings"));
+  fireEvent.click(screen.getByText("Extended connection settings"));
   expect(screen.getByLabelText<HTMLInputElement>("Zeppelin version").value).toBe("<Detect automatically>");
 });
 

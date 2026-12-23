@@ -18,6 +18,7 @@ const invoke = vi.hoisted(() => vi.fn(async () => null));
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
+vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: async () => {} }) } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async ({ directory }: { directory?: boolean }) => (directory ? "/tmp" : null) }));

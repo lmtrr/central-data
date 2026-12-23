@@ -171,7 +171,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "emr") return { example: "https://elasticmapreduce.us-east-1.amazonaws.com", hint: "Only for a private address of EMR." };
     return { example: "http://localhost:9000", hint: "The address of an S3-compatible server, for example Ceph." };
   };
-  const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} Connection`;
+  const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} connection`;
   const urlPlaceholder = () => URL_PLACEHOLDERS[type()] ?? "";
 
   const [storedPasswords, setStoredPasswords] = createSignal({ http: false, zeppelin: false, registry: false });
@@ -732,7 +732,7 @@ export default function ConnectionDialog(props: Props) {
           <ProxyFields />
         </Show>
         <Show when={hasTimeout()}>
-          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+          <Section title="Extended connection settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
             <Show when={isHdfs()}>
               <StandbyField server="NameNode" example="namenode2:9870" />
@@ -753,9 +753,9 @@ export default function ConnectionDialog(props: Props) {
           </Section>
         </Show>
         <Show when={isSpark()}>
-          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+          <Section title="Extended connection settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <TimeoutField />
-            <Field label="Spark Master UI URL" error={errors().masterUrl}>
+            <Field label="Spark master URL" error={errors().masterUrl}>
               <input value={form().masterUrl} placeholder="localhost:8080"
                 onInput={(e) => patch({ masterUrl: e.currentTarget.value })} />
             </Field>
@@ -770,7 +770,7 @@ export default function ConnectionDialog(props: Props) {
           </Section>
         </Show>
         <Show when={isZeppelin()}>
-          <Section title="Extended Connection Settings" open={extended()} onToggle={() => setExtended(!extended())}>
+          <Section title="Extended connection settings" open={extended()} onToggle={() => setExtended(!extended())}>
             <Field label="Zeppelin version">
               <input value={form().zeppelinVersion || "<Detect automatically>"} readOnly class="cf-readonly" />
             </Field>

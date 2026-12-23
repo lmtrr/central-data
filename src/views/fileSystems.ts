@@ -77,7 +77,7 @@ const HDFS: WritableFileSystem = {
   columns: [
     ...COMMON_COLUMNS,
     { id: "replication", header: "Replication", kind: "number", accessor: (e) => (isFolder(e) ? null : e.replication), width: 92 },
-    { id: "blockSize", header: "Block Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.blockSize), width: 110, defaultHidden: true },
+    { id: "blockSize", header: "Block size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.blockSize), width: 110, defaultHidden: true },
   ],
   name: { pattern: /^[^/:]+$/, error: "A name cannot be empty and cannot contain / or :" },
   permission: {

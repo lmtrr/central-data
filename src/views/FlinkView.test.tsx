@@ -200,7 +200,7 @@ it("shows the used slots of a task manager", async () => {
   open();
   await click("Task managers");
   await screen.findByText("3 / 4");
-  expect(screen.getByRole("meter", { name: "Used Slots" }).getAttribute("aria-valuenow")).toBe("3");
+  expect(screen.getByRole("meter", { name: "Used slots" }).getAttribute("aria-valuenow")).toBe("3");
 });
 
 it("opens and closes the details of a job, and keeps the detail tab", async () => {

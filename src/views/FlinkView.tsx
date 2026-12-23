@@ -69,9 +69,9 @@ function inState(job: FlinkJob, filter: JobStateFilter): boolean {
 const JOB_COLUMNS: Col<FlinkJob>[] = [
   { id: "name", header: "Name", accessor: (j) => j.name, width: 260 },
   { id: "state", header: "State", kind: "status", accessor: (j) => j.state, width: 120 },
-  { id: "tasks", header: "Running Tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 130 },
-  { id: "startTime", header: "Start Time", kind: "date", accessor: (j) => j.startTime, width: 155 },
-  { id: "endTime", header: "End Time", kind: "date", accessor: (j) => j.endTime, width: 155 },
+  { id: "tasks", header: "Running tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 130 },
+  { id: "startTime", header: "Start time", kind: "date", accessor: (j) => j.startTime, width: 155 },
+  { id: "endTime", header: "End time", kind: "date", accessor: (j) => j.endTime, width: 155 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (j) => j.duration, width: 100 },
   { id: "id", header: "ID", accessor: (j) => j.id, width: 260 },
 ];
@@ -80,11 +80,11 @@ const VERTEX_COLUMNS: Col<FlinkVertex>[] = [
   { id: "name", header: "Name", accessor: (v) => v.name, width: 280 },
   { id: "status", header: "Status", kind: "status", accessor: (v) => v.status, width: 120 },
   { id: "parallelism", header: "Parallelism", kind: "number", accessor: (v) => v.parallelism, width: 100 },
-  { id: "recordsIn", header: "Records Received", kind: "count", accessor: (v) => v.recordsIn, width: 140 },
-  { id: "recordsOut", header: "Records Sent", kind: "count", accessor: (v) => v.recordsOut, width: 120 },
-  { id: "bytesIn", header: "Bytes Received", kind: "bytes", accessor: (v) => v.bytesIn, width: 130 },
-  { id: "bytesOut", header: "Bytes Sent", kind: "bytes", accessor: (v) => v.bytesOut, width: 110 },
-  { id: "startTime", header: "Start Time", kind: "date", accessor: (v) => v.startTime, width: 170 },
+  { id: "recordsIn", header: "Records received", kind: "count", accessor: (v) => v.recordsIn, width: 140 },
+  { id: "recordsOut", header: "Records sent", kind: "count", accessor: (v) => v.recordsOut, width: 120 },
+  { id: "bytesIn", header: "Bytes received", kind: "bytes", accessor: (v) => v.bytesIn, width: 130 },
+  { id: "bytesOut", header: "Bytes sent", kind: "bytes", accessor: (v) => v.bytesOut, width: 110 },
+  { id: "startTime", header: "Start time", kind: "date", accessor: (v) => v.startTime, width: 170 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (v) => v.duration, width: 100 },
 ];
 
@@ -92,9 +92,9 @@ const CHECKPOINT_COLUMNS: Col<FlinkCheckpoint>[] = [
   { id: "id", header: "ID", kind: "number", accessor: (c) => c.id, width: 70 },
   { id: "status", header: "Status", kind: "status", accessor: (c) => c.status, width: 120 },
   { id: "kind", header: "Type", accessor: (c) => c.kind, width: 110 },
-  { id: "time", header: "Trigger Time", kind: "date", accessor: (c) => c.time, width: 170 },
+  { id: "time", header: "Trigger time", kind: "date", accessor: (c) => c.time, width: 170 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (c) => c.duration, width: 100 },
-  { id: "stateSize", header: "State Size", kind: "bytes", accessor: (c) => c.stateSize, width: 110 },
+  { id: "stateSize", header: "State size", kind: "bytes", accessor: (c) => c.stateSize, width: 110 },
   { id: "path", header: "Path", accessor: (c) => c.path, width: 260 },
   { id: "failure", header: "Failure", accessor: (c) => c.failure, width: 260 },
 ];
@@ -104,11 +104,11 @@ const usedSlots = ({ slots, freeSlots }: FlinkTaskManager) =>
 
 const TASK_MANAGER_COLUMNS: Col<FlinkTaskManager>[] = [
   { id: "id", header: "ID", accessor: (t) => t.id, width: 260 },
-  usageColumn("slots", "Used Slots", 140, usedSlots),
-  { id: "cpuCores", header: "CPU Cores", kind: "number", accessor: (t) => t.cpuCores, width: 100 },
-  { id: "memory", header: "Physical Memory", kind: "bytes", accessor: (t) => t.memory, width: 140 },
-  { id: "managedMemory", header: "Managed Memory", kind: "bytes", accessor: (t) => t.managedMemory, width: 140 },
-  { id: "lastHeartbeat", header: "Last Heartbeat", kind: "date", accessor: (t) => t.lastHeartbeat, width: 170 },
+  usageColumn("slots", "Used slots", 140, usedSlots),
+  { id: "cpuCores", header: "CPU cores", kind: "number", accessor: (t) => t.cpuCores, width: 100 },
+  { id: "memory", header: "Physical memory", kind: "bytes", accessor: (t) => t.memory, width: 140 },
+  { id: "managedMemory", header: "Managed memory", kind: "bytes", accessor: (t) => t.managedMemory, width: 140 },
+  { id: "lastHeartbeat", header: "Last heartbeat", kind: "date", accessor: (t) => t.lastHeartbeat, width: 170 },
 ];
 
 interface JobPaneProps { conn: () => Connection; job: FlinkJob }

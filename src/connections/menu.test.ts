@@ -6,8 +6,8 @@ describe("connectionMenu", () => {
 
   it("has the BDT groups plus Notebooks in order", () => {
     expect(groups.map((g) => g.title)).toEqual([
-      "Data Processing Platforms",
-      "File Systems",
+      "Data processing platforms",
+      "File systems",
       "Storages",
       "Monitoring",
       "Notebooks",

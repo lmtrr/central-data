@@ -98,7 +98,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
         {(text) => (
           <div class="console-note info">
             <span>{text()}</span>
-            <Show when={status() === "idle"}><button onClick={() => void calculate()}>Calculate Size</button></Show>
+            <Show when={status() === "idle"}><button onClick={() => void calculate()}>Calculate size</button></Show>
             <Show when={running()}><button onClick={stop}>Stop</button></Show>
             <Show when={status() === "stopped"}><button onClick={() => void calculate()}>Continue</button></Show>
           </div>

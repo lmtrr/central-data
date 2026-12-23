@@ -14,6 +14,7 @@ const invoke = vi.hoisted(() => vi.fn(async (_method: string, _args?: unknown) =
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<object>(), invoke }));
 vi.mock("../contextmenu", async (original) => ({ ...await original<object>(), copyText }));
 
+vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: async () => {} }) } }));
 const openUrl = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 

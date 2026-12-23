@@ -1031,7 +1031,7 @@ export default function ZeppelinView(props: Props) {
           onClick={() => { const v = !wrap(); setWrap(v); setSetting("zeppelin.wrap", v); }}
         ><WrapText /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
-        <button class="icon-btn" title="Dependencies and Interpreter Settings"
+        <button class="icon-btn" title="Dependencies and interpreter settings"
           onClick={() => setSettingsOpen(true)}><SettingsIcon /></button>
         <button
           class="icon-btn"

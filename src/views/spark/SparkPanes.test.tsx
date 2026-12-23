@@ -138,7 +138,7 @@ it("asks the server for the failed tasks and shows the error of the selected tas
   });
   render(() => <StagesPane conn={() => conn} app={app} />);
   fireEvent.click(await screen.findByText("scan"));
-  fireEvent.click(screen.getByText("Tasks"));
+  fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
   await screen.findByText("500 of 900 tasks");
   fireEvent.change(screen.getByLabelText("Tasks to show"), { target: { value: "failed" } });
   fireEvent.click(await screen.findByText("ValueError: bad record"));
@@ -466,7 +466,7 @@ it("adds the current values of the active executors, and the failed tasks of all
   expect(metrics).toEqual([
     "Active: 2", "Dead: 1", "Cores: 8", "Storage memory: 2.0 / 8.0 GiB", "Tasks running: 6", "Failed tasks: 3",
   ]);
-  expect(screen.getByRole("meter", { name: "Storage memory" }).getAttribute("aria-valuenow")).toBe(String(2 * 1024 ** 3));
+  expect(container.querySelector(".metric [role=meter]")!.getAttribute("aria-valuenow")).toBe(String(2 * 1024 ** 3));
   expect(screen.getByText("3", { selector: ".value:has(.error)" })).toBeTruthy();
 });
 
@@ -491,12 +491,12 @@ it("filters all sections of the environment and hides the sections without a mat
   answer({ runtime: { javaVersion: "17", javaHome: "/jdk", scalaVersion: "2.12" }, sparkProperties: [["spark.app.name", "java job"], ["spark.master", "yarn"]] });
   await screen.findByText("spark.master");
   const sections = () => [...container.querySelectorAll(".head")].map((head) => head.textContent!.trim());
-  expect(sections()).toEqual(["Runtime 3", "Spark Properties 2"]);
+  expect(sections()).toEqual(["Runtime 3", "Spark properties 2"]);
   const filter = (value: string) => fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value } });
   filter(" java ");
-  expect(sections()).toEqual(["Runtime 2", "Spark Properties 1"]);
+  expect(sections()).toEqual(["Runtime 2", "Spark properties 1"]);
   filter("master");
-  expect(sections()).toEqual(["Spark Properties 1"]);
+  expect(sections()).toEqual(["Spark properties 1"]);
   filter("nothing");
   expect(screen.getByText("No property matches the filter")).toBeTruthy();
 });

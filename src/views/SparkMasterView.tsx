@@ -89,7 +89,7 @@ const APP_COLUMNS: Col<MasterApplication>[] = [
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 120 },
   { id: "cores", header: "Cores", kind: "number", accessor: (a) => a.cores, width: 65 },
   { id: "memory", header: "Memory per executor", kind: "bytes", accessor: (a) => megabytes(a.memoryPerExecutorMB), width: 140 },
-  { id: "startTime", header: "Start Time", kind: "date", accessor: (a) => a.startTime, width: 155 },
+  { id: "startTime", header: "Start time", kind: "date", accessor: (a) => a.startTime, width: 155 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (a) => a.duration, width: 110 },
 ];
 

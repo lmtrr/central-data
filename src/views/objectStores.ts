@@ -23,7 +23,7 @@ const S3: ObjectStore = {
   source: (conn) => conn.s3,
   uri: (conn, key) => `s3://${S3.root(conn)}/${key}`,
   uriLabel: "Copy S3 URI",
-  classLabel: "Storage Class",
+  classLabel: "Storage class",
   deleteNote: (root) => `from the bucket ${root}. You cannot undo this, unless the bucket keeps versions.`,
 };
 
@@ -42,7 +42,7 @@ const AZURE: ObjectStore = {
   source: (conn) => [conn.azure, conn.username],
   uri: (conn, key) => `abfss://${AZURE.root(conn)}@${dfsHost(conn)}/${key}`,
   uriLabel: "Copy ABFS URI",
-  classLabel: "Access Tier",
+  classLabel: "Access tier",
   deleteNote: (root) => `from the container ${root}. You cannot undo this, unless the storage account keeps deleted blobs.`,
 };
 

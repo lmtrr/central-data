@@ -32,11 +32,11 @@ export function InfoPane(props: PaneProps) {
       ["App ID", props.app.id],
       ["Name", props.app.name],
       ["Attempt ID", a.attemptId ?? "—"],
-      ["Spark User", a.sparkUser ?? "—"],
-      ["Spark Version", a.appSparkVersion ?? "—"],
-      ["Start Time", formatTime(a.startTime)],
-      ["End Time", formatTime(a.endTime)],
-      ["Last Updated", formatTime(a.lastUpdated)],
+      ["Spark user", a.sparkUser ?? "—"],
+      ["Spark version", a.appSparkVersion ?? "—"],
+      ["Start time", formatTime(a.startTime)],
+      ["End time", formatTime(a.endTime)],
+      ["Last updated", formatTime(a.lastUpdated)],
       ["Duration", formatDuration(a.duration)],
       ["Completed", a.completed ? "Yes" : "No"],
     ];
@@ -321,11 +321,11 @@ export function ExecutorsPane(props: PaneProps) {
 
 const ENV_SECTIONS: [keyof EnvironmentInfo | "runtime", string][] = [
   ["runtime", "Runtime"],
-  ["sparkProperties", "Spark Properties"],
-  ["hadoopProperties", "Hadoop Properties"],
-  ["systemProperties", "System Properties"],
-  ["metricsProperties", "Metrics Properties"],
-  ["classpathEntries", "Classpath Entries"],
+  ["sparkProperties", "Spark properties"],
+  ["hadoopProperties", "Hadoop properties"],
+  ["systemProperties", "System properties"],
+  ["metricsProperties", "Metrics properties"],
+  ["classpathEntries", "Classpath entries"],
 ];
 
 type EnvironmentRow = [string, string | null | undefined];
@@ -333,7 +333,7 @@ type EnvironmentRow = [string, string | null | undefined];
 function environmentRows(env: EnvironmentInfo, key: string): EnvironmentRow[] {
   if (key !== "runtime") return (env as unknown as Record<string, EnvironmentRow[]>)[key] ?? [];
   const { javaVersion, javaHome, scalaVersion } = env.runtime;
-  return [["Java Version", javaVersion], ["Java Home", javaHome], ["Scala Version", scalaVersion]];
+  return [["Java version", javaVersion], ["Java home", javaHome], ["Scala version", scalaVersion]];
 }
 
 export function EnvironmentPane(props: PaneProps) {

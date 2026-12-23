@@ -26,7 +26,7 @@ interface Props {
   onClose: () => void;
 }
 
-const TABS = ["Interpreter Bindings", "Dependencies", "Interpreter Settings", "Repository Settings"] as const;
+const TABS = ["Interpreter bindings", "Dependencies", "Interpreter settings", "Repository settings"] as const;
 type Tab = (typeof TABS)[number];
 
 interface ApplyError {
@@ -92,7 +92,7 @@ function EmptyTableRow(props: { columns: number; text: string }) {
 }
 
 export default function ZeppelinSettingsDialog(props: Props) {
-  const [tab, setTab] = createSignal<Tab>("Interpreter Bindings");
+  const [tab, setTab] = createSignal<Tab>("Interpreter bindings");
   const [settings, setSettings] = createSignal<ZeppelinInterpreterSetting[]>([]);
   const [draftSettings, setDraftSettings] = createSignal<ZeppelinInterpreterSetting[]>([]);
   const [repos, setRepos] = createSignal<ZeppelinRepository[]>([]);
@@ -361,7 +361,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
       </Show>
       <div class="zs-body">
         <Show when={!loaded() && loading()}><div class="nothing">Loading…</div></Show>
-        <Show when={loaded() && tab() === "Interpreter Bindings"}>
+        <Show when={loaded() && tab() === "Interpreter bindings"}>
           <p class="zs-info">
             Every interpreter of the server is available to every note.
             The note's default interpreter is shown first.
@@ -405,7 +405,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       <a href="#" onClick={(e) => {
                         e.preventDefault();
                         setSelectedId(d.settingId);
-                        setTab("Interpreter Settings");
+                        setTab("Interpreter settings");
                       }}>{d.from}</a>
                     </td>
                   </tr>
@@ -414,7 +414,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
             </tbody>
           </table>
         </Show>
-        <Show when={loaded() && tab() === "Interpreter Settings"}>
+        <Show when={loaded() && tab() === "Interpreter settings"}>
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">
@@ -555,7 +555,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
             </div>
           </div>
         </Show>
-        <Show when={loaded() && tab() === "Repository Settings"}>
+        <Show when={loaded() && tab() === "Repository settings"}>
           <div class="zs-split">
             <div class="zs-left">
               <div class="zs-toolbar">

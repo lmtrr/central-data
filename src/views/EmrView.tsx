@@ -107,7 +107,7 @@ const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
 const STEP_COLUMNS: Col<Timed<EmrStep>>[] = [
   { id: "name", header: "Name", accessor: (s) => s.name, width: 240 },
   { id: "state", header: "State", kind: "status", accessor: (s) => s.state, width: 130 },
-  { id: "started", header: "Start Time", kind: "date", accessor: (s) => s.startedAt, width: 170 },
+  { id: "started", header: "Start time", kind: "date", accessor: (s) => s.startedAt, width: 170 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (s) => s.elapsed, width: 100 },
 ];
 

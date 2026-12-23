@@ -110,9 +110,9 @@ const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 80 },
   { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 70 },
   { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 90 },
-  { id: "isr", header: "In Sync", accessor: (p) => p.isr.join(", "), width: 90 },
-  { id: "begin", header: "Begin Offset", kind: "number", accessor: (p) => p.beginOffset, width: 105 },
-  { id: "end", header: "End Offset", kind: "number", accessor: (p) => p.endOffset, width: 100 },
+  { id: "isr", header: "In sync", accessor: (p) => p.isr.join(", "), width: 90 },
+  { id: "begin", header: "Begin offset", kind: "number", accessor: (p) => p.beginOffset, width: 105 },
+  { id: "end", header: "End offset", kind: "number", accessor: (p) => p.endOffset, width: 100 },
 ];
 
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
@@ -142,7 +142,7 @@ const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 80 },
   { id: "lag", header: "Lag", kind: "count", accessor: (o) => o.lag, width: 80 },
   { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 95 },
-  { id: "end", header: "End Offset", kind: "number", accessor: (o) => o.end, width: 95 },
+  { id: "end", header: "End offset", kind: "number", accessor: (o) => o.end, width: 95 },
   { id: "clientId", header: "Client", accessor: (o) => o.clientId, width: 180 },
 ];
 

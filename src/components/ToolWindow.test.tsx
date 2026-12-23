@@ -210,7 +210,7 @@ it("fills the known settings of an S3 provider that the user picks in the menu",
   render(() => <ToolWindow />);
   fireEvent.click(screen.getByText("Add connection", { selector: "button" }));
   fireEvent.click(screen.getByText("Google Cloud Storage", { selector: ".add-conn-label" }));
-  screen.getByText("New Google Cloud Storage Connection");
+  screen.getByText("New Google Cloud Storage connection");
   expect(field("Endpoint").value).toBe("https://storage.googleapis.com");
   expect(field("Region").value).toBe("auto");
 });
@@ -500,9 +500,9 @@ it("opens the dialog of the requested type at the top level, or the menu without
   fireEvent.mouseDown(document.body);
   requestConnection("local");
   expect(document.querySelector(".add-conn-menu")).toBeNull();
-  screen.getByText("New Local Connection");
+  screen.getByText("New Local connection");
   requestConnection("kafka");
-  screen.getByText("New Local Connection");
+  screen.getByText("New Local connection");
   fireEvent.input(field("Name"), { target: { value: "mac" } });
   fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(state.connections.map((c) => c.name)).toEqual(["mac"]));

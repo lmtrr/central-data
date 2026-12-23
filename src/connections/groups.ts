@@ -10,7 +10,7 @@ export interface ConnectionGroup {
 export type SortMode = "added" | "name" | "type";
 
 export const SORT_MODES: { value: SortMode; label: string }[] = [
-  { value: "added", label: "Date Added" },
+  { value: "added", label: "Date added" },
   { value: "name", label: "Name" },
   { value: "type", label: "Kind" },
 ];

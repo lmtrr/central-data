@@ -161,3 +161,24 @@ it("replaces each match one time when the note has more matches than the list", 
   expect(editor.state.doc.toString()).toBe(Array(count).fill("df2").join("\n"));
   expect(button.disabled).toBe(true);
 }, 20000);
+
+it("keeps the earlier matches after a replacement of a later one, also after an edit", async () => {
+  const { ui } = await open([{ id: "a", text: "0123456789 df df df" }]);
+  const editor = EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!;
+  const hits = () => ui.container.querySelectorAll(".note-hit").length;
+  fireEvent.click(ui.getByTitle("Find in notebook"));
+  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
+  const field = ui.getByLabelText<HTMLInputElement>("Replacement");
+  fireEvent.input(field, { target: { value: "df2" } });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.click(ui.getByText("Replace selected"));
+  await waitFor(() => expect(hits()).toBe(2));
+  expect(document.activeElement).toBe(field);
+  for (const left of [1, 0]) {
+    fireEvent.click(ui.getByText("Replace selected"));
+    await waitFor(() => expect(hits()).toBe(left));
+  }
+  expect(editor.state.doc.toString()).toBe("0123456789 df2 df2 df2");
+  editor.dispatch({ changes: { from: 0, to: 11 } });
+  await waitFor(() => expect(hits()).toBe(3));
+});

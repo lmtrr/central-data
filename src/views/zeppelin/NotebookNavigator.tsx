@@ -43,10 +43,11 @@ interface Props {
   close: () => void;
 }
 
-interface Position { index: number; from: number }
-type SearchOptions = { start?: Position; matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
+/** The new text of a cell after replacements, and the places of the replacements in it. */
+interface Replaced { text: string; ranges: { from: number; to: number }[] }
+type SearchOptions = { replaced?: ReadonlyMap<string, Replaced>; matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
 function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection" | "defaultInterpreter">,
-  mode: Mode, query: string, { start: first, matchCase, whole, across, filter }: SearchOptions = {}) {
+  mode: Mode, query: string, { replaced, matchCase, whole, across, filter }: SearchOptions = {}) {
   const results: Hit[] = [];
   if (mode === "Open notes" || across) {
     for (const source of sources()) {
@@ -92,11 +93,13 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
       add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty paragraph");
     } else {
+      const before = replaced?.get(p.id);
+      const done = before?.text === text ? before.ranges : undefined;
       let number = 1;
       let start = 0;
       for (const m of text.matchAll(literal)) {
         const from = m.index;
-        if (first && (index < first.index || (index === first.index && from < first.from))) continue;
+        if (done?.some(r => from < r.to && from + m[0].length > r.from)) continue;
         if (filter && !filter.accepts(p, text, props.defaultInterpreter, from)) continue;
         for (; start < from; start++) if (text[start] === "\n") number++;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
@@ -121,20 +124,22 @@ export default function NotebookNavigator(props: Props) {
   const [syntax] = createResource(() => kind() || false, async name =>
     (await import("../../editor/usageFilter")).usageFilter(name));
   const [selected, setSelected] = createSignal(0);
-  const [start, setStart] = createSignal<Position>();
+  // The new text can contain the search text, and it must not be replaced again.
+  const [replaced, setReplaced] = createSignal<ReadonlyMap<string, Replaced>>(new Map());
   let input!: HTMLInputElement;
+  let replacementInput: HTMLInputElement | undefined;
   onMount(() => input.focus());
   const hits = createMemo(() => {
     void props.revision;
     const filtered = mode() === "Usages" && kind();
     if (filtered && (syntax.loading || syntax.error || syntax()?.kind !== filtered)) return [];
-    return matches(props, mode(), query(), { start: start(), matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),
+    return matches(props, mode(), query(), { replaced: replaced(), matchCase: mode() === "Find" && matchCase(), whole: mode() === "Find" && whole(),
       across: mode() === "Usages" && across(), filter: filtered ? syntax() : undefined });
   });
   const visible = createMemo(() => hits().slice(0, MAX_RESULTS));
   const active = () => visible()[selected()] ?? visible()[0];
   function searchAgain() {
-    setStart(undefined);
+    setReplaced(new Map());
     setSelected(0);
   }
   function visit(hit: Hit) {
@@ -142,18 +147,25 @@ export default function NotebookNavigator(props: Props) {
     props.close();
     hit.open();
   }
+  function rememberReplaced(hit: Hit, text: string) {
+    const before = replaced().get(hit.id);
+    const shift = text.length - (hit.to - hit.from);
+    const ranges = (before?.text === hit.text ? before.ranges : [])
+      .map(r => (r.from >= hit.to ? { from: r.from + shift, to: r.to + shift } : r));
+    setReplaced(new Map(replaced()).set(hit.id, {
+      text: hit.text.slice(0, hit.from) + text + hit.text.slice(hit.to),
+      ranges: [...ranges, { from: hit.from, to: hit.from + text.length }],
+    }));
+  }
   async function replaceActive() {
     const hit = active();
     const text = replacement();
-    const focused = document.activeElement;
     if (!hit || !await props.navigate(hit, text)) return;
     // The editor takes the focus and selects the new text, so the next key would overwrite it.
-    if (focused instanceof HTMLElement) focused.focus();
-    const end = hit.from + text.length;
-    // The new text can contain the search text. The search continues after it, so it is not replaced again.
-    if (!hits().some(h => h.index === hit.index && h.from >= hit.from && h.from < end)) return;
-    setStart({ index: hit.index, from: end });
-    setSelected(0);
+    replacementInput?.focus();
+    rememberReplaced(hit, text);
+    const next = visible().findIndex(h => h.index > hit.index || (h.index === hit.index && h.from >= hit.from + text.length));
+    setSelected(Math.max(next, 0));
   }
   function go(replace = false) {
     if (replace) return void replaceActive();
@@ -198,7 +210,7 @@ export default function NotebookNavigator(props: Props) {
         <Show when={mode() === "Find" && query()}>
           <label><input type="checkbox" checked={matchCase()} onChange={e => { setMatchCase(e.currentTarget.checked); searchAgain(); }} />Match case</label>
           <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); searchAgain(); }} />Whole word</label>
-          <input aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
+          <input ref={replacementInput} aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
         </Show>
       </div>

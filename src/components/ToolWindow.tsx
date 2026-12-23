@@ -38,7 +38,7 @@ import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
 import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
-import { testConnection } from "../connections/test";
+import { checkConnection, checkConnections, connectionCheck, forgetCheck, markReachable } from "../connections/status";
 import {
   addGroup, closeTab, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
@@ -76,22 +76,6 @@ const noteFolderKey = (connId: string, path: string) => `notes:${connId}:${path}
 const notebooksKey = (connId: string) => `notebooks:${connId}`;
 const indentStyle = (depth: number) =>
   (depth === 0 ? undefined : { "padding-left": `calc(${treeIndent(depth)}px + var(--s-2))` });
-
-const [connStatus, setConnStatus] = createSignal<Record<string, "unknown" | "ok" | "err">>({});
-const [connErr, setConnErr] = createSignal<Record<string, string>>({});
-
-function markReachable(id: string) {
-  setConnStatus((s) => ({ ...s, [id]: "ok" }));
-  setConnErr((errors) => { const next = { ...errors }; delete next[id]; return next; });
-}
-
-export function refreshConnectionStatus(id: string): void {
-  const conn = connectionById(id);
-  if (!conn || conn.enabled === false) return;
-  void testConnection(conn)
-    .then((r) => { markReachable(id); reportSuccess(r.text); })
-    .catch((e) => { setConnStatus((s) => ({ ...s, [id]: "err" })); setConnErr((er) => ({ ...er, [id]: String(e) })); reportError(e); });
-}
 
 // The tree does not know the home folder of an SFTP server, so a file has no destination there.
 const dropKindInTree = (type: ConnectionType) => (isDropKind(type) && type !== "sftp" ? type : undefined);
@@ -163,7 +147,7 @@ export default function ToolWindow() {
   onCleanup(queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) return;
     const [id] = event.query.queryKey;
-    if (typeof id === "string" && connStatus()[id] === "err") markReachable(id);
+    if (typeof id === "string") markReachable(id);
   }));
 
   const parentFolder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
@@ -231,7 +215,7 @@ export default function ToolWindow() {
     openFolder(conn, folder);
   }
 
-  const testAll = () => state.connections.forEach((c) => refreshConnectionStatus(c.id));
+  const testAll = () => void checkConnections(state.connections.map((c) => c.id));
 
   async function confirmRemove(conn: Connection) {
     const confirmed = await confirmDialog({
@@ -404,7 +388,7 @@ export default function ToolWindow() {
         label: "Test Connections",
         icon: PlugZap,
         disabled: connectionsIn(group.id).length === 0,
-        onClick: () => connectionsIn(group.id).forEach((c) => refreshConnectionStatus(c.id)),
+        onClick: () => void checkConnections(connectionsIn(group.id).map((c) => c.id)),
       },
       SEPARATOR,
       { label: "Remove Group…", icon: Trash, danger: true, accelerator: "CmdOrCtrl+Backspace", onClick: () => void confirmRemoveGroup(group) },
@@ -449,7 +433,7 @@ export default function ToolWindow() {
           { label: "Upload from Disk…", icon: Upload, onClick: () => void pickAndUpload({ kind: "zeppelin", connId: conn.id, path: "" }) },
         ]
         : []),
-      { label: "Test Connection", icon: PlugZap, onClick: () => refreshConnectionStatus(conn.id) },
+      { label: "Test Connection", icon: PlugZap, onClick: () => void checkConnection(conn.id) },
       ...commonItems(conn).slice(0, 2),
       { label: "Remove…", icon: Trash, danger: true, accelerator: "CmdOrCtrl+Backspace", onClick: () => void confirmRemove(conn) },
       ...commonItems(conn).slice(1),
@@ -971,8 +955,8 @@ export default function ToolWindow() {
         <Show when={conn().enabled === false}>
           <span class="disabled-tag">Disabled</span>
         </Show>
-        <Show when={connStatus()[conn().id] === "err"}>
-          <span class="status-dot err" title={connErr()[conn().id]} />
+        <Show when={connectionCheck(conn().id)?.state === "error"}>
+          <span class="status-dot err" title={connectionCheck(conn().id)?.text} />
         </Show>
       </div>
     );
@@ -1115,7 +1099,9 @@ export default function ToolWindow() {
             closeTunnelFor(conn.id);
             void queryClient.resetQueries({ queryKey: [conn.id] });
             if (conn.type === "zeppelin") void loadNotes(conn);
-            refreshConnectionStatus(conn.id);
+            // A new password does not change the connection, so a test with the old password can still run.
+            forgetCheck(conn.id);
+            void checkConnection(conn.id);
           }}
         />
       </Show>

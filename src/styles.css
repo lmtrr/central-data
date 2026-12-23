@@ -744,13 +744,14 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 
 /* ---------- home ---------- */
 .home, .welcome { flex: 1; min-height: 0; padding: var(--s-4) var(--page-inset) var(--s-6); overflow: auto; }
-.home > * { max-width: 944px; }
+.home { container-type: inline-size; }
+.home > * { max-width: 1120px; }
 .home-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-2); }
 .home-title { margin: 0; font-size: 15px; font-weight: 600; }
 .home-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .conn-columns, .conn-row {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) minmax(0, 5fr);
   align-items: center;
   column-gap: var(--s-4);
   width: calc(100% + 2 * var(--s-2));
@@ -771,6 +772,16 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .conn-row.disabled .conn-icon { opacity: 0.5; }
 .conn-service { color: var(--muted); }
 .conn-address { font: 12px var(--mono); }
+.conn-status-text { overflow: hidden; text-overflow: ellipsis; }
+/* The icon of the connection also shows the service. */
+@container (max-width: 640px) {
+  .conn-columns, .conn-row { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-2); }
+  :is(.conn-columns, .conn-row) > :nth-child(2) { display: none; }
+}
+@container (max-width: 440px) {
+  .conn-columns, .conn-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.conn-columns, .conn-row) > :nth-child(3) { display: none; }
+}
 .conn-icon { display: inline-flex; justify-content: center; width: 16px; flex: none; color: var(--muted); }
 .conn-section, .conn-group { margin: 0 var(--s-2-neg); padding: 0 var(--s-2); border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
 .conn-section { padding-top: var(--s-3); font-size: var(--table-size); font-weight: 600; line-height: 28px; }

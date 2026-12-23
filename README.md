@@ -14,6 +14,8 @@ A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.
 **Import** adds the new connections of such a file. It does not change the connections that you have.
+**Check connections** on the start page tests all enabled connections, at most 4 at the same time, and shows the result next to each connection.
+The app starts this check only when you select it, because a check can cause a keychain prompt.
 
 Downloads and uploads of HDFS, SFTP, S3 and Azure files show their progress in the status bar. The X next to the progress stops the transfer.
 The delete of an SFTP, S3 or Azure folder shows the number of deleted items, and the X stops it. The deleted items stay deleted.

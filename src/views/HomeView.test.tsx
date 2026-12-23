@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import type { Connection } from "../connections/types";
 import { setState, state } from "../store";
 import HomeView from "./HomeView";
 
-vi.mock("../sidecar", () => ({ callSidecar: async () => null }));
+const { call } = vi.hoisted(() => ({ call: vi.fn() }));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/plugin-store", () => ({
+  Store: { load: async () => ({ get: async () => null, set: async () => {}, save: async () => {} }) },
+}));
 
 const connection = (id: string, over: Partial<Connection> = {}): Connection =>
   ({ id, name: id, type: "yarn", url: `http://${id}:8088`, authType: "none", ...over });
@@ -81,4 +85,30 @@ it("marks a disabled connection, and opens a connection with a click", () => {
   expect(within(screen.getByRole("button", { name: /^b/ })).getByText("Disabled")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^a/ }));
   expect(state.activeTab).toBe("conn:a");
+});
+
+it("shows the state of each connection after a click on 'Check connections', and starts no check by itself", async () => {
+  const answers: Record<string, { resolve: (value: unknown) => void; reject: (reason: string) => void }> = {};
+  call.mockReset();
+  call.mockImplementation((_method: string, _params: unknown, id: string) =>
+    new Promise((resolve, reject) => { answers[id] = { resolve, reject }; }));
+  setState("connections", [connection("good"), connection("bad"), connection("off", { enabled: false })]);
+  render(() => <HomeView />);
+  const cells = () => [...document.querySelectorAll<HTMLElement>(".conn-row .conn-status")];
+  const texts = () => cells().map((cell) => cell.textContent);
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Check connections" });
+  expect(texts()).toEqual(["", "", ""]);
+  expect(call).not.toHaveBeenCalled();
+
+  fireEvent.click(button);
+  expect(texts()).toEqual(["Checking…", "Checking…", ""]);
+  expect(button.disabled).toBe(true);
+
+  await waitFor(() => expect(Object.keys(answers)).toEqual(["good", "bad"]));
+  answers.good.resolve({ resourceManagerVersion: "3.3.6" });
+  answers.bad.reject("-32000: Connection refused");
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(texts()).toEqual(["Connected. Hadoop YARN 3.3.6", "-32000: Connection refused", ""]);
+  expect(cells()[1].title).toBe("-32000: Connection refused");
+  expect(cells().map((cell) => cell.querySelector(".status-icon")?.classList[1])).toEqual(["success", "error", undefined]);
 });

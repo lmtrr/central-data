@@ -1,13 +1,16 @@
 import { createMemo, For, Show } from "solid-js";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
+import PlugZap from "lucide-solid/icons/plug-zap";
 import Plus from "lucide-solid/icons/plus";
 import { requestAddConnection } from "../addConnection";
 import { MenuIcon } from "../components/AddConnectionMenu";
+import StatusIcon from "../components/StatusIcon";
 import TypeIcon from "../components/TypeIcon";
 import { shortAddress } from "../connections/address";
 import { childConnections, childGroups, groupPath, type SortMode } from "../connections/groups";
 import { flatMenu } from "../connections/menu";
+import { checkConnections, connectionCheck, isChecking } from "../connections/status";
 import { runImport } from "../connections/transferActions";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
 import { openLocalFile } from "../openFile";
@@ -27,6 +30,22 @@ function groupSections(parentId: string | null, sort: SortMode): Section[] {
   ]);
 }
 
+function ConnectionStatus(props: { id: string }) {
+  const check = createMemo(() => connectionCheck(props.id));
+  return (
+    <span class="conn-status status-cell" title={check()?.text}>
+      <Show when={check()}>
+        {(last) => (
+          <>
+            <StatusIcon status={last().state} />
+            <span class="conn-status-text">{last().text}</span>
+          </>
+        )}
+      </Show>
+    </span>
+  );
+}
+
 function ConnectionRow(props: { conn: Connection }) {
   const disabled = () => props.conn.enabled === false;
   const address = () => shortAddress(props.conn);
@@ -39,6 +58,7 @@ function ConnectionRow(props: { conn: Connection }) {
       </span>
       <span class="conn-service">{CONNECTION_TYPE_LABELS[props.conn.type]}</span>
       <span class="conn-address" title={address()}>{address()}</span>
+      <ConnectionStatus id={props.conn.id} />
     </button>
   );
 }
@@ -47,6 +67,11 @@ function Actions() {
   return (
     <div class="home-actions">
       <button class="primary" onClick={() => requestAddConnection()}><Plus size={14} /> Add connection</button>
+      <Show when={state.connections.length > 0}>
+        <button disabled={isChecking()} onClick={() => void checkConnections(state.connections.map((c) => c.id))}>
+          <PlugZap size={14} /> Check connections
+        </button>
+      </Show>
       <button onClick={() => void openLocalFile()}><FolderOpen size={14} /> Open file</button>
       <Show when={state.connections.length === 0}>
         <button onClick={() => void runImport()}><Import size={14} /> Import connections</button>
@@ -93,7 +118,9 @@ function ConnectionsPage() {
         <h1 class="home-title">Connections</h1>
         <Actions />
       </div>
-      <div class="conn-columns" aria-hidden="true"><span>Name</span><span>Service</span><span>Address</span></div>
+      <div class="conn-columns" aria-hidden="true">
+        <span>Name</span><span>Service</span><span>Address</span><span>Status</span>
+      </div>
       <Show when={hasRecent()}>
         <section aria-label="Recent">
           <h2 class="conn-section">Recent</h2>

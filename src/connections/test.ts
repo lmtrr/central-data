@@ -53,6 +53,10 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
       const dbs = await callSidecar<string[]>(`${conn.type}.databases`, extras, conn.id);
       return { text: `Connected. ${dbs.length} databases` };
     }
+    case "emr": {
+      await callSidecar("emr.clusters", extras, conn.id);
+      return { text: "Connected." };
+    }
     case "kafka": {
       const topics = await callSidecar<unknown[]>("kafka.topics", extras, conn.id);
       if (!conn.kafka?.schemaRegistryUrl) return { text: `Connected. ${topics.length} topics` };

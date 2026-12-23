@@ -8,7 +8,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 ## Connections
 
-Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, Kafka, S3, Azure Blob Storage or Zeppelin.
+Add a connection for Spark History, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, AWS EMR, Kafka, S3, Azure Blob Storage or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
@@ -43,7 +43,12 @@ After a stop, an upload of more than one file starts no other file.
   Kerberos, TLS and HTTP transport are not supported.
 - **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
-  Glue, S3 and Azure connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
+  Glue, EMR, S3 and Azure connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
+- **AWS EMR:** See the clusters of EMR on EC2 with their details, steps and instances. This view is read-only.
+  **Open logs** shows the log folder of a cluster in an S3 connection for the bucket of the logs.
+  The login is the same as for AWS Glue. It needs the permissions `elasticmapreduce:ListClusters`, `DescribeCluster`, `ListSteps`, `ListInstanceGroups` and `ListInstanceFleets`.
+  For a cluster with instance fleets, the numbers of the instances are capacity units.
+  The view does not refresh automatically, because EMR has low request limits. EMR Serverless and EMR on EKS are not supported.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
   **New Topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
@@ -399,6 +404,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `hive.tables` | List tables in a Hive database |
 | `hive.table`, `hive.partitions` | Describe a Hive table and list its partitions |
 | `glue.databases`, `glue.tables`, `glue.table`, `glue.partitions` | Read the AWS Glue Data Catalog. The results have the same form as the `hive` results |
+| `emr.clusters`, `emr.steps` | List one page of the EMR clusters, or of the steps of a cluster |
+| `emr.cluster`, `emr.instances` | Describe an EMR cluster, and list its instance groups or instance fleets |
 | `kafka.topics`, `kafka.topic` | List topics, and read the partitions and settings of a topic |
 | `kafka.topic.create` | Create a topic. The broker gives the default values for absent partitions and replication |
 | `kafka.topic.delete` | Delete a topic that is not internal, with all its messages |

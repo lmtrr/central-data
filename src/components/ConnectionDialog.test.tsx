@@ -145,15 +145,15 @@ it("asks for the bucket in the host name only for a provider that needs it", asy
   expect(listed().bucketInHost).toBeUndefined();
 });
 
-it("saves an AWS Glue connection with its region and profile", async () => {
-  const onSaved = open({ type: "glue" });
+it.each(["glue", "emr"] as const)("saves an AWS %s connection with its region and profile", async (service) => {
+  const onSaved = open({ type: service });
   fireEvent.click(screen.getByText("OK"));
   await screen.findByText("Region is required");
   fireEvent.input(screen.getByPlaceholderText("us-east-1"), { target: { value: "eu-west-1" } });
   fireEvent.input(screen.getByPlaceholderText("default"), { target: { value: "etl" } });
   fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(onSaved.mock.calls[0][0].glue).toEqual({ region: "eu-west-1", profile: "etl" });
+  expect(onSaved.mock.calls[0][0][service]).toEqual({ region: "eu-west-1", profile: "etl" });
 });
 
 it("saves the proxy of an S3 connection and requires its host and port", async () => {

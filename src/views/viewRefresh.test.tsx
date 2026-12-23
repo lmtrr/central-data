@@ -4,6 +4,7 @@ import type { Component } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { requestRefresh } from "../refresh";
+import EmrView from "./EmrView";
 import HiveView from "./HiveView";
 import KafkaView from "./KafkaView";
 import ObjectStoreView from "./ObjectStoreView";
@@ -24,11 +25,16 @@ const methods = () => call.mock.calls.map(([method]) => method);
 
 it.each<[string, Component<{ conn: Connection; tabKey: string }>]>([
   ["hive.databases", HiveView],
+  ["emr.clusters", EmrView],
   ["kafka.topics", KafkaView],
   ["s3.list", ObjectStoreView],
   ["zeppelin.notes", ZeppelinNotesView],
 ])("reads %s again when the user refreshes the tab", async (method, View) => {
-  call.mockResolvedValue(method === "s3.list" ? { folders: [], objects: [], nextToken: null } : []);
+  const pages: Record<string, unknown> = {
+    "s3.list": { folders: [], objects: [], nextToken: null },
+    "emr.clusters": { clusters: [], marker: null },
+  };
+  call.mockResolvedValue(pages[method] ?? []);
   const type = method.split(".")[0] as Connection["type"];
   render(() => <View conn={{ ...conn, type }} tabKey="conn:c" />);
   await waitFor(() => expect(methods()).toContain(method));

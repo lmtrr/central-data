@@ -44,7 +44,7 @@ export function connectionMenu(): ConnectionMenuGroup[] {
     {
       title: "Data Processing Platforms",
       items: [
-        item("aws-emr", "AWS EMR", "aws-emr"),
+        item("emr", "AWS EMR", "aws-emr", true),
         item("dataproc", "Google Cloud Dataproc", "googledataproc"),
         item("custom-spark", "Custom Spark Cluster", "apachespark"),
       ],

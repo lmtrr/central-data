@@ -49,6 +49,7 @@ const FlinkView = lazy(() => import("./views/FlinkView"));
 const YarnView = lazy(() => import("./views/YarnView"));
 const FileSystemView = lazy(() => import("./views/FileSystemView"));
 const HiveView = lazy(() => import("./views/HiveView"));
+const EmrView = lazy(() => import("./views/EmrView"));
 const KafkaView = lazy(() => import("./views/KafkaView"));
 const ObjectStoreView = lazy(() => import("./views/ObjectStoreView"));
 const FileView = lazy(() => import("./views/FileView"));
@@ -87,6 +88,7 @@ function EditorPane(props: { tab: OpenTab }) {
             <Show when={c().type === "sftp"}><FileSystemView conn={c()} service="sftp" tabKey={props.tab.key} /></Show>
             <Show when={c().type === "local"}><FileSystemView conn={c()} service="local" tabKey={props.tab.key} /></Show>
             <Show when={c().type === "hive" || c().type === "glue"}><HiveView conn={c()} tabKey={props.tab.key} /></Show>
+            <Show when={c().type === "emr"}><EmrView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "kafka"}><KafkaView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={isObjectStore(c().type)}><ObjectStoreView conn={c()} tabKey={props.tab.key} /></Show>
             <Show when={c().type === "zeppelin"}>
@@ -394,7 +396,7 @@ export default function App() {
               <div class="welcome">
                 <div class="welcome-title">Central Data</div>
                 <div class="welcome-hint">
-                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, Kafka, S3, Azure and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
+                  Look into Spark, Flink, YARN, HDFS, SFTP, Hive, Glue, EMR, Kafka, S3, Azure and Zeppelin, or open a local Parquet, ORC, Avro or CSV file.
                 </div>
                 <div class="welcome-actions">
                   <button class="primary" onClick={requestAddConnection}><Plus size={14} /> Add connection</button>

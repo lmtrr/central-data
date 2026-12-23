@@ -26,6 +26,7 @@ dependencies {
     implementation("com.squareup.wire:wire-schema-jvm:5.3.11")
     implementation("software.amazon.awssdk:s3:2.29.52")
     implementation("software.amazon.awssdk:glue:2.29.52")
+    implementation("software.amazon.awssdk:emr:2.29.52")
     implementation("software.amazon.awssdk:apache-client:2.29.52")
     // The default credential chain loads these modules by name for SSO and role profiles.
     runtimeOnly("software.amazon.awssdk:sso:2.29.52")

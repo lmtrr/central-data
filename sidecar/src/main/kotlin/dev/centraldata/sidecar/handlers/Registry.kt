@@ -126,6 +126,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     registerSftp(dispatcher, mapper, transfers)
     registerLocal(dispatcher, mapper)
     registerGlue(dispatcher, mapper)
+    registerEmr(dispatcher, mapper)
     registerFlink(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTES, ZeppelinNotesHandler(mapper))

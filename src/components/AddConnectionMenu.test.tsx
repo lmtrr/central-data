@@ -10,9 +10,9 @@ const activeText = () =>
   document.querySelector(".add-conn-item.active .add-conn-label")?.textContent;
 
 describe("add-connection menu keyboard model", () => {
-  it("first enabled item in the full list is Local", () => {
+  it("first enabled item in the full list is AWS EMR", () => {
     const items = flatMenu("");
-    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "local"));
+    expect(firstEnabledIndex(items)).toBe(items.findIndex((i) => i.id === "emr"));
   });
 
   it("filter 'spark' -> first enabled match is the Spark item", () => {
@@ -43,9 +43,9 @@ describe("add-connection menu keyboard model", () => {
     expect(items[next].id).toBe("zeppelin");
   });
 
-  it("on open, highlight sits on the first ENABLED item (not AWS EMR)", async () => {
+  it("on open, highlight sits on the first ENABLED item", async () => {
     render(() => <AddConnectionMenu x={10} y={10} onPick={vi.fn()} onClose={vi.fn()} />);
-    expect(activeText()).toBe("Local");
+    expect(activeText()).toBe("AWS EMR");
   });
 
   it("type 'spark' + Enter opens the Spark form", async () => {

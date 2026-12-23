@@ -5,6 +5,7 @@ import hiveSvg from "../assets/brands/apachehive.svg?raw";
 import kafkaSvg from "../assets/brands/apachekafka.svg?raw";
 import flinkSvg from "../assets/brands/apacheflink.svg?raw";
 import glueSvg from "../assets/brands/aws-glue.svg?raw";
+import emrSvg from "../assets/brands/aws-emr.svg?raw";
 import s3Svg from "../assets/brands/s3.svg?raw";
 import zeppelinPng from "../assets/brands/zeppelin.png";
 
@@ -47,6 +48,7 @@ const BRANDS: Partial<Record<ConnectionType, Brand>> = {
   hive: { hex: "#FDEE21", svg: hiveSvg },
   flink: { hex: "#E6526F", svg: flinkSvg },
   glue: { hex: "#8C4FFF", svg: glueSvg },
+  emr: { hex: "#8C4FFF", svg: emrSvg },
   kafka: { hex: "#231F20", svg: kafkaSvg },
   s3: { hex: "#7AA116", svg: s3Svg },
   zeppelin: { hex: "#3071A9", img: zeppelinPng },

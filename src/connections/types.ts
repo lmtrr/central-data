@@ -1,4 +1,4 @@
-export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "kafka" | "s3" | "azure" | "zeppelin";
+export type ConnectionType = "spark-history" | "yarn" | "flink" | "hdfs" | "sftp" | "local" | "hive" | "glue" | "emr" | "kafka" | "s3" | "azure" | "zeppelin";
 
 /** The types that show a tree of files and folders with paths. */
 export type FileSystemType = Extract<ConnectionType, "hdfs" | "sftp" | "local">;
@@ -43,8 +43,9 @@ export interface Connection {
   sftp?: { sshHost: string };
   local?: { folder?: string };
   hive?: { uri: string };
-  // The access keys of Glue and S3 are in username and in the keychain.
+  // The access keys of Glue, EMR and S3 are in username and in the keychain.
   glue?: AwsSettings;
+  emr?: AwsSettings;
   // The SASL user name is in username, and the SASL password is in the keychain.
   kafka?: {
     bootstrapServers: string; tls?: boolean; saslMechanism?: SaslMechanism;
@@ -65,6 +66,7 @@ export const CONNECTION_TYPE_LABELS: Record<ConnectionType, string> = {
   local: "Local",
   hive: "Hive Metastore",
   glue: "AWS Glue",
+  emr: "AWS EMR",
   kafka: "Kafka",
   s3: "S3",
   azure: "Azure Blob Storage",

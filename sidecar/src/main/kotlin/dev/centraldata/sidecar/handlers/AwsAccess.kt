@@ -37,11 +37,16 @@ internal class AwsAccess(val region: Region, val endpoint: URI?, val credentials
     }
 }
 
-/** Reads the region, the endpoint and the login of a connection, and gives a short message for a failure of [service]. */
-internal fun <T> withAws(params: JsonNode, service: String, limit: Duration?, action: (AwsAccess) -> T): T {
+/**
+ * Reads the region, the endpoint and the login of a connection, and gives a short message for a failure of [service].
+ * [hostPrefix] is the name of the service in its AWS host names.
+ */
+internal fun <T> withAws(
+    params: JsonNode, service: String, limit: Duration?, hostPrefix: String = service.lowercase(), action: (AwsAccess) -> T,
+): T {
     val region = Region.of(params.requireText("region"))
     val endpoint = endpoint(params)
-    val proxy = httpProxy(params, endpoint ?: defaultEndpoint(service, region))
+    val proxy = httpProxy(params, endpoint ?: defaultEndpoint(hostPrefix, region))
     val access = AwsAccess(region, endpoint, credentials(params), proxy)
     try {
         return action(access)
@@ -62,8 +67,8 @@ internal fun endpoint(params: JsonNode): URI? {
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
 }
 
-private fun defaultEndpoint(service: String, region: Region): URI =
-    URI("https://${ServiceMetadata.of(service.lowercase()).endpointFor(region)}")
+private fun defaultEndpoint(hostPrefix: String, region: Region): URI =
+    URI("https://${ServiceMetadata.of(hostPrefix).endpointFor(region)}")
 
 /** The address of the HTTP proxy that the connection uses for [target]. */
 internal fun httpProxy(params: JsonNode, target: URI): URI? {

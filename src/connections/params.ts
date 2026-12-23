@@ -27,6 +27,7 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(conn.local ?? {}),
     ...(conn.hive ?? {}),
     ...(conn.glue ?? {}),
+    ...(conn.emr ?? {}),
     ...(conn.kafka ?? {}),
     ...(conn.s3 ?? {}),
     ...(conn.azure ?? {}),

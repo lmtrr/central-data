@@ -60,7 +60,7 @@ interface FormState {
 }
 
 function formFrom(conn: Connection): FormState {
-  const aws = conn.s3 ?? conn.glue;
+  const aws = conn.s3 ?? conn.glue ?? conn.emr;
   return {
     enabled: conn.enabled !== false,
     name: conn.name,
@@ -123,6 +123,7 @@ const CREDENTIAL_LABELS: Partial<Record<Connection["type"], CredentialLabels>> =
   s3: AWS_CREDENTIALS,
   azure: { enable: "", user: "Storage account", password: "Account key or SAS token" },
   glue: AWS_CREDENTIALS,
+  emr: AWS_CREDENTIALS,
 };
 
 const HTTP_URL = /^https?:\/\/[^/]/i;
@@ -150,7 +151,7 @@ export default function ConnectionDialog(props: Props) {
   const isSftp = () => type() === "sftp";
   const isLocal = () => type() === "local";
   const isAzure = () => type() === "azure";
-  const isAws = () => type() === "s3" || type() === "glue";
+  const isAws = () => type() === "s3" || type() === "glue" || type() === "emr";
   const hasTimeout = () => type() === "yarn" || type() === "flink" || isHdfs();
   const credentials = () => CREDENTIAL_LABELS[type()] ?? HTTP_CREDENTIALS;
   const isHttpService = () => isSpark() || hasTimeout();
@@ -159,6 +160,7 @@ export default function ConnectionDialog(props: Props) {
     const { endpointExample: example, hint } = provider() ?? {};
     if (hint) return { example, hint };
     if (type() === "glue") return { example: "https://glue.us-east-1.amazonaws.com", hint: "Only for a private address of Glue." };
+    if (type() === "emr") return { example: "https://elasticmapreduce.us-east-1.amazonaws.com", hint: "Only for a private address of EMR." };
     return { example: "http://localhost:9000", hint: "The address of an S3-compatible server, for example Ceph." };
   };
   const title = () => `${props.isNew ? "New" : "Edit"} ${provider()?.label ?? CONNECTION_TYPE_LABELS[type()]} Connection`;
@@ -242,6 +244,7 @@ export default function ConnectionDialog(props: Props) {
         registryUsername: (registryUrl && f.registryUsername.trim()) || undefined,
       } : undefined,
       glue: type() === "glue" ? aws : undefined,
+      emr: type() === "emr" ? aws : undefined,
       s3: type() === "s3" ? { ...aws, bucket: f.bucket.trim(), provider: props.conn.s3?.provider } : undefined,
       azure: isAzure() ? { container: f.container.trim(), endpoint: f.endpoint.trim() || undefined } : undefined,
     };
@@ -258,7 +261,7 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
-    if (type() === "glue" && !f.region.trim()) errs.region = "Region is required";
+    if ((type() === "glue" || type() === "emr") && !f.region.trim()) errs.region = "Region is required";
     // A pasted SAS URL has a secret, so the messages do not repeat the value.
     if (isAzure() && !AZURE_CONTAINER.test(f.container.trim())) {
       errs.container = "The container must have 3 to 63 lowercase letters, digits and single hyphens, or be $root, $web or $logs. Do not enter a URL.";

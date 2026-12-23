@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const FORWARD_REFUSED: &str = "Could not request local forwarding";
+const ERROR_OUTPUT_TIMEOUT: Duration = Duration::from_millis(500);
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 // Shorter than WAIT_TIMEOUT, so that the error of ssh arrives before the tunnel gives up.
 const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=8";
@@ -190,8 +192,8 @@ impl TunnelState {
         }
         let exited = !matches!(child.try_wait(), Ok(None));
         let _ = child.kill();
-        let output = child.wait_with_output().map_err(|e| e.to_string())?;
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let _ = child.wait();
+        let stderr = error_output(&mut child);
         let error = if stderr.contains(FORWARD_REFUSED) {
             format!("ssh tunnel failed: {stderr}\nA LocalForward line for {ssh_host} in the SSH config can use a port that is not free.")
         } else if !stderr.is_empty() {
@@ -333,6 +335,28 @@ fn ssh_args(
     }
     args.extend(["--".to_string(), destination.target.clone()]);
     args
+}
+
+// A process that a ProxyCommand started can keep the pipe open after the end of ssh.
+fn error_output(child: &mut Child) -> String {
+    let Some(mut stderr) = child.stderr.take() else {
+        return String::new();
+    };
+    let (sender, chunks) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut chunk = [0; 4096];
+        while let Ok(length @ 1..) = stderr.read(&mut chunk) {
+            if sender.send(chunk[..length].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    let deadline = Instant::now() + ERROR_OUTPUT_TIMEOUT;
+    let mut output = Vec::new();
+    while let Ok(chunk) = chunks.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        output.extend(chunk);
+    }
+    String::from_utf8_lossy(&output).trim().to_string()
 }
 
 // ssh blocks when it writes to a full pipe.
@@ -688,6 +712,19 @@ mod tests {
         let retry = Instant::now();
         fail(&state).unwrap_err();
         assert!(retry.elapsed() >= Duration::from_millis(300), "a new call must try again");
+    }
+
+    #[test]
+    fn a_failed_open_does_not_wait_for_a_process_that_keeps_the_error_pipe() {
+        let state = TunnelState::default();
+        let start = Instant::now();
+        let error = state
+            .open_with("conn", "ssh-host", "remote", 80, |_port| {
+                Command::new("sh").args(["-c", "echo no route >&2; sleep 5 & exit 1"]).stderr(Stdio::piped()).spawn()
+            })
+            .unwrap_err();
+        assert!(error.contains("no route"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     }
 
     #[test]

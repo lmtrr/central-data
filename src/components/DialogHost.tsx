@@ -36,8 +36,8 @@ function DialogView(props: { request: DialogRequest }) {
       </div>
       <div class="modal-footer">
         <span class="modal-footer-gap" />
-        <button onClick={() => resolveDialog(null)}>Cancel</button>
-        <button autofocus={request.kind !== "prompt"} class={request.danger ? "danger" : "primary"} onClick={accept}>
+        <button autofocus={request.kind !== "prompt" && request.danger} onClick={() => resolveDialog(null)}>Cancel</button>
+        <button autofocus={request.kind !== "prompt" && !request.danger} class={request.danger ? "danger" : "primary"} onClick={accept}>
           {request.confirmLabel ?? "OK"}
         </button>
       </div>

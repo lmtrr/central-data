@@ -27,6 +27,14 @@ describe("in-app dialogs", () => {
     expect(await cancelled).toBe(false);
   });
 
+  it("a dangerous confirm dialog gives the first focus to Cancel, other ones to the confirm button", async () => {
+    void confirmDialog({ title: "Delete this?", confirmLabel: "Delete", danger: true });
+    expect(document.activeElement).toBe(await screen.findByText("Cancel"));
+    resolveDialog(null);
+    void confirmDialog({ title: "Start this?", confirmLabel: "Start" });
+    expect(document.activeElement).toBe(await screen.findByText("Start"));
+  });
+
   it("a prompt dialog starts with its initial value and returns the typed text on Enter", async () => {
     const answer = promptDialog({ title: "Rename note", initialValue: "/old" });
     const input = (await screen.findByRole("alertdialog")).querySelector("input")!;

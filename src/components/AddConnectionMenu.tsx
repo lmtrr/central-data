@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
+import { pointerMoved } from "./pointer";
 import { themeName } from "../appearance";
 import Home from "lucide-solid/icons/house";
 import Cloud from "lucide-solid/icons/cloud";
@@ -77,6 +78,7 @@ export default function AddConnectionMenu(props: Props) {
   const [filter, setFilter] = createSignal("");
   const [index, setIndex] = createSignal(firstEnabledIndex(flatMenu("")));
   let inputEl: HTMLInputElement | undefined;
+  let list: HTMLDivElement | undefined;
 
   const flat = () => {
     const q = filter().trim().toLowerCase();
@@ -106,6 +108,7 @@ export default function AddConnectionMenu(props: Props) {
 
   function move(delta: 1 | -1) {
     setIndex(nextEnabledIndex(flat(), index(), delta));
+    list?.querySelector(".add-conn-item.active")?.scrollIntoView?.({ block: "nearest" });
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -124,7 +127,6 @@ export default function AddConnectionMenu(props: Props) {
   });
   onCleanup(() => window.removeEventListener("mousedown", outside));
 
-
   return (
     <div
       class="popup add-conn-menu"
@@ -138,7 +140,7 @@ export default function AddConnectionMenu(props: Props) {
         value={filter()}
         onInput={(e) => { setFilter(e.currentTarget.value); setIndex(firstEnabledIndex(flat())); }}
       />
-      <div class="add-conn-list">
+      <div class="add-conn-list" ref={list}>
         <For each={groups()}>
           {(group) => (
             <>
@@ -150,7 +152,7 @@ export default function AddConnectionMenu(props: Props) {
                     <div
                       class={`add-conn-item ${it.enabled ? "" : "disabled"} ${index() === idx ? "active" : ""}`}
                       title={it.enabled ? it.label : "Not supported yet"}
-                      onMouseEnter={() => setIndex(idx)}
+                      onMouseMove={(e) => { if (pointerMoved(e)) setIndex(idx); }}
                       onClick={() => pick(it)}
                     >
                       <MenuIcon icon={it.icon} />

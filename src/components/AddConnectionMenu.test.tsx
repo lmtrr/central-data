@@ -67,3 +67,12 @@ describe("add-connection menu keyboard model", () => {
     expect(onPick).toHaveBeenCalledWith("zeppelin");
   });
 });
+
+it("scrolls to the item that an arrow key selects", () => {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+  render(() => <AddConnectionMenu x={10} y={10} onPick={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.keyDown(document.querySelector(".add-conn-filter")!, { key: "ArrowDown" });
+  expect(scrolled).toEqual([document.querySelector(".add-conn-item.active")]);
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+});

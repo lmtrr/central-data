@@ -224,3 +224,27 @@ it("shows an icon for each result", () => {
     expect(option.querySelector(".palette-icon")?.childElementCount).toBe(1);
   }
 });
+
+function movePointer(target: Element, movementX: number) {
+  fireEvent.mouseEnter(target);
+  fireEvent(target, Object.assign(new MouseEvent("mousemove", { bubbles: true }), { movementX, movementY: 0 }));
+}
+
+it("highlights the result under the pointer only when the pointer moves", () => {
+  openPalette();
+  const options = screen.getAllByRole("option");
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+  // The list scrolled below the pointer.
+  movePointer(options[0], 0);
+  expect(options[1].getAttribute("aria-selected")).toBe("true");
+  movePointer(options[0], 1);
+  expect(options[0].getAttribute("aria-selected")).toBe("true");
+});
+
+it("shows the first result after a new query", () => {
+  openPalette();
+  const list = screen.getByRole("listbox");
+  list.scrollTop = 100;
+  search("e");
+  expect(list.scrollTop).toBe(0);
+});

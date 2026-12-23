@@ -23,6 +23,7 @@ import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
 import { requestRefresh } from "../refresh";
+import { pointerMoved } from "./pointer";
 import TypeIcon from "./TypeIcon";
 
 export const [paletteOpen, setPaletteOpen] = createSignal<false | "search" | "new">(false);
@@ -269,7 +270,7 @@ export default function CommandPalette() {
               aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
               placeholder={paletteOpen() === "new" ? "New…" : "Search connections, tabs, commands, notes, applications, clusters"}
               value={query()}
-              onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); }}
+              onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); if (list) list.scrollTop = 0; }}
               onKeyDown={onKeyDown}
             />
           </div>
@@ -287,7 +288,7 @@ export default function CommandPalette() {
                         role="option"
                         aria-selected={row === index()}
                         class={`palette-item ${row === index() ? "active" : ""}`}
-                        onMouseEnter={() => setIndex(row)}
+                        onMouseMove={(e) => { if (pointerMoved(e)) setIndex(row); }}
                         onClick={() => pick(item)}
                       >
                         <span class="palette-icon" aria-hidden="true"><Dynamic component={item.icon} /></span>

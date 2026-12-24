@@ -61,6 +61,9 @@ const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
 const sampleQuery = (table: HiveTable) =>
   `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)} LIMIT ${SAMPLE_ROWS}`;
 
+/** The error of one list, or null when the banner of the view shows the same error. */
+const ownError = (error: string | null, serverError: string | null) => (error === serverError ? null : error);
+
 export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const [database, setDatabase] = createServerSignal<string | null>(conn, null);
@@ -94,68 +97,71 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <SplitPane
-        direction="horizontal"
-        persistKey={`hive-databases:${conn().id}`}
-        defaultRatio={0.22}
-        first={
-          <div class="pane">
-            <PaneHeader>
-              <span class="pane-title">{rows().length} databases</span>
-              <input
-                class="pane-filter"
-                placeholder="Filter"
-                aria-label="Filter databases"
-                value={filter()}
-                onInput={(e) => setFilter(e.currentTarget.value)}
+      <Show when={databases.error()}>
+        <div class="error-banner"><span class="msg">{databases.error()}</span><button onClick={refresh}>Retry</button></div>
+      </Show>
+      <Show when={databases.data() || !databases.error()}>
+        <SplitPane
+          direction="horizontal"
+          persistKey={`hive-databases:${conn().id}`}
+          defaultRatio={0.22}
+          first={
+            <div class="pane">
+              <PaneHeader>
+                <span class="pane-title">{rows().length} databases</span>
+                <input
+                  class="pane-filter"
+                  placeholder="Filter"
+                  aria-label="Filter databases"
+                  value={filter()}
+                  onInput={(e) => setFilter(e.currentTarget.value)}
+                />
+              </PaneHeader>
+              <DataTable
+                tableKey={`hive-dbs:${conn().id}`}
+                data={rows()}
+                columns={DB_COLUMNS}
+                rowKey={(d) => d.name}
+                loading={databases.loading()}
+                emptyText="No databases"
+                selectedKey={database()}
+                onSelect={(d) => selectDatabase(d.name)}
+                filter={filter()}
+                hideChooser
               />
-            </PaneHeader>
-            <DataTable
-              tableKey={`hive-dbs:${conn().id}`}
-              data={rows()}
-              columns={DB_COLUMNS}
-              rowKey={(d) => d.name}
-              loading={databases.loading()}
-              error={databases.error()}
-              onRetry={refresh}
-              emptyText="No databases"
-              selectedKey={database()}
-              onSelect={(d) => selectDatabase(d.name)}
-              filter={filter()}
-              hideChooser
-            />
-          </div>
-        }
-        second={
-          <Show when={database()} keyed fallback={<div class="nothing">Select a database to see its tables</div>}>
-            {(name) => (
-              <SplitPane
-                direction="horizontal"
-                persistKey={`hive-tables:${conn().id}`}
-                defaultRatio={0.35}
-                first={
-                  <TablesPane
-                    conn={conn} database={name} selected={table()} onSelect={setTable}
-                    filter={tableFilter()} onFilter={setTableFilter}
-                  />
-                }
-                second={
-                  <Show when={table()} fallback={<div class="nothing">Select a table to see its columns</div>}>
-                    {(selected) => <TableDetail conn={conn} database={name} table={selected()} />}
-                  </Show>
-                }
-              />
-            )}
-          </Show>
-        }
-      />
+            </div>
+          }
+          second={
+            <Show when={database()} keyed fallback={<div class="nothing">Select a database to see its tables</div>}>
+              {(name) => (
+                <SplitPane
+                  direction="horizontal"
+                  persistKey={`hive-tables:${conn().id}`}
+                  defaultRatio={0.35}
+                  first={
+                    <TablesPane
+                      conn={conn} database={name} selected={table()} onSelect={setTable}
+                      filter={tableFilter()} onFilter={setTableFilter} serverError={databases.error()}
+                    />
+                  }
+                  second={
+                    <Show when={table()} fallback={<div class="nothing">Select a table to see its columns</div>}>
+                      {(selected) => <TableDetail conn={conn} database={name} table={selected()} serverError={databases.error()} />}
+                    </Show>
+                  }
+                />
+              )}
+            </Show>
+          }
+        />
+      </Show>
     </div>
   );
 }
 
 function TablesPane(props: {
   conn: () => Connection; database: string; selected: string | null; onSelect: (table: string) => void;
-  filter: string; onFilter: (filter: string) => void;
+  filter: string; onFilter: (filter: string) => void; serverError: string | null;
 }) {
   const tables = sparkQuery<string[]>(props.conn, method(props.conn, "tables"), () => ({
     database: props.database,
@@ -179,9 +185,9 @@ function TablesPane(props: {
         columns={TABLE_COLUMNS}
         rowKey={(t) => t.name}
         loading={tables.loading()}
-        error={tables.error()}
+        error={ownError(tables.error(), props.serverError)}
         onRetry={tables.reload}
-        emptyText="No tables"
+        emptyText={tables.error() ? "Could not read the tables" : "No tables"}
         selectedKey={props.selected}
         onSelect={(t) => props.onSelect(t.name)}
         filter={props.filter}
@@ -191,7 +197,9 @@ function TablesPane(props: {
   );
 }
 
-function TableDetail(props: { conn: () => Connection; database: string; table: string }) {
+function TableDetail(props: {
+  conn: () => Connection; database: string; table: string; serverError: string | null;
+}) {
   const [picked, setPicked] = createSignal<DetailTab>("Columns");
   const info = sparkQuery<HiveTable>(props.conn, method(props.conn, "table"), () => ({
     database: props.database,
@@ -204,9 +212,10 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
   const active = (table: HiveTable) => (tabs(table).includes(picked()) ? picked() : "Columns");
   return (
     <div class="pane">
-      <Show when={info.error()}>
-        <div class="error-banner"><span class="msg">{info.error()}</span><button onClick={info.reload}>Retry</button></div>
+      <Show when={ownError(info.error(), props.serverError)}>
+        {(error) => <div class="error-banner"><span class="msg">{error()}</span><button onClick={info.reload}>Retry</button></div>}
       </Show>
+      <Show when={info.error() && info.error() === props.serverError && !info.data()}><div class="nothing">Could not read the table</div></Show>
       <Show when={info.data()}>
         {(table) => (
           <>
@@ -224,7 +233,7 @@ function TableDetail(props: { conn: () => Connection; database: string; table: s
             </div>
             <Tabs tabs={tabs(table())} active={active(table())} onSelect={setPicked} />
             <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
-            <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} /></Show>
+            <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} serverError={props.serverError} /></Show>
             <Show when={active(table()) === "Properties"}><PropertiesTab table={table()} /></Show>
             <Show when={active(table()) === "DDL"}><DdlTab table={table()} /></Show>
             <Show when={active(table()) === "View SQL"}>
@@ -255,7 +264,7 @@ function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
   );
 }
 
-function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
+function PartitionsTab(props: { conn: () => Connection; table: HiveTable; serverError: string | null }) {
   const [filter, setFilter] = createSignal("");
   // The server searches only when the complete list is too long for the app.
   const [serverFilter, setServerFilter] = createSignal("");
@@ -294,6 +303,10 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
     onCleanup(() => clearTimeout(timer));
   });
   const rows = createMemo(() => (list()?.names ?? []).map(toRow));
+  function emptyText(): string {
+    if (partitions.data()?.total) return "No partition has this text";
+    return partitions.error() ? "Could not read the partitions" : "The catalog has no partitions for this table";
+  }
   return (
     <Show when={partitioned()} fallback={<div class="nothing">This table has no partition keys.</div>}>
       <div class="toolbar">
@@ -310,10 +323,10 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable }) {
         columns={PARTITION_COLUMNS}
         rowKey={(p) => p.name}
         loading={partitions.loading()}
-        error={partitions.error()}
+        error={ownError(partitions.error(), props.serverError)}
         onRetry={partitions.reload}
         noMatchText="No partition has this text"
-        emptyText={partitions.data()?.total ? "No partition has this text" : "The catalog has no partitions for this table"}
+        emptyText={emptyText()}
         pageSize={LIST_PAGE_SIZE}
         filter={filter()}
         hideChooser

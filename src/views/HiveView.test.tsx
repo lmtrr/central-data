@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
+import { requestRefresh } from "../refresh";
 import { requestTableSelection, setState, state } from "../store";
 import { queryClient } from "./spark/query";
 
@@ -208,6 +209,32 @@ it("shows the error of a table and reads it again on Retry", async () => {
   await click("Retry");
   await screen.findByText("Copy SELECT");
 });
+
+it("shows an error of the server one time and reads all lists again on Retry", async () => {
+  const unreachable = "Cannot connect to the Hive Metastore";
+  const answer = call.getMockImplementation()!;
+  await openTable("orders");
+  await click("Partitions");
+  await screen.findByText("day=2");
+  call.mockImplementation(async () => { throw unreachable; });
+  requestRefresh("conn:c");
+  await screen.findByText(unreachable, {}, { timeout: 5000 });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 });
+  expect(screen.getAllByText(unreachable)).toHaveLength(1);
+  expect(screen.getByText("Copy SELECT")).toBeTruthy();
+  call.mockClear();
+  call.mockImplementation(answer);
+  await click("Retry");
+  await waitFor(() => expect(screen.queryByText(unreachable)).toBeNull());
+  expect(methods()).toEqual(expect.arrayContaining(["hive.databases", "hive.tables", "hive.table"]));
+}, 15_000);
+
+it("does not say that the catalog is empty when the first read fails", async () => {
+  call.mockImplementation(async () => { throw "Cannot connect to the Hive Metastore"; });
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await screen.findByText("Cannot connect to the Hive Metastore", {}, { timeout: 5000 });
+  expect(screen.queryByText("0 databases")).toBeNull();
+}, 10_000);
 
 it("reads the catalog of an AWS Glue connection with the Glue methods", async () => {
   const hive = call.getMockImplementation()!;

@@ -1,7 +1,7 @@
 import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
 import { isTerminal } from "./helpers";
 import type { InterpreterGroup } from "./interpreters";
-import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
+import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph, ZeppelinParagraphSettings } from "./types";
 
 const EVENT_METHOD = "zeppelin.live.event";
 const FIRST_NOTE_TIMEOUT_MS = 15_000;
@@ -18,6 +18,7 @@ export type LiveEvent =
   | { op: "PARAGRAPH_APPEND_OUTPUT"; data: { paragraphId: string; index: number; data: string } }
   | { op: "PARAGRAPH_UPDATE_OUTPUT"; data: { paragraphId: string; index: number; type: string; data: string } }
   | { op: "PROGRESS"; data: { id: string; progress: number } }
+  | { op: "SAVE_NOTE_FORMS"; data: { formsData: ZeppelinParagraphSettings } }
   | { op: "NOTE_RUNNING_STATUS"; data: { status: boolean } }
   | { op: "ERROR_INFO" | "AUTH_INFO" | "SESSION_LOGOUT"; data: { info?: string } }
   | { op: "CLOSED"; data: { reason?: string; refusedOrigin?: string } };
@@ -33,6 +34,8 @@ export interface LiveSession {
   complete(paragraphId: string, buffer: string, cursor: number): Promise<ZeppelinCompletion[]>;
   interpreters(): Promise<InterpreterGroup[]>;
   setDefaultInterpreter(group: string): Promise<void>;
+  /** Replaces all values of the note forms. */
+  saveNoteParams(params: Record<string, unknown>): Promise<void>;
 }
 
 type SidecarApi = <T>(method: string, extra?: Record<string, unknown>) => Promise<T>;
@@ -94,7 +97,7 @@ export function applyLiveEvent(
     }
     case "PARAGRAPH_UPDATE_OUTPUT": {
       const { paragraphId, index, type, data } = event.data;
-      return patchById(paragraphs, paragraphId, (p) => withOutput(p, index, () => ({ type, data })));
+      return patchById(paragraphs, paragraphId, (p) => withOutput(data ? asRunning(p) : p, index, () => ({ type, data })));
     }
     default:
       return paragraphs;
@@ -205,6 +208,7 @@ export async function openLiveSession(
     },
     interpreters: () => api("zeppelin.live.interpreters", { sessionId }),
     setDefaultInterpreter: group => api("zeppelin.live.defaultInterpreter", { sessionId, group }),
+    saveNoteParams: params => api("zeppelin.live.noteParams", { sessionId, params }),
   };
   // A successful WebSocket handshake does not confirm that GET_NOTE succeeded.
   firstNoteTimer = setTimeout(() => {

@@ -32,6 +32,13 @@ describe("live events of a note", () => {
     expect(applyLiveEvent([finished], running, clean)[0].results).toBeUndefined();
   });
 
+  it("keeps the first line when the reset of the output and the line come as one event before the running status", () => {
+    const running = { op: "PARAGRAPH", data: { paragraph: { ...P1, status: "RUNNING" } } } as const;
+    const update = { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "p1", index: 0, type: "TEXT", data: "line 0\n" } } as const;
+    const early = applyLiveEvent([{ ...P1, status: "PENDING" }], update, clean);
+    expect(applyLiveEvent(early, running, clean)[0].results?.msg).toEqual([{ type: "TEXT", data: "line 0\n" }]);
+  });
+
   it("ignores output that arrives after the end of the run", () => {
     const finished = { ...P1, results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "one\ntwo\n" }] } };
     const late = { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "two\n" } } as const;

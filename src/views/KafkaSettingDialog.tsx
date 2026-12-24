@@ -37,6 +37,16 @@ export default function KafkaSettingDialog(props: Props) {
   // A closed dialog cannot show the error of a request that is on its way.
   const close = () => { if (!saving()) props.onClose(); };
 
+  const isChanged = () => name() !== oldName() || value() !== oldValue();
+  let valueField: HTMLInputElement | undefined;
+
+  /** An empty value can turn off a protection of the topic, so only a click on Save sends it. */
+  function onEnter() {
+    if (props.setting && !isChanged()) { close(); return; }
+    if (!value()) { valueField?.focus(); return; }
+    if (canSave()) void save();
+  }
+
   async function save() {
     const { conn, topic } = props;
     const setting = name().trim();
@@ -58,8 +68,8 @@ export default function KafkaSettingDialog(props: Props) {
 
   return (
     <Modal class="conn-form" label={props.setting ? "Edit setting" : "Add setting"} onClose={close} busy={saving()}
-      onEnter={() => { if (canSave()) void save(); }}
-      hasChanges={() => name() !== oldName() || value() !== oldValue()}>
+      onEnter={onEnter}
+      hasChanges={isChanged}>
       <div class="modal-title">{props.setting ? "Edit a setting of" : "Add a setting to"} {props.topic}</div>
       <div class="modal-body">
         <label class="cf-row">
@@ -72,7 +82,7 @@ export default function KafkaSettingDialog(props: Props) {
         <label class="cf-row">
           <span class="cf-label">Value</span>
           <span class="cf-field">
-            <input autofocus={!!props.setting} spellcheck={false} value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
+            <input ref={valueField} autofocus={!!props.setting} spellcheck={false} value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
           </span>
         </label>
         <Show when={isHidden()}>

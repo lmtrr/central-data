@@ -29,6 +29,14 @@ export default function KafkaTopicDialog(props: Props) {
   // A closed dialog cannot show the error of a request that is on its way.
   const close = () => { if (!creating()) props.onClose(); };
 
+  let body: HTMLDivElement | undefined;
+
+  function onEnter() {
+    const empty = [...body?.querySelectorAll<HTMLInputElement>(".cf-inline input") ?? []].find((field) => !field.value.trim());
+    if (empty) { empty.focus(); return; }
+    if (canCreate()) void create();
+  }
+
   async function create() {
     const { conn } = props;
     const topic = name().trim();
@@ -56,10 +64,10 @@ export default function KafkaTopicDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label="New topic" onClose={close} busy={creating()} onEnter={() => { if (canCreate()) void create(); }}
+    <Modal class="conn-form" label="New topic" onClose={close} busy={creating()} onEnter={onEnter}
       hasChanges={() => [name(), partitions(), replication()].some(Boolean) || settings().length > 0}>
       <div class="modal-title">Create a topic</div>
-      <div class="modal-body">
+      <div ref={body} class="modal-body">
         <label class="cf-row">
           <span class="cf-label">Name</span>
           <span class="cf-field">

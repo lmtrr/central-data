@@ -1212,7 +1212,33 @@ it("saves a topic setting with the Enter key, but not without a name", async () 
   fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
   expect(callsOf("kafka.topic.setConfig")).toEqual([]);
   fill("Name", "retention.ms");
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" });
+  expect(callsOf("kafka.topic.setConfig")).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByLabelText("Value"));
+  fill("Value", "1000");
   fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(callsOf("kafka.topic.setConfig")).toHaveLength(1);
+});
+
+it("closes the dialog of a setting that did not change with the Enter key, and saves nothing", async () => {
+  await openTopic("Config");
+  fireEvent.dblClick(await settingCell());
+  fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.setConfig")).toEqual([]);
+});
+
+it("does not create a topic with the Enter key while a setting has no name or no value", async () => {
+  overrides["kafka.topic.create"] = {};
+  await openTopicDialog();
+  fill("Name", "clicks");
+  fireEvent.click(screen.getByText("Add setting"));
+  fill("Setting name", "cleanup.policy");
+  fireEvent.keyDown(screen.getByLabelText("Setting name"), { key: "Enter" });
+  expect(callsOf("kafka.topic.create")).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByLabelText("Setting value"));
+  fill("Setting value", "compact");
+  fireEvent.keyDown(screen.getByLabelText("Setting value"), { key: "Enter" });
+  await waitFor(() => expect(callsOf("kafka.topic.create")).toMatchObject([{ configs: { "cleanup.policy": "compact" } }]));
 });

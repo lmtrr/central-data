@@ -83,3 +83,7 @@ it.each([
 });
 
 it("has no gap for a normal table", () => expect(ddlGap(table)).toBeNull());
+
+it("makes no statement for a table without columns", () => {
+  expect(ddlGap({ ...table, columns: [] })).toBe("The catalog has no columns for this table, so the app cannot make a complete statement.");
+});

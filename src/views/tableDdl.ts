@@ -85,6 +85,7 @@ export function ddlGap(table: DdlTable): string | null {
   if (has(STORAGE_HANDLER) || has(SPARK_BUCKETS)) {
     return "The app cannot make a complete statement for this type of table. Run SHOW CREATE TABLE to read it.";
   }
+  if (!table.columns.length) return "The catalog has no columns for this table, so the app cannot make a complete statement.";
   return null;
 }
 

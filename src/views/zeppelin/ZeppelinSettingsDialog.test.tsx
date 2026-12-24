@@ -337,3 +337,35 @@ it("asks before a changed interpreter restarts, and sends nothing without a yes"
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1);
 });
+
+it("shows an error and sends nothing for a port that is out of range", async () => {
+  await open("Interpreter settings");
+  fireEvent.click(await screen.findByLabelText("Connect to an existing process"));
+  fireEvent.input(screen.getByLabelText("Port"), { target: { value: "70000" } });
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(/setting spark: Use a port from 1 to 65535\./);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
+});
+
+it("shows an error and sends nothing for a permission without an owner, which would block all users", async () => {
+  await open("Interpreter settings");
+  fireEvent.click(await screen.findByLabelText("Set permission"));
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(/setting spark: Add at least one owner/);
+  expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
+});
+
+it("tells that running cells stop, and keeps the focus in the dialog, when the user removes the last setting", async () => {
+  await open("Interpreter settings");
+  await screen.findByDisplayValue("local");
+  const remove = screen.getByTitle<HTMLButtonElement>("Remove");
+  remove.focus();
+  fireEvent.click(remove);
+  const question = await screen.findByRole("alertdialog");
+  expect(question.textContent).toContain("Its running cells stop");
+  fireEvent.click(question.querySelector("button.danger, button.primary")!);
+  await waitFor(() => expect(remove.disabled).toBe(true));
+  expect(document.activeElement).not.toBe(remove);
+  expect(document.activeElement).not.toBe(document.body);
+});

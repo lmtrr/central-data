@@ -86,9 +86,10 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       setSecondary(NO_SORT);
     }
     setBusy(true);
+    const sentFilter = filter();
     try {
       const result = await invoke<{ pages: number; matches: number }>("query_result", {
-        id: table.id, filter: filter(), column: sorted() ? primary().column : null,
+        id: table.id, filter: sentFilter, column: sorted() ? primary().column : null,
         descending: primary().descending, options: {
           mode: primary().mode,
           secondary: sorted() && secondary().column !== ORIGINAL_ORDER ? secondary() : null,
@@ -96,7 +97,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
         },
       });
       if (closed) return;
-      appliedFilter = filter();
+      appliedFilter = sentFilter;
       if (result.pages) return await load({ ...table, ...result }, 0);
       setCurrent({ ...table, ...result });
       setRows([]);
@@ -106,7 +107,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   }
   function changeFilter(table: Table, value: string) {
     setFilter(value);
-    if (!value && appliedFilter) void query(table);
+    if (!value && appliedFilter && !busy()) void query(table);
   }
   let closed = false;
   function release(items: Table[]) {
@@ -171,7 +172,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       e.preventDefault();
       if (!busy()) void query(table());
     }}>
-      <FilterInput placeholder="Filter all pages" disabled={busy()} value={filter()} onChange={value => changeFilter(table(), value)} />
+      <FilterInput placeholder="Filter all pages" value={filter()} onChange={value => changeFilter(table(), value)} />
       <select aria-label="Filter column" disabled={busy()} value={filterColumn()} onChange={e => setFilterColumn(Number(e.currentTarget.value))}>
         <option value={ALL_COLUMNS}>All columns</option>
         <For each={table().headers}>{(name, i) => <option value={i()}>{name}</option>}</For>

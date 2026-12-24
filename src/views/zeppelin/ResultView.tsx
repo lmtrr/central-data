@@ -94,7 +94,8 @@ interface Props {
 
 type ChartMode = (typeof CHART_MODES)[number];
 interface ChartColumn { index: number; header: string }
-interface ChartChoice { mode: ChartMode; x: ChartColumn; y?: ChartColumn; split?: ChartColumn }
+interface AxisColumn extends ChartColumn { chosen: boolean }
+interface ChartChoice { mode: ChartMode; x?: AxisColumn; y?: AxisColumn; split?: ChartColumn }
 // Each run makes a new grid. The chart of the cell must stay as the user set it.
 const chartChoices = new Map<string, ChartChoice>();
 
@@ -103,7 +104,6 @@ const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
 type Row = string[];
 const NO_SPLIT = -1;
-const NO_CHOICE = -1;
 const SAMPLE_LENGTH = 64 * 1024;
 
 /** A streaming output changes often, so only the start of the text gives the column types. */
@@ -249,21 +249,30 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     const end = data.indexOf("\n");
     return parseTsv(end < 0 ? data : data.slice(0, end + 1));
   });
-  const keptColumn = (column: ChartColumn | undefined, initial: number) =>
-    column && table().headers[column.index] === column.header ? column.index : initial;
-  const [xCol, setXCol] = createSignal(keptColumn(choice?.x, 0));
-  const [chosenY, setChosenY] = createSignal(keptColumn(choice?.y, NO_CHOICE));
-  const firstValues = createMemo(() => {
+  const numericColumns = createMemo(() => {
     const sample = sampleRows(props.data);
-    const numeric = table().headers.findIndex((_, i) => i !== xCol() && isNumeric(sample, i));
-    return numeric < 0 ? Math.min(1, table().headers.length - 1) : numeric;
+    return table().headers.map((_, i) => isNumeric(sample, i));
   });
-  const yCol = () => chosenY() === NO_CHOICE ? firstValues() : chosenY();
-  const [splitCol, setSplitCol] = createSignal(keptColumn(choice?.split, NO_SPLIT));
+  const column = (index: number): ChartColumn => ({ index, header: table().headers[index] });
+  const kept = <T extends ChartColumn>(old: T | undefined) =>
+    old && table().headers[old.index] === old.header ? old : undefined;
+  const [xAxis, setXAxis] = createSignal(kept(choice?.x));
+  const [yAxis, setYAxis] = createSignal(kept(choice?.y));
+  const defaultX = () => numericColumns().length > 1 && numericColumns().indexOf(true) === 0
+    && numericColumns().lastIndexOf(true) === 0 ? 1 : 0;
+  const xCol = () => xAxis()?.index ?? defaultX();
+  const firstValues = () => numericColumns().findIndex((numeric, i) => numeric && i !== xCol());
+  const hasValues = () => firstValues() >= 0;
+  const defaultY = () => hasValues() ? firstValues() : Math.min(1, table().headers.length - 1);
+  const yCol = () => yAxis()?.index ?? defaultY();
+  const [splitCol, setSplitCol] = createSignal(kept(choice?.split)?.index ?? NO_SPLIT);
+  function storedAxis(axis: AxisColumn | undefined, index: number): AxisColumn | undefined {
+    if (axis?.chosen) return { ...column(index), chosen: true };
+    if (mode() === "Table" || (!axis && !hasValues())) return undefined;
+    return { ...column(index), chosen: false };
+  }
   createEffect(() => {
-    const column = (index: number) => ({ index, header: table().headers[index] });
-    chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()),
-      y: chosenY() === NO_CHOICE ? undefined : column(chosenY()),
+    chartChoices.set(props.tableKey, { mode: mode(), x: storedAxis(xAxis(), xCol()), y: storedAxis(yAxis(), yCol()),
       split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
   const [query, setQuery] = createSignal("");
@@ -317,12 +326,9 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   });
   const indexed = createMemo(() => indexedRows(props.data, index() ?? new Uint32Array()));
 
-  const columns = createMemo<Col<Row>[]>(() => {
-    const sample = sampleRows(props.data);
-    return table().headers.map((h, i) => ({
-      id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160, kind: isNumeric(sample, i) ? "number" : "text",
-    }));
-  });
+  const columns = createMemo<Col<Row>[]>(() => table().headers.map((h, i) => ({
+    id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160, kind: numericColumns()[i] ? "number" : "text",
+  })));
   const rows = createMemo(() => {
     const value = query().trim().toLowerCase();
     if (!value) return table().rows;
@@ -424,10 +430,10 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
             </select>
             <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT.toLocaleString()} of {counted(chartSource().length, "row")}</span>
           </Show>
-          <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
+          <select value={xCol()} onChange={(e) => setXAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
           </select>
-          <select value={yCol()} onChange={(e) => setChosenY(Number(e.currentTarget.value))}>
+          <select value={yCol()} onChange={(e) => setYAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
             <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
           </select>
           <Show when={mode() !== "Pie" && table().headers.length > 2}>
@@ -505,11 +511,15 @@ function TextOutput(props: { data: string }) {
 }
 
 /** The server puts this message after an output that it cut. Its close button needs a script of the server page. */
-const CUT_OUTPUT = /^\s*<div class="result-alert[^>]*>.*Output is truncated<\/strong> to (\d+) bytes.*<\/div>\s*$/s;
+const CUT_OUTPUT = /^\s*<div class="result-alert[^>]*>.*Output is truncated<\/strong> to (\d+) (bytes|rows)\. Learn more about <strong>([^<]+)<\/strong>.*<\/div>\s*$/s;
 
-function cutLimit(html: string): number | undefined {
-  const bytes = CUT_OUTPUT.exec(html)?.[1];
-  return bytes ? Number(bytes) : undefined;
+interface CutLimit { count: number; unit: string; setting: string }
+
+function cutLimit(html: string): CutLimit | undefined {
+  const match = CUT_OUTPUT.exec(html);
+  if (!match) return undefined;
+  const [, count, unit, setting] = match;
+  return { count: Number(count), unit, setting };
 }
 
 function HtmlFrame(props: { doc: string }) {
@@ -631,10 +641,10 @@ export default function ResultView(props: Props) {
                   <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`} />
                 </Show>
                 <Show when={msg.type === "HTML"}>
-                  <Show when={cutLimit(msg.data ?? "")} fallback={<HtmlFrame doc={htmlDoc(msg.data ?? "")} />}>{bytes =>
+                  <Show when={cutLimit(msg.data ?? "")} fallback={<HtmlFrame doc={htmlDoc(msg.data ?? "")} />}>{limit =>
                     <p class="result-cut">
-                      Zeppelin cut the output at {bytes().toLocaleString()} bytes.
-                      To see more, increase <code>ZEPPELIN_INTERPRETER_OUTPUT_LIMIT</code> on the server.
+                      Zeppelin cut the output at {limit().count.toLocaleString()} {limit().unit}.
+                      To see more, increase <code>{limit().setting}</code> on the server.
                     </p>
                   }</Show>
                 </Show>

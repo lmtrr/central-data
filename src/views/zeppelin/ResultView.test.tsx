@@ -568,3 +568,30 @@ it("shows the server message about a cut output as a note of the app", () => {
   expect(app.container.querySelector("iframe")).toBeNull();
   expect(app.getByText(new RegExp(`Zeppelin cut the output at ${(102400).toLocaleString()} bytes`))).toBeTruthy();
 });
+
+it("keeps the shown columns of a chart when a later run has no numbers in them", () => {
+  const table = (data: string) => ({ msg: [{ type: "TABLE", data }] });
+  const [results, setResults] = createSignal(table("day\tsales\tstock\nMon\t4\t9"));
+  const app = render(() => <ResultView results={results()} noteKey="n" paragraphId="kept-default" />);
+  fireEvent.click(app.getByText("Bar"));
+  expect(app.getByDisplayValue("Y: sales")).toBeTruthy();
+  setResults(table("day\tsales\tstock\nTue\tnull\t7"));
+  expect(app.getByDisplayValue("Y: sales")).toBeTruthy();
+});
+
+it("does not use the only column with numbers as the labels of a new chart", () => {
+  const app = mount("total\tcity\n4\tHue\n7\tHanoi");
+  fireEvent.click(app.getByText("Bar"));
+  expect(app.getByDisplayValue("X: city")).toBeTruthy();
+  expect(app.getByDisplayValue("Y: total")).toBeTruthy();
+});
+
+it("shows the row limit of the server and the name of its setting", () => {
+  const data = '<div class="result-alert alert-warning" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close">'
+    + '<span aria-hidden="true">&times;</span></button><strong>Output is truncated</strong> to 1000 rows. '
+    + "Learn more about <strong>zeppelin.spark.maxResult</strong></div>";
+  const app = render(() => <ResultView results={{ msg: [{ type: "HTML", data }] }} noteKey="n" paragraphId="cut-rows" />);
+  expect(app.container.querySelector("iframe")).toBeNull();
+  expect(app.container.querySelector(".result-cut")!.textContent).toContain(`${(1000).toLocaleString()} rows`);
+  expect(app.getByText("zeppelin.spark.maxResult")).toBeTruthy();
+});

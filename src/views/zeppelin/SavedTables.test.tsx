@@ -196,3 +196,19 @@ it("reads all rows again when the user clears an applied filter", async () => {
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({ filter: "" }));
   app.unmount();
 });
+
+it("lets the user type a new filter while the cleared filter loads", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
+    .mockResolvedValueOnce({ pages: 1, matches: 2 }).mockResolvedValueOnce("b\t2")
+    .mockReturnValueOnce(new Promise(() => {}));
+  const app = mount();
+  await app.findByText("10");
+  const filter = app.getByLabelText<HTMLInputElement>("Filter all pages");
+  fireEvent.input(filter, { target: { value: "b" } });
+  fireEvent.click(app.getByText("Apply"));
+  await app.findByText("2 of 201 rows");
+  fireEvent.input(filter, { target: { value: "" } });
+  expect(app.getByText<HTMLButtonElement>("Apply").disabled).toBe(true);
+  expect(filter.disabled).toBe(false);
+  app.unmount();
+});

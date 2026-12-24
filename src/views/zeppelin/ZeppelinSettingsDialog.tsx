@@ -36,9 +36,35 @@ interface ApplyError {
   message: string;
 }
 
+const MIN_PORT = 1;
 const MAX_PORT = 65535;
+const PORT_FAULT = `Use a port from ${MIN_PORT} to ${MAX_PORT}.`;
+const OWNER_FAULT = "Add at least one owner, or turn off the permission.";
 
 let draftCounter = 0;
+
+const isPort = (port: number | undefined) =>
+  port !== undefined && Number.isInteger(port) && port >= MIN_PORT && port <= MAX_PORT;
+
+function settingFaults({ option }: ZeppelinInterpreterSetting): string[] {
+  const faults: string[] = [];
+  if (option?.isExistingProcess && !isPort(option.port)) faults.push(PORT_FAULT);
+  if (option?.setPermission && !option.owners?.length) faults.push(OWNER_FAULT);
+  return faults;
+}
+
+function repositoryFaults({ proxy }: ZeppelinRepository): string[] {
+  return proxy?.port && !isPort(proxy.port) ? [PORT_FAULT] : [];
+}
+
+function opFaults(op: PlanOp): string[] {
+  switch (op.kind) {
+    case "setting.create":
+    case "setting.update": return settingFaults(op.setting);
+    case "repo.add": return repositoryFaults(op.repository);
+    default: return [];
+  }
+}
 
 const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -335,6 +361,27 @@ export default function ZeppelinSettingsDialog(props: Props) {
     void refresh();
   }
 
+  async function removeSetting() {
+    const s = current();
+    if (!s || !await confirmDialog({
+      title: `Remove interpreter setting "${s.name}"?`,
+      message: "Its running cells stop when you save the changes.",
+      confirmLabel: "Remove", danger: true,
+    })) return;
+    setDraftSettings((l) => l.filter((x) => x.id !== s.id));
+    setSelectedId(draftSettings()[0]?.id ?? null);
+    // The button is disabled now, and the keys of the dialog work only with the focus in it.
+    if (!current()) title.focus();
+  }
+
+  async function removeRepository() {
+    const r = currentRepo();
+    if (!r || !await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) return;
+    setDraftRepos((l) => l.filter((x) => x.id !== r.id));
+    setSelectedRepoId(draftRepos()[0]?.id ?? null);
+    if (!currentRepo()) title.focus();
+  }
+
   // The server restarts an interpreter after each change of its settings.
   function confirmRestart(ops: PlanOp[]): Promise<boolean> {
     const names = ops.flatMap((op) => (op.kind === "setting.update" ? [`"${op.setting.name}"`] : []));
@@ -351,6 +398,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
   async function onOk() {
     const ops = changes();
     if (ops.length === 0) { props.onClose(); return; }
+    const faults = ops.flatMap((op) => opFaults(op).map((message) => ({ op: describe(op), message })));
+    setApplyErrors(faults);
+    if (faults.length > 0) return;
     if (!await confirmRestart(ops)) return;
     setBusy(true);
     const errors: ApplyError[] = [];
@@ -441,13 +491,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <div class="zs-toolbar">
                 <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
-                <button class="icon-btn" title="Remove" disabled={!current()} onClick={async () => {
-                  const s = current();
-                  if (s && await confirmDialog({ title: `Remove interpreter setting "${s.name}"?`, confirmLabel: "Remove", danger: true })) {
-                    setDraftSettings((l) => l.filter((x) => x.id !== s.id));
-                    setSelectedId(draftSettings().find((x) => x.id !== s.id)?.id ?? null);
-                  }
-                }}><Minus size={13} /></button>
+                <button class="icon-btn" title="Remove" disabled={!current()} onClick={() => void removeSetting()}><Minus size={13} /></button>
                 <button class="icon-btn" title={isUnsaved() ? "Save the setting before a restart" : "Restart"}
                   disabled={!current() || isUnsaved()} onClick={() => void restartSetting(current()!.id)}><Power size={13} /></button>
                 <FilterInput class="zs-search" placeholder="Search" value={search()} onChange={setSearch} />
@@ -512,7 +556,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       </label>
                       <input aria-label="Host" placeholder="Host" disabled={!(s().option?.isExistingProcess ?? false)}
                         value={s().option?.host ?? ""} onInput={(e) => patchOption({ host: e.currentTarget.value })} />
-                      <input aria-label="Port" placeholder="Port" type="number" min="1" max={MAX_PORT} disabled={!(s().option?.isExistingProcess ?? false)}
+                      <input aria-label="Port" placeholder="Port" type="number" min={MIN_PORT} max={MAX_PORT} disabled={!(s().option?.isExistingProcess ?? false)}
                         value={s().option?.port && s().option!.port! > 0 ? String(s().option!.port) : ""}
                         onInput={(e) => patchOption({ port: Number(e.currentTarget.value) || -1 })} />
                     </div>
@@ -587,13 +631,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <div class="zs-toolbar">
                 <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
-                <button class="icon-btn" title="Remove" disabled={!currentRepo()} onClick={async () => {
-                  const r = currentRepo();
-                  if (r && await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) {
-                    setDraftRepos((l) => l.filter((x) => x.id !== r.id));
-                    setSelectedRepoId(draftRepos().find((x) => x.id !== r.id)?.id ?? null);
-                  }
-                }}><Minus size={13} /></button>
+                <button class="icon-btn" title="Remove" disabled={!currentRepo()} onClick={() => void removeRepository()}><Minus size={13} /></button>
                 <FilterInput class="zs-search" placeholder="Search" value={repoSearch()} onChange={setRepoSearch} />
               </div>
               <div class="zs-list">
@@ -626,7 +664,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       <label class="zs-row zs-field"><span>Host</span>
                         <input value={r().proxy?.host ?? ""} onInput={(e) => patchRepoProxy({ host: e.currentTarget.value })} /></label>
                       <label class="zs-row zs-field"><span>Port</span>
-                        <input type="number" min="1" max={MAX_PORT} value={r().proxy?.port ? String(r().proxy!.port) : ""}
+                        <input type="number" min={MIN_PORT} max={MAX_PORT} value={r().proxy?.port ? String(r().proxy!.port) : ""}
                           onInput={(e) => patchRepoProxy({ port: Number(e.currentTarget.value) || undefined })} /></label>
                       <label class="zs-row zs-field"><span>User name</span>
                         <input value={r().proxy?.login ?? ""} onInput={(e) => patchRepoProxy({ login: e.currentTarget.value })} /></label>

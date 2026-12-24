@@ -1,4 +1,5 @@
 import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
+import { isTerminal } from "./helpers";
 import type { InterpreterGroup } from "./interpreters";
 import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
 
@@ -86,7 +87,8 @@ export function applyLiveEvent(
     }
     case "PARAGRAPH_APPEND_OUTPUT": {
       const { paragraphId, index, data } = event.data;
-      return patchById(paragraphs, paragraphId, (p) => withOutput(asRunning(p), index, (old) => ({
+      // Zeppelin can send the last lines again after the end of the run, which already gave the complete output.
+      return patchById(paragraphs, paragraphId, (p) => isTerminal(p.status) ? p : withOutput(asRunning(p), index, (old) => ({
         type: old?.type ?? DEFAULT_OUTPUT_TYPE, data: (old?.data ?? "") + data,
       })));
     }

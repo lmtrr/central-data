@@ -28,13 +28,19 @@ describe("live events of a note", () => {
     const append = { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "line 1\n" } } as const;
     const early = applyLiveEvent([{ ...P1, status: "PENDING" }], append, clean);
     expect(applyLiveEvent(early, running, clean)[0].results?.msg).toEqual([{ type: "TEXT", data: "line 1\n" }]);
-    const finished = applyLiveEvent([P1], append, clean);
-    expect(applyLiveEvent(finished, running, clean)[0].results).toBeUndefined();
+    const finished = { ...P1, results: { msg: [{ type: "TEXT", data: "old" }] } };
+    expect(applyLiveEvent([finished], running, clean)[0].results).toBeUndefined();
+  });
+
+  it("ignores output that arrives after the end of the run", () => {
+    const finished = { ...P1, results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "one\ntwo\n" }] } };
+    const late = { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "two\n" } } as const;
+    expect(applyLiveEvent([finished], late, clean)[0].results).toEqual(finished.results);
   });
 
   it("replaces an output block on an update", () => {
-    const withText = applyLiveEvent([P1], { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "old" } }, clean);
-    const ps = applyLiveEvent(withText, { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "p1", index: 0, type: "TABLE", data: "a\tb\n1\t2" } }, clean);
+    const withText = { ...P1, results: { msg: [{ type: "TEXT", data: "old" }] } };
+    const ps = applyLiveEvent([withText], { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "p1", index: 0, type: "TABLE", data: "a\tb\n1\t2" } }, clean);
     expect(ps[0].results?.msg).toEqual([{ type: "TABLE", data: "a\tb\n1\t2" }]);
   });
 

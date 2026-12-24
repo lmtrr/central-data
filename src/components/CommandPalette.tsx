@@ -18,14 +18,14 @@ import Upload from "lucide-solid/icons/upload";
 import X from "lucide-solid/icons/x";
 import {
   activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, openTab, recentConnections, recentItems,
-  reopenTab, requestAppSelection, requestTableSelection, state, toggleSidebar, type OpenTab,
+  reopenTab, requestAppSelection, requestTableSelection, SETTINGS_TAB_KEY, state, toggleSidebar, type OpenTab,
 } from "../store";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { itemIcon } from "../fileIcons";
 import { folderLabel, pinnedFolders } from "../pinnedFolders";
 import { parentPath } from "../views/fileSystemChanges";
 import { queryClient } from "../views/spark/query";
-import { noteListQuery, noteTitle, openNote } from "../zeppelin/noteList";
+import { noteListQuery, noteTabKey, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
 import { showShortcuts } from "./ShortcutsDialog";
@@ -40,6 +40,8 @@ interface PaletteItem {
   hint: string;
   icon: () => JSX.Element;
   shortcut?: string;
+  /** The tab that the item opens. An open tab with this key is not a second result. */
+  tabKey?: string;
   run: () => void;
 }
 
@@ -69,14 +71,15 @@ function hasLooseLetters(text: string, query: string): boolean {
 }
 
 /**
- * A lower rank is a better match: the start of the text, the start of a word, a part of a word, then loose letters.
+ * A lower rank is a better match: the start of the text, the start of a word, a part of a word, then separate words
+ * or loose letters. A long hint has the loose letters of almost each short query, so they count only in the label.
  * The query must be in lower case. This runs for each item on each key press, so it does not split the text into words.
  */
-function matchRank(text: string, query: string): number {
-  const t = text.toLowerCase();
+function matchRank(item: { label: string; hint: string }, query: string, words: string[]): number {
+  const t = `${item.label} ${item.hint}`.toLowerCase();
   let at = t.indexOf(query);
   if (at === 0) return 0;
-  if (at < 0) return hasLooseLetters(t, query) ? 3 : NO_MATCH;
+  if (at < 0) return words.every((word) => t.includes(word)) || hasLooseLetters(item.label.toLowerCase(), query) ? 3 : NO_MATCH;
   if (WORD_SEPARATOR.test(query)) return 2;
   for (; at > 0; at = t.indexOf(query, at + 1)) if (WORD_SEPARATOR.test(t[at - 1])) return 1;
   return 2;
@@ -84,8 +87,9 @@ function matchRank(text: string, query: string): number {
 
 export function rankItems<T extends { label: string; hint: string }>(items: T[], query: string): T[] {
   const q = query.trim().toLowerCase();
+  const words = q.split(/\s+/);
   const byRank: T[][] = [[], [], [], []];
-  for (const item of items) byRank[matchRank(`${item.label} ${item.hint}`, q)]?.push(item);
+  for (const item of items) byRank[matchRank(item, q, words)]?.push(item);
   return byRank.flat();
 }
 
@@ -112,7 +116,7 @@ function noteItems(conn: Connection): PaletteItem[] {
     const folders = (note.path ?? note.name).split("/").filter(Boolean).slice(0, -1);
     if (folders[0] === ZEPPELIN_TRASH_FOLDER) return [];
     const hint = ["Note", folders.join("/"), conn.name].filter(Boolean).join(" · ");
-    return [{ label: noteTitle(note), hint, icon: typeIcon(conn.type), run: () => openNote(conn, note) }];
+    return [{ label: noteTitle(note), hint, icon: typeIcon(conn.type), tabKey: noteTabKey(conn.id, note.id), run: () => openNote(conn, note) }];
   });
 }
 
@@ -216,6 +220,7 @@ function connectionItem(conn: Connection): PaletteItem {
     label: conn.name,
     hint: CONNECTION_TYPE_LABELS[conn.type],
     icon: typeIcon(conn.type),
+    tabKey: connectionTabKey(conn.id),
     run: () => openConnectionTab(conn),
   };
 }
@@ -251,7 +256,7 @@ const COMMANDS: PaletteItem[] = [
   command("Refresh", RefreshCw, () => { if (state.activeTab) requestRefresh(state.activeTab); }, "⌘R"),
   command("Close tab", X, () => { if (state.activeTab) closeTab(state.activeTab); }, "⌘W"),
   command("Reopen closed tab", RotateCcw, reopenTab, "⇧⌘T"),
-  command("Settings", SettingsIcon, openSettingsTab, "⌘,"),
+  { ...command("Settings", SettingsIcon, openSettingsTab, "⌘,"), tabKey: SETTINGS_TAB_KEY },
   command("Keyboard shortcuts", Keyboard, showShortcuts, "⌘/"),
 ];
 
@@ -267,13 +272,16 @@ function startSections(): PaletteSection[] {
 }
 
 function searchResults(query: string): PaletteItem[] {
+  const cached = state.connections.flatMap(cachedItems);
+  const connections = state.connections.map(connectionItem);
+  const shownTabs = new Set([...cached, ...connections, ...COMMANDS].map((item) => item.tabKey));
   const all = [
-    ...state.connections.map(connectionItem),
-    ...state.tabs.map(tabItem),
+    ...connections,
+    ...state.tabs.filter((tab) => !shownTabs.has(tab.key)).map(tabItem),
     ...COMMANDS,
     ...recentFileItems(),
     ...state.connections.flatMap(pinnedFolderItems),
-    ...state.connections.flatMap(cachedItems),
+    ...cached,
   ];
   return rankItems(all, query).slice(0, MAX_RESULTS);
 }

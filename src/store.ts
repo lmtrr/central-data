@@ -238,6 +238,7 @@ export function setSetting(key: string, value: unknown): void {
   saveState();
 }
 
+export const SETTINGS_TAB_KEY = "settings";
 export const connectionTabKey = (id: string) => `conn:${id}`;
 
 const RECENT_CONNECTIONS_KEY = "recentConnections";
@@ -569,7 +570,7 @@ export function navForward(): void {
 }
 
 export function openSettingsTab(): void {
-  openTab({ key: "settings", kind: "settings", title: "Settings" });
+  openTab({ key: SETTINGS_TAB_KEY, kind: "settings", title: "Settings" });
 }
 
 export type SidebarMode = "connections" | "notebooks" | "databases";

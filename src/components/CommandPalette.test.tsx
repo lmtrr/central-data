@@ -50,6 +50,28 @@ it("puts the start of a name before the start of a word, a part of a word and lo
   expect(rankItems(items, "spa").map((i) => i.label)).toEqual(["Spark prod", "Daily Spark", "Unsparked", "Show past runs"]);
 });
 
+it("looks for loose letters only in the name, and for complete words also in the hint", () => {
+  const items = [{ label: "1. Flink Basics", hint: "Note · Flink Tutorial · Zep real" }, { label: "Settings", hint: "Command" }];
+  expect(rankItems(items, "sett").map((i) => i.label)).toEqual(["Settings"]);
+  expect(rankItems(items, "stgs").map((i) => i.label)).toEqual(["Settings"]);
+  expect(rankItems(items, "zep basics").map((i) => i.label)).toEqual(["1. Flink Basics"]);
+});
+
+it("shows an open connection, an open note and the open settings one time", () => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Set of lab data", path: "/Set of lab data" }]);
+  setState("tabs", [
+    { key: "conn:z", kind: "connection", title: "lab", connectionType: "zeppelin" },
+    { key: "note:z:n1", kind: "note", title: "Set of lab data", connectionType: "zeppelin", connectionId: "z", noteId: "n1" },
+    { key: "settings", kind: "settings", title: "Settings" },
+  ]);
+  openPalette();
+  search("lab");
+  expect(labels().slice(0, 2)).toEqual(["lab", "Set of lab data"]);
+  search("set");
+  expect(labels().slice(0, 2)).toEqual(["Settings", "Set of lab data"]);
+  expect(labels().filter((label) => label === "Settings" || label === "Set of lab data")).toHaveLength(2);
+});
+
 it.each(["venue", "finance"])("finds a cached note by '%s' and opens it without a sidecar call", (text) => {
   queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/finance/Revenue" }]);
   openPalette();

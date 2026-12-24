@@ -257,6 +257,18 @@ it("shows the schemas only with a registry, and reads the version that the user 
   await waitFor(() => expect(callsOf("kafka.schema").at(-1)).toMatchObject({ subject: "orders-value", version: 1 }));
 });
 
+it("keeps the selected schema when the user changes the tab", async () => {
+  overrides["kafka.subjects"] = ["orders-value"];
+  overrides["kafka.schema"] = { id: 7, version: 1, versions: [1], type: "Avro", schema: '{"type":"string"}', references: [] };
+  mount({ ...conn.kafka!, schemaRegistryUrl: "http://registry:8081" });
+  fireEvent.click(screen.getByText("Schemas"));
+  fireEvent.click(await screen.findByText("orders-value"));
+  await screen.findByText("Avro, ID 7");
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(screen.getByText("Schemas"));
+  expect(await screen.findByText("Avro, ID 7")).toBeTruthy();
+});
+
 it("shows the lag of each partition of a consumer group", async () => {
   mount();
   fireEvent.click(screen.getByText("Consumer groups"));

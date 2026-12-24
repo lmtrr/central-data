@@ -220,6 +220,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
     setTab("Consumer groups");
   }
 
+  const [selectedSubject, setSelectedSubject] = createServerSignal<string | null>(conn, null);
   const [topicFilter, setTopicFilter] = createSignal("");
   const [selectedTopic, setSelectedTopic] = createServerSignal<string | null>(conn, null);
   function showTopic(name: string) {
@@ -247,7 +248,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
         />
       </div>
       <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
-      <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
+      <Show when={active() === "Schemas"}><SchemasTab conn={conn} selected={selectedSubject()} onSelect={setSelectedSubject} /></Show>
     </div>
   );
 }
@@ -814,9 +815,8 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
   );
 }
 
-function SchemasTab(props: { conn: () => Connection }) {
+function SchemasTab(props: { conn: () => Connection; selected: string | null; onSelect: (subject: string) => void }) {
   const [filter, setFilter] = createSignal("");
-  const [selected, setSelected] = createServerSignal<string | null>(props.conn, null);
   const subjects = sparkQuery<string[]>(props.conn, "kafka.subjects", () => registryParams(props.conn()));
 
   return (
@@ -839,12 +839,12 @@ function SchemasTab(props: { conn: () => Connection }) {
             onRetry={subjects.reload}
             emptyText="The registry has no schemas"
             filter={filter()}
-            selectedKey={selected()}
-            onSelect={setSelected}
+            selectedKey={props.selected}
+            onSelect={props.onSelect}
           />
         }
         second={
-          <Show when={selected()} keyed fallback={<Nothing>Select a subject to see its schema</Nothing>}>
+          <Show when={props.selected} keyed fallback={<Nothing>Select a subject to see its schema</Nothing>}>
             {(subject) => <SchemaDetail conn={props.conn} subject={subject} />}
           </Show>
         }

@@ -302,3 +302,14 @@ it("adds a setting with Enter, and refuses an empty name and a used name", async
   expect(document.querySelectorAll(".zs-item")).toHaveLength(2);
   expect(screen.queryByPlaceholderText("Setting name")).toBeNull();
 });
+
+it("does not offer a save until the settings load", async () => {
+  failing = "zeppelin.repository.list";
+  await open("Interpreter settings");
+  const save = () => screen.getByText<HTMLButtonElement>("Save");
+  const retry = await screen.findByText("Retry");
+  expect(save().disabled).toBe(true);
+  failing = "";
+  fireEvent.click(retry);
+  await waitFor(() => expect(save().disabled).toBe(false));
+});

@@ -1970,6 +1970,11 @@ img.menu-icon { object-fit: contain; }
   overflow: hidden;
 }
 .pbody .paragraph-result { border-top: none; }
+.cell-forms { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); padding: var(--s-2) 0; font-size: 12px; }
+.cell-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-width: 0; max-width: 100%; }
+.cell-form > span { color: var(--muted); overflow-wrap: anywhere; }
+.cell-form label { display: inline-flex; align-items: center; gap: var(--s-1h); min-width: 0; overflow-wrap: anywhere; }
+.cell-form select, .cell-form input:not([type="checkbox"]) { min-width: 0; max-width: 100%; height: var(--control-h-sm); font-size: 12px; }
 .run-info {
   display: flex; align-items: center; min-width: 0; overflow: hidden; margin: 0 var(--s-2);
   color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap;

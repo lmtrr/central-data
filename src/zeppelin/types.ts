@@ -14,6 +14,25 @@ export interface ZeppelinResults {
   msg?: ZeppelinMsg[] | null;
 }
 
+export interface ZeppelinFormOption {
+  value: unknown;
+  displayName?: string | null;
+}
+
+/** Zeppelin keeps the JSON type of a value, for example a number. */
+export interface ZeppelinForm {
+  displayName?: string | null;
+  type?: string | null;
+  defaultValue?: unknown;
+  options?: ZeppelinFormOption[] | null;
+  hidden?: boolean | null;
+}
+
+export interface ZeppelinParagraphSettings {
+  params?: Record<string, unknown> | null;
+  forms?: Record<string, ZeppelinForm> | null;
+}
+
 export interface ZeppelinParagraph {
   id: string;
   title?: string | null;
@@ -22,6 +41,7 @@ export interface ZeppelinParagraph {
   user?: string | null;
   dateUpdated?: string | null;
   config?: ZeppelinParagraphConfig | null;
+  settings?: ZeppelinParagraphSettings | null;
   dateStarted?: string | null;
   dateFinished?: string | null;
   progressUpdateIntervalMs?: number | null;
@@ -59,6 +79,7 @@ export interface ZeppelinParagraphConfig {
   editorHide?: boolean;
   tableHide?: boolean;
   colWidth?: number | string;
+  runOnSelectionChange?: boolean;
   /** The key is the index of the output. An older note has an array. */
   results?: Record<string, ZeppelinOutputConfig> | ZeppelinOutputConfig[];
   [key: string]: unknown;

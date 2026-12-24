@@ -11,6 +11,13 @@ internal class ZeppelinLoginRefusedException(user: String) : RuntimeException(
     "Zeppelin refused the login of $user. Check the user name and the password in the connection settings. " +
         "Use Test connection to try the same password again.")
 
+/** Zeppelin accepted the login, but it refused the request. */
+internal class ZeppelinPermissionException(user: String, refusal: HttpStatusException) :
+    HttpStatusException(refusal.status, refusal.uri) {
+    override val message = "The Zeppelin user \"$user\" does not have permission for this. " +
+        "An administrator of Zeppelin can give the permission."
+}
+
 internal data class ZeppelinCredentials(val refusalKey: String, val user: String, val password: String) {
     override fun toString(): String = "ZeppelinCredentials($refusalKey)"
 }

@@ -293,6 +293,28 @@ class ZeppelinLoginTest {
         }
     }
 
+    /** Starts a server that accepts each login and refuses each other request with [status]. */
+    private fun refusingServer(status: Int): Map<String, Any> {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/") { exchange ->
+            exchange.sendResponseHeaders(if (exchange.requestURI.path == "/api/login") 200 else status, -1)
+            exchange.close()
+        }
+        server.start()
+        servers.add(server)
+        return mapOf("url" to "http://127.0.0.1:${server.address.port}",
+            "zeppelinUser" to "user1", "zeppelinPassword" to "secret")
+    }
+
+    @Test
+    fun `a user without permission gets a clear message after a successful login`() {
+        for (status in listOf(401, 403)) {
+            val res = call(Methods.ZEPPELIN_REPOSITORY_LIST, refusingServer(status))
+            assertEquals("The Zeppelin user \"user1\" does not have permission for this. " +
+                "An administrator of Zeppelin can give the permission.", res.at("/error/message").asText())
+        }
+    }
+
     private fun shiroServer(logins: java.util.concurrent.atomic.AtomicInteger): HttpServer {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/login") { exchange ->

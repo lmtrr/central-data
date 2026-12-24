@@ -32,6 +32,7 @@ import { content, notebookDrafts, same, type Content } from "../../zeppelin/draf
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
+import { formEdits, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
@@ -43,6 +44,7 @@ import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
+import CellForms from "./CellForms";
 import CellGrip, { type CellLayout } from "./CellGrip";
 import ResizeHandle from "./ResizeHandle";
 import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
@@ -93,6 +95,12 @@ interface ConfigChange {
   apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
 }
 
+interface InterpreterMenu {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
 type DefaultGroup = ZeppelinNote["defaultInterpreterGroup"];
 
 interface Props {
@@ -110,7 +118,7 @@ export default function ZeppelinView(props: Props) {
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
-  const [interpreterMenu, setInterpreterMenu] = createSignal<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [interpreterMenu, setInterpreterMenu] = createSignal<InterpreterMenu | null>(null);
   const [groups, setGroups] = createSignal<InterpreterGroup[] | null>(null, {
     // Each menu loads the groups again. The same groups must not start the analysis of all cells again.
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -178,6 +186,9 @@ export default function ZeppelinView(props: Props) {
   const pendingSaves = new Set<string>();
   const submitting = new Set<string>();
   const cellPosts = new Map<string, Promise<unknown>>();
+  // The cells that this app started and that did not end yet. Run all has its own list.
+  const ownRuns = new Set<string>();
+  const forms = formEdits();
   // The contents that the last saves of a cell replaced. A late live event can still bring them.
   const replacedCopies = new Map<string, Content[]>();
   const verifying = new Set<string>();
@@ -849,6 +860,8 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       live = session;
+      // A run can end while there is no live connection.
+      ownRuns.clear();
       if (session) groupsRequest = loadGroups(() => session.interpreters());
       else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
     } finally {
@@ -934,16 +947,32 @@ export default function ZeppelinView(props: Props) {
     const before = defaultGroup();
     if (!before || !texts.some(usesNoteDefault)) return;
     const known = groups();
+    await duringRunCheck(async () => {
+      const [after] = await Promise.all([readDefaultGroup(), run]);
+      tellChangedDefault(texts, before, after, known);
+    });
+  }
+
+  async function duringRunCheck(read: () => Promise<unknown>) {
     const check = ++runChecks;
     setRunCheck(check);
     try {
-      const [after] = await Promise.all([readDefaultGroup(), run]);
-      tellChangedDefault(texts, before, after, known);
+      await read();
     } catch (e) {
       if (!disposed) console.warn("Cannot check the default interpreter of the note", e);
     } finally {
       setRunCheck(current => current === check ? undefined : current);
     }
+  }
+
+  /** The other client can have changed the default before it started the run. */
+  function checkOtherRun(cell: ZeppelinParagraph) {
+    const { id, status, text } = cell;
+    const starts = isExecuting(status) && !isExecuting(byId().get(id)?.status);
+    const isOwn = ownRuns.has(id) || runAllCells().has(id);
+    if (isTerminal(status)) ownRuns.delete(id);
+    if (!starts || isOwn || !defaultGroup() || !usesNoteDefault(text ?? "")) return;
+    void duringRunCheck(readDefaultGroup);
   }
 
   function tellChangedDefault(texts: string[], before: DefaultGroup, after: DefaultGroup, known: InterpreterGroup[] | null) {
@@ -1068,6 +1097,7 @@ export default function ZeppelinView(props: Props) {
       const paragraph = receiveLiveCell(event.data.paragraph);
       event = { ...event, data: { paragraph } };
       watcher?.observe(paragraph);
+      checkOtherRun(paragraph);
     }
     if (event.op === "PARAGRAPH_REMOVED" && event.data.id === batch()?.id) watcher?.cancel();
     if (event.op === "PARAGRAPH_ADDED") {
@@ -1263,6 +1293,28 @@ export default function ZeppelinView(props: Props) {
   const noteTitle = () => note()?.name ?? "note";
   const cellTitle = (p: ZeppelinParagraph) => preview(p) || "Empty cell";
 
+  function postRun(pid: string): Promise<unknown> {
+    const cell = byId().get(pid);
+    const params = cell && forms.params(cell);
+    ownRuns.add(pid);
+    const post = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid, ...(params && { params }) });
+    return post.then(() => { if (params) takeSentForms(pid, params); }, (e) => {
+      ownRuns.delete(pid);
+      throw e;
+    });
+  }
+
+  function takeSentForms(pid: string, params: FormValues) {
+    const cell = byId().get(pid);
+    if (!cell) return;
+    // A read that started before the run can have the old values.
+    liveRevision++;
+    inOneUpdate(() => {
+      patchParagraph({ id: pid, settings: { ...cell.settings, params } });
+      forms.accepted(cell, params);
+    });
+  }
+
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
@@ -1289,7 +1341,7 @@ export default function ZeppelinView(props: Props) {
       // A reply to a request from before the run must not bring back the old status.
       liveRevision++;
       sent = true;
-      const post = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid });
+      const post = postRun(pid);
       cellPosts.set(pid, post);
       void checkDefaultGroup([requested], post);
       await post;
@@ -1660,12 +1712,12 @@ export default function ZeppelinView(props: Props) {
           const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: id });
           if (p.id !== id) throw new Error("The server returned another cell.");
           if (current === watcher && !stopping && revision === liveRevision) {
-            patchParagraph({ id, status: p.status, results: p.results, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+            patchParagraph({ id, status: p.status, settings: p.settings, results: p.results, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
           }
           return p;
         });
         checkpoint(id);
-        submission = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: id });
+        submission = postRun(id);
         await submission;
         submission = undefined;
         const status = await watcher.promise;
@@ -1724,6 +1776,13 @@ export default function ZeppelinView(props: Props) {
         current[i].id !== id || (current[i].text ?? "") !== text || (handles.get(id)?.text() ?? text) !== text ||
         (current[i].config?.enabled === false) !== disabled)) {
         return reportInfo(NOTE_CHANGED_DURING_SAVE);
+      }
+      // The run of a note cannot send form values. The server would use the saved values.
+      const changedForms = current.findIndex(p => !isDisabled(p) && forms.isChanged(p));
+      if (changedForms >= 0) {
+        selectParagraph(current[changedForms].id);
+        return reportInfo(`Run all did not start. Cell ${changedForms + 1} has changed form values. ` +
+          "Run this cell first, or set the old values again.");
       }
       const started = Date.now();
       submission = api("zeppelin.note.runAll", { noteId: props.noteId });
@@ -1829,16 +1888,26 @@ export default function ZeppelinView(props: Props) {
     if (menuLoading() === pid) return;
     const { left, bottom } = button.getBoundingClientRect();
     setMenuLoading(pid);
+    // The menu does not wait for this read.
+    const read = defaultGroup() ? updateDefaultGroup() : undefined;
     try {
       const available = await knownGroups();
       const p = byId().get(pid);
       if (disposed || !p || menuLoading() !== pid || interpreterLocked(p)) return;
-      setInterpreterMenu({ x: left, y: bottom + 2, items: interpreterItems(p, available) });
+      const shownDefault = defaultGroup();
+      const menu = { x: left, y: bottom + 2, items: interpreterItems(p, available) };
+      setInterpreterMenu(menu);
+      void read?.then(() => { if (defaultGroup() !== shownDefault) refreshMenu(menu, pid, available); });
     } catch (e) {
       if (!disposed) reportError(e);
     } finally {
       setMenuLoading(current => current === pid ? undefined : current);
     }
+  }
+
+  function refreshMenu(menu: InterpreterMenu, pid: string, available: InterpreterGroup[]) {
+    const p = byId().get(pid);
+    if (p && interpreterMenu() === menu) setInterpreterMenu({ ...menu, items: interpreterItems(p, available) });
   }
 
   function interpreterItems(p: ZeppelinParagraph, available: InterpreterGroup[]): MenuItem[] {
@@ -2457,6 +2526,10 @@ export default function ZeppelinView(props: Props) {
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
+                              <CellForms cell={p()} value={name => forms.value(p(), name)}
+                                edit={(name, value) => forms.edit(p(), name, value)}
+                                disabled={interpreterLocked(p())} run={() => void runParagraph(pid)}
+                                onFocus={() => setSelected(pid)} />
                               <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0} fallback={
                                 <Show when={!hidden()[p().id]?.result && awaitsOutput(p()) && resultHeight}>
                                   <div class="result-pending" style={{ "min-height": `${resultHeight}px` }}

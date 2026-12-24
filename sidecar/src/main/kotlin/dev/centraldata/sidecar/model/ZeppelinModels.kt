@@ -20,6 +20,7 @@ data class ZeppelinParagraph(
     val dateStarted: String? = null,
     val dateFinished: String? = null,
     val config: com.fasterxml.jackson.databind.JsonNode? = null,
+    val settings: com.fasterxml.jackson.databind.JsonNode? = null,
     val progressUpdateIntervalMs: Long? = null,
     val results: ZeppelinResults? = null,
 )

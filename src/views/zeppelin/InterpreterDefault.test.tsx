@@ -499,3 +499,57 @@ it("does not add a result to the catalog when the run used the new default of an
   await waitFor(() => expect(label().textContent).toBe("hive.sql"));
   expect(queryByRole("option", { name: "lake" })).toBeNull();
 });
+
+it("shows the default of another client in the open menu, and does not wait for it", async () => {
+  const { server, handlers, note, label, item } = await openNote([{ text: "select 1" }]);
+  await waitFor(() => expect(label().textContent).toBe("spark"));
+  await settle();
+  server.group = "hive";
+  const read = deferred<unknown>();
+  handlers["zeppelin.note.get"] = () => read.promise;
+  fireEvent.click(label());
+  await item("Note Default (spark)");
+  read.resolve(note());
+  await item("Note Default (hive)");
+  expect(label().textContent).toBe("hive");
+});
+
+it("reads the default one time when another client starts a run", async () => {
+  const { server, label, update, calls } = await openNote([{ text: "select 1", ...OLD_RUN }]);
+  await waitFor(() => expect(label().textContent).toBe("spark"));
+  await settle();
+  const reads = calls("zeppelin.note.get").length;
+  server.group = "hive";
+  update("a", { status: "PENDING" });
+  await waitFor(() => expect(label().textContent).toBe("hive"));
+  update("a", { status: "RUNNING" });
+  update("a", { status: "RUNNING" });
+  update("a", NEW_RUN);
+  await settle();
+  expect(calls("zeppelin.note.get")).toHaveLength(reads + 1);
+});
+
+it("does not read the default when another client runs a cell with a full interpreter name", async () => {
+  const { update, calls } = await openNote([{ text: "%hive.sql\nselect 1", ...OLD_RUN }]);
+  await settle();
+  const reads = calls("zeppelin.note.get").length;
+  update("a", { status: "RUNNING" });
+  await settle();
+  expect(calls("zeppelin.note.get")).toHaveLength(reads);
+});
+
+it.each(["Run cell 1", "Run all", "Run selected (1)"])("does not read the default again for the events of %s", async action => {
+  const { update, calls, getByLabelText, getByTitle, getByText } = await openNote([{ text: "select 1", ...OLD_RUN }]);
+  await settle();
+  const reads = calls("zeppelin.note.get").length;
+  fireEvent.click(getByLabelText("Select cell 1 for execution"));
+  fireEvent.click(action === "Run all" ? getByTitle(action) : action === "Run cell 1" ? getByLabelText(action) : getByText(action));
+  await waitFor(() => expect(calls(action === "Run all" ? "zeppelin.note.runAll" : "zeppelin.paragraph.run")).toHaveLength(1));
+  await settle();
+  // Zeppelin can send the state from before the run after the app shows the run.
+  for (const status of ["READY", "PENDING", "RUNNING"]) {
+    update("a", { status });
+    await settle();
+  }
+  expect(calls("zeppelin.note.get")).toHaveLength(reads + 1);
+});

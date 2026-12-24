@@ -42,9 +42,9 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     protected fun unwrap(method: String, params: JsonNode, path: String, body: JsonNode? = null): JsonNode {
-        val cookieKey = sessionKey(params)
+        val request = { envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, sessionKey(params))) }
         return try {
-            envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
+            request()
         } catch (e: HttpStatusException) {
             if (e.status !in LOGIN_REQUIRED_STATUSES) throw e
             if (params.get("zeppelinAnonymous")?.asBoolean() == true) {
@@ -52,8 +52,17 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
                 throw e
             }
             login(params)
-            envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, cookieKey))
+            withPermissionMessage(params.requireText("zeppelinUser"), request)
         }
+    }
+
+    private fun withPermissionMessage(user: String, request: () -> JsonNode): JsonNode = try {
+        request()
+    } catch (e: HttpStatusException) {
+        // The reason of Zeppelin tells more, for example which users can read the note.
+        val hasReason = e.status == HttpURLConnection.HTTP_FORBIDDEN && e.reason != null
+        if (e.status !in PERMISSION_STATUSES || hasReason) throw e
+        throw ZeppelinPermissionException(user, e)
     }
 
     protected fun jobPath(params: JsonNode): String = "/notebook/job/${params.requireText("noteId")}"
@@ -119,7 +128,8 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         // Zeppelin with Shiro form authentication answers a request without a session
         // with a redirect to the login page, not with 401.
         val REDIRECTS = 300..399
-        val LOGIN_REQUIRED_STATUSES = REDIRECTS + listOf(401, 403)
+        val PERMISSION_STATUSES = listOf(HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN)
+        val LOGIN_REQUIRED_STATUSES = REDIRECTS + PERMISSION_STATUSES
         const val LOGIN_REQUIRED_MESSAGE = "Zeppelin requires a login. " +
             "Clear \"Log in as anonymous\" in the connection settings and set the user name and the password."
     }
@@ -296,8 +306,12 @@ class ZeppelinParagraphMoveHandler(mapper: ObjectMapper) : ZeppelinHandler(mappe
 class ZeppelinParagraphRunHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
+        val formValues = params.get("params")
+        if (formValues != null && !formValues.isObject) throw InvalidParamsException("Missing or invalid param: params")
+        // Without a body, Zeppelin keeps the saved form values.
+        val body = formValues?.let { mapper.createObjectNode().set<JsonNode>("params", it) }
         return unwrap("POST", params,
-            "/notebook/job/${params.requireText("noteId")}/${params.requireText("paragraphId")}")
+            "/notebook/job/${params.requireText("noteId")}/${params.requireText("paragraphId")}", body)
     }
 }
 

@@ -635,7 +635,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
         </Show>
         <span class="zs-spacer" />
         <button disabled={busy()} onClick={() => props.onClose()}>Cancel</button>
-        <button class="primary" disabled={busy()} onClick={() => void onOk()}>Save</button>
+        <button class="primary" disabled={busy() || !loaded()} onClick={() => void onOk()}>Save</button>
       </div>
     </Modal>
   );

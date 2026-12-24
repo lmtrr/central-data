@@ -20,7 +20,7 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLParameters
 
-class HttpStatusException(val status: Int, uri: String, reason: String? = null) : RuntimeException(when {
+open class HttpStatusException(val status: Int, val uri: String, val reason: String? = null) : RuntimeException(when {
     status == 401 -> "HTTP 401 from $uri: authentication failed"
     reason != null -> "$reason (HTTP $status)"
     else -> "HTTP $status from $uri"

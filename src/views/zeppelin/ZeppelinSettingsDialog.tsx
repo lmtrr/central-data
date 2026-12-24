@@ -36,6 +36,8 @@ interface ApplyError {
   message: string;
 }
 
+const MAX_PORT = 65535;
+
 let draftCounter = 0;
 
 const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
@@ -56,6 +58,7 @@ async function askNewName(title: string, isUsed: (name: string) => boolean): Pro
 function CommaListInput(props: {
   values: string[];
   onChange: (values: string[]) => void;
+  label: string;
   placeholder?: string;
   disabled?: boolean;
 }) {
@@ -65,26 +68,26 @@ function CommaListInput(props: {
     if (parseList(input.value).join() !== props.values.join()) input.value = props.values.join(", ");
   });
   return (
-    <input ref={input} placeholder={props.placeholder} disabled={props.disabled}
+    <input ref={input} aria-label={props.label} placeholder={props.placeholder} disabled={props.disabled}
       onInput={(e) => props.onChange(parseList(e.currentTarget.value))} />
   );
 }
 
-function PropertyEditor(props: { property: ZeppelinInterpreterProperty; onChange: (value: ZeppelinPropertyValue) => void }) {
+function PropertyEditor(props: { label: string; property: ZeppelinInterpreterProperty; onChange: (value: ZeppelinPropertyValue) => void }) {
   const type = () => props.property.type ?? "string";
   const value = () => String(props.property.value ?? "");
   const inputType = () => (type() === "password" || type() === "number" ? type() : "text");
   return (
-    <Switch fallback={<input type={inputType()} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />}>
+    <Switch fallback={<input aria-label={props.label} type={inputType()} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />}>
       <Match when={type() === "checkbox"}>
-        <input type="checkbox" checked={value() === "true"}
+        <input aria-label={props.label} type="checkbox" checked={value() === "true"}
           onChange={(e) => {
             const { checked } = e.currentTarget;
             props.onChange(typeof props.property.value === "string" ? String(checked) : checked);
           }} />
       </Match>
       <Match when={type() === "textarea"}>
-        <textarea rows={2} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />
+        <textarea aria-label={props.label} rows={2} value={value()} onInput={(e) => props.onChange(e.currentTarget.value)} />
       </Match>
     </Switch>
   );
@@ -398,7 +401,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
         <Show when={loaded() && tab() === "Dependencies"}>
           <p class="zs-info">Server: Zeppelin {version()}</p>
           <table class="zs-table">
-            <thead><tr><th>Artifact</th><th>Excludes</th><th>From</th></tr></thead>
+            <thead><tr><th>Artifact</th><th>Exclusions</th><th>From</th></tr></thead>
             <tbody>
               <For each={depRows()} fallback={<EmptyTableRow columns={3} text="No dependencies" />}>
                 {(d) => (
@@ -424,7 +427,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <div class="zs-toolbar">
                 <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => { setAdding(true); setAddGroup(Object.keys(groups())[0] ?? ""); setAddName(""); }}><Plus size={13} /></button>
-                <button class="icon-btn" title="Remove" onClick={async () => {
+                <button class="icon-btn" title="Remove" disabled={!current()} onClick={async () => {
                   const s = current();
                   if (s && await confirmDialog({ title: `Remove interpreter setting "${s.name}"?`, confirmLabel: "Remove", danger: true })) {
                     setDraftSettings((l) => l.filter((x) => x.id !== s.id));
@@ -440,7 +443,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                   {(s) => (
                     <button class={`zs-item ${s.id === selectedId() ? "active" : ""}`} aria-current={s.id === selectedId()} onClick={() => setSelectedId(s.id)}>
                       {s.name}
-                      <span class="zs-group">{s.group}</span>
+                      <Show when={s.group !== s.name}><span class="zs-group">{s.group}</span></Show>
                     </button>
                   )}
                 </For>
@@ -451,8 +454,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 {(s) => (
                   <>
                     <div class="zs-row">
-                      <label>Name</label>
-                      <input value={s().name} onInput={(e) => patchSetting({ name: e.currentTarget.value })} />
+                      <label class="zs-field"><span>Name</span>
+                        <input value={s().name} onInput={(e) => patchSetting({ name: e.currentTarget.value })} />
+                      </label>
                       <span class={`zs-chip ${s().status === "ERROR" ? "error" : s().status === "DOWNLOADING" ? "warn" : "ready"}`}>
                         {statusLabel(s().status ?? "READY")}
                       </span>
@@ -463,34 +467,38 @@ export default function ZeppelinSettingsDialog(props: Props) {
                       </For>
                     </div>
                     <div class="zs-row">
-                      <label>Instantiation</label>
+                      <span class="zs-label">Instantiation</span>
                       per note
-                      <select value={s().option?.perNote ?? "shared"}
+                      <select aria-label="Instantiation per note" value={s().option?.perNote ?? "shared"}
                         onChange={(e) => patchOption({ perNote: e.currentTarget.value })}>
                         <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
                       </select>
                       per user
-                      <select value={s().option?.perUser ?? "shared"}
+                      <select aria-label="Instantiation per user" value={s().option?.perUser ?? "shared"}
                         onChange={(e) => patchOption({ perUser: e.currentTarget.value })}>
                         <For each={["shared", "scoped", "isolated"]}>{(o) => <option value={o}>{o}</option>}</For>
                       </select>
                     </div>
                     <div class="zs-row">
-                      <input type="checkbox" checked={s().option?.setPermission ?? false}
-                        onChange={(e) => patchOption({ setPermission: e.currentTarget.checked })} />
-                      <label>Set permission</label>
-                      <CommaListInput placeholder="owners, comma separated"
+                      <label class="zs-check">
+                        <input type="checkbox" checked={s().option?.setPermission ?? false}
+                          onChange={(e) => patchOption({ setPermission: e.currentTarget.checked })} />
+                        Set permission
+                      </label>
+                      <CommaListInput label="Owners" placeholder="Owners, separated by commas"
                         disabled={!(s().option?.setPermission ?? false)}
                         values={s().option?.owners ?? []}
                         onChange={(owners) => patchOption({ owners })} />
                     </div>
                     <div class="zs-row">
-                      <input type="checkbox" checked={s().option?.isExistingProcess ?? false}
-                        onChange={(e) => patchOption({ isExistingProcess: e.currentTarget.checked })} />
-                      <label>Connect to an existing process</label>
-                      <input placeholder="Host" disabled={!(s().option?.isExistingProcess ?? false)}
+                      <label class="zs-check">
+                        <input type="checkbox" checked={s().option?.isExistingProcess ?? false}
+                          onChange={(e) => patchOption({ isExistingProcess: e.currentTarget.checked })} />
+                        Connect to an existing process
+                      </label>
+                      <input aria-label="Host" placeholder="Host" disabled={!(s().option?.isExistingProcess ?? false)}
                         value={s().option?.host ?? ""} onInput={(e) => patchOption({ host: e.currentTarget.value })} />
-                      <input placeholder="Port" disabled={!(s().option?.isExistingProcess ?? false)}
+                      <input aria-label="Port" placeholder="Port" type="number" min="1" max={MAX_PORT} disabled={!(s().option?.isExistingProcess ?? false)}
                         value={s().option?.port && s().option!.port! > 0 ? String(s().option!.port) : ""}
                         onInput={(e) => patchOption({ port: Number(e.currentTarget.value) || -1 })} />
                     </div>
@@ -511,7 +519,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                                 <tr>
                                   <td title={p().name ?? key}>{p().name ?? key}</td>
                                   <td title={String(p().value ?? "")}>
-                                    <PropertyEditor property={p()} onChange={(value) => setProperty(key, { value })} />
+                                    <PropertyEditor label={p().name ?? key} property={p()} onChange={(value) => setProperty(key, { value })} />
                                   </td>
                                   <td title={p().type ?? "string"}>{p().type ?? "string"}</td>
                                   <td title={p().description ?? ""}>{p().description ?? ""}</td>
@@ -531,17 +539,17 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     <div class="zs-deps-wrap">
                       <table class="zs-table">
                         <colgroup><col /><col /><col class="c-act" /></colgroup>
-                        <thead><tr><th>Artifact</th><th>Exclude</th><th /></tr></thead>
+                        <thead><tr><th>Artifact</th><th>Exclusions</th><th /></tr></thead>
                         <tbody>
                           <Index each={s().dependencies ?? []} fallback={<EmptyTableRow columns={3} text="No dependencies" />}>
                             {(d, i) => (
                               <tr>
                                 <td>
-                                  <input value={d().groupArtifactVersion}
+                                  <input aria-label="Artifact" placeholder="group:artifact:version" value={d().groupArtifactVersion}
                                     onInput={(e) => setDependency(i, { groupArtifactVersion: e.currentTarget.value })} />
                                 </td>
                                 <td>
-                                  <CommaListInput values={d().exclusions ?? []}
+                                  <CommaListInput label="Exclusions" values={d().exclusions ?? []}
                                     onChange={(exclusions) => setDependency(i, { exclusions })} />
                                 </td>
                                 <td><button class="icon-btn" title="Remove dependency" onClick={() => patchSetting({
@@ -565,7 +573,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <div class="zs-toolbar">
                 <button class="icon-btn" title="Refresh" disabled={busy()} onClick={() => void refresh()}><RefreshCw size={13} /></button>
                 <button class="icon-btn" title="Add" onClick={() => void addRepository()}><Plus size={13} /></button>
-                <button class="icon-btn" title="Remove" onClick={async () => {
+                <button class="icon-btn" title="Remove" disabled={!currentRepo()} onClick={async () => {
                   const r = currentRepo();
                   if (r && await confirmDialog({ title: `Remove repository "${r.id}"?`, confirmLabel: "Remove", danger: true })) {
                     setDraftRepos((l) => l.filter((x) => x.id !== r.id));
@@ -588,28 +596,28 @@ export default function ZeppelinSettingsDialog(props: Props) {
               <Show when={currentRepo()} fallback={<Show when={draftRepos().length > 0}><div class="zs-empty">Select a repository</div></Show>}>
                 {(r) => (
                   <>
-                    <div class="zs-row"><label>ID</label><input value={r().id} disabled /></div>
-                    <div class="zs-row"><label>URL</label>
-                      <input value={r().url ?? ""} onInput={(e) => patchRepo({ url: e.currentTarget.value })} /></div>
-                    <div class="zs-row"><label>Name</label>
-                      <input value={r().username ?? ""} onInput={(e) => patchRepo({ username: e.currentTarget.value })} /></div>
-                    <div class="zs-row"><label>Password</label>
-                      <input type="password" value={r().password ?? ""} onInput={(e) => patchRepo({ password: e.currentTarget.value })} /></div>
+                    <label class="zs-row zs-field"><span>ID</span><input value={r().id} disabled /></label>
+                    <label class="zs-row zs-field"><span>URL</span>
+                      <input value={r().url ?? ""} onInput={(e) => patchRepo({ url: e.currentTarget.value })} /></label>
+                    <label class="zs-row zs-field"><span>User name</span>
+                      <input value={r().username ?? ""} onInput={(e) => patchRepo({ username: e.currentTarget.value })} /></label>
+                    <label class="zs-row zs-field"><span>Password</span>
+                      <input type="password" value={r().password ?? ""} onInput={(e) => patchRepo({ password: e.currentTarget.value })} /></label>
                     <button class={`zs-collapser ${proxyOpen() ? "open" : ""}`} onClick={() => setProxyOpen(!proxyOpen())}>
-                      <ChevronRight size={13} class="disclosure" /> Proxy Settings (optional)
+                      <ChevronRight size={13} class="disclosure" /> Proxy settings (optional)
                     </button>
                     <Show when={proxyOpen()}>
-                      <div class="zs-row"><label>Protocol</label>
-                        <input value={r().proxy?.protocol ?? ""} onInput={(e) => patchRepoProxy({ protocol: e.currentTarget.value })} /></div>
-                      <div class="zs-row"><label>Host</label>
-                        <input value={r().proxy?.host ?? ""} onInput={(e) => patchRepoProxy({ host: e.currentTarget.value })} /></div>
-                      <div class="zs-row"><label>Port</label>
-                        <input value={r().proxy?.port ? String(r().proxy!.port) : ""}
-                          onInput={(e) => patchRepoProxy({ port: Number(e.currentTarget.value) || undefined })} /></div>
-                      <div class="zs-row"><label>Login</label>
-                        <input value={r().proxy?.login ?? ""} onInput={(e) => patchRepoProxy({ login: e.currentTarget.value })} /></div>
-                      <div class="zs-row"><label>Password</label>
-                        <input type="password" value={r().proxy?.password ?? ""} onInput={(e) => patchRepoProxy({ password: e.currentTarget.value })} /></div>
+                      <label class="zs-row zs-field"><span>Protocol</span>
+                        <input value={r().proxy?.protocol ?? ""} onInput={(e) => patchRepoProxy({ protocol: e.currentTarget.value })} /></label>
+                      <label class="zs-row zs-field"><span>Host</span>
+                        <input value={r().proxy?.host ?? ""} onInput={(e) => patchRepoProxy({ host: e.currentTarget.value })} /></label>
+                      <label class="zs-row zs-field"><span>Port</span>
+                        <input type="number" min="1" max={MAX_PORT} value={r().proxy?.port ? String(r().proxy!.port) : ""}
+                          onInput={(e) => patchRepoProxy({ port: Number(e.currentTarget.value) || undefined })} /></label>
+                      <label class="zs-row zs-field"><span>User name</span>
+                        <input value={r().proxy?.login ?? ""} onInput={(e) => patchRepoProxy({ login: e.currentTarget.value })} /></label>
+                      <label class="zs-row zs-field"><span>Password</span>
+                        <input type="password" value={r().proxy?.password ?? ""} onInput={(e) => patchRepoProxy({ password: e.currentTarget.value })} /></label>
                     </Show>
                   </>
                 )}

@@ -178,8 +178,8 @@ it("adds a changed repository again after its add and its restore fail", async (
 it("lets the user type a comma in the owners", async () => {
   await open("Interpreter settings");
   await screen.findByDisplayValue("local");
-  fireEvent.click(screen.getByText("Set permission").parentElement!.querySelector("input[type=checkbox]")!);
-  const input = screen.getByPlaceholderText<HTMLInputElement>("owners, comma separated");
+  fireEvent.click(screen.getByLabelText("Set permission"));
+  const input = screen.getByPlaceholderText<HTMLInputElement>("Owners, separated by commas");
   for (const text of ["ann", "ann,", "ann, bob"]) {
     fireEvent.input(input, { target: { value: text } });
     expect(input.value).toBe(text);

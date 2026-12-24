@@ -136,7 +136,8 @@ export default function ZeppelinView(props: Props) {
   // The open checks of runs. A run that ends during its check can have used a default that the app does not know yet.
   const [openRunChecks, setOpenRunChecks] = createSignal<ReadonlySet<number>>(new Set());
   let runChecks = 0;
-  let otherRunsTimer: ReturnType<typeof setTimeout> | undefined;
+  // The read that waits. It replaces the reads for all the runs that start during the wait.
+  let otherRunsWait: { timer?: ReturnType<typeof setTimeout> } | undefined;
   let otherRunsReadAt = -Infinity;
   let defaultChange: Promise<boolean> | undefined;
   // The cells of Run all that did not finish yet, as they were before the run.
@@ -577,7 +578,7 @@ export default function ZeppelinView(props: Props) {
   onCleanup(() => {
     disposed = true;
     clearTimeout(runningRetry);
-    clearTimeout(otherRunsTimer);
+    clearTimeout(otherRunsWait?.timer);
     observer?.disconnect();
     widthObserver?.disconnect();
     stopping = true;
@@ -984,17 +985,22 @@ export default function ZeppelinView(props: Props) {
     if (isTerminal(status)) ownRuns.delete(id);
     if (!starts || isOwn || !defaultGroup() || !usesNoteDefault(text ?? "")) return;
     // The read that waits starts after this run too.
-    if (otherRunsTimer !== undefined) return;
+    if (otherRunsWait) return;
     void duringRunCheck(readAfterOtherRuns);
   }
 
   /** Run all of another client starts many cells, and each read gets the full note. */
   async function readAfterOtherRuns() {
+    const waiting: typeof otherRunsWait = {};
+    otherRunsWait = waiting;
     const wait = otherRunsReadAt + OTHER_RUNS_READ_MS - performance.now();
-    if (wait > 0) await new Promise<void>(resolve => { otherRunsTimer = setTimeout(resolve, wait); });
-    otherRunsTimer = undefined;
+    if (wait > 0) await new Promise<void>(resolve => { waiting.timer = setTimeout(resolve, wait); });
+    // A read that is open now can have started before the run, so its answer is not enough.
+    if (defaultRead) await defaultRead.answer.catch(() => undefined);
+    // A change of the default in this app cancels the wait.
+    if (disposed || otherRunsWait !== waiting) return;
+    otherRunsWait = undefined;
     otherRunsReadAt = performance.now();
-    // A read that is open now can have started before the run.
     await startDefaultRead();
   }
 
@@ -1980,8 +1986,8 @@ export default function ZeppelinView(props: Props) {
     if (!live || blocked) return reportInfo(blocked ?? LIVE_CLOSED);
     // The runs that ended before this change used the old default.
     setOpenRunChecks(new Set<number>());
-    clearTimeout(otherRunsTimer);
-    otherRunsTimer = undefined;
+    clearTimeout(otherRunsWait?.timer);
+    otherRunsWait = undefined;
     defaultChange = saveDefaultGroup(live, group).finally(() => { defaultChange = undefined; });
   }
 

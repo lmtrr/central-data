@@ -606,3 +606,30 @@ it("does not read the note for a run of another client after the view closed", a
     vi.useRealTimers();
   }
 });
+
+it("does not start a read for the runs of another client while a slow read is open", async () => {
+  const { server, handlers, note, label, update, calls } =
+    await openNote([1, 2, 3].map(n => ({ text: `select ${n}`, ...OLD_RUN })));
+  await waitFor(() => expect(label().textContent).toBe("spark"));
+  await settle();
+  const reads = calls("zeppelin.note.get").length;
+  const old = note();
+  const read = deferred<unknown>();
+  handlers["zeppelin.note.get"] = () => read.promise;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    for (const id of ["a", "b", "c"]) {
+      update(id, { status: "RUNNING" });
+      await vi.advanceTimersByTimeAsync(TRAILING_READ_MS);
+    }
+    expect(calls("zeppelin.note.get")).toHaveLength(reads + 1);
+    handlers["zeppelin.note.get"] = note;
+    server.group = "hive";
+    read.resolve(old);
+    await vi.advanceTimersByTimeAsync(TRAILING_READ_MS);
+    expect(calls("zeppelin.note.get")).toHaveLength(reads + 2);
+    expect(label().textContent).toBe("hive");
+  } finally {
+    vi.useRealTimers();
+  }
+});

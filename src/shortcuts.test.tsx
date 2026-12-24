@@ -125,3 +125,20 @@ it("shows the shortcuts with Command+/", async () => {
   fireEvent.click(screen.getByText("Close"));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("selects all text of a text field or of the text view with the cursor, but not the labels of the window", async () => {
+  const pane = await openTabs();
+  render(() => <>
+    <p>Label</p>
+    <input placeholder="Name" />
+    <div class="console-text"><div>line 1</div><div>line 2</div></div>
+  </>, { container: pane.appendChild(document.createElement("div")) });
+  const selectAll = (target: Element) => fireEvent.keyDown(target, { key: "a", metaKey: true });
+  expect(selectAll(screen.getByPlaceholderText("Name"))).toBe(true);
+  expect(selectAll(document.body)).toBe(false);
+  expect(getSelection()!.toString()).toBe("");
+  getSelection()!.collapse(screen.getByText("line 1").firstChild, 2);
+  expect(selectAll(document.body)).toBe(false);
+  expect(getSelection()!.toString()).toBe("line 1line 2");
+  getSelection()!.removeAllRanges();
+});

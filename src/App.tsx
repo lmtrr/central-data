@@ -264,12 +264,22 @@ export default function App() {
     setFallbackMenu(null);
   }
 
+  /** The browser selects the labels of the full window, so select only the text view with the cursor. */
+  function selectAllText(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
+    e.preventDefault();
+    const selection = getSelection();
+    const textView = selection?.anchorNode?.parentElement?.closest(".console-text");
+    if (textView) selection!.selectAllChildren(textView);
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event. On a Mac, Control has the cursor keys of a text field.
     if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
     const key = e.key.toLowerCase();
     if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
     if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); closeOverlays(); requestFind(state.activeTab); return; }
+    if (key === "a" && !e.shiftKey && !e.altKey) { selectAllText(e); return; }
     if (key === "/") { e.preventDefault(); closeOverlays(); showShortcuts(); return; }
     if (key === ",") { e.preventDefault(); openSettingsTab(); return; }
     if (key === "=" || key === "+") { e.preventDefault(); stepUiScale(1); return; }

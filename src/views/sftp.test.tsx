@@ -285,7 +285,7 @@ it("deletes the confirmed items one after the other, and a link without its targ
   await chooseForSeveral(["data", "current", "a:b.log"], "Delete 3 Items…");
   await screen.findByText("Delete 3 items?");
   expect(document.querySelector(".dialog-message")!.textContent).toBe(
-    "data\ncurrent\na:b.log\n\nThe app deletes this selection from the server. You cannot undo this. "
+    "current\ndata\na:b.log\n\nThe app deletes this selection from the server. You cannot undo this. "
     + "The delete of a folder also deletes all its content. The delete of a link does not delete its target.");
   expect(callsOf("sftp.delete")).toEqual([]);
   // A list that changes during the confirmation must not change what the app deletes.
@@ -295,7 +295,7 @@ it("deletes the confirmed items one after the other, and a link without its targ
   fireEvent.click(screen.getByText("Delete", { selector: ".modal button" }));
   await waitFor(() => expect(messages().map((m) => m.text)).toEqual(["Deleted 3 items"]));
   expect(callsOf("sftp.delete").map((p) => [p.path, p.recursive]))
-    .toEqual([[`${HOME}/data`, true], [`${HOME}/current`, false], [`${HOME}/a:b.log`, false]]);
+    .toEqual([[`${HOME}/current`, false], [`${HOME}/data`, true], [`${HOME}/a:b.log`, false]]);
   await waitFor(() => expect(listed()).toHaveLength(3));
 });
 
@@ -374,4 +374,12 @@ it("goes to the parent folder with Command and the up arrow, but not above the r
   await waitFor(() => expect(pathInput().value).toBe("/"));
   up();
   expect(pathInput().value).toBe("/");
+});
+
+it("shows the folders first and the file 2 before the file 10", async () => {
+  answers["sftp.list"] = () => [item("logs", "DIRECTORY"), item("part-1", "FILE"), item("part-10", "FILE"), item("part-2", "FILE")];
+  show();
+  await cell("part-10");
+  const names = [...document.querySelectorAll("tr[data-row]")].map((row) => row.querySelector("td")!.textContent);
+  expect(names).toEqual(["logs", "part-1", "part-2", "part-10"]);
 });

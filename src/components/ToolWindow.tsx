@@ -26,6 +26,7 @@ import CopyPlus from "lucide-solid/icons/copy-plus";
 import ChevronsDownUp from "lucide-solid/icons/chevrons-down-up";
 import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
+import { compareNames } from "../sortOrder";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { fullAddress, trimmedUrl } from "../connections/address";
@@ -330,7 +331,7 @@ export default function ToolWindow() {
     const targets = state.groups
       .filter((g) => movedGroup === undefined || !isInsideGroup(state.groups, g.id, movedGroup))
       .map((g) => ({ id: g.id, path: groupPath(state.groups, g.id) }))
-      .sort((a, b) => a.path.localeCompare(b.path));
+      .sort((a, b) => compareNames(a.path, b.path));
     return [
       { label: "Top Level", checked: current === null, onClick: () => move(null) },
       ...targets.map((t) => ({ label: t.path, checked: current === t.id, onClick: () => move(t.id) })),

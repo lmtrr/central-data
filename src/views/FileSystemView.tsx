@@ -7,6 +7,7 @@ import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderSearch from "lucide-solid/icons/folder-search";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
+import { compareNames } from "../sortOrder";
 import { isComposingKey } from "../composition";
 import { openLink } from "../links";
 import FilterInput from "../components/FilterInput";
@@ -75,6 +76,9 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
   );
 }
 
+const foldersFirst = (a: FileEntry, b: FileEntry) =>
+  Number(isFolder(b)) - Number(isFolder(a)) || compareNames(a.pathSuffix, b.pathSuffix);
+
 const SHOW_HIDDEN_FILES = "showHiddenFiles";
 
 /** Shows the files of an HDFS cluster, of an SFTP server or of this Mac. */
@@ -97,7 +101,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   // A home folder has many hidden files. In a file system for data, a dot file is a normal find.
   const hidesDotFiles = () => fs().startsInHome && !showsHidden() && !filter().trim().startsWith(".");
   const isHidden = (name: string) => name.startsWith(".") && hidesDotFiles();
-  const listed = createMemo(() => (entries.data() ?? []).filter((e) => !isHidden(e.pathSuffix)));
+  const listed = createMemo(() => (entries.data() ?? []).filter((e) => !isHidden(e.pathSuffix)).sort(foldersFirst));
   const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
   const pane = createHeldPane(() => chosen().length > 0);

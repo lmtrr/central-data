@@ -20,6 +20,11 @@ describe("notesTree", () => {
   });
 });
 
+it("puts the note 2 before the note 10", () => {
+  const paths = ["/10. Join", "/2. Load", "/1. Start"];
+  expect(notesTree(paths.map((path) => ({ id: path, path, name: path.slice(1) }))).map((n) => n.name)).toEqual(["1. Start", "2. Load", "10. Join"]);
+});
+
 describe("parseInterpreter", () => {
   it("reads the % directive on the first line", () => {
     expect(parseInterpreter("%spark\nval x = 1")).toBe("spark");

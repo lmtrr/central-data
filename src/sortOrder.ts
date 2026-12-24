@@ -7,6 +7,9 @@ const TIME = /^((?:\d{4}-\d{2}-\d{2}[T ])?\d{2}:\d{2}:\d{2})(?:\.(\d+))?/;
 const FRACTION_DIGITS = 12;
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "accent" });
 
+/** The order of names for a person: "2" comes before "10". */
+export const compareNames = collator.compare;
+
 export interface SortKey { kind: number; value: number; text: string }
 
 /** Makes the key of one cell. Make each key one time, before the sort. */

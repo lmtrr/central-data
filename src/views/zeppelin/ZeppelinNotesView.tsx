@@ -1,3 +1,4 @@
+import { compareNames } from "../../sortOrder";
 import { counted } from "../../format";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
@@ -140,7 +141,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   const rows = createMemo(() =>
-    [...(notes.data() ?? [])].sort((a, b) => notePath(a).localeCompare(notePath(b))),
+    [...(notes.data() ?? [])].sort((a, b) => compareNames(notePath(a), notePath(b))),
   );
   // The user can type a part of the full path, which no single column has.
   const shownRows = createMemo(() => {

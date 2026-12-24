@@ -1,3 +1,4 @@
+import { compareNames } from "../sortOrder";
 import type { ZeppelinParagraph, ZeppelinParagraphConfig, ZeppelinParagraphJob } from "./types";
 import type { ZeppelinNoteInfo } from "./types";
 
@@ -27,7 +28,7 @@ export function notesTree(notes: ZeppelinNoteInfo[]): NoteNode[] {
     node.children.push({ name, path, note, children: [] });
   }
   const sort = (list: NoteNode[]) => {
-    list.sort((a, b) => Number(Boolean(a.note)) - Number(Boolean(b.note)) || a.name.localeCompare(b.name));
+    list.sort((a, b) => Number(Boolean(a.note)) - Number(Boolean(b.note)) || compareNames(a.name, b.name));
     list.forEach((n) => sort(n.children));
   };
   sort(root.children);

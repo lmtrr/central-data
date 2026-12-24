@@ -1,3 +1,4 @@
+import { compareNames } from "../sortOrder";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./types";
 
 export interface ConnectionGroup {
@@ -17,8 +18,7 @@ export const SORT_MODES: { value: SortMode; label: string }[] = [
 
 const COPY_SUFFIX = " copy";
 const PATH_SEPARATOR = " / ";
-const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+const byName = (a: { name: string }, b: { name: string }) => compareNames(a.name, b.name);
 const byType = (a: Connection, b: Connection) =>
   CONNECTION_TYPE_LABELS[a.type].localeCompare(CONNECTION_TYPE_LABELS[b.type]) || byName(a, b);
 

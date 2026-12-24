@@ -12,8 +12,7 @@ project (spark-monitoring/resources/icons/expui/spark_dark.svg), Apache-2.0.
 Product brand icons under src/assets/brands/:
 - apachespark.svg, apachehadoop.svg, apachehive.svg, apachekafka.svg,
   apacheflink.svg, akamai.svg (Linode), alibabacloud.svg, cloudflare.svg (R2),
-  digitalocean.svg, googlecloudstorage.svg, googledataproc.svg, minio.svg,
-  yandexcloud.svg
+  digitalocean.svg, googlecloudstorage.svg, minio.svg, yandexcloud.svg
   from simple-icons 16.38.1 (https://simpleicons.org), CC0 1.0.
 - zeppelin.png from apache/zeppelin (zeppelin-web/src/assets/images/zepLogo.png),
   Apache-2.0 (https://github.com/apache/zeppelin).

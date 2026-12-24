@@ -2,7 +2,6 @@ export interface ConnectionMenuItem {
   id: string;
   label: string;
   icon: string;
-  enabled: boolean;
 }
 
 export interface ConnectionMenuGroup {
@@ -10,84 +9,65 @@ export interface ConnectionMenuGroup {
   items: ConnectionMenuItem[];
 }
 
-const item = (id: string, label: string, icon: string, enabled = false): ConnectionMenuItem =>
-  ({ id, label, icon, enabled });
+const item = (id: string, label: string, icon: string): ConnectionMenuItem => ({ id, label, icon });
 
-export function firstEnabledIndex(items: ConnectionMenuItem[]): number {
-  const k = items.findIndex((i) => i.enabled);
-  return k === -1 ? 0 : k;
+const GROUPS: ConnectionMenuGroup[] = [
+  {
+    title: "Notebooks",
+    items: [
+      item("zeppelin", "Zeppelin", "zeppelin"),
+    ],
+  },
+  {
+    title: "Processing",
+    items: [
+      item("spark-history", "Spark History", "apachespark"),
+      item("spark-master", "Spark Standalone", "apachespark"),
+      item("yarn", "Hadoop YARN", "apachehadoop"),
+      item("flink", "Flink", "apacheflink"),
+      item("emr", "AWS EMR", "aws-emr"),
+    ],
+  },
+  {
+    title: "Catalogs and streams",
+    items: [
+      item("hive", "Hive Metastore", "apachehive"),
+      item("glue", "AWS Glue", "aws-glue"),
+      item("kafka", "Kafka", "apachekafka"),
+    ],
+  },
+  {
+    title: "File systems",
+    items: [
+      item("hdfs", "HDFS", "apachehadoop"),
+      item("sftp", "SFTP", "sftp"),
+      item("local", "Local", "home"),
+    ],
+  },
+  {
+    title: "Object storage",
+    items: [
+      item("s3", "AWS S3", "s3"),
+      item("azure", "Azure Blob Storage", "cloud"),
+      item("gcs", "Google Cloud Storage", "googlecloudstorage"),
+      item("minio", "MinIO", "minio"),
+      item("oss", "Alibaba OSS", "alibabacloud"),
+      item("r2", "Cloudflare R2", "cloudflare"),
+      item("spaces", "DigitalOcean Spaces", "digitalocean"),
+      item("linode", "Linode", "akamai"),
+      item("cos", "Tencent COS", "cloud"),
+      item("yandex", "Yandex Object Storage", "yandexcloud"),
+    ],
+  },
+];
+
+export function connectionMenu(text = ""): ConnectionMenuGroup[] {
+  const query = text.trim().toLowerCase();
+  return GROUPS
+    .map((group) => ({ ...group, items: group.items.filter((i) => i.label.toLowerCase().includes(query)) }))
+    .filter((group) => group.items.length > 0);
 }
 
-export function nextEnabledIndex(
-  items: ConnectionMenuItem[],
-  from: number,
-  delta: 1 | -1,
-): number {
-  if (items.length === 0) return 0;
-  let i = from;
-  for (let n = 0; n < items.length; n++) {
-    i = (i + delta + items.length) % items.length;
-    if (items[i].enabled) return i;
-  }
-  return from;
-}
-
-export function flatMenu(q: string): ConnectionMenuItem[] {
-  const query = q.trim().toLowerCase();
-  return connectionMenu().flatMap((g) =>
-    g.items.filter((i) => !query || i.label.toLowerCase().includes(query)),
-  );
-}
-
-export function connectionMenu(): ConnectionMenuGroup[] {
-  return [
-    {
-      title: "Data processing platforms",
-      items: [
-        item("emr", "AWS EMR", "aws-emr", true),
-        item("dataproc", "Google Cloud Dataproc", "googledataproc"),
-        item("spark-master", "Spark Standalone", "apachespark", true),
-      ],
-    },
-    {
-      title: "File systems",
-      items: [
-        item("local", "Local", "home", true),
-        item("sftp", "SFTP", "sftp", true),
-        item("hdfs", "HDFS", "apachehadoop", true),
-      ],
-    },
-    {
-      title: "Storages",
-      items: [
-        item("cos", "Tencent COS", "cloud", true),
-        item("oss", "Alibaba OSS", "alibabacloud", true),
-        item("s3", "AWS S3", "s3", true),
-        item("azure", "Azure Blob Storage", "cloud", true),
-        item("r2", "Cloudflare R2", "cloudflare", true),
-        item("spaces", "DigitalOcean Spaces", "digitalocean", true),
-        item("gcs", "Google Cloud Storage", "googlecloudstorage", true),
-        item("linode", "Linode", "akamai", true),
-        item("minio", "MinIO", "minio", true),
-        item("yandex", "Yandex Object Storage", "yandexcloud", true),
-      ],
-    },
-    {
-      title: "Monitoring",
-      items: [
-        item("yarn", "Hadoop YARN", "apachehadoop", true),
-        item("hive", "Hive Metastore", "apachehive", true),
-        item("kafka", "Kafka", "apachekafka", true),
-        item("glue", "AWS Glue", "aws-glue", true),
-        item("flink", "Flink", "apacheflink", true),
-        item("spark-history", "Spark", "apachespark", true),
-      ],
-    },
-    {
-      title: "Notebooks",
-      items: [
-        item("zeppelin", "Zeppelin", "zeppelin", true),
-      ],
-    },
-  ];
+export function flatMenu(text: string): ConnectionMenuItem[] {
+  return connectionMenu(text).flatMap((group) => group.items);
 }

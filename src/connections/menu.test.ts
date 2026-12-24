@@ -1,33 +1,28 @@
-import { describe, expect, it } from "vitest";
-import { connectionMenu } from "./menu";
+import { expect, it } from "vitest";
+import { connectionMenu, flatMenu } from "./menu";
 
-describe("connectionMenu", () => {
-  const groups = connectionMenu();
+it("lists the groups and their services in order", () => {
+  expect(connectionMenu().map((group) => [group.title, group.items.map((item) => item.label)])).toEqual([
+    ["Notebooks", ["Zeppelin"]],
+    ["Processing", ["Spark History", "Spark Standalone", "Hadoop YARN", "Flink", "AWS EMR"]],
+    ["Catalogs and streams", ["Hive Metastore", "AWS Glue", "Kafka"]],
+    ["File systems", ["HDFS", "SFTP", "Local"]],
+    ["Object storage", [
+      "AWS S3", "Azure Blob Storage", "Google Cloud Storage", "MinIO", "Alibaba OSS", "Cloudflare R2",
+      "DigitalOcean Spaces", "Linode", "Tencent COS", "Yandex Object Storage",
+    ]],
+  ]);
+});
 
-  it("has the BDT groups plus Notebooks in order", () => {
-    expect(groups.map((g) => g.title)).toEqual([
-      "Data processing platforms",
-      "File systems",
-      "Storages",
-      "Monitoring",
-      "Notebooks",
-    ]);
-  });
+it("has the id of each connection type and S3 provider that the app supports", () => {
+  expect(flatMenu("").map((item) => item.id)).toEqual([
+    "zeppelin", "spark-history", "spark-master", "yarn", "flink", "emr", "hive", "glue", "kafka", "hdfs", "sftp", "local",
+    "s3", "azure", "gcs", "minio", "oss", "r2", "spaces", "linode", "cos", "yandex",
+  ]);
+});
 
-  it("lists the items in order", () => {
-    expect(groups[0].items.map((i) => i.label)).toEqual(["AWS EMR", "Google Cloud Dataproc", "Spark Standalone"]);
-    expect(groups[1].items.map((i) => i.label)).toEqual(["Local", "SFTP", "HDFS"]);
-    expect(groups[2].items.map((i) => i.label)).toEqual([
-      "Tencent COS", "Alibaba OSS", "AWS S3", "Azure Blob Storage", "Cloudflare R2", "DigitalOcean Spaces",
-      "Google Cloud Storage", "Linode", "MinIO", "Yandex Object Storage",
-    ]);
-    expect(groups[3].items.map((i) => i.label)).toEqual(
-      ["Hadoop YARN", "Hive Metastore", "Kafka", "AWS Glue", "Flink", "Spark"]);
-    expect(groups[4].items.map((i) => i.label)).toEqual(["Zeppelin"]);
-  });
-
-  it("enables each connection type and S3 provider that the app supports", () => {
-    const enabled = groups.flatMap((g) => g.items).filter((i) => i.enabled).map((i) => i.id);
-    expect(enabled).toEqual(["emr", "spark-master", "local", "sftp", "hdfs", "cos", "oss", "s3", "azure", "r2", "spaces", "gcs", "linode", "minio", "yandex", "yarn", "hive", "kafka", "glue", "flink", "spark-history", "zeppelin"]);
-  });
+it("keeps only the services with the text in their label, and no empty group", () => {
+  expect(connectionMenu(" AWS ").map((group) => [group.title, group.items.map((item) => item.id)])).toEqual([
+    ["Processing", ["emr"]], ["Catalogs and streams", ["glue"]], ["Object storage", ["s3"]],
+  ]);
 });

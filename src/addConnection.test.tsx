@@ -19,7 +19,8 @@ it.each([
   render(() => <App />);
   setPaletteOpen(true);
   fireEvent.click(await screen.findByText("Add connection", { selector: ".palette-item span" }));
-  expect(await screen.findByPlaceholderText("Add connection")).toBeTruthy();
+  const search = await screen.findByLabelText("Search services");
+  expect(search.getAttribute("placeholder")).toBe("Search services");
   expect(state.sidebarVisible).toBe(true);
   expect(sidebarMode()).toBe("connections");
 });

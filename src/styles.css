@@ -543,7 +543,7 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
 .status-dot.err { background: var(--error); }
 .tree-item.disabled .name { color: var(--muted); }
 .tree-item.current .name, .tree-item.current .tree-ic { color: var(--text); }
-.disabled-tag, .soon-tag {
+.disabled-tag {
   padding: 0 var(--s-1);
   border-radius: var(--radius-xs);
   background: var(--fill-hover);
@@ -1751,9 +1751,6 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   border-radius: var(--radius-xs);
 }
 .add-conn-item.active { background: var(--pressed); }
-.add-conn-item.disabled { color: var(--faint); }
-.add-conn-item.disabled .menu-icon { opacity: 0.5; }
-.add-conn-item.disabled.active { background: none; }
 .add-conn-label { flex: 1; }
 .menu-icon { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .menu-icon.lucide { color: var(--muted); }

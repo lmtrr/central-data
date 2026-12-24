@@ -1,6 +1,6 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { isComposingKey } from "../composition";
-import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
+import { connectionMenu, flatMenu, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
 import { pointerMoved } from "./pointer";
 import { inWindow } from "./PopupMenu";
@@ -16,7 +16,6 @@ import s3Svg from "../assets/brands/s3.svg?raw";
 import zeppelinPng from "../assets/brands/zeppelin.png";
 import emrSvg from "../assets/brands/aws-emr.svg?raw";
 import glueSvg from "../assets/brands/aws-glue.svg?raw";
-import dataprocSvg from "../assets/brands/googledataproc.svg?raw";
 import gcsSvg from "../assets/brands/googlecloudstorage.svg?raw";
 import alibabaSvg from "../assets/brands/alibabacloud.svg?raw";
 import cloudflareSvg from "../assets/brands/cloudflare.svg?raw";
@@ -29,7 +28,6 @@ import flinkSvg from "../assets/brands/apacheflink.svg?raw";
 const SVG_ICONS: Record<string, { hex: string; svg: string }> = {
   "aws-emr": { hex: "#8C4FFF", svg: emrSvg },
   "aws-glue": { hex: "#8C4FFF", svg: glueSvg },
-  googledataproc: { hex: "#AECBFA", svg: dataprocSvg },
   apachespark: { hex: "#E25A1C", svg: sparkSvg },
   apachehadoop: { hex: "#66CCFF", svg: hadoopSvg },
   apachehive: { hex: "#FDEE21", svg: hiveSvg },
@@ -78,40 +76,21 @@ interface Props {
 
 export default function AddConnectionMenu(props: Props) {
   const [filter, setFilter] = createSignal("");
-  const [index, setIndex] = createSignal(firstEnabledIndex(flatMenu("")));
+  const [index, setIndex] = createSignal(0);
   const [position, setPosition] = createSignal({ x: props.x, y: props.y });
   let menu!: HTMLDivElement;
   let inputEl: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
 
-  const flat = () => {
-    const q = filter().trim().toLowerCase();
-    return connectionMenu().flatMap((g) =>
-      g.items.filter((i) => !q || i.label.toLowerCase().includes(q)),
-    );
-  };
-
-  const groups = () => {
-    const q = filter().trim().toLowerCase();
-    let k = 0;
-    return connectionMenu()
-      .map((g) => ({
-        ...g,
-        items: g.items
-          .filter((i) => !q || i.label.toLowerCase().includes(q))
-          .map((i) => ({ ...i, flatIdx: k++ })),
-      }))
-      .filter((g) => g.items.length > 0);
-  };
+  const flat = createMemo(() => flatMenu(filter()));
 
   function pick(item: ConnectionMenuItem) {
-    if (!item.enabled) return;
     props.onPick(item.id);
     props.onClose();
   }
 
   function move(delta: 1 | -1) {
-    setIndex(nextEnabledIndex(flat(), index(), delta));
+    setIndex((index() + delta + flat().length) % flat().length);
     list?.querySelector(".add-conn-item.active")?.scrollIntoView?.({ block: "nearest" });
   }
 
@@ -146,31 +125,28 @@ export default function AddConnectionMenu(props: Props) {
       <input
         ref={inputEl}
         class="add-conn-filter"
-        placeholder="Add connection"
+        placeholder="Search services"
+        aria-label="Search services"
         value={filter()}
-        onInput={(e) => { setFilter(e.currentTarget.value); setIndex(firstEnabledIndex(flat())); }}
+        onInput={(e) => { setFilter(e.currentTarget.value); setIndex(0); }}
       />
       <div class="add-conn-list" ref={list}>
-        <For each={groups()}>
+        <For each={connectionMenu(filter())}>
           {(group) => (
             <>
               <div class="add-conn-group">{group.title}</div>
               <For each={group.items}>
-                {(it) => {
-                  const idx = it.flatIdx;
-                  return (
-                    <div
-                      class={`add-conn-item ${it.enabled ? "" : "disabled"} ${index() === idx ? "active" : ""}`}
-                      title={it.enabled ? it.label : "Not supported yet"}
-                      onMouseMove={(e) => { if (pointerMoved(e)) setIndex(idx); }}
-                      onClick={() => pick(it)}
-                    >
-                      <MenuIcon icon={it.icon} />
-                      <span class="add-conn-label">{it.label}</span>
-                      <Show when={!it.enabled}><span class="soon-tag">Soon</span></Show>
-                    </div>
-                  );
-                }}
+                {(it) => (
+                  <div
+                    class={`add-conn-item ${flat()[index()] === it ? "active" : ""}`}
+                    title={it.label}
+                    onMouseMove={(e) => { if (pointerMoved(e)) setIndex(flat().indexOf(it)); }}
+                    onClick={() => pick(it)}
+                  >
+                    <MenuIcon icon={it.icon} />
+                    <span class="add-conn-label">{it.label}</span>
+                  </div>
+                )}
               </For>
             </>
           )}

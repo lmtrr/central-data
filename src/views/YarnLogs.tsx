@@ -8,7 +8,7 @@ import { isLogsUnavailable } from "../errorText";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
-import { APPS_STALE_MS, sparkQuery } from "./spark/query";
+import { APPS_STALE_MS, cachedQuery, sparkQuery } from "./spark/query";
 
 export interface YarnAttempt {
   id: number;
@@ -49,7 +49,8 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
   const containers = createMemo(() => {
     const masters = (attempts.data() ?? []).filter((a) => a.containerId).reverse()
       .map((a) => ({ id: a.containerId!, label: `Application master, attempt ${a.id}`, link: a.logsLink }));
-    const others = (running.data() ?? []).filter((c) => !masters.some((m) => m.id === c.id))
+    // The query keeps the containers of the last application until the attempts of the next one arrive.
+    const others = ((readsContainers() && running.data()) || []).filter((c) => !masters.some((m) => m.id === c.id))
       .map((c) => ({ id: c.id, label: `Container ${Number(c.id.split("_").at(-1))} on ${c.nodeId}`, link: c.logUrl }));
     return [...masters, ...others];
   });
@@ -57,20 +58,32 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
   const place = () => ({
     containerId: container()?.id, nodeUrl: nodeAddress(container()?.link), historyUrl: props.conn().jobHistoryUrl,
   });
-  const files = sparkQuery<YarnLogFiles>(props.conn, "yarn.log.files", place, APPS_STALE_MS, () => !!container());
-  const names = () => files.data()?.files.map((f) => f.name) ?? [];
+  const files = cachedQuery(() => [props.conn().id, "yarn.log.files", place()], readFiles, APPS_STALE_MS, () => !!container());
+  async function readFiles() {
+    const from = place();
+    const conn = props.conn();
+    const found = await callSidecar<YarnLogFiles>("yarn.log.files", { baseUrl: conn.url, ...connExtras(conn), ...from }, conn.id);
+    return { ...found, containerId: from.containerId };
+  }
+  // The query keeps the files of the last container for a moment after a change.
+  const shownFiles = () => {
+    const found = files.data();
+    return found?.containerId === container()?.id ? found : null;
+  };
+  const names = () => shownFiles()?.files.map((f) => f.name) ?? [];
   const currentFile = () => {
     if (names().includes(file() ?? "")) return file();
-    const filled = files.data()?.files.filter((f) => f.size > 0).map((f) => f.name) ?? [];
+    const filled = shownFiles()?.files.filter((f) => f.size > 0).map((f) => f.name) ?? [];
     return OUTPUT_FILES.find((name) => filled.includes(name)) ?? names()[0] ?? null;
   };
   const target = createMemo(() => {
     const name = currentFile();
-    return name === null ? null : `${container()?.id}|${files.data()?.source}|${name}`;
+    return name === null ? null : `${container()?.id}|${shownFiles()?.source}|${name}`;
   });
   const filesUnavailable = () => isLogsUnavailable(files.reason());
   const error = () =>
     attempts.error() ?? (readsContainers() ? running.error() : null) ?? (filesUnavailable() ? null : files.error());
+  const hasNoContainer = () => !!attempts.data() && !containers().length && !(readsContainers() && running.loading()) && !error();
 
   function retry() {
     attempts.reload();
@@ -89,27 +102,29 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
       <Show when={filesUnavailable()}>
         <RetryNote text={files.error() ?? ""} onRetry={retry} />
       </Show>
-      <LogViewer
-        target={target}
-        read={(range) => callSidecar<LogChunk>("yarn.log", {
-          ...connExtras(props.conn()), ...place(), source: files.data()?.source, file: currentFile(), ...range,
-        }, props.conn().id)}
-        controls={
-          <>
-            <select aria-label="Container" value={container()?.id ?? ""} onChange={(e) => setContainerId(e.currentTarget.value)}>
-              <For each={containers()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
-            </select>
-            <select aria-label="Log file" value={currentFile() ?? ""} onChange={(e) => setFile(e.currentTarget.value)}>
-              <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
-            </select>
-            <Show when={container()?.link}>
-              {(link) => (
-                <button class="icon-btn" title="Open in Browser" onClick={() => void openLink(link())}><ExternalLink /></button>
-              )}
-            </Show>
-          </>
-        }
-      />
+      <Show when={!hasNoContainer()} fallback={<RetryNote text="This application has no containers, so it has no logs." onRetry={retry} />}>
+        <LogViewer
+          target={target}
+          read={(range) => callSidecar<LogChunk>("yarn.log", {
+            ...connExtras(props.conn()), ...place(), source: shownFiles()?.source, file: currentFile(), ...range,
+          }, props.conn().id)}
+          controls={
+            <>
+              <select aria-label="Container" value={container()?.id ?? ""} onChange={(e) => setContainerId(e.currentTarget.value)}>
+                <For each={containers()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
+              </select>
+              <select aria-label="Log file" value={currentFile() ?? ""} onChange={(e) => setFile(e.currentTarget.value)}>
+                <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
+              </select>
+              <Show when={container()?.link}>
+                {(link) => (
+                  <button class="icon-btn" title="Open in Browser" onClick={() => void openLink(link())}><ExternalLink /></button>
+                )}
+              </Show>
+            </>
+          }
+        />
+      </Show>
     </>
   );
 }

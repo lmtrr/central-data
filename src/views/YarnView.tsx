@@ -121,7 +121,7 @@ const nodeCores = (n: YarnNode) => ({
 });
 
 const APP_COLUMNS: Col<YarnApp>[] = [
-  { id: "id", header: "ID", accessor: (a) => a.id, width: 215 },
+  { id: "id", header: "ID", accessor: (a) => a.id, width: 240 },
   { id: "name", header: "Name", accessor: (a) => a.name, width: 170 },
   { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
   { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 100 },
@@ -164,7 +164,10 @@ const QUEUE_COLUMNS: Col<YarnQueue>[] = [
 
 function appDetails(app: YarnApp): Detail[] {
   const text = (value: unknown) => (value == null || value === "" ? "—" : String(value));
+  // The diagnostics tell why an application waits or failed.
+  const diagnostics: Detail[] = app.diagnostics?.trim() ? [["Diagnostics", app.diagnostics.trim(), { wide: true }]] : [];
   return [
+    ...diagnostics,
     ["Application ID", app.id],
     ["Name", text(app.name)],
     ["User", text(app.user)],
@@ -182,7 +185,6 @@ function appDetails(app: YarnApp): Detail[] {
     ["Allocated VCores", text(count(app.allocatedVCores))],
     ["Memory seconds", text(app.memorySeconds)],
     ["VCore seconds", text(app.vcoreSeconds)],
-    ["Diagnostics", text(app.diagnostics), { wide: true }],
   ];
 }
 
@@ -192,7 +194,7 @@ function Attempts(props: { conn: () => Connection; appId: string }) {
     props.conn, "yarn.application.attempts", () => ({ appId: props.appId }), APPS_STALE_MS);
   const columns: Col<YarnAttempt>[] = [
     { id: "id", header: "Attempt", kind: "number", accessor: (a) => a.id, width: 80 },
-    { id: "node", header: "Node", accessor: (a) => a.nodeId, width: 220 },
+    { id: "node", header: "Node", accessor: (a) => a.nodeId || null, width: 220 },
     { id: "start", header: "Start time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
     { id: "finish", header: "Finish time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
     { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), href: (a) => a.logsLink, width: 110 },

@@ -340,3 +340,41 @@ it("opens and closes the details of a YARN application, and does not open them a
   await waitFor(() => expect(row()).not.toBeNull());
   expect(document.querySelector(".detail-header")).toBeNull();
 });
+
+it("tells why a waiting YARN application has no logs, and shows its diagnostics first", async () => {
+  const reason = "Queue's AM resource limit exceeded.";
+  answer({
+    "yarn.applications": [{ ...app("wait", "ACCEPTED", "UNDEFINED"), diagnostics: reason }],
+    "yarn.application.attempts": [{ id: 1, appAttemptId: "attempt_1", containerId: "", nodeId: "", logsLink: "" }],
+    "yarn.containers": [],
+  });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  fireEvent.click((await screen.findAllByText("wait"))[0]);
+  const diagnostics = await screen.findByText(reason);
+  const id = screen.getByText("Application ID");
+  expect(diagnostics.compareDocumentPosition(id) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByText("Logs"));
+  await screen.findByText("This application has no containers, so it has no logs.");
+  expect(screen.queryByLabelText("Container")).toBeNull();
+});
+
+it("reads the log of the next YARN application only with its own container and file", async () => {
+  call.mockImplementation(async (method: string, params: { appId?: string; containerId?: string }) => {
+    await new Promise((done) => setTimeout(done, 5));
+    if (method === "yarn.applications") return [app("a", "RUNNING", "UNDEFINED"), app("b", "FINISHED", "FAILED")];
+    if (method === "yarn.application.attempts") {
+      return [{ id: 1, appAttemptId: params.appId, containerId: `c_${params.appId}`, logsLink: "http://n:8042/x" }];
+    }
+    if (method === "yarn.containers") return [{ id: "c_a" }, { id: "c_a_2" }];
+    if (method === "yarn.log.files") return { source: "NODE", files: [{ name: `log_${params.containerId}`, size: 5 }] };
+    return { start: 0, end: 5, total: 5, text: `text of ${params.containerId}` };
+  });
+  render(() => <YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" />);
+  await waitFor(() => expect(document.querySelector("tr[data-row=a]")).not.toBeNull());
+  fireEvent.click(document.querySelector("tr[data-row=a]")!);
+  fireEvent.click(await screen.findByText("Logs"));
+  await screen.findByText("text of c_a");
+  fireEvent.click(document.querySelector("tr[data-row=b]")!);
+  await screen.findByText("text of c_b");
+  expect(calls("yarn.log").map((p) => [p.containerId, p.file])).toEqual([["c_a", "log_c_a"], ["c_b", "log_c_b"]]);
+});

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fullInterpreterName, resolveInterpreter, withInterpreter } from "./interpreters";
+import { fullInterpreterName, interpreterResolver, resolveInterpreter, withInterpreter } from "./interpreters";
 
 const GROUPS = [
   { id: "spark", name: "spark", interpreters: ["spark", "sql"] },
@@ -25,4 +25,12 @@ it("gives the first interpreter of a group for the name of the group", () => {
 
 it("does not change a cell without an interpreter when the user chooses the note default", () => {
   expect(withInterpreter("select 1", null)).toBe("select 1");
+});
+
+it.each([
+  ["%sql\nselect 1", "spark.sql", "sql"],
+  ["val x = 1", "spark.spark", "spark"],
+])("gives the full name for %j when the groups are known, and else the written name", (text, full, written) => {
+  expect(interpreterResolver("spark", GROUPS)(text)).toBe(full);
+  expect(interpreterResolver("spark", null)(text)).toBe(written);
 });

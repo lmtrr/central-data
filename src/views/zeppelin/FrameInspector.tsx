@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { parseInterpreter } from "../../zeppelin/helpers";
+import type { InterpreterResolver } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 const actions = ["Schema", "Preview", "Statistics", "Plan"] as const;
@@ -17,7 +18,7 @@ function statement(name: string, python: boolean, action: Action) {
 
 export default function FrameInspector(props: {
   cells: ZeppelinParagraph[];
-  interpreter?: string | null;
+  resolve?: InterpreterResolver;
   busy: boolean;
   run: (text: string) => void;
 }) {
@@ -27,7 +28,7 @@ export default function FrameInspector(props: {
   const assignments = createMemo(() => {
     const found = new Map<string, string[]>();
     for (const cell of props.cells) {
-      const kind = parseInterpreter(cell.text) ?? props.interpreter;
+      const kind = (props.resolve ?? parseInterpreter)(cell.text);
       const allowed = python() ? ["spark.pyspark", "pyspark"] : ["spark", "spark.spark"];
       if (!kind || !allowed.includes(kind)) continue;
       const pattern = python() ? /^([A-Za-z_]\w*)\s*=(?!=)/gm : /^(?:val|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=/gm;

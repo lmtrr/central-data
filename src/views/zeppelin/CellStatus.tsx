@@ -11,6 +11,7 @@ import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 const MAX_PERCENT = 100;
 const ICON_SIZE = 14;
+const BUSY_ICON_SIZE = 10;
 
 export function glyph(p: ZeppelinParagraph) {
   switch (p.status) {
@@ -45,13 +46,14 @@ function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
 
 export function RunInfo(props: {
   cell: ZeppelinParagraph; interpreter: string | null; elapsed: number | null;
-  locked: boolean; chooseInterpreter: (button: HTMLElement) => void;
+  locked: boolean; busy: boolean; chooseInterpreter: (button: HTMLElement) => void;
 }) {
   const hint = () => props.interpreter ? `Interpreter: ${props.interpreter}. Click to change.` : "Interpreter. Click to choose.";
   return <span class="run-info">
-    <button class="run-interpreter" title={hint()} aria-label={hint()} aria-haspopup="menu" disabled={props.locked}
+    <button class="run-interpreter" title={hint()} aria-label={hint()} aria-haspopup="menu" aria-busy={props.busy} disabled={props.locked}
       onClick={e => { e.stopPropagation(); props.chooseInterpreter(e.currentTarget); }}>
       <span>{props.interpreter ?? "Interpreter"}</span>
+      <Show when={props.busy}><LoaderCircle size={BUSY_ICON_SIZE} class="spin" /></Show>
     </button>
     <span class="run-state">
       <Index each={runParts(props.cell, props.elapsed)}>{(part, i) =>

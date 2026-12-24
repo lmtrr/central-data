@@ -70,10 +70,14 @@ it.each([
   await waitFor(() => expect(runs).toEqual([after]));
 });
 
-it("removes the interpreter line when the user chooses the note default", async () => {
-  const { choose, editor } = await openNote("%hive.sql\nselect 1");
+it.each([
+  ["%hive.sql\nselect 1", "select 1"],
+  ["%flink.flink\n%matplotlib inline", "%spark\n%matplotlib inline"],
+  ["%flink.flink(type=run)", "%spark(type=run)"],
+])("changes %j to %j when the user chooses the note default", async (before, after) => {
+  const { choose, editor } = await openNote(before);
   await choose("Note Default (spark)");
-  await waitFor(() => expect(editor().state.doc.toString()).toBe("select 1"));
+  await waitFor(() => expect(editor().state.doc.toString()).toBe(after));
 });
 
 it("changes the default interpreter of the note", async () => {
@@ -101,6 +105,7 @@ it("switches without a live connection, but does not change the note default", a
   fireEvent.click(label());
   const item = await findByText("Change Note Default", { selector: ".popup .item" });
   expect(item.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(window, { key: "Escape" });
   await choose("hive.sql");
   await waitFor(() => expect(editor().state.doc.toString()).toBe("%hive.sql\nselect 1"));
 });

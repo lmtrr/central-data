@@ -1,6 +1,7 @@
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import { reportError } from "../status";
-import { parseInterpreter, parseTsv, parseZeppelinDate } from "./helpers";
+import { parseTsv, parseZeppelinDate } from "./helpers";
+import type { InterpreterResolver } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
 type Field = { name: string; type: string; partition: boolean };
@@ -79,11 +80,11 @@ function read(key: string): Snapshot | undefined {
   } catch { reportError("Could not read the local Spark workspace."); }
 }
 
-function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
+function metadata(cells: ZeppelinParagraph[], resolve: InterpreterResolver) {
   const events: { at: number; namespace?: string; apply: (tables: Map<string, Table>) => void }[] = [];
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
-        (parseInterpreter(cell.text) ?? interpreter) !== "spark.sql") continue;
+        resolve(cell.text) !== "spark.sql") continue;
     const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
     const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
     const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
@@ -125,7 +126,7 @@ function metadata(cells: ZeppelinParagraph[], interpreter?: string | null) {
   return events.sort((a, b) => a.at - b.at);
 }
 
-export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], interpreter: () => string | null | undefined) {
+export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], resolver: () => InterpreterResolver) {
   const storageKey = PREFIX + key;
   const [saved, setSaved] = createSignal(read(storageKey));
   const [invalid, setInvalid] = createSignal(false);
@@ -144,13 +145,13 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     const history = new Map(previous.map(q => [q.id, q]));
     for (const cell of verified()) {
       if (!cell.text || cell.text.length > MAX_QUERY_LENGTH || cell.results?.code === "ERROR" ||
-          (parseInterpreter(cell.text) ?? interpreter()) !== "spark.sql") continue;
+          resolver()(cell.text) !== "spark.sql") continue;
       const finished = time(cell.dateFinished);
       if (!finished) continue;
       const id = JSON.stringify([cell.id, finished]);
       const start = time(cell.dateStarted);
       const duration = start && start <= finished ? finished - start : undefined;
-      if (!history.has(id)) history.set(id, { id, finished, duration, sql: cell.text.replace(/^\s*%spark\.sql\s+/i, "") });
+      if (!history.has(id)) history.set(id, { id, finished, duration, sql: cell.text.replace(/^\s*%[\w.-]+\s+/, "") });
     }
     return [...history.values()].sort((a, b) => b.finished - a.finished).slice(0, QUERY_LIMIT);
   }, []);
@@ -167,7 +168,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], in
     }
     return [...tables.values()];
   });
-  const current = createMemo(() => metadata(verified(), interpreter()));
+  const current = createMemo(() => metadata(verified(), resolver()));
   const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(ns => ns !== undefined)));
   const tables = createMemo(() => {
     if (invalid()) return [];

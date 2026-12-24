@@ -6,6 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { baseExtensions, cellActions } from "./kit";
 import { refactor } from "./refactor";
+import { parseInterpreter } from "../zeppelin/helpers";
 
 let view: EditorView;
 function editor(doc: string) {
@@ -15,7 +16,7 @@ function editor(doc: string) {
 afterEach(() => view.destroy());
 
 function shortcut(doc: string, key: string, missing: string[] = []) {
-  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(() => null), baseExtensions] });
+  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(parseInterpreter), baseExtensions] });
   view.dispatch(setDiagnostics(view.state, missing.map(name => ({
     from: doc.lastIndexOf(name), to: doc.lastIndexOf(name) + name.length,
     message: doc.startsWith("%spark\n") ? `not found: value ${name}` : "Undefined variable", severity: "error",
@@ -94,7 +95,7 @@ it("leaves the interpreter directive untouched", () => {
 
 it("uses the current directive for the extract shortcut", () => {
   const doc = "%spark\nprint(42)";
-  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(() => "sql"), baseExtensions],
+  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(text => parseInterpreter(text) ?? "sql"), baseExtensions],
     selection: { anchor: doc.indexOf("42"), head: doc.length - 1 } });
   view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, altKey: true, bubbles: true }));
   expect(view.state.doc.toString()).toBe("%spark\nval value = 42\nprint(value)");

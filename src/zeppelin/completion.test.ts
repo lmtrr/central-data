@@ -272,7 +272,7 @@ describe("tables made in a note", () => {
   it("completes an alias using DESCRIBE and stops at the partition metadata", async () => {
     const catalog = sqlCatalog([
       metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble\n# Partition Information\nextra\tint"),
-    ], "sql");
+    ], () => "sql");
     const doc = "%sql\nSELECT o.am FROM db.orders AS o";
     const pos = doc.indexOf(" FROM");
     const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);
@@ -284,7 +284,7 @@ describe("tables made in a note", () => {
   });
 
   it("completes an alias when a long text is between the cursor and FROM", async () => {
-    const catalog = sqlCatalog([metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble")], "sql");
+    const catalog = sqlCatalog([metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble")], () => "sql");
     const doc = `%sql\nSELECT o.am\n${"-- a note about the column\n".repeat(3000)}FROM db.orders AS o`;
     const pos = doc.indexOf("\n--");
     const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);

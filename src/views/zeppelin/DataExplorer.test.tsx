@@ -5,6 +5,7 @@ import { createRoot, createSignal } from "solid-js";
 import { upsertConnection } from "../../store";
 import { sqlCatalog } from "../../zeppelin/completion";
 import { catalogResults, catalogTables } from "../../zeppelin/catalog";
+import { interpreterResolver } from "../../zeppelin/interpreters";
 import { sparkWorkspace } from "../../zeppelin/workspace";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import DataExplorer from "./DataExplorer";
@@ -25,7 +26,7 @@ const paragraphs = [
 function browse(key: string, cells: ZeppelinParagraph[] = paragraphs) {
   const run = vi.fn();
   const app = render(() => {
-    const workspace = sparkWorkspace(key, () => cells, () => "spark.sql");
+    const workspace = sparkWorkspace(key, () => cells, () => interpreterResolver("spark.sql", null));
     return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells }} workspace={workspace}
       run={run} busy={false} close={vi.fn()} />;
   });
@@ -61,7 +62,7 @@ it("keeps executed SQL across edits and reruns only in the open workspace", () =
   const first = { ...result("SELECT 1", "id\n1"), dateFinished: "2026-01-01T12:00:00Z" };
   const [cells, setCells] = createSignal([first]);
   const app = render(() => {
-    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    const workspace = sparkWorkspace("note:a:n", cells, () => interpreterResolver("spark.sql", null));
     return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells() }} workspace={workspace} run={vi.fn()} busy={false} close={vi.fn()} />;
   });
   fireEvent.click(app.getByText("Queries"));
@@ -132,7 +133,7 @@ it("does not attach old results to edited SQL until the new query finishes", () 
   const original = { ...result("DESCRIBE db.orders", "col_name\tdata_type\namount\tdecimal"), dateFinished: "2026-01-01T12:00:00Z" };
   const [cells, setCells] = createSignal([original]);
   createRoot(dispose => {
-    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    const workspace = sparkWorkspace("note:a:n", cells, () => interpreterResolver("spark.sql", null));
     expect(workspace.tables()[0].path).toBe("db.orders");
     const edit = { ...original, text: "%spark.sql DESCRIBE db.other" };
     setCells([edit]);
@@ -288,7 +289,7 @@ it.each([
 it("keeps the selected items in the lists after another cell runs", () => {
   const [cells, setCells] = createSignal<ZeppelinParagraph[]>(paragraphs);
   const app = render(() => {
-    const workspace = sparkWorkspace("note:a:n", cells, () => "spark.sql");
+    const workspace = sparkWorkspace("note:a:n", cells, () => interpreterResolver("spark.sql", null));
     return <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells() }} workspace={workspace} run={vi.fn()} busy={false} close={vi.fn()} />;
   });
   const list = (label: string) => app.getByLabelText(label) as HTMLSelectElement;
@@ -300,4 +301,15 @@ it("keeps the selected items in the lists after another cell runs", () => {
   fireEvent.change(list("Base schema"), { target: { value: "db.a" } });
   setCells([...cells(), result("DESCRIBE TABLE db.b", "col_name\tdata_type\nid\tint")]);
   expect(list("Base schema").value).toBe("db.a");
+});
+
+it("reads the results of a cell with a short name that runs with Spark SQL", () => {
+  const cells = [{ ...result("SHOW CATALOGS", "catalog\nspark_catalog\n"), text: "%sql\nSHOW CATALOGS" },
+    { ...result("DESCRIBE db.orders", "col_name\tdata_type\nprice\tbigint"), text: "%sql\nDESCRIBE db.orders" }];
+  const resolve = interpreterResolver("spark", [{ id: "spark", name: "spark", interpreters: ["spark", "sql"] }]);
+  const app = render(() => <DataExplorer note={{ id: "n", name: "Test", paragraphs: cells }} resolve={resolve}
+    workspace={sparkWorkspace("note:a:n", () => cells, () => resolve)} run={vi.fn()} busy={false} close={vi.fn()} />);
+  expect(app.getByRole("option", { name: "spark_catalog" })).toBeTruthy();
+  fireEvent.click(app.getByText("Workspace"));
+  expect(app.getByText("price")).toBeTruthy();
 });

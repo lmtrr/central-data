@@ -1,7 +1,7 @@
 import { snippetCompletion, type CompletionSource } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
-import { parseInterpreter } from "../zeppelin/helpers";
+import type { InterpreterResolver } from "../zeppelin/interpreters";
 import { setting, setSetting } from "../store";
 
 function template(label: string, detail: string, code: string) {
@@ -39,7 +39,7 @@ export function reserved(language: string, label: string) {
   return templates.get(language)?.some(t => t.label === label);
 }
 
-export function cellTemplates(interpreter: () => string | null) {
+export function cellTemplates(resolve: InterpreterResolver) {
   const autocomplete: CompletionSource = context => {
     const { state, pos } = context;
     if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return null;
@@ -54,7 +54,7 @@ export function cellTemplates(interpreter: () => string | null) {
       if (!node.parent) break;
       node = node.parent;
     }
-    const builtins = templates.get(parseInterpreter(state.doc.toString()) ?? interpreter() ?? "");
+    const builtins = templates.get(resolve(state.doc.toString()) ?? "");
     if (!builtins) return null;
     const custom = customTemplates().filter(t => templates.get(t.language) === builtins)
       .map(t => template(t.label, "My template", t.code));

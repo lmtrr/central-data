@@ -7,7 +7,8 @@ import { installServer, lspStatus, notebookServer, registerCellRevealer, serverS
 import { setSetting } from "../store";
 import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
 import { frameColumns, interpreterCompletion, sqlCatalog, tablesMadeIn } from "./completion";
-import { languageFor, parseInterpreter } from "./helpers";
+import { languageFor } from "./helpers";
+import { interpreterResolver, type InterpreterResolver } from "./interpreters";
 import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
 import { sparkWorkspace } from "./workspace";
@@ -64,6 +65,7 @@ export function notebookIntelligence(
   live: () => LiveSession | null,
   write: (id: string, text: string) => void,
   reveal: (id: string) => Promise<void>,
+  resolver: () => InterpreterResolver = () => interpreterResolver(note()?.defaultInterpreterGroup, null),
 ) {
   const [requested, setRequested] = createSignal<Partial<Record<ServerKind, boolean>>>({});
   const attached = {
@@ -72,10 +74,8 @@ export function notebookIntelligence(
   };
   const [focused, setFocused] = createSignal<string>();
   const cells = createMemo(() => {
-    const n = note();
-    return (n?.paragraphs ?? []).map(({ id, text }) => ({
-      id, text: text ?? "", interpreter: parseInterpreter(text) ?? n?.defaultInterpreterGroup ?? null,
-    }));
+    const resolve = resolver();
+    return (note()?.paragraphs ?? []).map(({ id, text }) => ({ id, text: text ?? "", interpreter: resolve(text) }));
   }, [], { equals: (a, b) => a.length === b.length && a.every((c, i) =>
     c.id === b[i].id && c.text === b[i].text && c.interpreter === b[i].interpreter) });
   const byId = createMemo(() => new Map(cells().map(c => [c.id, c])));
@@ -86,18 +86,17 @@ export function notebookIntelligence(
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.text === b[i].text &&
       p.dateFinished === b[i].dateFinished && p.dateUpdated === b[i].dateUpdated && p.results === b[i].results),
   });
-  const defaultInterpreter = createMemo(() => note()?.defaultInterpreterGroup);
-  const workspace = sparkWorkspace(key, finished, defaultInterpreter);
+  const workspace = sparkWorkspace(key, finished, resolver);
   const frameHints = (kind: ServerKind) => createMemo(() => {
-    const autocomplete = frameColumns(workspace.verified(), kind);
+    const autocomplete = frameColumns(workspace.verified(), kind, resolver());
     return EditorState.languageData.of(() => [{ autocomplete }]);
   });
   const frames = { python: frameHints("python"), scala: frameHints("scala") };
-  const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), defaultInterpreter()));
+  const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), resolver()));
   const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions, catalog().relations));
   const sparkTables = createMemo(() => {
-    const spark = workspace.verified().filter(p => (parseInterpreter(p.text) ?? defaultInterpreter()) === "spark.sql");
-    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, defaultInterpreter());
+    const spark = workspace.verified().filter(p => resolver()(p.text) === "spark.sql");
+    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, resolver());
     const current = new Set(workspace.tables().map(t => t.path.toLowerCase()));
     for (const name of relations) {
       const id = name.toLowerCase();

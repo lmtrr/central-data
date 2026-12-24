@@ -6,6 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vitest";
 import { baseExtensions, cellActions, languageExtension } from "./kit";
 import { interpreterCompletion } from "../zeppelin/completion";
+import { parseInterpreter } from "../zeppelin/helpers";
 
 let view: EditorView;
 afterEach(() => view?.destroy());
@@ -13,7 +14,7 @@ afterEach(() => view?.destroy());
 async function open(doc: string, interpreter: string) {
   view = new EditorView({
     doc, parent: document.body, selection: { anchor: doc.length },
-    extensions: [cellActions(() => interpreter), baseExtensions, await languageExtension(interpreter)],
+    extensions: [cellActions(text => parseInterpreter(text) ?? interpreter), baseExtensions, await languageExtension(interpreter)],
   });
   view.focus();
   startCompletion(view);
@@ -34,7 +35,7 @@ it("offers templates while typing without a remote request and uses the current 
   const doc = "%spark.pyspark\n";
   view = new EditorView({
     doc, parent: document.body, selection: { anchor: doc.length },
-    extensions: [remote, cellActions(() => "spark"), baseExtensions, await languageExtension("pyspark")],
+    extensions: [remote, cellActions(text => parseInterpreter(text) ?? "spark"), baseExtensions, await languageExtension("pyspark")],
   });
   view.focus();
   view.dispatch({ ...view.state.replaceSelection("z"), userEvent: "input.type" });

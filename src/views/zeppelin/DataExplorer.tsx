@@ -3,7 +3,8 @@ import { diffLines } from "diff";
 import { copyOrReport } from "../../clipboard";
 import { formatDuration, formatServerClock, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
-import { parseInterpreter, parseTsv } from "../../zeppelin/helpers";
+import { parseTsv } from "../../zeppelin/helpers";
+import { interpreterResolver, type InterpreterResolver } from "../../zeppelin/interpreters";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
@@ -12,6 +13,7 @@ import PanelHeader from "../../components/PanelHeader";
 interface Props {
   note: ZeppelinNote;
   workspace?: SparkWorkspace;
+  resolve?: InterpreterResolver;
   busy: boolean;
   run: (text: string) => void;
   close: () => void;
@@ -51,7 +53,7 @@ function PlanDiff(props: { base: string; target: string }) {
   </Show>;
 }
 
-function Plans(props: { workspace: SparkWorkspace; note: ZeppelinNote }) {
+function Plans(props: { workspace: SparkWorkspace; note: ZeppelinNote; resolve: InterpreterResolver }) {
   const [base, setBase] = createSignal("");
   const [target, setTarget] = createSignal("");
   const plans = createMemo(() => {
@@ -59,7 +61,7 @@ function Plans(props: { workspace: SparkWorkspace; note: ZeppelinNote }) {
     if (props.workspace.invalid()) return results;
     const positions = new Map(props.note.paragraphs.map((cell, i) => [cell.id, i + 1]));
     for (const cell of props.workspace.verified()) {
-      if (cell.results?.code === "ERROR" || (parseInterpreter(cell.text) ?? props.note.defaultInterpreterGroup) !== "spark.sql") continue;
+      if (cell.results?.code === "ERROR" || props.resolve(cell.text) !== "spark.sql") continue;
       const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
       if (!/^explain\s+formatted\s+/i.test(sql)) continue;
       const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
@@ -226,8 +228,9 @@ export default function DataExplorer(props: Props) {
   const finished = createMemo(() => props.note.paragraphs.filter(p => p.status === "FINISHED"), [], {
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.text === b[i].text && p.results === b[i].results),
   });
-  const interpreter = createMemo(() => props.note.defaultInterpreterGroup);
-  const result = createMemo(() => catalogResults(props.workspace?.verified() ?? finished(), interpreter()));
+  const defaultGroup = createMemo(() => props.note.defaultInterpreterGroup);
+  const resolve = createMemo(() => props.resolve ?? interpreterResolver(defaultGroup(), null));
+  const result = createMemo(() => catalogResults(props.workspace?.verified() ?? finished(), resolve()));
   const catalogQuery = "SHOW CATALOGS";
   const dbQuery = () => "SHOW DATABASES" + (catalog() ? ` IN ${quote(catalog())}` : "");
   const namespace = () => [catalog(), database()].filter(Boolean).map(quote).join(".");
@@ -265,12 +268,12 @@ export default function DataExplorer(props: Props) {
       </PanelHeader>
       <Show when={tab() === "Compare" && props.workspace}>{workspace => <Compare workspace={workspace()} />}</Show>
       <Show when={tab() === "Queries" && props.workspace}>{workspace => <Queries workspace={workspace()} />}</Show>
-      <Show when={tab() === "Plans" && props.workspace}>{workspace => <Plans workspace={workspace()} note={props.note} />}</Show>
+      <Show when={tab() === "Plans" && props.workspace}>{workspace => <Plans workspace={workspace()} note={props.note} resolve={resolve()} />}</Show>
       <Show when={tab() === "Workspace" && props.workspace}>{workspace =>
         <Workspace {...props} workspace={workspace()} />
       }</Show>
       <Show when={tab() === "DataFrame"}>
-        <FrameInspector cells={finished()} interpreter={interpreter()} busy={props.busy} run={props.run} />
+        <FrameInspector cells={finished()} resolve={resolve()} busy={props.busy} run={props.run} />
       </Show>
       <Show when={tab() === "Catalog"}>
       <div class="note-nav-controls">

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { baseExtensions, cellActions } from "../../editor/kit";
 import { setState } from "../../store";
 import TemplatePanel from "./TemplatePanel";
+import { parseInterpreter } from "../../zeppelin/helpers";
 
 afterEach(() => { cleanup(); setState("settings", {}); });
 
@@ -19,7 +20,7 @@ it("saves, expands, edits and deletes a custom template", async () => {
   input("Shortcut", "zmine");
   fireEvent.click(getByText("Save template"));
   const view = new EditorView({ doc: "zmine", parent: document.body, selection: { anchor: 5 },
-    extensions: [baseExtensions, cellActions(() => "sql")] });
+    extensions: [baseExtensions, cellActions(text => parseInterpreter(text) ?? "sql")] });
   try {
     view.focus();
     startCompletion(view);

@@ -1,6 +1,8 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Compartment, EditorSelection, Extension } from "@codemirror/state";
 import type { DecorationSet, EditorView } from "@codemirror/view";
+import { parseInterpreter } from "../zeppelin/helpers";
+import type { InterpreterResolver } from "../zeppelin/interpreters";
 
 const DEBOUNCE_SAVE_MS = 800;
 // An editor is made before it scrolls into view, so the user does not see the plain text.
@@ -24,6 +26,8 @@ export interface EditorHandle {
 interface Props {
   value: string;
   interpreter: string | null;
+  /** The text of the editor can be newer than `interpreter`. */
+  resolve?: InterpreterResolver;
   wrap?: boolean;
   extensions?: Extension;
   onEdit?: (text: string, originalText: string) => void;
@@ -150,7 +154,7 @@ export default function CodeEditor(props: Props) {
               { key: "ArrowDown", run: () => leave(1) },
             ]),
             extra.of(props.extensions ?? []),
-            loaded.cellActions(() => props.interpreter),
+            loaded.cellActions(text => (props.resolve ?? parseInterpreter)(text) ?? props.interpreter),
             loaded.baseExtensions,
             loaded.keymap.of([{ key: "Escape", run: escape }]),
             language.of(languageExt),

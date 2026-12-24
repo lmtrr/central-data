@@ -16,7 +16,7 @@ import { directiveHighlight } from "./directive";
 import { cellTemplates } from "./templates";
 import { refactor } from "./refactor";
 import { formatSparkSql, importSparkSymbol, organizeSparkImports } from "./cellActions";
-import { parseInterpreter } from "../zeppelin/helpers";
+import type { InterpreterResolver } from "../zeppelin/interpreters";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
 export { historyField, isolateHistory } from "@codemirror/commands";
@@ -25,15 +25,15 @@ export { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 export { EditorView, keymap } from "@codemirror/view";
 export { languageExtension } from "./languages";
 
-export function cellActions(interpreter: () => string | null) {
-  const language = (view: EditorView) => parseInterpreter(view.state.doc.toString()) ?? interpreter();
+export function cellActions(resolve: InterpreterResolver) {
+  const language = (view: EditorView) => resolve(view.state.doc.toString());
   function imports(view: EditorView, action: "one" | "all" | "organize") {
     const kind = language(view) ?? "";
     const scala = ["spark", "spark.spark", "scala"].includes(kind);
     if (!scala && !["pyspark", "spark.pyspark"].includes(kind)) return false;
     return action === "organize" ? organizeSparkImports(view, scala) : importSparkSymbol(view, scala, action === "all");
   }
-  return [cellTemplates(interpreter), keymap.of([
+  return [cellTemplates(resolve), keymap.of([
     { key: "Mod-Alt-v", run: view => refactor(view, language(view), false) },
     { key: "Mod-Alt-t", run: view => refactor(view, language(view), true) },
     { key: "Mod-Alt-l", run(view) {

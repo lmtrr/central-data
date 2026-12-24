@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { setSetting, setState } from "../store";
 import { queryClient } from "../views/spark/query";
+import { parseInterpreter } from "../zeppelin/helpers";
 import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
 import DatabaseWindow from "./DatabaseWindow";
 
@@ -17,12 +18,12 @@ it("browses closed notes and shares only the selected snapshot on this connectio
   setState("connections", [{ id: "a", name: "Local", type: "zeppelin", authType: "none" }]);
   createRoot(dispose => {
     sparkWorkspace("note:a:source", () => [{ id: "x", status: "FINISHED", text: "%spark.sql DESCRIBE db.sales",
-      results: { msg: [{ type: "TABLE", data: "col_name\tdata_type\namount\tint" }] } }], () => null).save();
+      results: { msg: [{ type: "TABLE", data: "col_name\tdata_type\namount\tint" }] } }], () => parseInterpreter).save();
     dispose();
   });
   const { getByText, getByRole, getByLabelText, queryByText } = render(() => <DatabaseWindow />);
   const share = () => getByRole("treeitem", { name: "Share for completion" });
-  const open = (id: string) => sparkWorkspace(`note:${id}:target`, () => [], () => null);
+  const open = (id: string) => sparkWorkspace(`note:${id}:target`, () => [], () => parseInterpreter);
   const { local, other, dispose } = createRoot(dispose => ({ local: open("a"), other: open("b"), dispose }));
   try {
     fireEvent.click(getByText("Note source"));
@@ -47,7 +48,7 @@ it("browses closed notes and shares only the selected snapshot on this connectio
 
 it("keeps the sharing when the user saves the metadata of the note again", () => {
   createRoot(dispose => {
-    const source = sparkWorkspace("note:a:source", () => [], () => null);
+    const source = sparkWorkspace("note:a:source", () => [], () => parseInterpreter);
     source.save();
     shareSnapshot("a", "source", true);
     source.save();
@@ -62,7 +63,7 @@ it("shows the time of a snapshot in the time zone of the settings", () => {
   vi.useFakeTimers({ now: Date.UTC(2026, 0, 2, 3, 4, 5) });
   try {
     createRoot(dispose => {
-      sparkWorkspace("note:a:source", () => [], () => null).save();
+      sparkWorkspace("note:a:source", () => [], () => parseInterpreter).save();
       dispose();
     });
     const { getByText } = render(() => <DatabaseWindow />);

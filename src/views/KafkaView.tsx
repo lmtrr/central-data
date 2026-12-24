@@ -13,7 +13,7 @@ import { confirmDialog } from "../dialogs";
 import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { onAppSelection, pendingAppSelection, state } from "../store";
+import { onAppSelection, state } from "../store";
 import KafkaPartitionsDialog from "./KafkaPartitionsDialog";
 import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
@@ -219,14 +219,32 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
     setSelectedGroup(groupId);
     setTab("Consumer groups");
   }
-  createEffect(() => { if (pendingAppSelection(conn().id)) setTab("Topics"); });
+
+  const [topicFilter, setTopicFilter] = createSignal("");
+  const [selectedTopic, setSelectedTopic] = createServerSignal<string | null>(conn, null);
+  function showTopic(name: string) {
+    setTab("Topics");
+    setTopicFilter("");
+    setSelectedTopic(name);
+  }
+  onAppSelection(props.conn.id, showTopic);
 
   return (
     <div class="editor">
       <Tabs tabs={tabs()} active={active()} onSelect={setTab} />
       {/* The topics stay in the DOM, so the loaded messages and the filters are not lost. */}
       <div class="pane" style={{ display: active() === "Topics" ? undefined : "none" }}>
-        <TopicsTab conn={conn} visible={state.activeTab === props.tabKey && active() === "Topics"} onOpenGroup={openGroup} />
+        <TopicsTab
+          conn={conn}
+          open={active() === "Topics"}
+          visible={state.activeTab === props.tabKey && active() === "Topics"}
+          filter={topicFilter()}
+          onFilter={setTopicFilter}
+          selected={selectedTopic()}
+          onSelect={setSelectedTopic}
+          onShowTopic={showTopic}
+          onOpenGroup={openGroup}
+        />
       </div>
       <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
@@ -234,24 +252,29 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   );
 }
 
-function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGroup: (groupId: string) => void }) {
-  const [filter, setFilter] = createSignal("");
+interface TopicsTabProps {
+  conn: () => Connection;
+  /** The view shows this tab, but the view itself can be in the background. */
+  open: boolean;
+  visible: boolean;
+  filter: string;
+  onFilter: (filter: string) => void;
+  selected: string | null;
+  onSelect: (topic: string | null) => void;
+  onShowTopic: (topic: string) => void;
+  onOpenGroup: (groupId: string) => void;
+}
+
+function TopicsTab(props: TopicsTabProps) {
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
-  const [selected, setSelected] = createServerSignal<string | null>(props.conn, null);
   const [growing, setGrowing] = createServerSignal<KafkaTopic | null>(props.conn, null);
-  const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()));
+  const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()), undefined, () => props.open);
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
   const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
 
-  function showTopic(name: string) {
-    setFilter("");
-    setSelected(name);
-  }
-  onAppSelection(props.conn().id, showTopic);
-
   function forgetTopic(connId: string, name: string) {
-    if (selected() === name) setSelected(null);
+    if (props.selected === name) props.onSelect(null);
     // Kafka deletes in the background, so the next answer can still contain the topic.
     queryClient.setQueriesData<KafkaTopic[]>({ queryKey: [connId, "kafka.topics"] },
       (list) => list?.filter((t) => t.name !== name));
@@ -282,7 +305,7 @@ function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGrou
   return (
     <>
       <div class="toolbar">
-        <input placeholder="Filter topics" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <input placeholder="Filter topics" value={props.filter} onInput={(e) => props.onFilter(e.currentTarget.value)} />
         <label>
           <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
           Show internal topics
@@ -290,7 +313,7 @@ function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGrou
         <button onClick={() => setCreateOpen(true)}>New topic…</button>
       </div>
       <Show when={createOpen()}>
-        <KafkaTopicDialog conn={props.conn()} onCreated={showTopic} onClose={() => setCreateOpen(false)} />
+        <KafkaTopicDialog conn={props.conn()} onCreated={props.onShowTopic} onClose={() => setCreateOpen(false)} />
       </Show>
       <Show when={growing()} keyed>
         {(topic) => (
@@ -313,9 +336,9 @@ function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGrou
             error={topics.error()}
             onRetry={topics.reload}
             emptyText="No topics"
-            filter={filter()}
-            selectedKey={selected()}
-            onSelect={(t) => setSelected(t.name)}
+            filter={props.filter}
+            selectedKey={props.selected}
+            onSelect={(t) => props.onSelect(t.name)}
             rowMenu={(t) => t.internal ? [] : [
               { label: "Add Partitions…", onClick: () => setGrowing(t) },
               { label: "Delete Topic…", danger: true, onClick: () => void deleteTopic(t.name) },
@@ -323,8 +346,11 @@ function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGrou
           />
         }
         second={
-          <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
-            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} visible={props.visible} onOpenGroup={props.onOpenGroup} />}
+          <Show when={props.selected} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
+            {(topic) => (
+              <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)}
+                open={props.open} visible={props.visible} onOpenGroup={props.onOpenGroup} />
+            )}
           </Show>
         }
       />
@@ -336,6 +362,7 @@ interface TopicDetailProps {
   conn: () => Connection;
   topic: string;
   internal: boolean;
+  open: boolean;
   visible: boolean;
   onOpenGroup: (groupId: string) => void;
 }
@@ -345,7 +372,7 @@ function TopicDetail(props: TopicDetailProps) {
   const [tab, setTab] = createSignal<TopicTab>("Partitions");
   const detail = sparkQuery<KafkaTopicDetail>(props.conn, "kafka.topic", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
-  }));
+  }), undefined, () => props.open);
   const partitions = () => detail.data()?.partitions ?? [];
   const partitionIds = () => partitions().map((p) => p.partition);
 
@@ -383,7 +410,7 @@ function TopicDetail(props: TopicDetailProps) {
         />
       </div>
       <Show when={tab() === "Consumers"}>
-        <TopicConsumers conn={props.conn} topic={props.topic} onOpenGroup={props.onOpenGroup} />
+        <TopicConsumers conn={props.conn} topic={props.topic} open={props.open} onOpenGroup={props.onOpenGroup} />
       </Show>
       <Show when={tab() === "Config"}>
         <ConfigPane conn={props.conn} topic={props.topic} internal={props.internal} detail={detail} />
@@ -461,11 +488,11 @@ function MissingGroupsNote(props: { page: KafkaGroupPage | null }) {
   );
 }
 
-function TopicConsumers(props: { conn: () => Connection; topic: string; onOpenGroup: (groupId: string) => void }) {
+function TopicConsumers(props: { conn: () => Connection; topic: string; open: boolean; onOpenGroup: (groupId: string) => void }) {
   const [selected, setSelected] = createSignal<string | null>(null);
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
-  }));
+  }), undefined, () => props.open);
   return (
     <>
       <MissingGroupsNote page={groups.data()} />

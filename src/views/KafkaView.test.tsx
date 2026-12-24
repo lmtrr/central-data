@@ -1135,3 +1135,47 @@ it("shows a requested topic also when a different tab is open", async () => {
   requestAppSelection("k", "orders");
   await waitFor(() => expect(selectedTopic()).toBe("orders"));
 });
+
+it("shows a requested topic also when two views are open and both show their consumer groups", async () => {
+  const views = ["k", "k2"].map((id) =>
+    within(render(() => <KafkaView conn={{ ...conn, id }} tabKey={`conn:${id}`} />).container));
+  const activeTabs = () => views.map((view) => view.getAllByRole("tab", { selected: true })[0].textContent);
+  const openGroups = async (view: (typeof views)[number]) => {
+    fireEvent.click(view.getByText("Consumer groups", { selector: ".subtab-label" }));
+    await view.findByText("billing");
+  };
+  for (const topic of ["orders", "payments"]) {
+    await Promise.all(views.map(openGroups));
+    requestAppSelection("k2", topic);
+    await waitFor(() => expect(views[1].getByText(topic, { selector: ".app-name" })).toBeTruthy());
+    expect(activeTabs()).toEqual(["Consumer groups", "Topics"]);
+    requestAppSelection("k", topic);
+    await waitFor(() => expect(views[0].getByText(topic, { selector: ".app-name" })).toBeTruthy());
+    expect(activeTabs()).toEqual(["Topics", "Topics"]);
+  }
+});
+
+it("reads no topic data on auto-refresh while the groups are open, and shows the kept data at once after it", async () => {
+  setSetting("autorefresh:k", 0.02);
+  try {
+    await openTopic("Consumers");
+    render(() => <>{headerActions()}</>);
+    await screen.findByText("billing");
+    const openTab = (name: string) => fireEvent.click(screen.getByText(name, { selector: ".subtab-label" }));
+    openTab("Consumer groups");
+    const groupReads = (ofTopic: boolean) => callsOf("kafka.groups").filter((params) => "topic" in params === ofTopic).length;
+    const topicReads = () => [callsOf("kafka.topics").length, callsOf("kafka.topic").length, groupReads(true)];
+    const before = topicReads();
+    const refreshed = groupReads(false) + 3;
+    await waitFor(() => expect(groupReads(false)).toBeGreaterThan(refreshed));
+    expect(topicReads()).toEqual(before);
+    const never = new Promise(() => {});
+    overrides = { "kafka.topics": never, "kafka.topic": never, "kafka.groups": never };
+    openTab("Topics");
+    expect(screen.getByText("payments")).toBeTruthy();
+    expect(screen.getByText("billing")).toBeTruthy();
+    await waitFor(() => expect(callsOf("kafka.topics").length).toBeGreaterThan(before[0]));
+  } finally {
+    setSetting("autorefresh:k", 0);
+  }
+});

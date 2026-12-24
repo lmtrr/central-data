@@ -1,10 +1,12 @@
+use crate::write_export;
 use base64::{prelude::BASE64_STANDARD, Engine};
 use std::fs::Permissions;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tauri::Wry;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+use tempfile::NamedTempFile;
 
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// The system removes the bits of the umask, as it does for each new file.
@@ -16,21 +18,20 @@ fn chosen(file: Option<FilePath>) -> Result<Option<PathBuf>, String> {
         .transpose()
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = path.parent().ok_or("Missing export directory")?;
-    let mut file = tempfile::Builder::new()
+/// Gives a temporary file next to `path`, with the permission that the file at `path` must have.
+pub fn draft_of(path: &Path) -> io::Result<NamedTempFile> {
+    let dir = path.parent().ok_or_else(|| io::Error::other("Missing export directory"))?;
+    let file = tempfile::Builder::new()
         .permissions(Permissions::from_mode(NEW_FILE_MODE))
-        .tempfile_in(dir)
-        .map_err(|e| e.to_string())?;
+        .tempfile_in(dir)?;
     if let Ok(replaced) = std::fs::metadata(path) {
-        file.as_file()
-            .set_permissions(replaced.permissions())
-            .map_err(|e| e.to_string())?;
+        file.as_file().set_permissions(replaced.permissions())?;
     }
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    file.as_file().sync_all().map_err(|e| e.to_string())?;
-    file.persist(path).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(file)
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_export(path, |file| file.write_all(bytes)).map_err(|e| e.to_string())
 }
 
 fn decode_png(data: &str) -> Result<Vec<u8>, String> {

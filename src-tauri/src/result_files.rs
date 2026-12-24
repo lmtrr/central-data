@@ -1,3 +1,4 @@
+use crate::chosen_files::draft_of;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -28,8 +29,7 @@ pub struct Exports {
 
 impl Exports {
     fn open(&self, path: PathBuf) -> Result<u32, String> {
-        let dir = path.parent().ok_or("Missing export directory")?;
-        let file = NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        let file = draft_of(&path).map_err(|e| e.to_string())?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.files.lock().unwrap().insert(id, (path, file));
         Ok(id)
@@ -100,6 +100,27 @@ mod tests {
         state.append(id, "id").unwrap();
         state.discard_all();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_export_has_the_permission_of_a_new_file_or_of_the_replaced_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |name: &str| std::fs::metadata(dir.path().join(name)).unwrap().permissions().mode();
+        std::fs::write(dir.path().join("usual"), "").unwrap();
+        let state = Exports::default();
+        let batches = |name: &str| {
+            let id = state.open(dir.path().join(name)).unwrap();
+            state.finish(id, true).unwrap();
+        };
+        let at_once = |name: &str| crate::write_export(&dir.path().join(name), |_| Ok(())).unwrap();
+        for (name, export) in [("batches.csv", &batches as &dyn Fn(&str)), ("at_once.csv", &at_once)] {
+            export(name);
+            assert_eq!(mode(name), mode("usual"), "{name}");
+            std::fs::set_permissions(dir.path().join(name), std::fs::Permissions::from_mode(0o640)).unwrap();
+            export(name);
+            assert_eq!(mode(name) & 0o777, 0o640, "{name}");
+        }
     }
 
     #[test]

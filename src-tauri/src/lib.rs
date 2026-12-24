@@ -40,8 +40,7 @@ fn write_export(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    let dir = path.parent().ok_or_else(|| io::Error::other("Missing export directory"))?;
-    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    let mut file = chosen_files::draft_of(path)?;
     write(file.as_file_mut())?;
     file.as_file().sync_all()?;
     file.persist(path)?;

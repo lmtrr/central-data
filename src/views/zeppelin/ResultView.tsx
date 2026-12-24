@@ -17,6 +17,7 @@ import FilterInput from "../../components/FilterInput";
 import { columnValues, contentWidth } from "../../components/contentWidth";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
+import { savedChart, type AxisColumn, type ChartColumn } from "../../zeppelin/savedChart";
 import ResizeHandle from "./ResizeHandle";
 import { chartOption } from "./chartOption";
 import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
@@ -95,8 +96,6 @@ interface Props {
 }
 
 type ChartMode = (typeof CHART_MODES)[number];
-interface ChartColumn { index: number; header: string }
-interface AxisColumn extends ChartColumn { chosen: boolean }
 interface ChartChoice { mode: ChartMode; x?: AxisColumn; y?: AxisColumn; split?: ChartColumn }
 // Each run makes a new grid. The chart of the cell must stay as the user set it.
 const chartChoices = new Map<string, ChartChoice>();
@@ -222,14 +221,21 @@ function DiskPages(props: { data: string; close: () => void }) {
   </div>;
 }
 
-function TableResult(props: { data: string; tableKey: string }) {
+interface TableProps {
+  data: string;
+  tableKey: string;
+  config?: ZeppelinParagraphConfig | null;
+  outputIndex: number;
+}
+
+function TableResult(props: TableProps) {
   const [disk, setDisk] = createSignal(false);
   return <Show when={disk()} fallback={<Grid {...props} snapshot={() => setDisk(true)} />}>
     <DiskPages data={props.data} close={() => setDisk(false)} />
   </Show>;
 }
 
-function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
+function Grid(props: TableProps & { snapshot: () => void }) {
   const [exporting, setExporting] = createSignal<AbortController>();
   onCleanup(() => exporting()?.abort());
   async function save(rows: RowSource<Row>, columns: Col<Row>[]) {
@@ -241,7 +247,6 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     finally { setExporting(undefined); }
   }
   const choice = chartChoices.get(props.tableKey);
-  const [mode, setMode] = createSignal<ChartMode>(choice?.mode ?? "Table");
   const [fallback, setFallback] = createSignal(false);
   const [index, setIndex] = createSignal<Uint32Array>();
   const large = () => props.data.length >= WORKER_THRESHOLD && typeof Worker !== "undefined" && !fallback();
@@ -251,6 +256,10 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     const end = data.indexOf("\n");
     return parseTsv(end < 0 ? data : data.slice(0, end + 1));
   });
+  const saved = createMemo(() => choice ? undefined : savedChart(props.config, props.outputIndex, table().headers));
+  const [chosenMode, setMode] = createSignal(choice?.mode);
+  // The memos of the chart keep it as it is when another field of the config changes, for example the height.
+  const mode = createMemo<ChartMode>(() => chosenMode() ?? saved()?.mode ?? "Table");
   const sample = createMemo(() => sampleRows(props.data));
   const numericColumns = createMemo(() => table().headers.map((_, i) => isNumeric(sample(), i)));
   // The table of a large result has only the headers.
@@ -258,25 +267,31 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const column = (index: number): ChartColumn => ({ index, header: table().headers[index] });
   const kept = <T extends ChartColumn>(old: T | undefined) =>
     old && table().headers[old.index] === old.header ? old : undefined;
-  const [xAxis, setXAxis] = createSignal(kept(choice?.x));
-  const [yAxis, setYAxis] = createSignal(kept(choice?.y));
+  const [chosenX, setXAxis] = createSignal(kept(choice?.x));
+  const [chosenY, setYAxis] = createSignal(kept(choice?.y));
+  const xAxis = () => chosenX() ?? saved()?.x;
+  const yAxis = () => chosenY() ?? saved()?.y;
   const defaultX = () => numericColumns().length > 1 && numericColumns().indexOf(true) === 0
     && numericColumns().lastIndexOf(true) === 0 ? 1 : 0;
-  const xCol = () => xAxis()?.index ?? defaultX();
+  const xCol = createMemo(() => xAxis()?.index ?? defaultX());
   const firstValues = () => numericColumns().findIndex((numeric, i) => numeric && i !== xCol());
   const hasValues = () => firstValues() >= 0;
   const defaultY = () => hasValues() ? firstValues() : Math.min(1, table().headers.length - 1);
-  const yCol = () => {
+  const yCol = createMemo(() => {
     const axis = yAxis();
     return axis && (axis.chosen || axis.index !== xCol()) ? axis.index : defaultY();
-  };
-  const [splitCol, setSplitCol] = createSignal(kept(choice?.split)?.index ?? NO_SPLIT);
+  });
+  const [chosenSplit, setSplitCol] = createSignal(kept(choice?.split)?.index);
+  const splitCol = createMemo(() => chosenSplit() ?? saved()?.split?.index ?? NO_SPLIT);
+  const hasChoice = () => choice !== undefined || [chosenMode(), chosenX(), chosenY(), chosenSplit()].some(value => value !== undefined);
   function storedAxis(axis: AxisColumn | undefined, index: number): AxisColumn | undefined {
     if (axis?.chosen) return { ...column(index), chosen: true };
     if (mode() === "Table" || (!axis && !hasValues())) return undefined;
     return { ...column(index), chosen: false };
   }
   createEffect(() => {
+    // A running cell makes a grid before its headers arrive. That grid must not hide the chart of the note.
+    if (!hasChoice()) return;
     chartChoices.set(props.tableKey, { mode: mode(), x: storedAxis(xAxis(), xCol()), y: storedAxis(yAxis(), yCol()),
       split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
@@ -638,7 +653,8 @@ export default function ResultView(props: Props) {
                   <TextOutput data={msg.data ?? ""} />
                 </Show>
                 <Show when={msg.type === "TABLE"}>
-                  <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`} />
+                  <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`}
+                    config={props.config} outputIndex={i} />
                 </Show>
                 <Show when={msg.type === "HTML"}>
                   <Show when={cutLimit(msg.data ?? "")} fallback={<HtmlFrame doc={htmlDoc(msg.data ?? "")} />}>{limit =>

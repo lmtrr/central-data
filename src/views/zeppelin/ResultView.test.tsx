@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { createSignal } from "solid-js";
+import { createStore } from "solid-js/store";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import ResultView from "./ResultView";
@@ -625,4 +626,33 @@ it("moves the default Y column after a new run when the user selects it as X", (
   fireEvent.change(app.getByDisplayValue("X: day"), { target: { value: "1" } });
   expect(app.getByDisplayValue("X: sales")).toBeTruthy();
   expect(app.getByDisplayValue("Y: stock")).toBeTruthy();
+});
+
+const SAVED_BAR = { results: { "0": { graph: {
+  mode: "multiBarChart", height: 300, groups: [],
+  keys: [{ name: "city", index: 1, aggr: "sum" }], values: [{ name: "stock", index: 2, aggr: "sum" }],
+} } } };
+
+it("opens a table output with the chart of the note, until the user selects another view", () => {
+  const show = () => render(() => <ResultView noteKey="n" paragraphId="saved-chart" config={SAVED_BAR}
+    results={{ msg: [{ type: "TABLE", data: "sales\tcity\tstock\n4\tHue\t9" }] }} />);
+  const first = show();
+  expect(first.getByText("Bar").classList).toContain("active");
+  expect(first.getByDisplayValue("X: city")).toBeTruthy();
+  expect(first.getByDisplayValue("Y: stock")).toBeTruthy();
+  fireEvent.click(first.getByText("Table"));
+  first.unmount();
+  expect(show().getByText("Table").classList).toContain("active");
+});
+
+it("opens the chart of the note when the headers of a running cell arrive", () => {
+  const [results, setResults] = createStore({ msg: [{ type: "TABLE" as const, data: "" }] });
+  const app = render(() => <ResultView results={results} noteKey="n" paragraphId="saved-chart-late" config={SAVED_BAR} />);
+  expect(app.getByText("Table").classList).toContain("active");
+  setResults("msg", 0, "data", "sales\tcity\tstock\n4\tHue\t9");
+  expect(app.getByText("Bar").classList).toContain("active");
+  expect(app.getByDisplayValue("Y: stock")).toBeTruthy();
+  setResults("msg", [{ type: "TABLE", data: "" }]);
+  setResults("msg", [{ type: "TABLE", data: "sales\tcity\tstock\n5\tHue\t8" }]);
+  expect(app.getByText("Bar").classList).toContain("active");
 });

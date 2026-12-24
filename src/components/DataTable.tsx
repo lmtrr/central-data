@@ -699,7 +699,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                       );
                     }}
                   </For>
-                  <Show when={!props.hideChooser}>
+                  <Show when={!props.hideChooser && props.columns.length > 0}>
                     <th class="th-chooser">
                       <ColumnsButton table={() => table as never} popupClass="chooser-popup" />
                     </th>

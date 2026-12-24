@@ -102,3 +102,9 @@ it("keeps the column widths on the next page and sizes only the new columns from
   view.setPreview(page(["id", "city", "end", "extra", "last"], [["9".repeat(30), "y", "", { a: "z".repeat(12) }, ""]]));
   expect([width("id"), width("city"), width("extra")]).toEqual(["80px", "168px", "168px"]);
 });
+
+it("shows no button for the columns when an error leaves no columns", () => {
+  const app = render(() => <PreviewTable tableKey="preview" preview={null} loading={false} error="Broken file" onRetry={() => {}} />);
+  expect(app.getByText("Broken file")).toBeTruthy();
+  expect(app.container.querySelector("th")).toBeNull();
+});

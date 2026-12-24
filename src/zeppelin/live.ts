@@ -48,6 +48,12 @@ function asRunning(p: ZeppelinParagraph): ZeppelinParagraph {
   return p.status === "PENDING" ? { ...p, status: "RUNNING" } : p;
 }
 
+// Zeppelin can send the first output of a run before its RUNNING status, which has no output.
+function withEarlyOutput(server: ZeppelinParagraph, local: ZeppelinParagraph): ZeppelinParagraph {
+  const sameRun = server.status === "RUNNING" && local.status === "RUNNING";
+  return sameRun && !server.results ? { ...server, results: local.results } : server;
+}
+
 function patchById(paragraphs: ZeppelinParagraph[], id: string, change: (p: ZeppelinParagraph) => ZeppelinParagraph): ZeppelinParagraph[] {
   return paragraphs.map((p) => (p.id === id ? change(p) : p));
 }
@@ -60,9 +66,10 @@ export function applyLiveEvent(
 ): ZeppelinParagraph[] {
   switch (event.op) {
     case "PARAGRAPH": {
-      const server = event.data.paragraph;
-      return patchById(paragraphs, server.id, (local) =>
-        keepsLocalEdit(local.id) ? { ...server, title: local.title, text: local.text } : server);
+      return patchById(paragraphs, event.data.paragraph.id, (local) => {
+        const server = withEarlyOutput(event.data.paragraph, local);
+        return keepsLocalEdit(local.id) ? { ...server, title: local.title, text: local.text } : server;
+      });
     }
     case "PARAGRAPH_ADDED": {
       const { paragraph, index } = event.data;

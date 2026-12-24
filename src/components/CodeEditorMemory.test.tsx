@@ -80,25 +80,39 @@ it("saves pending text before release and restores selection and undo after scro
   expect(second.state.doc.toString()).toBe("original");
 });
 
-it("applies a remote change on blur without saving the old text", async () => {
+it("shows a remote change in a focused editor without unsaved text and keeps the cursor", async () => {
   const { show, setText, save } = await mount();
   const view = await show();
   view.focus();
-  setText("remote");
-  expect(view.state.doc.toString()).toBe("original");
-  view.contentDOM.blur();
+  view.dispatch({ selection: { anchor: 8 } });
+  setText("new original");
+  expect(view.state.doc.toString()).toBe("new original");
+  expect(view.state.selection.main.head).toBe(12);
+  expect(view.hasFocus).toBe(true);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(view.state.doc.toString()).toBe("remote");
   expect(save).not.toHaveBeenCalled();
   expect(undo(view)).toBe(false);
 });
 
-it("saves an edit made after a remote change instead of replacing the edit on blur", async () => {
+it("applies a remote change after an input composition, not during it", async () => {
+  const { show, setText } = await mount();
+  const view = await show();
+  view.focus();
+  const composing = vi.spyOn(view, "composing", "get").mockReturnValue(true);
+  setText("remote");
+  expect(view.state.doc.toString()).toBe("original");
+  composing.mockReturnValue(false);
+  view.contentDOM.blur();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(view.state.doc.toString()).toBe("remote");
+});
+
+it("keeps unsaved text when a remote change arrives and saves it on blur", async () => {
   const { show, setText, save } = await mount();
   const view = await show();
   view.focus();
-  setText("remote");
   view.dispatch({ changes: { from: 0, insert: "my " } });
+  setText("remote");
   view.contentDOM.blur();
   await vi.advanceTimersByTimeAsync(1000);
   expect(save).toHaveBeenCalledExactlyOnceWith("my original");

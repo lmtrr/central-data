@@ -288,7 +288,7 @@ export default function CodeEditor(props: Props) {
     }
     const doc = current.state.doc.toString();
     if (v === doc || v === savedText) return;
-    if (current.hasFocus || doc !== savedText) return;
+    if (current.composing || doc !== savedText) return;
     let pre = 0;
     while (pre < doc.length && pre < v.length && doc[pre] === v[pre]) pre++;
     let suf = 0;

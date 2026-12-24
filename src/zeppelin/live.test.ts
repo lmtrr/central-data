@@ -23,6 +23,15 @@ describe("live events of a note", () => {
     expect(statusAfter("FINISHED")).toBe("FINISHED");
   });
 
+  it("keeps the output that arrived before the running status, but not the output of the run before", () => {
+    const running = { op: "PARAGRAPH", data: { paragraph: { ...P1, status: "RUNNING" } } } as const;
+    const append = { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "line 1\n" } } as const;
+    const early = applyLiveEvent([{ ...P1, status: "PENDING" }], append, clean);
+    expect(applyLiveEvent(early, running, clean)[0].results?.msg).toEqual([{ type: "TEXT", data: "line 1\n" }]);
+    const finished = applyLiveEvent([P1], append, clean);
+    expect(applyLiveEvent(finished, running, clean)[0].results).toBeUndefined();
+  });
+
   it("replaces an output block on an update", () => {
     const withText = applyLiveEvent([P1], { op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "p1", index: 0, data: "old" } }, clean);
     const ps = applyLiveEvent(withText, { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "p1", index: 0, type: "TABLE", data: "a\tb\n1\t2" } }, clean);

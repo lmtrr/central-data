@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
@@ -12,6 +12,7 @@ import { formatBytes, formatUsage, statusLabel, statusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
+import { followStop } from "./followStop";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 
@@ -179,6 +180,9 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
     ];
   });
 
+  const removed = new AbortController();
+  onCleanup(() => removed.abort());
+
   async function stop(request: StopRequest) {
     const { kind, id, name } = request;
     const confirmed = await confirmDialog({
@@ -188,14 +192,20 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
       danger: true,
     });
     if (!confirmed) return;
+    const stoppedOn = conn();
     try {
       const { state } = await runTask(`Stopping ${id}…`, () => callSidecar<{ state: string | null }>(
-        request.method, { baseUrl: conn().url, ...connExtras(conn()), ...request.params }, conn().id));
+        request.method, { baseUrl: stoppedOn.url, ...connExtras(stoppedOn), ...request.params }, stoppedOn.id));
       reportSuccess(stopResult(id, state));
+      const stoppable = kind === "application" ? applications : drivers;
+      void followStop({
+        conn, stoppedOn, signal: removed.signal,
+        isActive: () => stoppable().some((item) => item.id === id && item.active),
+      });
     } catch (e) {
       reportError(e);
     }
-    invalidateConnection(conn().id);
+    invalidateConnection(stoppedOn.id);
   }
 
   const stopApplication = ({ id, name }: MasterApplication) => void stop({

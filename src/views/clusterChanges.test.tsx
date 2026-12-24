@@ -19,6 +19,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   setFallbackMenu(null);
   queryClient.clear();
@@ -143,6 +144,26 @@ it("shows YARN applications by state and stops only an active one after a confir
   fireEvent.click(await screen.findByText("Stop"));
   fireEvent.click(await screen.findByText("Stop application"));
   await waitFor(() => expect(calls("yarn.application.kill")).toEqual([expect.objectContaining({ appId: "run" })]));
+});
+
+it("reads the YARN applications again after a stop until the application ends", async () => {
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED")] });
+  render(() => <><YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" /><DialogHost /></>);
+  const row = () => document.querySelector("tr[data-row=run]")!;
+  await waitFor(() => expect(row()).not.toBeNull());
+  fireEvent.click(row());
+  fireEvent.click(await screen.findByText("Stop"));
+  const button = await screen.findByText("Stop application");
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(row().textContent).toContain("Running");
+  answer({ "yarn.applications": [app("run", "KILLED", "KILLED")] });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(row().textContent).toContain("Killed");
+  const reads = calls("yarn.applications").length;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(calls("yarn.applications")).toHaveLength(reads);
 });
 
 it("reads the logs of a YARN application, also of its running containers", async () => {

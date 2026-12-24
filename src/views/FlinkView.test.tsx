@@ -85,6 +85,24 @@ it("stops only an active job, and only after a confirmation", async () => {
   await waitFor(() => expect(calls("flink.jobs")).toHaveLength(2));
 });
 
+it("reads the jobs again after a stop until the job ends", async () => {
+  open();
+  await click("Orders");
+  await click("Stop job");
+  await screen.findByText('Stop "Orders"?');
+  results["flink.jobs"] = [{ ...job, state: "CANCELLING" }];
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByText("Stop job", { selector: ".modal button" }));
+  await vi.advanceTimersByTimeAsync(100);
+  screen.getByText("Cancelling");
+  results["flink.jobs"] = [{ ...job, state: "CANCELED" }];
+  await vi.advanceTimersByTimeAsync(5_000);
+  screen.getByText("Canceled");
+  const reads = calls("flink.jobs").length;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(calls("flink.jobs")).toHaveLength(reads);
+});
+
 const POLL_MS = 2000;
 const REQUEST_ID = "c".repeat(32);
 

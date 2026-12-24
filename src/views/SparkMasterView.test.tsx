@@ -37,6 +37,7 @@ beforeEach(() => {
   call.mockImplementation(async (method: string) => results[method]);
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   queryClient.clear();
   clearMessages();
@@ -114,6 +115,28 @@ it("stops only an active application, and only after a confirmation", async () =
   await waitFor(() => expect(calls("sparkMaster.application.kill")).toEqual([
     expect.objectContaining({ baseUrl: "http://master:8080", appId: "run" })]));
   await waitFor(() => expect(calls("sparkMaster.state")).toHaveLength(2));
+});
+
+it.each([
+  { list: "applications", tabName: "Applications", name: "name of run", confirm: "Stop application", id: "run", item: app },
+  { list: "drivers", tabName: "Drivers", name: "main.d-run", confirm: "Stop driver", id: "d-run", item: driver },
+])("reads the $list again after a stop until the stopped one ends", async ({ list, tabName, name, confirm, id, item }) => {
+  show();
+  await screen.findByText("name of run");
+  await openTab(tabName);
+  await click(name);
+  await click("Stop");
+  const button = await screen.findByText(confirm, { selector: ".modal button" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(row(id).textContent).toContain("Running");
+  results["sparkMaster.state"] = { ...master, [list]: [item(id, "KILLED", false)] };
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(row(id).textContent).toContain("Killed");
+  const reads = calls("sparkMaster.state").length;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(calls("sparkMaster.state")).toHaveLength(reads);
 });
 
 it.each([

@@ -18,6 +18,7 @@ import { reportError, reportSuccess, runTask } from "../status";
 import { onAppSelection } from "../store";
 import FlinkLogs from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
+import { followStop } from "./followStop";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
@@ -284,12 +285,17 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
     return [
       { label: "Running jobs", value: String(o.running) },
       { label: "Finished jobs", value: String(o.finished) },
-      { label: "Cancelled jobs", value: String(o.cancelled) },
+      { label: "Canceled jobs", value: String(o.cancelled) },
       { label: "Failed jobs", value: String(o.failed) },
       { label: "Used task slots", value: `${usedSlots} / ${o.slots}`, used: usedSlots, total: o.slots },
       { label: "Task managers", value: String(o.taskManagers) },
       { label: "Flink version", value: o.version ?? "—" },
     ];
+  });
+
+  const followJobStop = (jobId: string, stoppedOn: Connection) => void followStop({
+    conn, stoppedOn, signal: removed.signal,
+    isActive: () => (jobs.data() ?? []).some((job) => job.id === jobId && isActive(job)),
   });
 
   async function stopJob(job: FlinkJob) {
@@ -301,14 +307,16 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       danger: true,
     });
     if (!confirmed) return;
+    const stoppedOn = conn();
     try {
       await runTask(`Stopping ${name}…`, () => callSidecar(
-        "flink.job.cancel", { baseUrl: conn().url, ...connExtras(conn()), jobId: job.id }, conn().id));
+        "flink.job.cancel", { baseUrl: stoppedOn.url, ...connExtras(stoppedOn), jobId: job.id }, stoppedOn.id));
       reportSuccess(`Flink accepted the request to stop ${name}`);
+      followJobStop(job.id, stoppedOn);
     } catch (e) {
       reportError(e);
     }
-    invalidateConnection(conn().id);
+    invalidateConnection(stoppedOn.id);
   }
 
   async function savepointJob(job: FlinkJob, stop: boolean) {
@@ -322,8 +330,9 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       danger: stop,
     });
     if (answer === null) return;
-    const { id, url: baseUrl } = conn();
-    const params = { baseUrl, ...connExtras(conn()), jobId: job.id };
+    const usedConn = conn();
+    const { id, url: baseUrl } = usedConn;
+    const params = { baseUrl, ...connExtras(usedConn), jobId: job.id };
     const targetDirectory = answer.trim();
     try {
       const status = await runTask(`Making a savepoint of ${name}…`, async () => {
@@ -333,6 +342,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
           () => callSidecar<SavepointStatus>("flink.job.savepoint.status", { ...params, requestId }, id), removed.signal);
       });
       if (status) reportSavepoint(name, stop, status);
+      if (stop && status && !status.failure) followJobStop(job.id, usedConn);
     } catch (e) {
       reportError(e);
     }

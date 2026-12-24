@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
@@ -17,6 +17,7 @@ import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
+import { followStop } from "./followStop";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
@@ -268,6 +269,9 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
     invalidateConnection(conn().id);
   }
 
+  const removed = new AbortController();
+  onCleanup(() => removed.abort());
+
   async function stopApp(app: YarnApp) {
     const confirmed = await confirmDialog({
       title: `Stop "${app.name || app.id}"?`,
@@ -276,10 +280,15 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       danger: true,
     });
     if (!confirmed) return;
+    const stoppedOn = conn();
     try {
       await runTask(`Stopping ${app.id}…`, () => callSidecar(
-        "yarn.application.kill", { baseUrl: conn().url, ...connExtras(conn()), appId: app.id }, conn().id));
+        "yarn.application.kill", { baseUrl: stoppedOn.url, ...connExtras(stoppedOn), appId: app.id }, stoppedOn.id));
       reportSuccess(`YARN accepted the request to stop ${app.id}`);
+      void followStop({
+        conn, stoppedOn, signal: removed.signal,
+        isActive: () => (apps.data() ?? []).some((a) => a.id === app.id && isActive(a)),
+      });
     } catch (e) {
       reportError(e);
     }

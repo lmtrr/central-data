@@ -4,7 +4,7 @@ const MAX_FAILED_POLLS = 3;
 
 export interface SavepointStatus { completed: boolean; location: string | null; failure: string | null }
 
-const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+export const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 /** Reads the status until the savepoint completes. Gives null when the signal stops the polling. */
 export async function waitForSavepoint(

@@ -43,6 +43,21 @@ it("shows only the last state of a progress line, as a terminal does", () => {
   expect(app.container.querySelector("pre")?.textContent).toBe("start\n100%|####|\nnext 2");
 });
 
+it("reveals a long log with carriage returns in steps and then in full", () => {
+  const step = 64 * 1024;
+  const lines = Array.from({ length: 20_000 }, (_, i) => `line ${i}`);
+  const data = lines.map(line => `10%\r50%\r${line}\r\n`).join("") + "end\r\r";
+  const shown = lines.join("\n") + "\nend";
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data }] }} noteKey="n" paragraphId="p" />);
+  const text = () => app.container.querySelector("pre")?.textContent;
+  expect(text()).toBe(shown.slice(0, step));
+  fireEvent.click(app.getByText("Show more output"));
+  expect(text()).toBe(shown.slice(0, 2 * step));
+  fireEvent.click(app.getByText("Show all output"));
+  expect(text()).toBe(shown);
+  expect(app.queryByText("Show all output")).toBeNull();
+});
+
 it("reads a temporary disk snapshot by page and releases it on close", async () => {
   vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([12, 2]).mockResolvedValueOnce("001\tfirst\n").mockResolvedValueOnce("002\tlast");

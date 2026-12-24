@@ -87,3 +87,33 @@ it.each([
 it("names a Python exception without Error in its name, not the first output line", () => {
   expect(failure("line 0\nKeyboardInterrupt        Traceback (most recent call last)\n----> 5 time.sleep(1)\n\nKeyboardInterrupt: ").cause).toBe("KeyboardInterrupt");
 });
+
+it("names the exit of an IPython cell, not the hint before it", () => {
+  expect(failure("An exception has occurred, use %tb to see the full traceback.\n\nSystemExit: 1").cause).toBe("SystemExit: 1");
+});
+
+const FRAME = 'Traceback (most recent call last):\n  File "job.py", line 3, in <module>\n    run()\n';
+
+it.each([
+  ["a printed error line", `ValueError: row 7 skipped\n${FRAME}KeyboardInterrupt`],
+  ["the first exception of a chain",
+    `${FRAME}KeyError: 'a'\n\nDuring handling of the above exception, another exception occurred:\n\n${FRAME}KeyboardInterrupt: `],
+])("names the last Python exception and not %s", (_case, data) => {
+  expect(failure(data).cause).toBe("KeyboardInterrupt");
+});
+
+it("shows the first line of a Python message with more than one line", () => {
+  expect(failure(`${FRAME}requests.exceptions.ConnectTimeout: 10 s\nhost: db1`).cause)
+    .toBe("requests.exceptions.ConnectTimeout: 10 s");
+});
+
+it.each([
+  ["with a traceback", `${FRAME}ValueError: `],
+  ["without a traceback", "output\nValueError:"],
+])("removes the colon of a Python exception that has no message, %s", (_case, data) => {
+  expect(failure(data).cause).toBe("ValueError");
+});
+
+it("shows only the last state of a shell error line after a progress bar", () => {
+  expect(failure("\r 10%\r 50%\rcurl: (22) error 404\nExitValue: 22").cause).toBe("curl: (22) error 404");
+});

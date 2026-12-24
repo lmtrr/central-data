@@ -68,21 +68,31 @@ function shellCause(lines: string[]) {
   return lines[exit - 1];
 }
 
-const ERROR_LINE = /^(?:(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]|Exception:)/;
+const ERROR_LINE = /^(?:(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]|Exception:|SystemExit(?::|$))/;
+const TRACEBACK = /^(?:\S.*)?Traceback \(most recent call last\):?$/;
+const PYTHON_EXCEPTION = /^[A-Za-z_][\w.]*(?::\s|:?$)/;
 
-// A Python exception can have each name. The traceback ends with the name and the message.
+// A Python exception can have each name, and its message can have more than one line.
+// The exception is the first line after the frames that has no indentation and starts with a name.
 function pythonCause(lines: string[]) {
-  if (!lines.some(line => line.endsWith("Traceback (most recent call last)") || line === "Traceback (most recent call last):")) return;
-  return lines.findLast(line => /^[A-Za-z_][\w.]*(?::|$)/.test(line))?.replace(/:$/, "");
+  const traceback = lines.findLastIndex(line => TRACEBACK.test(line));
+  if (traceback < 0) return;
+  return lines.slice(traceback + 1).find(line => PYTHON_EXCEPTION.test(line));
+}
+
+// A carriage return starts the line again, so a terminal shows only the last state.
+function lastState(line: string) {
+  const text = line.trimEnd();
+  return text.slice(text.lastIndexOf("\r") + 1);
 }
 
 export function failureDetails(results: ZeppelinResults | null | undefined) {
   if (results?.code !== "ERROR") return null;
   const text = errorText(results);
-  const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const indented = text.split("\n").map(lastState);
+  const lines = indented.map(line => line.trim()).filter(Boolean);
   const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
-    ?? lines.findLast(line => ERROR_LINE.test(line))
-    ?? pythonCause(lines)
+    ?? (pythonCause(indented) ?? lines.findLast(line => ERROR_LINE.test(line)))?.replace(/:$/, "")
     ?? shellCause(lines)
     ?? lines[0];
   if (!cause) return null;

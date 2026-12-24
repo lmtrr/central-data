@@ -456,30 +456,40 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
 const TEXT_STEP = 64 * 1024;
 
 /** A carriage return starts the line again, so a progress bar shows only its last state. */
-function terminalText(data: string): string {
-  if (!data.includes("\r")) return data;
-  return data.split("\n").map(line => {
-    const text = line.replace(/\r+$/, "");
-    return text.slice(text.lastIndexOf("\r") + 1);
-  }).join("\n");
+function lastState(line: string): string {
+  let end = line.length;
+  while (end > 0 && line[end - 1] === "\r") end--;
+  return line.slice(line.lastIndexOf("\r", end - 1) + 1, end);
+}
+
+/** Stops after the line that passes the limit, because a live log can be long and changes many times each second. */
+function terminalText(data: string, limit: number): string {
+  let text = "";
+  let start = 0;
+  while (start < data.length && text.length <= limit) {
+    const newline = data.indexOf("\n", start);
+    const end = newline < 0 ? data.length : newline;
+    text += lastState(data.slice(start, end)) + (newline < 0 ? "" : "\n");
+    start = end + 1;
+  }
+  return text;
 }
 
 function TextOutput(props: { data: string }) {
   const [limit, setLimit] = createSignal(TEXT_STEP);
-  const full = createMemo(() => terminalText(props.data));
+  const text = createMemo(() => terminalText(props.data, limit()));
   const visible = createMemo(() => {
-    const text = full();
-    if (text.length <= limit()) return text;
-    const end = /[\uD800-\uDBFF]/.test(text[limit() - 1]) ? limit() - 1 : limit();
-    return text.slice(0, end);
+    if (text().length <= limit()) return text();
+    const end = /[\uD800-\uDBFF]/.test(text()[limit() - 1]) ? limit() - 1 : limit();
+    return text().slice(0, end);
   });
   return <>
     {/* eslint-disable-next-line solid/no-innerhtml -- ansi_up escapes the HTML of the text */}
     <pre class="result-text" innerHTML={ansiFor(themeName()).ansi_to_html(visible())} />
-    <Show when={full().length > limit()}>
+    <Show when={text().length > limit()}>
       <div class="result-more">
         <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
-        <button onClick={() => setLimit(full().length)}>Show all output</button>
+        <button onClick={() => setLimit(props.data.length)}>Show all output</button>
       </div>
     </Show>
   </>;

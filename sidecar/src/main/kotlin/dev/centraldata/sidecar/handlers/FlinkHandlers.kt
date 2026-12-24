@@ -13,6 +13,9 @@ private const val MAX_EXCEPTIONS = 20
 private const val COMPLETED = "COMPLETED"
 private const val CAUSE_PREFIX = "Caused by:"
 private const val SERVER_EXCEPTION = "<Exception on server side:"
+private const val NO_EXTERNAL_PATH = "<checkpoint-not-externally-addressable>"
+private const val NO_TARGET_DIRECTORY = "Property [targetDirectory] must be provided"
+private const val NO_DEFAULT_FOLDER = "The cluster has no default folder for savepoints. Enter a folder."
 
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, read: FlinkHandler.(JsonNode?) -> Any) =
@@ -174,7 +177,7 @@ private fun exceptions(body: JsonNode): List<FlinkException> {
 private fun checkpoint(body: JsonNode) = FlinkCheckpoint(
     body.path("id").asLong(), body.text("status"), if (body.path("is_savepoint").asBoolean()) "Savepoint" else "Checkpoint",
     body.long("trigger_timestamp"), body.long("end_to_end_duration"), body.long("state_size"),
-    body.text("external_path"), body.text("failure_message"))
+    body.text("external_path")?.takeIf { it != NO_EXTERNAL_PATH }, body.text("failure_message"))
 
 private fun savepointStatus(body: JsonNode): FlinkSavepointStatus {
     val operation = body.path("operation")
@@ -193,6 +196,7 @@ private fun rootCause(stackTrace: String): String {
 /** The first error is often only "Internal server error.", and a later one has the stack trace of the server. */
 internal fun flinkErrorReason(errors: JsonNode): String? {
     val messages = errors.map { it.asText() }.filter { it.isNotBlank() }
+    if (messages.any { NO_TARGET_DIRECTORY in it }) return NO_DEFAULT_FOLDER
     val trace = messages.find { it.startsWith(SERVER_EXCEPTION) } ?: return messages.firstOrNull()
     return rootCause(trace.removePrefix(SERVER_EXCEPTION))
 }

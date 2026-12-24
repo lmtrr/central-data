@@ -174,4 +174,19 @@ class FlinkHandlersTest {
         val message = call("flink.log", extra = mapOf("file" to "x.log"))["error"]["message"].asText()
         assertTrue(message.startsWith("d.E: no file"), message)
     }
+
+    @Test
+    fun `a savepoint without a folder tells that the cluster has no default folder`() {
+        failure = """{"errors":["org.apache.flink.runtime.rest.handler.RestHandlerException: Config key [execution.checkpointing.savepoint-dir] is not set. Property [targetDirectory] must be provided."]}"""
+        val message = call("flink.job.savepoint", extra = mapOf("jobId" to JOB))["error"]["message"].asText()
+        assertTrue(message.startsWith("The cluster has no default folder for savepoints. Enter a folder."), message)
+    }
+
+    @Test
+    fun `a checkpoint that Flink keeps only for itself has no path`() {
+        answers = mapOf("/jobs/$JOB/checkpoints" to """{"counts":{},"history":[
+            {"id":1,"external_path":"<checkpoint-not-externally-addressable>"},{"id":2,"external_path":"s3://b/chk-2"}]}""")
+        val history = call("flink.job.checkpoints", extra = mapOf("jobId" to JOB))["result"]["history"]
+        assertEquals(listOf(null, "s3://b/chk-2"), history.map { it["path"].textValue() })
+    }
 }

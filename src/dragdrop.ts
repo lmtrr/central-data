@@ -18,6 +18,7 @@ export interface DropTarget {
   kind: "zeppelin" | WritableFileSystemType | ObjectStoreType;
   connId: string;
   path: string;
+  hidesDotFiles?: boolean;
 }
 
 export const NOTES_CHANGED_EVENT = "zeppelin-notes-changed";
@@ -26,6 +27,7 @@ const TARGET_SELECTOR = "[data-drop-kind]";
 const TARGET_CLASS = "drop-target";
 const ROOT = "/";
 const FILE_EXISTS = /already exists/i;
+const HIDDEN_NOTE = " The list hides the names that start with a dot.";
 const NO_TARGET_HINT = "Drop the files on a Zeppelin folder, an HDFS folder, an SFTP folder, an S3 folder or an Azure folder.";
 
 export function isDropKind(kind: string | undefined): kind is DropTarget["kind"] {
@@ -41,6 +43,9 @@ export function dropTargetOf(el: Element | null): DropTarget | null {
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+const hiddenNote = (target: DropTarget, names: string[]) =>
+  (target.hidesDotFiles && names.some((name) => name.startsWith(".")) ? HIDDEN_NOTE : "");
 
 // The result is false when the user decides not to send the file.
 type Send = (source: string, run: RunUpload) => Promise<boolean>;
@@ -135,7 +140,7 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
   const label = `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`;
   const runner = createTransferRunner();
   const task = startTask(label, undefined, transfer.stoppable ? runner.stop : undefined);
-  let sent = 0;
+  const sent: string[] = [];
   let stopped: TransferStopped | null = null;
   let stoppedFile = "";
   const failures: string[] = [];
@@ -143,7 +148,7 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
     const show = (progress?: TransferProgress) => updateTask(task, stateOfFiles(label, index, files.length, progress));
     show();
     try {
-      if (await transfer.send(source, (call) => runner.run(call, show))) sent++;
+      if (await transfer.send(source, (call) => runner.run(call, show))) sent.push(baseName(source));
     } catch (e) {
       stopped = stoppedFrom(e);
       stoppedFile = baseName(source);
@@ -152,8 +157,12 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
     }
   }
   endTask(task);
-  if (sent > 0 || stopped) transfer.refresh();
-  if (sent > 0) reportSuccess(`${transfer.done} ${counted(sent, transfer.noun)} ${transfer.place}`);
+  if (sent.length > 0 || stopped) transfer.refresh();
+  if (sent.length > 0) {
+    const done = `${transfer.done} ${counted(sent.length, transfer.noun)} ${transfer.place}`;
+    const note = hiddenNote(target, sent);
+    reportSuccess(note ? `${done}.${note}` : done);
+  }
   if (stopped) reportStopped(`upload of "${stoppedFile}"`, stopped);
   failures.forEach(reportError);
   return !stopped;
@@ -178,7 +187,7 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
   }
   if (!await uploadFiles(files, target)) return;
   for (const { name, local } of folders) {
-    if (!await uploadFolder(kind, conn, path, name, local)) return;
+    if (!await uploadFolder(kind, conn, path, name, local, hiddenNote(target, [name]))) return;
   }
 }
 
@@ -230,12 +239,13 @@ function receiverOf(zone: HTMLElement | null): Element | null {
 }
 
 function finishDrop(paths: string[], position: Point): void {
-  const target = dropTargetOf(zoneAt(position));
+  const zone = zoneAt(position);
+  const target = dropTargetOf(zone);
   mark(null);
   dragHasFiles = false;
   if (paths.length === 0) return;
   if (!target) { reportInfo(NO_TARGET_HINT); return; }
-  void uploadDroppedFiles(paths, target);
+  void uploadDroppedFiles(paths, { ...target, hidesDotFiles: zone?.dataset.dropHidesDotFiles === "true" });
 }
 
 export function handleFileDragEvent(payload: FileDragEvent): void {

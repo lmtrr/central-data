@@ -212,3 +212,24 @@ it("does not ask about a file of a new folder that exists", async () => {
     ["error", 'Could not upload 1 of 1 file from "out". The first failure is a: -32000: /x/out/a already exists.'],
   ]);
 });
+
+it("tells that the list hides the uploaded files with a dot at the start of the name", async () => {
+  upload = () => ({});
+  folders["/tmp/.git"] = localFolder("/tmp/.git", ["config"]);
+  answers["hdfs.mkdir"] = () => ({});
+  confirmDialog.mockResolvedValue(true);
+  const hiding: DropTarget = { ...target, hidesDotFiles: true };
+  await uploadDroppedFiles(["/tmp/.env"], hiding);
+  await uploadDroppedFiles(["/tmp/.env", "/tmp/a"], hiding);
+  await uploadDroppedFiles(["/tmp/.git"], hiding);
+  await uploadDroppedFiles(["/tmp/a"], hiding);
+  await uploadDroppedFiles(["/tmp/.env", "/tmp/a"], target);
+  const note = "The list hides the names that start with a dot.";
+  expect(reported()).toEqual([
+    ["success", `Uploaded 1 file to /x. ${note}`],
+    ["success", `Uploaded 2 files to /x. ${note}`],
+    ["success", `Uploaded 1 file to /x/.git. ${note}`],
+    ["success", "Uploaded 1 file to /x"],
+    ["success", "Uploaded 2 files to /x"],
+  ]);
+});

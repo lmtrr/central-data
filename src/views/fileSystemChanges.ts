@@ -28,7 +28,7 @@ const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : fo
 
 /** The transfers and the changes of a file system. The path is the open folder. */
 export function fileSystemChanges(
-  service: WritableFileSystemType, conn: () => Connection, path: () => string | null, isHidden: (name: string) => boolean,
+  service: WritableFileSystemType, conn: () => Connection, path: () => string | null, hidesDotFiles: () => boolean,
 ) {
   const rules = FILE_SYSTEMS[service];
 
@@ -56,7 +56,7 @@ export function fileSystemChanges(
     }
   }
 
-  const withHiddenNote = (done: string, name: string) => (isHidden(name) ? `${done}. ${HIDDEN_NAME_NOTE}` : done);
+  const withHiddenNote = (done: string, name: string) => (name.startsWith(".") && hidesDotFiles() ? `${done}. ${HIDDEN_NAME_NOTE}` : done);
 
   async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
     const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
@@ -68,7 +68,7 @@ export function fileSystemChanges(
 
   function uploadTarget(): DropTarget | null {
     const folder = path();
-    return folder === null ? null : { kind: service, connId: conn().id, path: folder };
+    return folder === null ? null : { kind: service, connId: conn().id, path: folder, hidesDotFiles: hidesDotFiles() };
   }
 
   async function createFolder() {

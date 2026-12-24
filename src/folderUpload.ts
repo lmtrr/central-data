@@ -67,6 +67,7 @@ function inObjectStore(service: ObjectStoreType, conn: Connection, prefix: strin
 /** Uploads a local folder to a new remote folder after a confirmation. The result is false after a stop. */
 export async function uploadFolder(
   service: WritableFileSystemType | ObjectStoreType, conn: Connection, parent: string, name: string, local: LocalFolder,
+  hiddenNote: string,
 ): Promise<boolean> {
   const { files } = local;
   const target = isObjectStore(service) ? inObjectStore(service, conn, parent, name) : inFileSystem(service, conn, parent, name);
@@ -92,7 +93,10 @@ export async function uploadFolder(
     const label = `Uploading ${counted(files.length, "file")} from "${name}"…`;
     const outcome = await transferFiles({ files, label, runner, task, callOf: target.upload });
     const done = `Uploaded ${counted(outcome.complete, "file")} to ${target.place}`;
-    reportOutcome({ action: "upload", subject: `"${name}"`, count: files.length, done, note }, outcome);
+    const isSent = outcome.complete > 0 || files.length === 0;
+    reportOutcome({
+      action: "upload", subject: `"${name}"`, count: files.length, done, note: isSent ? note + hiddenNote : note,
+    }, outcome);
     return !outcome.stopped;
   } catch (e) {
     reportTransferError(`upload of "${name}"`, e);

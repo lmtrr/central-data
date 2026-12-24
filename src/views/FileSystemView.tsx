@@ -141,7 +141,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   });
 
   const service = untrack(() => props.service);
-  const changes = isWritable(service) ? fileSystemChanges(service, conn, path, isHidden) : undefined;
+  const changes = isWritable(service) ? fileSystemChanges(service, conn, path, hidesDotFiles) : undefined;
 
   const refresh = () => shown().reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));
@@ -176,6 +176,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
       data-drop-kind={changes && path() !== null ? props.service : undefined}
       data-drop-conn={conn().id}
       data-drop-path={path() ?? undefined}
+      data-drop-hides-dot-files={hidesDotFiles() ? "true" : undefined}
       data-drop-label={`Upload to ${path()}`}
     >
       <div class="toolbar">

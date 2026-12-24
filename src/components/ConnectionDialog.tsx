@@ -153,6 +153,7 @@ export default function ConnectionDialog(props: Props) {
   const [testing, setTesting] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [testResult, setTestResult] = createSignal<{ ok: boolean; text: string } | null>(null);
+  let body!: HTMLDivElement;
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   const type = () => props.conn.type;
   const isZeppelin = () => type() === "zeppelin";
@@ -276,8 +277,8 @@ export default function ConnectionDialog(props: Props) {
     if (URL_PLACEHOLDERS[type()] !== undefined && !f.url.trim()) errs.url = "URL is required";
     if (type() === "hive" && !f.hiveUri.trim()) errs.hiveUri = "Metastore URI is required";
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
-    if (type() === "s3" && (!f.region.trim() || !f.bucket.trim())) errs.region = "Region and bucket are required";
-    if ((type() === "glue" || type() === "emr") && !f.region.trim()) errs.region = "Region is required";
+    if (isAws() && !f.region.trim()) errs.region = "Region is required";
+    if (type() === "s3" && !f.bucket.trim()) errs.bucket = "Bucket is required";
     // A pasted SAS URL has a secret, so the messages do not repeat the value.
     if (isAzure() && !AZURE_CONTAINER.test(f.container.trim())) {
       errs.container = "The container must have 3 to 63 lowercase letters, digits and single hyphens, or be $root, $web or $logs. Do not enter a URL.";
@@ -311,7 +312,12 @@ export default function ConnectionDialog(props: Props) {
     const extendedFields = isZeppelin() ? [...EXTENDED_FIELDS, ...ZEPPELIN_EXTENDED_FIELDS] : EXTENDED_FIELDS;
     if (extendedFields.some((field) => errs[field])) setExtended(true);
     setErrors(errs);
+    focusFirstError();
     return Object.keys(errs).length === 0;
+  }
+
+  function focusFirstError() {
+    body.querySelector(".cf-error")?.closest(".cf-row")?.querySelector("input")?.focus();
   }
 
   let testTunnelId: string | undefined;
@@ -565,7 +571,7 @@ export default function ConnectionDialog(props: Props) {
       <div class="modal-title">
         <TypeIcon type={type()} /> {title()}
       </div>
-      <div class="modal-body">
+      <div class="modal-body" ref={body}>
         <datalist id="ssh-hosts">
           <For each={sshHosts()}>{(h) => <option value={h} />}</For>
         </datalist>
@@ -599,17 +605,17 @@ export default function ConnectionDialog(props: Props) {
           <SshHostField hint="The app uses the SSH keys, the SSH agent and ~/.ssh/config of this Mac. It cannot ask for a password." />
         </Show>
         <Show when={isLocal()}>
-          <Field label="Start folder">
+          <Field label="Start folder (optional)">
             <div class="cf-inline">
               <input value={form().startFolder} placeholder="~" onInput={(e) => patch({ startFolder: e.currentTarget.value })} />
               <button type="button" onClick={() => void chooseStartFolder()}>Choose…</button>
             </div>
-            <span class="cf-hint">Optional. Empty uses your home folder.</span>
+            <span class="cf-hint">Empty uses your home folder.</span>
           </Field>
         </Show>
         <Show when={isHdfs()}>
-          <Field label="HDFS user">
-            <input value={form().hdfsUser} placeholder="optional" onInput={(e) => patch({ hdfsUser: e.currentTarget.value })} />
+          <Field label="HDFS user (optional)">
+            <input value={form().hdfsUser} onInput={(e) => patch({ hdfsUser: e.currentTarget.value })} />
             <span class="cf-hint">The user name for file permissions. Empty uses the default web user.</span>
           </Field>
         </Show>
@@ -670,10 +676,10 @@ export default function ConnectionDialog(props: Props) {
               </select>
             </Field>
           </Show>
-          <Field label="Schema registry URL" error={errors().registryUrl}>
+          <Field label="Schema registry URL (optional)" error={errors().registryUrl}>
             <input value={form().registryUrl} placeholder="localhost:8081"
               onInput={(e) => patch({ registryUrl: e.currentTarget.value })} />
-            <span class="cf-hint">Optional. Decodes Avro, Protobuf and JSON Schema messages.</span>
+            <span class="cf-hint">Decodes Avro, Protobuf and JSON Schema messages.</span>
           </Field>
           <Show when={form().registryUrl.trim()}>
             <Field label="Registry user (optional)">
@@ -697,7 +703,7 @@ export default function ConnectionDialog(props: Props) {
             <input value={form().region} placeholder="us-east-1" onInput={(e) => patch({ region: e.currentTarget.value })} />
           </Field>
           <Show when={type() === "s3"}>
-            <Field label="Bucket">
+            <Field label="Bucket" error={errors().bucket}>
               <input value={form().bucket} onInput={(e) => patch({ bucket: e.currentTarget.value })} />
             </Field>
           </Show>

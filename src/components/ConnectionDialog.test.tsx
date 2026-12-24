@@ -521,3 +521,19 @@ it("saves a new connection as enabled, and has no box for this", async () => {
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(onSaved.mock.calls[0][0].enabled).toBe(true);
 });
+
+it("goes to the first field with an error after Save", async () => {
+  open({ type: "kafka", kafka: { bootstrapServers: "" } });
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText("Bootstrap servers are required");
+  expect(document.activeElement).toBe(screen.getByPlaceholderText("localhost:9092"));
+});
+
+it("shows a missing bucket at its own field", async () => {
+  open({ s3: { region: "us-east-1", bucket: "" } });
+  const bucket = screen.getByLabelText("Bucket");
+  fireEvent.click(screen.getByText("Save"));
+  const error = await screen.findByText("Bucket is required");
+  expect(error.closest(".cf-row")!.contains(bucket)).toBe(true);
+  expect(document.activeElement).toBe(bucket);
+});

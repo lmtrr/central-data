@@ -9,6 +9,8 @@ it.each([
   ["-32602: The topic a does not exist", "The topic a does not exist"],
   // The transfers find a stop with this code.
   ["-32011: The transfer was stopped.", "-32011: The transfer was stopped."],
+  // The log viewer finds missing YARN logs with this code.
+  ["-32010: The node did not give the logs.", "-32010: The node did not give the logs."],
   ["The sidecar stopped", "The sidecar stopped"],
 ])("removes the code of the protocol from the error %s", async (reason, text) => {
   invoke.mockRejectedValue(reason);

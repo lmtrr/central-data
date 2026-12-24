@@ -3,6 +3,7 @@ import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import { copyText } from "../contextmenu";
+import { errorText, isLogsUnavailable } from "../errorText";
 import Info from "lucide-solid/icons/info";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
@@ -64,9 +65,8 @@ export default function LogViewer(props: Props) {
       else if (stickToBottom) requestAnimationFrame(scrollToEnd);
     } catch (e) {
       if (requested !== props.target()) return;
-      const msg = String(e);
-      if (msg.includes("-32010")) setNotice(msg.replace(/^.*?:\s*/, ""));
-      else setError(msg);
+      if (isLogsUnavailable(e)) setNotice(errorText(e));
+      else setError(errorText(e));
     } finally {
       if (requested === props.target()) setLoading(false);
     }

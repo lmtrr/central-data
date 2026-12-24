@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
+import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
 import LogViewer, { type LogRange } from "./LogViewer";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -93,4 +97,12 @@ it("goes to the end when the follow starts, also after the user scrolled up", as
   fireEvent.click(screen.getByText("Follow"));
   await screen.findByText("three");
   await waitFor(() => expect(scroller.scrollTop).toBe(1000));
+});
+
+it("shows a note without the code, and no error, when YARN does not give the logs", async () => {
+  invoke.mockRejectedValue("-32010: The node did not give the logs. Reason: HTTP 404");
+  const { container } = mount((range) => callSidecar("yarn.log", { ...range }));
+  const note = await screen.findByText("The node did not give the logs. Reason: HTTP 404");
+  expect(note.closest(".console-note.info")).not.toBeNull();
+  expect(container.querySelector(".error-banner")).toBeNull();
 });

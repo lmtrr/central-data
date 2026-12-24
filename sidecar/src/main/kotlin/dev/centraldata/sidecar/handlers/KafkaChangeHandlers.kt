@@ -96,7 +96,7 @@ internal fun KafkaSettings.producerProperties(): Map<String, Any> {
     )
 }
 
-internal fun <T> KafkaSettings.withProducer(write: (Producer<ByteArray, ByteArray>) -> T): T = translateErrors {
+internal fun <T> KafkaSettings.withProducer(write: (Producer<ByteArray, ByteArray>) -> T): T = connect {
     val producer = KafkaProducer<ByteArray, ByteArray>(producerProperties())
     try {
         write(producer)

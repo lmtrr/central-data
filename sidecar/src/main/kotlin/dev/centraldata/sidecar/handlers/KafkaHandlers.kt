@@ -173,7 +173,7 @@ internal class KafkaSettings(
         ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG to FETCH_MAX_WAIT_MS,
     )
 
-    fun <T> withAdmin(read: (Admin) -> T): T = translateErrors {
+    fun <T> withAdmin(read: (Admin) -> T): T = connect {
         val admin = Admin.create(clientProperties())
         try {
             val options = DescribeClusterOptions().timeoutMs(connectTimeout.toMillis().toInt())
@@ -184,7 +184,7 @@ internal class KafkaSettings(
         }
     }
 
-    fun <T> withConsumer(read: (Consumer<ByteArray, ByteArray>) -> T): T = translateErrors {
+    fun <T> withConsumer(read: (Consumer<ByteArray, ByteArray>) -> T): T = connect {
         val consumer = KafkaConsumer<ByteArray, ByteArray>(consumerProperties())
         try {
             read(consumer)
@@ -196,6 +196,12 @@ internal class KafkaSettings(
     private fun securityProtocol(): String = when {
         sasl != null -> if (tls) "SASL_SSL" else "SASL_PLAINTEXT"
         else -> if (tls) "SSL" else "PLAINTEXT"
+    }
+
+    /** Runs [call], which starts a Kafka client. */
+    fun <T> connect(call: () -> T): T {
+        requireOpenPort(bootstrapServers)
+        return translateErrors(call)
     }
 
     fun <T> translateErrors(call: () -> T): T = try {

@@ -103,6 +103,40 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `a refused connection gives its error before the time limit`() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        assertTimeout(Duration.ofSeconds(3)) {
+            val response = call("kafka.topics", "bootstrapServers" to "127.0.0.1:$port,localhost:$port", "timeoutSec" to 30)
+            assertEquals("Cannot connect to Kafka at 127.0.0.1:$port,localhost:$port (Connection refused)", response["error"]["message"].asText())
+        }
+    }
+
+    @Test
+    fun `a server that is not Kafka or does not answer gets the time limit error`() {
+        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { silent ->
+            val refused = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+            val servers = "127.0.0.1:$refused,127.0.0.1:${silent.localPort}"
+            val message = call("kafka.topics", "bootstrapServers" to servers, "timeoutSec" to 1)["error"]["message"].asText()
+            assertTrue(message.startsWith("Kafka at $servers did not answer in time."), message)
+        }
+    }
+
+    @Test
+    fun `a list with an unknown host is not a refused connection`() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val servers = "127.0.0.1:$port,kafka.invalid:9092"
+        val message = call("kafka.topics", "bootstrapServers" to servers, "timeoutSec" to 1)["error"]["message"].asText()
+        assertTrue(message.startsWith("Kafka at $servers did not answer in time."), message)
+    }
+
+    @Test
+    fun `a refused connection to an IPv6 address gives its error`() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val message = call("kafka.topics", "bootstrapServers" to "[::1]:$port", "timeoutSec" to 1)["error"]["message"].asText()
+        assertEquals("Cannot connect to Kafka at [::1]:$port (Connection refused)", message)
+    }
+
+    @Test
     fun `a broker that is down gives one clear error for each method`() {
         val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
         val connection = arrayOf<Pair<String, Any>>(
@@ -117,7 +151,7 @@ class KafkaHandlersTest {
                         "topic" to TOPIC, "groupId" to "g", "from" to "latest", "limit" to 1, "to" to "latest",
                         "name" to "retention.ms", "partitions" to 3)
                     val message = response["error"]["message"].asText()
-                    assertTrue(message.startsWith("Kafka at 127.0.0.1:$port did not answer"), "$method: $message")
+                    assertEquals("Cannot connect to Kafka at 127.0.0.1:$port (Connection refused)", message, method)
                     assertFalse(response.toString().contains(SECRET))
                 }
             }

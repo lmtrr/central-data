@@ -80,6 +80,13 @@ it.each([
   await waitFor(() => expect(editor().state.doc.toString()).toBe(after));
 });
 
+it("checks only the group that contains the current interpreter", async () => {
+  const { label, findByRole, getByRole } = await openNote("%sql\nselect 1");
+  fireEvent.click(label());
+  expect((await findByRole("menuitemcheckbox", { name: "spark" })).getAttribute("aria-checked")).toBe("true");
+  expect(getByRole("menuitemcheckbox", { name: "flink" }).getAttribute("aria-checked")).toBe("false");
+});
+
 it("changes the default interpreter of the note", async () => {
   const { choose, label } = await openNote("%sql\nselect 1");
   await choose("Change Note Default", "hive");

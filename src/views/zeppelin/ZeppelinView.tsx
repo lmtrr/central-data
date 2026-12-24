@@ -2115,7 +2115,8 @@ export default function ZeppelinView(props: Props) {
       const items = group.interpreters.map(name => `${group.name}.${name}`).map(name => ({
         label: name, checked: name === current, onClick: () => void switchInterpreter(p.id, name),
       }));
-      return items.length === 1 ? items[0] : { label: group.name, submenu: items };
+      if (items.length === 1) return items[0];
+      return { label: group.name, checked: items.some(item => item.checked), submenu: items };
     });
     const blocked = defaultChangeBlock();
     // Zeppelin 0.8 has no default group. There, a save of the default removes the other bindings of the note.

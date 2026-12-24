@@ -9,6 +9,8 @@ const WINDOW_MARGIN = 4;
 // A submenu overlaps its parent a little, and its first item lines up with the parent item.
 const SUBMENU_OVERLAP = 2;
 const MENU_PADDING = 4;
+// The time to cross other rows on the way to an open submenu.
+const SUBMENU_WAIT_MS = 300;
 
 /** The position nearest to [start] at which a menu of this size is in the window. */
 export const inWindow = (start: number, size: number, windowSize: number) =>
@@ -62,6 +64,8 @@ export default function PopupMenu(props: Props) {
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
   const [hl, setHl] = createSignal(-1);
   const [submenu, setSubmenu] = createSignal<OpenSubmenu | null>(null);
+  let lastPointerX: number | undefined;
+  let wait: ReturnType<typeof setTimeout> | undefined;
 
   function outside(e: MouseEvent) {
     if (!(e.target as HTMLElement).closest(".popup")) props.onClose();
@@ -100,15 +104,50 @@ export default function PopupMenu(props: Props) {
     setSubmenu({ index, x: menu.right - SUBMENU_OVERLAP, y: row.top - MENU_PADDING, parentLeft: menu.left });
   }
 
+  function cancelWait() {
+    clearTimeout(wait);
+  }
+
+  function selectRow(index: number) {
+    setHl(index);
+    if (props.items[index]?.submenu) openSubmenu(index);
+    else setSubmenu(null);
+  }
+
+  function movesToSubmenu(clientX: number) {
+    // The open submenu is the next sibling of this menu.
+    const child = el?.nextElementSibling;
+    if (!el || !child || !submenu() || lastPointerX === undefined) return false;
+    const onRight = child.getBoundingClientRect().left > el.getBoundingClientRect().left;
+    return onRight ? clientX > lastPointerX : clientX < lastPointerX;
+  }
+
+  function enterRow(index: number, clientX: number) {
+    cancelWait();
+    if (props.items[index]?.disabled) return;
+    if (submenu()?.index !== index && movesToSubmenu(clientX)) {
+      wait = setTimeout(() => selectRow(index), SUBMENU_WAIT_MS);
+      return;
+    }
+    selectRow(index);
+  }
+
+  function leaveMenu() {
+    cancelWait();
+    lastPointerX = undefined;
+  }
+
   function activate(index: number) {
+    cancelWait();
     const item = props.items[index];
     if (!item || item.disabled || item.separator) return;
-    if (item.submenu) { openSubmenu(index); return; }
+    if (item.submenu) { selectRow(index); return; }
     props.onClose();
     item.onClick?.();
   }
 
   function onKey(e: KeyboardEvent) {
+    cancelWait();
     // The open submenu handles the keys.
     if (submenu()) return;
     if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
@@ -137,6 +176,7 @@ export default function PopupMenu(props: Props) {
     window.addEventListener("wheel", onWheel, { passive: true });
   });
   onCleanup(() => {
+    cancelWait();
     window.removeEventListener("mousedown", outside);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("blur", close);
@@ -152,6 +192,9 @@ export default function PopupMenu(props: Props) {
         aria-activedescendant={hl() >= 0 ? itemId(hl()) : undefined}
         ref={el}
         tabIndex={-1}
+        // mouseenter comes before the mousemove at the same position.
+        onMouseMove={(e) => { lastPointerX = e.clientX; }}
+        onMouseLeave={leaveMenu}
         style={{ position: "fixed", left: `${pos().x}px`, top: `${pos().y}px` }}
       >
         <For each={props.items}>
@@ -171,12 +214,7 @@ export default function PopupMenu(props: Props) {
                 aria-expanded={item.submenu ? submenu()?.index === i() : undefined}
                 class={`item ${item.disabled ? "disabled" : ""} ${item.danger ? "danger" : ""} ${hl() === i() || submenu()?.index === i() ? "hl" : ""}`}
                 onClick={() => activate(i())}
-                onMouseEnter={() => {
-                  if (item.disabled) return;
-                  setHl(i());
-                  if (item.submenu) openSubmenu(i());
-                  else setSubmenu(null);
-                }}
+                onMouseEnter={(e) => enterRow(i(), e.clientX)}
               >
                 <span class="mi-icon">
                   <Show

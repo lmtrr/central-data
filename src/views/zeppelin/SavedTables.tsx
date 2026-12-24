@@ -5,6 +5,7 @@ import ChevronFirst from "lucide-solid/icons/chevron-first";
 import ChevronLast from "lucide-solid/icons/chevron-last";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import FilterInput from "../../components/FilterInput";
 import PanelHeader from "../../components/PanelHeader";
 import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
@@ -164,7 +165,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       e.preventDefault();
       if (!busy()) void query(table());
     }}>
-      <input aria-label="Filter all pages" placeholder="Filter all pages" disabled={busy()} value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+      <FilterInput placeholder="Filter all pages" disabled={busy()} value={filter()} onChange={setFilter} />
       <select aria-label="Filter column" disabled={busy()} value={filterColumn()} onChange={e => setFilterColumn(Number(e.currentTarget.value))}>
         <option value={ALL_COLUMNS}>All columns</option>
         <For each={table().headers}>{(name, i) => <option value={i()}>{name}</option>}</For>

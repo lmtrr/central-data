@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
@@ -43,7 +44,7 @@ export default function SqlPane(props: PaneProps) {
         <div class="pane">
           <PaneHeader right={<ColumnsChooser tableKey={`spark-sql:${props.conn().id}`} />}>
             <span class="pane-title">{sql.data()?.length ?? 0} queries</span>
-            <input class="pane-filter" placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+            <FilterInput class="pane-filter" placeholder="Filter" value={filter()} onChange={setFilter} />
           </PaneHeader>
           <DataTable
             tableKey={`spark-sql:${props.conn().id}`}

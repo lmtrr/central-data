@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import Copy from "lucide-solid/icons/copy";
 import DataTable, { type Col } from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
+import FilterInput from "../components/FilterInput";
 import OpenLocation from "../components/OpenLocation";
 import RefreshButton from "../components/RefreshButton";
 import SplitPane from "../components/SplitPane";
@@ -72,6 +73,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const [tableFilter, setTableFilter] = createServerSignal(conn, "");
   const databases = sparkQuery<string[]>(conn, method(conn, "databases"), () => ({}));
   const rows = createMemo(() => (databases.data() ?? []).map(toRow));
+  const listFailed = () => !databases.data() && !!databases.error();
 
   function refresh() {
     invalidateConnection(conn().id);
@@ -100,7 +102,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
       <Show when={databases.error()}>
         <div class="error-banner"><span class="msg">{databases.error()}</span><button onClick={refresh}>Retry</button></div>
       </Show>
-      <Show when={databases.data() || !databases.error()}>
+      <Show when={!listFailed() || database()}>
         <SplitPane
           direction="horizontal"
           persistKey={`hive-databases:${conn().id}`}
@@ -108,14 +110,8 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
           first={
             <div class="pane">
               <PaneHeader>
-                <span class="pane-title">{counted(rows().length, "database")}</span>
-                <input
-                  class="pane-filter"
-                  placeholder="Filter"
-                  aria-label="Filter databases"
-                  value={filter()}
-                  onInput={(e) => setFilter(e.currentTarget.value)}
-                />
+                <span class="pane-title">{listFailed() ? "Databases" : counted(rows().length, "database")}</span>
+                <FilterInput class="pane-filter" placeholder="Filter" label="Filter databases" value={filter()} onChange={setFilter} />
               </PaneHeader>
               <DataTable
                 tableKey={`hive-dbs:${conn().id}`}
@@ -123,7 +119,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
                 columns={DB_COLUMNS}
                 rowKey={(d) => d.name}
                 loading={databases.loading()}
-                emptyText="No databases"
+                emptyText={listFailed() ? "Could not read the databases" : "No databases"}
                 selectedKey={database()}
                 onSelect={(d) => selectDatabase(d.name)}
                 filter={filter()}
@@ -171,13 +167,7 @@ function TablesPane(props: {
     <div class="pane">
       <PaneHeader>
         <span class="pane-title">{counted(rows().length, "table")} in {props.database}</span>
-        <input
-          class="pane-filter"
-          placeholder="Filter"
-          aria-label="Filter tables"
-          value={props.filter}
-          onInput={(e) => props.onFilter(e.currentTarget.value)}
-        />
+        <FilterInput class="pane-filter" placeholder="Filter" label="Filter tables" value={props.filter} onChange={props.onFilter} />
       </PaneHeader>
       <DataTable
         tableKey={`hive-tables:${props.conn().id}`}
@@ -310,7 +300,7 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable; server
   return (
     <Show when={partitioned()} fallback={<div class="nothing">This table has no partition keys.</div>}>
       <div class="toolbar">
-        <input placeholder="Filter" aria-label="Filter partitions" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" label="Filter partitions" value={filter()} onChange={setFilter} />
       </div>
       <Show when={tooLong()}>
         <div class="console-note">

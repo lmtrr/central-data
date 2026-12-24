@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { openLink } from "../links";
+import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
@@ -310,7 +311,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       )} />
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
-          <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
           <div class="segmented">
             <For each={APP_STATES}>
               {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}

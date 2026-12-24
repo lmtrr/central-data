@@ -8,6 +8,7 @@ import { interpreterResolver, type InterpreterResolver, type ResultInterpreter }
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
+import FilterInput from "../../components/FilterInput";
 import PanelHeader from "../../components/PanelHeader";
 
 interface Props {
@@ -153,7 +154,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
   const matches = createMemo(() => props.workspace.queries().filter(q => q.sql.toLowerCase().includes(filter().toLowerCase())));
   return <>
     <div class="note-nav-controls">
-      <input type="search" aria-label="Filter query history" placeholder="Find SQL" onInput={e => setFilter(e.currentTarget.value)} />
+      <FilterInput placeholder="Find SQL" label="Filter query history" value={filter()} onChange={setFilter} />
       Successful Spark SQL runs in this tab
     </div>
     <div class="workspace-tree">
@@ -188,7 +189,7 @@ function Workspace(props: Props & { workspace: SparkWorkspace }) {
   });
   return <>
     <div class="note-nav-controls">
-      <input type="search" aria-label="Find tables or columns" placeholder="Find tables or columns" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+      <FilterInput placeholder="Find tables or columns" value={filter()} onChange={setFilter} />
       <button disabled={!props.workspace.tables().length} onClick={props.workspace.save}>Save metadata</button>
       <Show when={props.workspace.savedAt()}>{at => <>
         <span>Local copy: {formatTime(at())}</span>
@@ -289,7 +290,7 @@ export default function DataExplorer(props: Props) {
           <For each={result()(dbQuery())?.rows}>{row => <option value={row[0]} selected={row[0] === database()}>{row[0]}</option>}</For>
         </select>
         <Show when={!catalog() || database()}>{load("Load tables", tableQuery)}</Show>
-        <input type="search" aria-label="Filter tables" placeholder="Filter tables" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter tables" value={filter()} onChange={setFilter} />
       </div>
       <Show when={result()(tableQuery())}>
         <div class="note-nav-controls">

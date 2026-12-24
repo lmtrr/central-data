@@ -236,6 +236,19 @@ it("does not say that the catalog is empty when the first read fails", async () 
   expect(screen.queryByText("0 databases")).toBeNull();
 }, 10_000);
 
+it("shows a requested table also when the list of the databases fails", async () => {
+  const answer = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string, params: unknown) => {
+    if (method === "hive.databases") throw "no permission";
+    return answer(method, params);
+  });
+  requestTableSelection("c", "sales", "orders");
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await screen.findByText("no permission", {}, { timeout: 5000 });
+  expect(screen.getByText("Copy SELECT")).toBeTruthy();
+  expect(screen.queryByText("0 databases")).toBeNull();
+}, 10_000);
+
 it("reads the catalog of an AWS Glue connection with the Glue methods", async () => {
   const hive = call.getMockImplementation()!;
   call.mockImplementation((method: string, params: { database: string; table: string }) => hive(method.replace("glue.", "hive."), params));

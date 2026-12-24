@@ -7,6 +7,7 @@ import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
 import { noteCommands } from "../../zeppelin/noteCommands";
 import { noteListQuery, noteTitle, openNote, updateNoteTabs } from "../../zeppelin/noteList";
+import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import RefreshButton from "../../components/RefreshButton";
 import type { Connection } from "../../connections/types";
@@ -171,7 +172,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
       <div class="toolbar">
-        <input placeholder="Filter notes" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter notes" value={filter()} onChange={setFilter} />
         <button onClick={() => void create()}><FilePlus size={13} /> New note</button>
         <button aria-pressed={codeSearch()} title="Find the notes that declare a table, a function or a variable"
           onClick={() => setCodeSearch(!codeSearch())}><CodeXml size={13} /> Search declarations</button>

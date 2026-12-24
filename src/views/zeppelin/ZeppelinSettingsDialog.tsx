@@ -5,6 +5,7 @@ import Minus from "lucide-solid/icons/minus";
 import Plus from "lucide-solid/icons/plus";
 import Power from "lucide-solid/icons/power";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
+import FilterInput from "../../components/FilterInput";
 import Modal from "../../components/Modal";
 import Tabs from "../../components/Tabs";
 import { statusLabel } from "../../format";
@@ -432,7 +433,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                 }}><Minus size={13} /></button>
                 <button class="icon-btn" title={isUnsaved() ? "Save the setting before a restart" : "Restart"}
                   disabled={!current() || isUnsaved()} onClick={() => void restartSetting(current()!.id)}><Power size={13} /></button>
-                <input class="zs-search" placeholder="Search" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
+                <FilterInput class="zs-search" placeholder="Search" value={search()} onChange={setSearch} />
               </div>
               <div class="zs-list">
                 <For each={filteredSettings()} fallback={<div class="zs-empty">{search().trim() ? "No settings match" : "No settings"}</div>}>
@@ -571,7 +572,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                     setSelectedRepoId(draftRepos().find((x) => x.id !== r.id)?.id ?? null);
                   }
                 }}><Minus size={13} /></button>
-                <input class="zs-search" placeholder="Search" value={repoSearch()} onInput={(e) => setRepoSearch(e.currentTarget.value)} />
+                <FilterInput class="zs-search" placeholder="Search" value={repoSearch()} onChange={setRepoSearch} />
               </div>
               <div class="zs-list">
                 <For each={filteredRepos()} fallback={<div class="zs-empty">{repoSearch().trim() ? "No repositories match" : "No repositories"}</div>}>

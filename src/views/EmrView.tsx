@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
+import FilterInput from "../components/FilterInput";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import DataTable, { type Col } from "../components/DataTable";
 import OpenLocation from "../components/OpenLocation";
@@ -273,7 +274,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
   return (
     <div class="editor">
       <div class="toolbar">
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
         <div class="segmented">
           <For each={STATE_FILTERS}>
             {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}

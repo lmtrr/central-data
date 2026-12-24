@@ -12,6 +12,7 @@ import { copyText } from "../../contextmenu";
 import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
+import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
 import ResizeHandle from "./ResizeHandle";
@@ -403,7 +404,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
             <option value="-1">All columns</option>
             <For each={table().headers}>{(h, i) => <option value={i()}>Column: {h}</option>}</For>
           </select>
-          <input type="search" aria-label="Filter results" placeholder="Filter rows" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+          <FilterInput placeholder="Filter rows" label="Filter results" value={query()} onChange={setQuery} />
         </Show>
         <Show when={mode() !== "Table"}>
           <Show when={large() && !index()}><span>Preparing chart…</span></Show>

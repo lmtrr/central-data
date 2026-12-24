@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
+import FilterInput from "../components/FilterInput";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PaneHeader from "../components/PaneHeader";
@@ -306,7 +307,7 @@ function TopicsTab(props: TopicsTabProps) {
   return (
     <>
       <div class="toolbar">
-        <input placeholder="Filter topics" value={props.filter} onInput={(e) => props.onFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter topics" value={props.filter} onChange={props.onFilter} />
         <label>
           <input type="checkbox" checked={showInternal()} onChange={(e) => setShowInternal(e.currentTarget.checked)} />
           Show internal topics
@@ -648,7 +649,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
           <input aria-label="Start time" type="datetime-local" step="1" value={time()} onInput={(e) => setTime(e.currentTarget.value)} />
           <Show when={showsUtc()}><span class="cf-hint">UTC</span></Show>
         </Show>
-        <input aria-label="Contains" placeholder="Find text" title="Only messages with this text in the key or the value" value={contains()} onInput={(e) => setContains(e.currentTarget.value)} />
+        <FilterInput placeholder="Find text" label="Contains" title="Only messages with this text in the key or the value" value={contains()} onChange={setContains} />
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>
@@ -782,7 +783,7 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
   return (
     <>
       <div class="toolbar">
-        <input placeholder="Filter groups" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter groups" value={filter()} onChange={setFilter} />
       </div>
       <MissingGroupsNote page={groups.data()} />
       <SplitPane
@@ -822,7 +823,7 @@ function SchemasTab(props: { conn: () => Connection; selected: string | null; on
   return (
     <>
       <div class="toolbar">
-        <input placeholder="Filter subjects" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter subjects" value={filter()} onChange={setFilter} />
       </div>
       <SplitPane
         direction="horizontal"

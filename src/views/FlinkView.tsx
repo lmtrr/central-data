@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
+import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PopupMenu from "../components/PopupMenu";
@@ -358,7 +359,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Jobs"}>
         <div class="toolbar">
-          <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
           <div class="segmented">
             <For each={JOB_STATES}>
               {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}

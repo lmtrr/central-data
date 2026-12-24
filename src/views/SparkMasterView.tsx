@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
+import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
@@ -226,7 +227,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
-          <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
           <div class="segmented">
             <For each={APP_STATES}>
               {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}

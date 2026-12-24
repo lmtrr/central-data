@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { openLink } from "../../links";
+import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import DetailHeader from "../../components/DetailHeader";
 import SplitPane from "../../components/SplitPane";
@@ -303,7 +304,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
   return (
     <div class="editor">
       <div class="toolbar">
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
         <button onClick={menuAt("states")}>
           State <ChevronDown size={12} />
         </button>

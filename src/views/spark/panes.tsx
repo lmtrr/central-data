@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import FilterInput from "../../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../../components/DataTable";
 import DetailGrid, { type Detail } from "../../components/DetailGrid";
 import SplitPane from "../../components/SplitPane";
@@ -122,12 +123,7 @@ export function JobsPane(props: PaneProps) {
             right={<ColumnsChooser tableKey={`spark-jobs:${props.conn().id}`} />}
           >
             <span class="pane-title">{counted((jobs.data() ?? []).length, "job")}</span>
-            <input
-              class="pane-filter"
-              placeholder="Filter"
-              value={jobFilter()}
-              onInput={(e) => setJobFilter(e.currentTarget.value)}
-            />
+            <FilterInput class="pane-filter" placeholder="Filter" value={jobFilter()} onChange={setJobFilter} />
           </PaneHeader>
           <DataTable
             tableKey={`spark-jobs:${props.conn().id}`}
@@ -223,13 +219,8 @@ export function StagesPane(props: PaneProps) {
           <PaneHeader
             right={<ColumnsChooser tableKey={`spark-stages:${props.conn().id}`} />}
           >
-            <span class="pane-title">{(stages.data() ?? []).length} stages</span>
-            <input
-              class="pane-filter"
-              placeholder="Filter"
-              value={stageFilter()}
-              onInput={(e) => setStageFilter(e.currentTarget.value)}
-            />
+            <span class="pane-title">{counted((stages.data() ?? []).length, "stage")}</span>
+            <FilterInput class="pane-filter" placeholder="Filter" value={stageFilter()} onChange={setStageFilter} />
           </PaneHeader>
           <DataTable
             tableKey={`spark-stages:${props.conn().id}`}
@@ -346,7 +337,7 @@ export function EnvironmentPane(props: PaneProps) {
   return (
     <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0 }}>
       <div class="toolbar">
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
       </div>
       <div style={{ flex: 1, overflow: "auto" }}>
         <Show when={env.error()}>

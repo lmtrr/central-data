@@ -215,6 +215,37 @@ it("takes a third value of another client during a run", async () => {
   expect(calls(SAVE)).toHaveLength(1);
 });
 
+it("saves a value again only when a run ends, so two clients do not overwrite each other without end", async () => {
+  await saveDuringRun();
+  sendForms({ city: "Hue", other: 1 });
+  await settle();
+  expect(calls(SAVE)).toHaveLength(1);
+  sendStatus("FINISHED");
+  await waitFor(() => expect(savedParams().slice(1)).toEqual([{ city: "Hanoi", other: 1 }]));
+});
+
+it("does not save the text that the user types in a different field when it saves a value again", async () => {
+  const { field, type } = await saveDuringRun();
+  const forms = { ...noteForms, district: { displayName: "district", defaultValue: "Center", hidden: false } };
+  sendForms({ city: "Hanoi", other: 1 }, forms);
+  type("district", "Ce");
+  sendForms({ city: "Hue", other: 1 }, forms);
+  sendStatus("FINISHED");
+  await waitFor(() => expect(savedParams().slice(1)).toEqual([{ city: "Hanoi", other: 1 }]));
+  await settle();
+  expect(field("district").value).toBe("Ce");
+});
+
+it("forgets a saved value when a full read of the note has a third value", async () => {
+  await saveDuringRun();
+  const paragraphs = [{ id: "a", text: CODE, status: "RUNNING" }];
+  send("NOTE", { note: { id: "n", name: "Test", noteParams: { city: "Saigon", other: 1 }, noteForms, paragraphs } });
+  sendForms({ city: "Hue", other: 1 });
+  sendStatus("FINISHED");
+  await settle();
+  expect(calls(SAVE)).toHaveLength(1);
+});
+
 it("takes the old value of another client after the run ended", async () => {
   const { field } = await saveDuringRun();
   sendStatus("FINISHED");
@@ -237,6 +268,7 @@ it.each(["Da N", "Hue"])("keeps the edit %s when the end of the run puts the old
 it("tries only one time to save a value again, and keeps it in the field when the save fails", async () => {
   const { field } = await saveDuringRun(() => null, () => { throw new Error("offline"); });
   sendForms({ city: "Hue", other: 1 });
+  sendStatus("FINISHED");
   await waitFor(() => expect(calls(SAVE)).toHaveLength(2));
   await settle();
   expect(field("city").value).toBe("Hanoi");

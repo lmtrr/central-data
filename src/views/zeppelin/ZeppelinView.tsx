@@ -689,9 +689,11 @@ export default function ZeppelinView(props: Props) {
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
   // At the end of a run, Zeppelin puts back the values of the note from the start of the run.
   const savedDuringRun = new Map<string, SavedValue>();
+  createEffect(on(runningCount, (count, previous = 0) => {
+    if (count < previous) repairAfterRun();
+  }));
   createEffect(() => {
-    // The end of a save must first compare the values that arrived during the save.
-    if (!runningCount() && !sentNoteParams()) savedDuringRun.clear();
+    if (!sentNoteParams()) forgetReplacedValues(noteCell());
   });
 
   function dirtyIds(): Set<string> {
@@ -1392,7 +1394,7 @@ export default function ZeppelinView(props: Props) {
       setNote(n => n && { ...n, ...change });
       // During a save, a broadcast can have the values from before the save. Only the reply can drop an edit.
       if (sent) return;
-      restoreSavedValues();
+      forgetTypedValues(params);
       forms.accepted(noteCell(), params);
     });
   }
@@ -1411,16 +1413,40 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  function restoreSavedValues() {
+  /** A value that is not from the app and not from the start of the run is the change of another client. */
+  function forgetReplacedValues(cell: ZeppelinParagraph) {
+    for (const [name, { before, saved }] of savedDuringRun) {
+      const value = serverValue(cell, name);
+      if (!sameValue(value, before) && !sameValue(value, saved)) savedDuringRun.delete(name);
+    }
+  }
+
+  /** An edit ends when its value arrives. After that, only this shows that the user chose the value. */
+  function forgetTypedValues(params: FormValues) {
     const cell = noteCell();
-    const replaced = [...savedDuringRun].filter(([name, { saved }]) => !sameValue(serverValue(cell, name), saved));
-    // A successful save adds the value again. Thus a save that fails does not repeat.
-    replaced.forEach(([name]) => savedDuringRun.delete(name));
-    const reverted = replaced.filter(([name, { before }]) =>
-      sameValue(serverValue(cell, name), before) && !forms.isEdited(cell, name));
-    if (!reverted.length) return;
+    for (const name of savedDuringRun.keys()) {
+      if (forms.isEdited(cell, name) && sameValue(forms.value(cell, name), params[name])) savedDuringRun.delete(name);
+    }
+  }
+
+  function repairAfterRun() {
+    // The old value can also come from another client after the end of the run. Then it must stay.
+    const atEnd: ZeppelinParagraph = { id: props.noteId, settings: { params: noteParams(), forms: noteForms() } };
+    noteFormsSave = noteFormsSave.then(() => repairSavedValues(atEnd));
+  }
+
+  async function repairSavedValues(atEnd: ZeppelinParagraph): Promise<boolean> {
+    const cell = noteCell();
+    const isReverted = (name: string, { before, saved }: SavedValue) => !sameValue(before, saved) &&
+      [atEnd, cell].every(state => sameValue(serverValue(state, name), before));
+    const reverted = [...savedDuringRun].filter(([name, value]) => isReverted(name, value) && !forms.isEdited(cell, name));
+    // If the save fails, the value stays in the field.
     reverted.forEach(([name, { saved }]) => forms.edit(cell, name, saved));
-    void saveNoteForms();
+    const values = Object.fromEntries(reverted.map(([name, { saved }]) => [name, saved]));
+    const repaired = !reverted.length || await sendNoteForms({ ...noteParams(), ...values });
+    // The end of each other cell can put the old values back again.
+    if (!runningCount()) savedDuringRun.clear();
+    return repaired;
   }
 
   function takeSavedNoteForms(sent: FormValues) {
@@ -1439,12 +1465,11 @@ export default function ZeppelinView(props: Props) {
   let noteFormsSave = Promise.resolve(true);
   /** Each request replaces all values, so the requests must arrive in order. */
   function saveNoteForms(): Promise<boolean> {
-    noteFormsSave = noteFormsSave.then(sendNoteForms);
+    noteFormsSave = noteFormsSave.then(() => sendNoteForms(forms.params(noteCell())));
     return noteFormsSave;
   }
 
-  async function sendNoteForms(): Promise<boolean> {
-    const params = forms.params(noteCell());
+  async function sendNoteForms(params: FormValues | undefined): Promise<boolean> {
     if (!params) return true;
     if (!live) {
       if (!disposed) reportError(`The values for all cells were not saved. ${LIVE_CLOSED}`);
@@ -1463,10 +1488,7 @@ export default function ZeppelinView(props: Props) {
       if (!disposed) reportError(`The values for all cells were not saved. ${e}`);
       return false;
     } finally {
-      inOneUpdate(() => {
-        setSentNoteParams(undefined);
-        restoreSavedValues();
-      });
+      setSentNoteParams(undefined);
     }
   }
 

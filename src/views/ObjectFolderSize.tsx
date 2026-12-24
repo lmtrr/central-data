@@ -58,7 +58,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
   };
 
   const rows = (): Detail[] => [
-    ["Objects", String(total().objects)],
+    ["Objects", total().objects.toLocaleString()],
     ["Size", formatBytes(total().bytes)],
     ["Last modified", formatTime(total().lastModified)],
   ];

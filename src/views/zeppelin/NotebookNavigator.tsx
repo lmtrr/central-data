@@ -1,3 +1,4 @@
+import { counted } from "../../format";
 import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, Show } from "solid-js";
 import { isComposingKey } from "../../composition";
 import type { usageFilter } from "../../editor/usageFilter";
@@ -198,7 +199,7 @@ export default function NotebookNavigator(props: Props) {
             setMode(m); searchAgain(); input.focus();
           }}>{m}</button>
         }</For></div>
-        <span class="panel-note">{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+` : hits().length} results</span>
+        <span class="panel-note">{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+ results` : counted(hits().length, "result")}</span>
       </PanelHeader>
       <div class="note-nav-controls">
         <input ref={input} aria-label="Search notebook" placeholder={mode() === "Find" ? "Find in all cells" : `Filter ${mode().toLowerCase()}`}

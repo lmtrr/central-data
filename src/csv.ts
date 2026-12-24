@@ -1,3 +1,4 @@
+import { counted } from "./format";
 import { invoke } from "@tauri-apps/api/core";
 import type { RowSource } from "./components/DataTable";
 import { reportError, reportSuccess } from "./status";
@@ -34,6 +35,6 @@ export async function exportCsv<T>(rows: RowSource<T>, columns: CsvColumn<T>[], 
       await invoke("finish_csv", { id, commit });
       if (!commit) return;
     }
-    reportSuccess(`Exported ${rows.length} rows`);
+    reportSuccess(`Exported ${counted(rows.length, "row")}`);
   } catch (error) { reportError(error); }
 }

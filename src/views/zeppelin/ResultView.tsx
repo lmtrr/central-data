@@ -1,3 +1,4 @@
+import { counted } from "../../format";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type JSX } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
@@ -168,7 +169,7 @@ async function copyJson(rows: Row[], columns: Col<Row>[]) {
       columns: columns.map(c => c.header),
       rows: rows.map(row => columns.map(c => c.accessor(row))),
     }));
-    reportSuccess(`Copied ${rows.length} rows as JSON`);
+    reportSuccess(`Copied ${counted(rows.length, "row")} as JSON`);
   } catch (error) { reportError(error); }
 }
 
@@ -407,13 +408,13 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
         <Show when={mode() !== "Table"}>
           <Show when={large() && !index()}><span>Preparing chart…</span></Show>
           <Show when={chartSource().length > CHART_ROW_LIMIT}
-            fallback={<Show when={query().trim() && (!large() || index())}><span>Filtered: {chartSource().length} rows</span></Show>}>
+            fallback={<Show when={query().trim() && (!large() || index())}><span>Filtered: {counted(chartSource().length, "row")}</span></Show>}>
             <select aria-label="Chart preview" value={spread() ? "spread" : "first"}
               onChange={e => setSpread(e.currentTarget.value === "spread")}>
               <option value="first">First rows</option>
               <option value="spread">Evenly spaced rows</option>
             </select>
-            <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT} of {chartSource().length} rows</span>
+            <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT.toLocaleString()} of {counted(chartSource().length, "row")}</span>
           </Show>
           <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>

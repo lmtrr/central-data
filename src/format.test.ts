@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { formatBytes, formatDuration, formatTime, formatUsage, parseDateTimeInput, statusLabel, toDateTimeInput } from "./format";
+import { counted, formatBytes, formatDuration, formatTime, formatUsage, parseDateTimeInput, statusLabel, toDateTimeInput } from "./format";
 import { setSetting } from "./store";
 
 const systemZone = process.env.TZ;
@@ -99,4 +99,8 @@ it("goes to the next unit when the rounded value reaches it", () => {
 
 it("shows very large sizes in PiB", () => {
   expect(formatBytes(5 * 1024 ** 5)).toBe("5.0 PiB");
+});
+
+it("gives a count with its word in the correct form", () => {
+  expect([0, 1, 1200].map((n) => counted(n, "row"))).toEqual(["0 rows", "1 row", "1,200 rows"]);
 });

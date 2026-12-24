@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import { copyOrReport } from "../../clipboard";
-import { formatDuration, formatServerClock, formatTime } from "../../format";
+import { counted, formatDuration, formatServerClock, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseTsv } from "../../zeppelin/helpers";
 import { interpreterResolver, type InterpreterResolver, type ResultInterpreter } from "../../zeppelin/interpreters";
@@ -294,7 +294,7 @@ export default function DataExplorer(props: Props) {
       <Show when={result()(tableQuery())}>
         <div class="note-nav-controls">
           <select aria-label="Table" value={table()} onChange={e => setTable(e.currentTarget.value)}>
-            <option value="">{visible().length} tables</option>
+            <option value="">{counted(visible().length, "table")}</option>
             <For each={visible()}>{t => <option value={t.path} selected={t.path === table()}>{t.label}</option>}</For>
           </select>
           <Show when={selected()}>

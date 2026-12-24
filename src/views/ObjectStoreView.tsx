@@ -296,7 +296,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       </div>
       <Show when={listing.hasNextPage}>
         <div class="console-note info">
-          <span>This list is partial. {entries().length} items are loaded. The filter and the sort use only these items.</span>
+          <span>This list is partial. The app loaded {counted(entries().length, "item")}. The filter and the sort use only the loaded items.</span>
           <Show when={filter().trim() && filter().trim() !== startsWith()}>
             <button onClick={() => setStartsWith(filter().trim())}>Find names that start with "{filter().trim()}"</button>
           </Show>

@@ -10,7 +10,7 @@ import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
 import { copyOrReport } from "../clipboard";
-import { formatTime, statusLabel } from "../format";
+import { counted, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { trackLoading } from "../status";
 import { onTableSelection } from "../store";
@@ -108,7 +108,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
           first={
             <div class="pane">
               <PaneHeader>
-                <span class="pane-title">{rows().length} databases</span>
+                <span class="pane-title">{counted(rows().length, "database")}</span>
                 <input
                   class="pane-filter"
                   placeholder="Filter"
@@ -170,7 +170,7 @@ function TablesPane(props: {
   return (
     <div class="pane">
       <PaneHeader>
-        <span class="pane-title">{rows().length} tables in {props.database}</span>
+        <span class="pane-title">{counted(rows().length, "table")} in {props.database}</span>
         <input
           class="pane-filter"
           placeholder="Filter"

@@ -122,7 +122,7 @@ it("shows that a list is partial and adds the next page", async () => {
     continuationToken === "next" ? page([], [object("second.txt")]) : page([], [object("first.txt")], "next");
   show();
   await screen.findByText("first.txt");
-  expect(screen.getByText(/This list is partial. 1 items are loaded/)).toBeTruthy();
+  expect(screen.getByText(/This list is partial. The app loaded 1 item\./)).toBeTruthy();
   fireEvent.click(screen.getByText("Load more"));
   await screen.findByText("second.txt");
   expect(screen.getByText("first.txt")).toBeTruthy();
@@ -374,7 +374,7 @@ it("shows the progress of a folder delete, and a stop gives the number of delete
   progress(1);
   expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1 object']);
   progress(1200);
-  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1200 objects']);
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1,200 objects']);
   stopTask(tasks()[0].id);
   expect(callsOf("transfer.cancel")).toEqual([{ id }]);
   expect(callsOf("s3.list")).toHaveLength(1);

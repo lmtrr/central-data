@@ -11,7 +11,7 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import { formatBytes, formatDuration, formatExactDuration, formatTime, formatUsage, type StatusTone } from "../format";
+import { counted, formatBytes, formatDuration, formatExactDuration, formatTime, formatUsage, type StatusTone } from "../format";
 import Meter from "./Meter";
 import { StatusLabel } from "./StatusIcon";
 import { createRightEdge } from "./rightEdge";
@@ -744,7 +744,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       </div>
       <Show when={props.pageSize}>
         <div class="result-paging">
-          <span>{props.loading ? "Preparing rows…" : `${ordered().length} rows`}</span>
+          <span>{props.loading ? "Preparing rows…" : counted(ordered().length, "row")}</span>
           <Show when={pages() > 1}>
             <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
             <span>{page() + 1} / {pages()}</span>

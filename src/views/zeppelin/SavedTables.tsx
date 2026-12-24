@@ -1,3 +1,4 @@
+import { counted } from "../../format";
 import { invoke } from "@tauri-apps/api/core";
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import ChevronFirst from "lucide-solid/icons/chevron-first";
@@ -140,7 +141,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
           onChange={e => void query(tables()[e.currentTarget.selectedIndex], true)}>
           <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell}, table {i() + 1}</option>}</For>
         </select>
-        <span>{table().matches ?? table().total} of {table().total} rows</span>
+        <span>{(table().matches ?? table().total).toLocaleString()} of {counted(table().total, "row")}</span>
         <div class="pager">
           <PageButton label="First page" disabled={busy() || !page()} go={() => void load(table(), 0)}><ChevronFirst /></PageButton>
           <PageButton label="Previous page" disabled={busy() || !page()} go={() => void load(table(), page() - 1)}><ChevronLeft /></PageButton>

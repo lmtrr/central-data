@@ -333,7 +333,7 @@ it("samples the full chart range including its last point on request", async () 
   const values = chart.setOption.mock.calls.at(-1)?.[0].series[0].data;
   expect(values).toHaveLength(5000);
   expect(values[0]).toBe(0);
-  expect(ui.getByText("Sample of 5000 of 10001 rows")).toBeTruthy();
+  expect(ui.getByText("Sample of 5,000 of 10,001 rows")).toBeTruthy();
 });
 
 it("uses the worker order and labels the chart limit on large tables", async () => {
@@ -352,7 +352,7 @@ it("uses the worker order and labels the chart limit on large tables", async () 
     fireEvent.click(ui.getByText("Bar"));
     await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toHaveLength(5000));
     expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data[0]).toBe(2);
-    expect(ui.getByText(/First 5000 of 5001 rows/)).toBeTruthy();
+    expect(ui.getByText(/First 5,000 of 5,001 rows/)).toBeTruthy();
     expect(terminate).not.toHaveBeenCalled();
     ui.unmount();
     expect(terminate).toHaveBeenCalledOnce();

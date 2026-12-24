@@ -151,7 +151,7 @@ it("shows the progress of a folder delete, and a stop gives the number of delete
   await waitFor(() => expect(callsOf("sftp.delete")).toHaveLength(1));
   const id = callsOf("sftp.delete")[0].transferId;
   dispatchSidecarNotification({ method: "transfer.progress", params: { id, done: 1200, total: null } });
-  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1200 items']);
+  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1,200 items']);
   stopTask(tasks()[0].id);
   expect(callsOf("transfer.cancel")).toEqual([{ id }]);
   expect(listed()).toEqual([HOME]);

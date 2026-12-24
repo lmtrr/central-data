@@ -71,7 +71,7 @@ function pad(n: number): string {
   return n.toString().padStart(2, "0");
 }
 
-export const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const counted = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 export const showsUtc = () => setting<string>("timeZone", "local") === "utc";
 

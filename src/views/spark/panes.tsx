@@ -7,7 +7,7 @@ import SummaryStrip, { type Metric } from "../../components/SummaryStrip";
 import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
-import { attemptDuration, elapsed, formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
+import { counted, attemptDuration, elapsed, formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
 import type {
   EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, StageData,
 } from "../../spark/types";
@@ -121,7 +121,7 @@ export function JobsPane(props: PaneProps) {
           <PaneHeader
             right={<ColumnsChooser tableKey={`spark-jobs:${props.conn().id}`} />}
           >
-            <span class="pane-title">{(jobs.data() ?? []).length} jobs</span>
+            <span class="pane-title">{counted((jobs.data() ?? []).length, "job")}</span>
             <input
               class="pane-filter"
               placeholder="Filter"

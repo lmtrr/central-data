@@ -1,3 +1,4 @@
+import { counted } from "../../format";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { watchIndex } from "../../zeppelin/indexEvents";
@@ -94,12 +95,12 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
     }
     setHits(found);
     setUnavailable(failures);
-    setStatus(`${found.length} declarations, ${failures.length} notes unavailable`);
+    setStatus(`${counted(found.length, "declaration")}, ${counted(failures.length, "note")} unavailable`);
     setRunning(false);
   }
   return <section class="note-nav">
     <div class="note-nav-controls">
-      <button disabled={!props.notes.length || running()} title="Reads each note to find declarations. The names stay in this tab." onClick={() => void scan()}>Index {props.notes.length} notes</button>
+      <button disabled={!props.notes.length || running()} title="Reads each note to find declarations. The names stay in this tab." onClick={() => void scan()}>Index {counted(props.notes.length, "note")}</button>
       <Show when={!running() && unavailable().length}>
         <button onClick={() => void scan(true)}>Retry unavailable notes</button>
       </Show>

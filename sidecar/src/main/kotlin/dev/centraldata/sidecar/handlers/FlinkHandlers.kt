@@ -11,6 +11,10 @@ import java.net.URLEncoder
 private val FLINK_ID = Regex("[0-9a-f]{32}")
 private const val MAX_EXCEPTIONS = 20
 private const val COMPLETED = "COMPLETED"
+private const val RUNNING = "RUNNING"
+// Flink usually needs less than 200 ms.
+private const val METRICS_WAIT_MS = 300L
+private val METRICS = listOf("read-records", "read-bytes", "write-records", "write-bytes")
 private const val CAUSE_PREFIX = "Caused by:"
 private const val SERVER_EXCEPTION = "<Exception on server side:"
 private const val NO_EXTERNAL_PATH = "<checkpoint-not-externally-addressable>"
@@ -25,7 +29,7 @@ internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
 
     register("flink.overview") { params -> overview(get(params, "/overview")) }
     register("flink.jobs") { params -> get(params, "/jobs/overview").path("jobs").map(::job) }
-    register("flink.job.vertices") { params -> get(params, jobPath(params)).path("vertices").map(::vertex) }
+    register("flink.job.vertices") { params -> vertices(params) }
     register("flink.job.exceptions") { params ->
         exceptions(get(params, "${jobPath(params)}/exceptions?maxExceptions=$MAX_EXCEPTIONS"))
     }
@@ -73,6 +77,15 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         val jobId = params.requireText("jobId")
         if (!FLINK_ID.matches(jobId)) throw InvalidParamsException("Invalid job ID: $jobId")
         return "/jobs/$jobId"
+    }
+
+    /** Flink collects metrics only after a request for them, so the first answer often has none. */
+    fun vertices(params: JsonNode?): List<FlinkVertex> {
+        fun read() = get(params, jobPath(params)).path("vertices")
+        val first = read()
+        if (first.none(::waitsForMetrics)) return first.map(::vertex)
+        Thread.sleep(METRICS_WAIT_MS)
+        return read().map(::vertex)
     }
 
     fun cancel(params: JsonNode?): Any {
@@ -157,10 +170,15 @@ private fun job(body: JsonNode) = FlinkJob(
     body.path("jid").asText(), body.text("name"), body.text("state"), body.long("start-time"), body.long("end-time"),
     body.long("duration"), body.path("tasks").path("running").asInt(), body.path("tasks").path("total").asInt())
 
+/** Flink gives 0 for a metric until all tasks have reported it. */
+private fun isComplete(metrics: JsonNode, name: String) = metrics.path("$name-complete").asBoolean(true)
+
+private fun waitsForMetrics(vertex: JsonNode) =
+    vertex.text("status") == RUNNING && METRICS.any { !isComplete(vertex.path("metrics"), it) }
+
 private fun vertex(body: JsonNode): FlinkVertex {
     val metrics = body.path("metrics")
-    // Flink gives 0 for a metric until all tasks have reported it.
-    fun metric(name: String) = if (metrics.path("$name-complete").asBoolean(true)) metrics.long(name) else null
+    fun metric(name: String) = if (isComplete(metrics, name)) metrics.long(name) else null
     return FlinkVertex(body.path("id").asText(), body.text("name"), body.text("status"), body.int("parallelism"),
         body.long("start-time"), body.long("duration"), metric("read-records"), metric("read-bytes"),
         metric("write-records"), metric("write-bytes"))

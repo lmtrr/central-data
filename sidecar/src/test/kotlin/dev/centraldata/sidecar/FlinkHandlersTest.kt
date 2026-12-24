@@ -22,12 +22,14 @@ class FlinkHandlersTest {
     private val requests = CopyOnWriteArrayList<String>()
     private val bodies = CopyOnWriteArrayList<String>()
     private var answers = mapOf<String, String>()
+    private var nextAnswer: String? = null
     private var failure = """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}"""
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
             bodies += exchange.requestBody.readBytes().decodeToString()
             val answer = answers[exchange.requestURI.path]
+            nextAnswer?.let { answers = mapOf(exchange.requestURI.path to it) }
             val text = (answer ?: failure).toByteArray()
             exchange.sendResponseHeaders(if (answer == null) 404 else 200, text.size.toLong())
             exchange.use { it.responseBody.write(text) }
@@ -60,6 +62,19 @@ class FlinkHandlersTest {
         val vertex = call("flink.job.vertices")["result"][0]
         assertTrue(vertex["recordsIn"].isNull)
         assertEquals(0, vertex["recordsOut"].asInt())
+    }
+
+    @Test
+    fun `the first metrics of a running job come from a second request, because the first one starts their collection`() {
+        fun vertices(status: String, complete: Boolean) = """{"vertices":[{"id":"v","status":"$status",
+            "metrics":{"read-records":${if (complete) 7 else 0},"read-records-complete":$complete}}]}"""
+        fun recordsIn(status: String): JsonNode {
+            answers = mapOf("/jobs/$JOB" to vertices(status, complete = false))
+            nextAnswer = vertices(status, complete = true)
+            return call("flink.job.vertices")["result"][0]["recordsIn"]
+        }
+        assertEquals(7, recordsIn("RUNNING").asInt())
+        assertTrue(recordsIn("FINISHED").isNull)
     }
 
     @Test

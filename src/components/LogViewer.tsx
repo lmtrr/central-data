@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, S
 import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
+import { isComposingKey } from "../composition";
 import { copyText } from "../contextmenu";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
@@ -150,7 +151,7 @@ export default function LogViewer(props: Props) {
           placeholder="Search"
           value={search()}
           onInput={(e) => { setSearch(e.currentTarget.value); show(0); }}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) jump(e.shiftKey ? -1 : 1); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) jump(e.shiftKey ? -1 : 1); }}
         />
         <Show when={search() !== "" && matches().length === 0}><span class="muted">No matches</span></Show>
         <Show when={matches().length > 0}>

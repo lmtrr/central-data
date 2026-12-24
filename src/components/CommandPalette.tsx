@@ -1,3 +1,4 @@
+import { isComposingKey } from "../composition";
 import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
@@ -345,7 +346,7 @@ export default function CommandPalette() {
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (e.isComposing) return;
+    if (isComposingKey(e)) return;
     if (e.key === "Escape") { setPaletteOpen(false); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }

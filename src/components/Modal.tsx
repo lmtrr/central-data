@@ -1,4 +1,5 @@
 import { onCleanup, onMount, type JSX } from "solid-js";
+import { isComposingKey } from "../composition";
 import { confirmDiscard } from "../dialogs";
 
 const TABBABLE = ["button", "input", "select", "textarea", "a[href]", "[tabindex]"]
@@ -50,12 +51,13 @@ export default function Modal(props: Props) {
     e.stopPropagation();
     // The menu of macOS closes the window when the page does not take this shortcut.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") { e.preventDefault(); return; }
-    if (e.isComposing || e.defaultPrevented) return;
+    if (isComposingKey(e) || e.defaultPrevented) return;
     if (e.key === "Escape") { e.preventDefault(); void leave(); return; }
     if (e.key === "Tab") { e.preventDefault(); moveFocus(e.shiftKey ? -1 : 1); return; }
     if (e.key === "Enter" && props.onEnter && e.target instanceof HTMLInputElement) {
       e.preventDefault();
-      props.onEnter();
+      // The key can still be down from the action that opened the dialog.
+      if (!e.repeat) props.onEnter();
     }
   }
 

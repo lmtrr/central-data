@@ -97,3 +97,13 @@ it("does not close and does not ask while it is busy", () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("ignores the Enter key that ends the input of a character and the repeats of a held key", () => {
+  open();
+  // WebKit ends the composition before it sends this key.
+  press("Enter", { keyCode: 229 });
+  press("Enter", { repeat: true });
+  expect(onEnter).not.toHaveBeenCalled();
+  press("Enter");
+  expect(onEnter).toHaveBeenCalledOnce();
+});

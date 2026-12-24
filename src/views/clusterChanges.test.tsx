@@ -356,6 +356,23 @@ it("tells why a waiting YARN application has no logs, and shows its diagnostics 
   fireEvent.click(screen.getByText("Logs"));
   await screen.findByText("This application has no containers, so it has no logs.");
   expect(screen.queryByLabelText("Container")).toBeNull();
+  const reads = calls("yarn.application.attempts").length;
+  fireEvent.click(screen.getByText("Retry"));
+  await waitFor(() => expect(calls("yarn.application.attempts")).toHaveLength(reads + 1));
+  expect(calls("yarn.log.files")).toEqual([]);
+});
+
+it("does not tell that a YARN log is empty while its files still load", async () => {
+  answer({ "yarn.application.attempts": [{ id: 1, appAttemptId: "attempt_1", containerId: "c_1" }], "yarn.containers": [] });
+  const others = call.getMockImplementation()!;
+  let sendFiles!: (files: unknown) => void;
+  const files = new Promise((resolve) => { sendFiles = resolve; });
+  call.mockImplementation((method: string) => (method === "yarn.log.files" ? files : others(method)));
+  render(() => <YarnLogs conn={() => ({ ...conn, type: "yarn" })} appId="a" active />);
+  await waitFor(() => expect(calls("yarn.log.files")).toHaveLength(1));
+  expect(screen.queryByText("No log output")).toBeNull();
+  sendFiles({ source: "NODE", files: [] });
+  await screen.findByText("No log output");
 });
 
 it("reads the log of the next YARN application only with its own container and file", async () => {

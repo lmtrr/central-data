@@ -85,10 +85,12 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
     attempts.error() ?? (readsContainers() ? running.error() : null) ?? (filesUnavailable() ? null : files.error());
   const hasNoContainer = () => !!attempts.data() && !containers().length && !(readsContainers() && running.loading()) && !error();
 
+  const isPending = () => attempts.loading() || (readsContainers() && running.loading()) || files.loading();
+
   function retry() {
     attempts.reload();
     if (readsContainers()) running.reload();
-    files.reload();
+    if (container()) files.reload();
   }
 
   return (
@@ -105,6 +107,7 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
       <Show when={!hasNoContainer()} fallback={<RetryNote text="This application has no containers, so it has no logs." onRetry={retry} />}>
         <LogViewer
           target={target}
+          pending={isPending()}
           read={(range) => callSidecar<LogChunk>("yarn.log", {
             ...connExtras(props.conn()), ...place(), source: shownFiles()?.source, file: currentFile(), ...range,
           }, props.conn().id)}

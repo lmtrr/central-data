@@ -19,6 +19,8 @@ interface Props {
   /** The identity of the log. A new value shows a new log, and null means that there is no log to read. */
   target: () => string | null;
   read: (range: LogRange) => Promise<LogChunk>;
+  /** True while the page finds the log to read. */
+  pending?: boolean;
   controls: JSX.Element;
   /** Takes the place of the log text. */
   unavailable?: string;
@@ -182,7 +184,7 @@ export default function LogViewer(props: Props) {
               </div>
             )}
           </For>
-          <Show when={log().text === "" && !loading()}>
+          <Show when={log().text === "" && !loading() && !props.pending}>
             <div class="nothing">No log output</div>
           </Show>
         </div>

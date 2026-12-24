@@ -53,7 +53,7 @@ import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatu
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
-import { formatDuration } from "../../format";
+import { counted, formatDuration } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
 import { activateTab, setting, setSetting } from "../../store";
@@ -1918,7 +1918,7 @@ export default function ZeppelinView(props: Props) {
         }
         watcher = undefined;
       }
-      reportSuccess(`Finished ${plan.length} cells`);
+      reportSuccess(`Finished ${counted(plan.length, "cell")}`);
       notifyEnd("FINISHED");
     } catch (error) {
       if (!stopping && !disposed && !is404(error)) notifyEnd("ERROR");
@@ -2425,7 +2425,7 @@ export default function ZeppelinView(props: Props) {
           <Show when={marked().size}>
             <button onClick={() => {
               setCopies(checkedCells().map(copyCell));
-              reportInfo(`Copied ${copies().length} cells. Choose Paste Below in this notebook.`);
+              reportInfo(`Copied ${counted(copies().length, "cell")}. Choose Paste Below in this notebook.`);
             }}>Copy selected</button>
             <button onClick={() => setMarked(new Set<string>())}>Clear selection</button>
           </Show>

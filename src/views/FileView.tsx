@@ -2,6 +2,7 @@ import { createSignal, For, onCleanup } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import PreviewTable, { type PreviewResult } from "../components/PreviewTable";
 import SplitPane from "../components/SplitPane";
+import { counted } from "../format";
 import { callSidecar } from "../sidecar";
 import { onRefreshRequest } from "../refresh";
 
@@ -45,7 +46,7 @@ export default function FileView(props: { tabKey: string; filePath: string }) {
     <div class="editor">
       <div class="toolbar">
         <span class="badge">{format()}</span>
-        <span>{rowCount()} rows</span>
+        <span>{counted(rowCount(), "row")}</span>
         <button disabled={loading() || starts().length === 1} onClick={() => void refresh(starts().slice(0, -1))}>Previous</button>
         <span>Page {starts().length}</span>
         <button disabled={loading() || !more()} onClick={() => void refresh([...starts(), starts()[starts().length - 1] + rowCount()])}>Next</button>

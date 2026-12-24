@@ -11,7 +11,7 @@ import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyOrReport } from "../clipboard";
 import { confirmDialog } from "../dialogs";
-import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
+import { counted, formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
 import { sortByName } from "../sortOrder";
 import { reportError, reportSuccess, runTask } from "../status";
@@ -565,7 +565,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
     if (!loaded) return null;
     const reason = "The time limit ended, or a partition has no leader.";
     if (!searched()) return loaded.complete ? null : `Some messages are missing. ${reason}`;
-    const read = `Read ${loaded.scanned.toLocaleString()} messages to find "${searched()}".`;
+    const read = `Read ${counted(loaded.scanned, "message")} to find "${searched()}".`;
     return loaded.complete ? read : `${read} The search is not complete. ${reason}`;
   };
 

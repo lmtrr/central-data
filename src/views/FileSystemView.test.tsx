@@ -187,3 +187,11 @@ it("shows the text of a log file without its color codes", async () => {
   fireEvent.click(await screen.findByText("c.log"));
   await screen.findByText("ERROR bad");
 });
+
+it("tells that a text file is empty", async () => {
+  call.mockImplementation(async (method: string) =>
+    method === "hdfs.read" ? { bytes: 0, binary: false, text: "" } : answers[method]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("c.log"));
+  await screen.findByText("This file is empty.");
+});

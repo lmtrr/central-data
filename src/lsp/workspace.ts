@@ -2,6 +2,7 @@ import { LSPPlugin, Workspace, type LSPClient, type WorkspaceFile } from "@codem
 import { EditorState, Text, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { confirmDialog } from "../dialogs";
+import { counted } from "../format";
 import { reportInfo } from "../status";
 
 const PREVIEW_LINES = 12;
@@ -120,7 +121,7 @@ export class NotebookWorkspace extends Workspace {
     }
     if (!count) return false;
     const message = count > shown ? `${count - shown} more changes` : undefined;
-    if (!await confirmDialog({ title: `Rename: ${count} edits in ${snapshots.size} cells`, edits: lines, message, confirmLabel: "Apply rename" })) return false;
+    if (!await confirmDialog({ title: `Rename: ${counted(count, "edit")} in ${counted(snapshots.size, "cell")}`, edits: lines, message, confirmLabel: "Apply rename" })) return false;
     for (const [uri, doc] of snapshots) {
       const file = this.getFile(uri);
       if ((file?.getView()?.state.doc ?? file?.doc) !== doc) {

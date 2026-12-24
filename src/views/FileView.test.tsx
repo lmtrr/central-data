@@ -52,3 +52,10 @@ it("starts the next page after the last row of a page that is shorter than the l
   }
   app.unmount();
 });
+
+it("writes the count of one row in the singular", async () => {
+  preview.mockResolvedValueOnce({ schema: [{ name: "id" }], hasMore: false, rows: [["x"]] });
+  const app = render(() => <FileView filePath="one.csv" tabKey="one" />);
+  await waitFor(() => expect(app.getByText("1 row")).toBeTruthy());
+  app.unmount();
+});

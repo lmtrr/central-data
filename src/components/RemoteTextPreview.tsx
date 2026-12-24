@@ -74,7 +74,9 @@ export default function RemoteTextPreview(props: Props) {
                 <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>
               </div>
             </Show>
-            <div class="console-text nowrap"><pre class="hdfs-text">{withoutColorCodes(parts().map((part) => part.text).join(""))}</pre></div>
+            <Show when={shownBytes() > 0} fallback={<div class="nothing">This file is empty.</div>}>
+              <div class="console-text nowrap"><pre class="hdfs-text">{withoutColorCodes(parts().map((part) => part.text).join(""))}</pre></div>
+            </Show>
           </Show>
         )}
       </Show>

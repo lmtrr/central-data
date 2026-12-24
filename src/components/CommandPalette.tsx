@@ -88,8 +88,25 @@ export function rankItems<T extends { label: string; hint: string }>(items: T[],
   return byRank.flat();
 }
 
+/** An open item is in the results as a tab. */
+function closedRecentItems(): OpenTab[] {
+  const openKeys = new Set(state.tabs.map((tab) => tab.key));
+  return recentItems().filter((item) => !openKeys.has(item.key));
+}
+
+function recentNoteItems(conn: Connection): PaletteItem[] {
+  return closedRecentItems().filter((item) => item.kind === "note" && item.connectionId === conn.id).map((note) => ({
+    label: note.title,
+    hint: `Note · ${conn.name}`,
+    icon: typeIcon(conn.type),
+    run: () => openTab(note),
+  }));
+}
+
 function noteItems(conn: Connection): PaletteItem[] {
-  const notes = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey) ?? [];
+  const notes = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey);
+  // After a start of the app, the list is not loaded.
+  if (!notes) return recentNoteItems(conn);
   return notes.flatMap((note) => {
     const folders = (note.path ?? note.name).split("/").filter(Boolean).slice(0, -1);
     if (folders[0] === ZEPPELIN_TRASH_FOLDER) return [];
@@ -211,10 +228,8 @@ function tabItem(tab: OpenTab): PaletteItem {
   };
 }
 
-/** An open file is in the list as a tab, and a note comes from the note list of its connection. */
 function recentFileItems(): PaletteItem[] {
-  const openKeys = new Set(state.tabs.map((tab) => tab.key));
-  return recentItems().filter((item) => item.kind === "file" && !openKeys.has(item.key)).map((file) => ({
+  return closedRecentItems().filter((item) => item.kind === "file").map((file) => ({
     label: file.title,
     hint: `File · ${parentPath(file.filePath!)}`,
     icon: () => <Dynamic component={itemIcon(file.title, false)} size={ICON_SIZE} />,
@@ -256,8 +271,8 @@ function searchResults(query: string): PaletteItem[] {
   const all = [
     ...state.connections.map(connectionItem),
     ...state.tabs.map(tabItem),
-    ...recentFileItems(),
     ...COMMANDS,
+    ...recentFileItems(),
     ...state.connections.flatMap(pinnedFolderItems),
     ...state.connections.flatMap(cachedItems),
   ];

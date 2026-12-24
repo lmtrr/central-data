@@ -371,3 +371,35 @@ it("finds a recent file by its folder and opens it, and shows an open file only 
   expect(labels()).toEqual(["orders.csv"]);
   expect(screen.getByText("Open tab")).toBeTruthy();
 });
+
+it("puts a command before the recent files that match equally well", () => {
+  setState("settings", { recentItems: [{ key: "file:/data/a.csv", kind: "file", title: "a.csv", filePath: "/data/a.csv" }] });
+  openPalette();
+  search("file");
+  expect(labels()).toEqual(["Open file", "a.csv"]);
+});
+
+const recentNote = (noteId: string, title: string) =>
+  ({ key: `note:z:${noteId}`, kind: "note" as const, title, connectionType: "zeppelin" as const, connectionId: "z", noteId });
+
+it("finds a recent note and opens it while the note list is not loaded, and shows an open note only as a tab", () => {
+  setState("settings", { recentItems: [recentNote("n1", "Revenue")] });
+  openPalette();
+  search("revenue");
+  expect(labels()).toEqual(["Revenue"]);
+  expect(screen.getByText("Note · lab")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(state.activeTab).toBe("note:z:n1");
+  setPaletteOpen("search");
+  search("revenue");
+  expect(labels()).toEqual(["Revenue"]);
+  expect(screen.getByText("Open tab")).toBeTruthy();
+});
+
+it("uses the loaded note list and not the recent notes", () => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/Revenue" }]);
+  setState("settings", { recentItems: [recentNote("n1", "Revenue"), recentNote("gone", "Revenue of last year")] });
+  openPalette();
+  search("revenue");
+  expect(labels()).toEqual(["Revenue"]);
+});

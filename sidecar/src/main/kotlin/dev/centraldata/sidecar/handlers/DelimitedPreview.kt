@@ -13,6 +13,8 @@ import java.io.Reader
 
 private const val COMMA = ','
 private const val OTHER_DELIMITERS = ";|\t"
+// Each row gets a cell for each column, so one very wide row can use all the memory.
+private const val MAX_EXTRA_COLUMNS = 100
 private const val HEADER_CHARS = 64 * 1024
 private const val QUOTE = '"'
 private const val BACKSLASH = '\\'
@@ -55,9 +57,16 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
         val headers = parser.headerNames
         val records = text.page(parser.asSequence(), offset, limit).toList()
         val columns = maxOf(headers.size, records.maxOfOrNull(::usedColumns) ?: 0)
-        val rows = records.map { rec -> List(columns) { i -> if (i < rec.size()) rec.get(i) else null } }
-        return result(format, List(columns) { headers.getOrElse(it) { "" } to "string" }, rows, mapper)
+        val shown = minOf(columns, headers.size + MAX_EXTRA_COLUMNS)
+        val names = List(shown) { headers.getOrElse(it) { "" } }
+        val rows = records.map { rec -> List(shown) { i -> if (i < rec.size()) rec.get(i) else null } }
+        if (shown == columns) return textResult(names, rows, mapper)
+        val hidden = columns - shown
+        return textResult(names + if (hidden == 1) "1 more column" else "$hidden more columns", rows.map { it + null }, mapper)
     }
+
+    private fun textResult(names: List<String>, rows: List<List<String?>>, mapper: ObjectMapper): JsonNode =
+        result(format, names.map { it to "string" }, rows, mapper)
 
     /** A separator at the end of a row gives an empty value, which is not a column. */
     private fun usedColumns(record: CSVRecord): Int = record.indexOfLast { it.isNotEmpty() } + 1

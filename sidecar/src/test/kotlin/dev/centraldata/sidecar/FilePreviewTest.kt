@@ -13,8 +13,10 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import org.apache.avro.Schema
 import org.apache.avro.SchemaBuilder
 import org.apache.avro.file.CodecFactory
+import org.apache.avro.file.DataFileReader
 import org.apache.avro.file.DataFileWriter
 import org.apache.avro.generic.GenericData
+import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.generic.GenericDatumWriter
 import org.apache.avro.generic.GenericRecord
 import org.apache.hadoop.conf.Configuration
@@ -63,6 +65,14 @@ private const val LARGE_VALUES = 100
 // 84 rows with 400,000 characters are the first ones that have 32 MB together.
 private const val ROWS_IN_BUDGET = 84
 private const val LARGE_LIST_ITEMS = 2_000_000
+private const val EXTRA_COLUMNS = 100
+
+private const val CUT_FILE = "The file is cut. Only its first rows can be read."
+private const val DAMAGED_AVRO = "The file is damaged, or it is not an Avro file."
+private const val AVRO_ROWS = 20
+
+// This is the smallest interval that Avro accepts. It gives a block for each one or two rows.
+private const val SMALL_AVRO_BLOCK = 32
 
 private const val ORC_ROWS_PER_STRIPE = 1000
 private const val ORC_STRIPES = 5
@@ -979,6 +989,27 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `preview csv file limits the columns after the header and tells how many are missing`() {
+        fun columnsAndRows(extra: Int): Pair<List<String>, List<JsonNode>> {
+            val result = preview(textFile("wide.csv", "id\n1\n2${",x".repeat(extra)}\n"))
+            return result["schema"].map { it["name"].asText() } to result["rows"].toList()
+        }
+        val shown = listOf("id") + List(EXTRA_COLUMNS) { "" }
+        assertEquals(shown, columnsAndRows(EXTRA_COLUMNS).first)
+        val (columns, rows) = columnsAndRows(20_000)
+        assertEquals(shown + "19900 more columns", columns)
+        assertEquals(listOf(columns.size, columns.size), rows.map { it.size() })
+        assertEquals(listOf("x", "null"), rows[1].toList().takeLast(2).map { it.asText() })
+    }
+
+    @Test
+    fun `preview csv file shows all columns of a wide header`() {
+        val names = List(3 * EXTRA_COLUMNS) { "c$it" }
+        val result = preview(textFile("header.csv", names.joinToString(",") + "\n1\n"))
+        assertEquals(names, result["schema"].map { it["name"].asText() })
+    }
+
+    @Test
     fun `preview csv file ignores a separator at the end of the rows`() {
         val result = preview(textFile("trailing.csv", "id,name\n1,a,\n2,b,\n"))
         assertEquals(listOf("id", "name"), result["schema"].map { it["name"].asText() })
@@ -1062,5 +1093,88 @@ class FilePreviewTest {
             val remote = assertThrows(RuntimeException::class.java, { previewRanges(RangeServer(file), name = file.name) }, extension)
             assertEquals("The file is empty.", remote.message, "remote $extension")
         }
+    }
+
+    @Test
+    fun `a compressed text file of 0 bytes has the preview of an empty text file`() {
+        for (name in listOf("empty.csv", "empty.jsonl")) {
+            val expected = preview(textFile(name, ""))
+            val compressed = textFile("$name.gz", "")
+            assertEquals(expected, previewFormat(compressed.name).preview(compressed, 100, mapper), name)
+            assertEquals(expected, previewRanges(RangeServer(compressed), name = compressed.name), "remote $name")
+        }
+    }
+
+    private fun writeAvro(name: String, rows: Int, codec: CodecFactory = CodecFactory.nullCodec(), blockBytes: Int = SMALL_AVRO_BLOCK): File {
+        val file = File(dir, name)
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { writer ->
+            writer.setCodec(codec).setSyncInterval(blockBytes)
+            writer.create(avroSchema(), file)
+            people(rows).forEach(writer::append)
+        }
+        return file
+    }
+
+    /** Gives the end of the header and of each block, with the number of rows before it. */
+    private fun avroBlockEnds(file: File): Map<Long, Int> =
+        DataFileReader(file, GenericDatumReader<GenericRecord>()).use { reader ->
+            val ends = mutableMapOf(reader.previousSync() to 0)
+            var rows = 0
+            while (reader.hasNext()) {
+                reader.next()
+                rows++
+                // The position changes only after the last row of a block.
+                if (reader.previousSync() !in ends) ends[reader.previousSync()] = rows
+            }
+            ends
+        }
+
+    @Test
+    fun `an avro file that is cut at any position gives the rows of its complete blocks and tells the cut`() {
+        val files = listOf(
+            writeAvro("one-block.avro", AVRO_ROWS, blockBytes = 100_000),
+            writeAvro("blocks.avro", AVRO_ROWS),
+            writeAvro("codec.avro", AVRO_ROWS, CodecFactory.deflateCodec(CodecFactory.DEFAULT_DEFLATE_LEVEL)),
+            writeAvro("no-rows.avro", 0),
+        )
+        assertEquals(2, avroBlockEnds(files[0]).size)
+        assertTrue(avroBlockEnds(files[1]).size > 5)
+        for (file in files) {
+            val content = file.readBytes()
+            val blockEnds = avroBlockEnds(file)
+            assertEquals(file.length(), blockEnds.keys.last())
+            for (size in blockEnds.keys.first()..file.length()) {
+                file.writeBytes(content.copyOf(size.toInt()))
+                val rows = blockEnds.filterKeys { it <= size }.values.last()
+                val previews = listOf(
+                    { previewFormat(file.name).preview(file, 100, mapper) },
+                    { previewRanges(RangeServer(file), smallLimits.copy(blockBytes = 64), file.name) },
+                )
+                for (preview in previews) {
+                    if (rows == 0 && size !in blockEnds) {
+                        val error = assertThrows(RuntimeException::class.java, { preview() }, "${file.name} $size")
+                        assertEquals(DAMAGED_AVRO, error.message, "${file.name} $size")
+                        continue
+                    }
+                    val result = preview()
+                    assertEquals((0 until rows).toList(), result["rows"].map { it[1].asInt() }, "${file.name} $size")
+                    assertEquals(CUT_FILE.takeIf { size !in blockEnds }, result["note"]?.asText(), "${file.name} $size")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the pages of a cut avro file end after its last row that can be read`() {
+        val file = writeAvro("pages.avro", AVRO_ROWS)
+        val lastBlock = avroBlockEnds(file).entries.toList().let { it[it.size - 2] }
+        file.writeBytes(file.readBytes().copyOf(lastBlock.key.toInt() + 20))
+        val rows = lastBlock.value
+        fun page(offset: Int, limit: Int): JsonNode = mapper.valueToTree<JsonNode>(dispatcher.dispatch(
+            """{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"${file.absolutePath}","offset":$offset,"limit":$limit}}"""))["result"]
+        fun summary(page: JsonNode) = Triple(page["rows"].size(), page["hasMore"].asBoolean(), page["note"]?.asText())
+        assertEquals(Triple(rows - 1, true, null), summary(page(0, rows - 1)))
+        assertEquals(Triple(1, false, CUT_FILE), summary(page(rows - 1, rows - 1)))
+        assertEquals(Triple(0, false, CUT_FILE), summary(page(rows + 5, rows)))
     }
 }

@@ -11,6 +11,7 @@ import org.apache.avro.LogicalTypes
 import org.apache.avro.NameValidator
 import org.apache.avro.Schema
 import org.apache.avro.data.TimeConversions
+import org.apache.avro.file.DataFileConstants
 import org.apache.avro.file.DataFileReader
 import org.apache.avro.file.SeekableFileInput
 import org.apache.avro.file.SeekableInput
@@ -57,7 +58,7 @@ import java.util.Base64
 import java.util.zip.ZipException
 
 interface PreviewFormat {
-    /** The result has a note only when it has fewer rows than [limit] and the file has more rows. */
+    /** The result has a note only when it has fewer rows than [limit] and the file has more rows, or had more before a cut. */
     fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int = 0): JsonNode
 
     /** Reads only the necessary ranges of a file that is too large for a download. */
@@ -79,6 +80,8 @@ interface PreviewFormat {
         return node
     }
 }
+
+internal const val CUT_FILE_NOTE = "The file is cut. Only its first rows can be read."
 
 internal fun RemoteFile.firstPartNote(part: String): String =
     "The app shows only the rows of the first $part. ${otherWay("the file")} to see all rows."
@@ -194,11 +197,26 @@ object AvroPreview : PreviewFormat {
     // DataFileReader does not close its input when the header is not valid.
     private fun readAvro(input: SeekableInput, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = input.use {
         val reader = DataFileReader(it, GenericDatumReader<GenericRecord>())
-        for (i in 0 until offset) if (reader.hasNext()) reader.next() else break
+        // After a cut, a second call of reader.hasNext() can give true. This iterator stays at its end.
+        val records = generateSequence { nextRecord(reader, it.length()) }.iterator()
+        var skipped = 0
+        while (skipped < offset && records.hasNext()) {
+            records.next()
+            skipped++
+        }
         val rows = PreviewRows(limit)
         // hasNext() can load a block, so the limit comes first.
-        while (!rows.isFull && reader.hasNext()) rows.add(avroRecordFields(reader.next()))
-        result("avro", avroSchema(reader.schema), rows, mapper, rows.sizeNote { reader.hasNext() })
+        while (!rows.isFull && records.hasNext()) rows.add(avroRecordFields(records.next()))
+        val isCut = rows.size < limit && !records.hasNext() && reader.previousSync() < it.length()
+        if (isCut && skipped + rows.size == 0) throw EOFException("The file has no complete block.")
+        val note = if (isCut) CUT_FILE_NOTE else rows.sizeNote(records::hasNext)
+        result("avro", avroSchema(reader.schema), rows, mapper, note)
+    }
+
+    private fun nextRecord(reader: DataFileReader<GenericRecord>, fileSize: Long): GenericRecord? {
+        // Avro can tell that a row follows when the file is cut in the first bytes of a block. A complete block is larger.
+        if (fileSize - reader.previousSync() < DataFileConstants.SYNC_SIZE) return null
+        return if (reader.hasNext()) reader.next() else null
     }
 }
 

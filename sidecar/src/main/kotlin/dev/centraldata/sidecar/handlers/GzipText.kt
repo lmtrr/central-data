@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
@@ -26,8 +27,17 @@ internal fun gzipChunk(compressed: ByteArray, length: Long): GzipChunk {
     return GzipChunk(chunk.offset, chunk.bytes, chunk.binary, chunk.text, truncated)
 }
 
-/** Decompresses [input]. The parsers of the text do not see the difference between a cut gzip file and a cut text. */
-internal fun gzipContent(input: InputStream): InputStream = GzipContent(refuseDamage(FORMAT) { GZIPInputStream(input) })
+/**
+ * Decompresses [input]. The parsers of the text do not see the difference between a cut gzip file and a cut text.
+ * An input of 0 bytes is not damaged. It gives an empty text.
+ */
+internal fun gzipContent(input: InputStream): InputStream {
+    val compressed = PushbackInputStream(input)
+    val first = compressed.read()
+    if (first < 0) return compressed
+    compressed.unread(first)
+    return GzipContent(refuseDamage(FORMAT) { GZIPInputStream(compressed) })
+}
 
 private class GzipContent(input: InputStream) : ProxyInputStream(input) {
     override fun handleIOException(e: IOException): Unit = refuseDamage(FORMAT) { throw e }

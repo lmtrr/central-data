@@ -112,6 +112,21 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `an empty item in the server list does not hide a refused connection`() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        for (servers in listOf("127.0.0.1:$port,", "127.0.0.1:$port, ,localhost:$port")) {
+            val message = call("kafka.topics", "bootstrapServers" to servers, "timeoutSec" to 1)["error"]["message"].asText()
+            assertEquals("Cannot connect to Kafka at $servers (Connection refused)", message)
+        }
+    }
+
+    @Test
+    fun `a server list with only empty items is not a refused connection`() {
+        val message = call("kafka.topics", "bootstrapServers" to " , ", "timeoutSec" to 1)["error"]["message"].asText()
+        assertFalse(message.contains("Connection refused"), message)
+    }
+
+    @Test
     fun `a server that is not Kafka or does not answer gets the time limit error`() {
         ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { silent ->
             val refused = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }

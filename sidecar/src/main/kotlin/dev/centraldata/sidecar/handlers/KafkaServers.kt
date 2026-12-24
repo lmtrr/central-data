@@ -11,8 +11,10 @@ private const val CONNECT_CHECK_MS = 1000
 
 /** The Kafka client tries a refused connection again until its time limit. This check gives the error immediately. */
 internal fun requireOpenPort(bootstrapServers: String) {
+    // The Kafka client also ignores empty items.
+    val servers = bootstrapServers.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     // One server that does not refuse is enough, so the check stops there.
-    if (!bootstrapServers.split(',').all { refusesConnection(it.trim()) }) return
+    if (servers.isEmpty() || !servers.all { refusesConnection(it) }) return
     throw RuntimeException("Cannot connect to Kafka at $bootstrapServers (Connection refused)")
 }
 

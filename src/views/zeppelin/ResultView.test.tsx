@@ -37,6 +37,12 @@ it("reveals long logs in steps without splitting a surrogate pair", () => {
   expect(text()).toBe(data);
 });
 
+it("shows only the last state of a progress line, as a terminal does", () => {
+  const data = "start\r\n\r 10%|#   |\r 50%|##  |\r100%|####|\nnext 1\rnext 2\r";
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data }] }} noteKey="n" paragraphId="p" />);
+  expect(app.container.querySelector("pre")?.textContent).toBe("start\n100%|####|\nnext 2");
+});
+
 it("reads a temporary disk snapshot by page and releases it on close", async () => {
   vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
   invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([12, 2]).mockResolvedValueOnce("001\tfirst\n").mockResolvedValueOnce("002\tlast");

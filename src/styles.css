@@ -1641,6 +1641,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .console-text > .note-failure { margin: var(--s-2) var(--page-inset); font-family: var(--ui-font); white-space: normal; }
 .note-failure strong { color: var(--error-text); margin-right: var(--s-2); }
 .note-failure button { height: auto; margin-left: var(--s-2); padding: 0; background: none; border: none; color: var(--accent); }
+.result-more { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
 .result-text {
   margin: 0;
   font-family: var(--mono);

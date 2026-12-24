@@ -455,10 +455,20 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
 
 const TEXT_STEP = 64 * 1024;
 
+/** A carriage return starts the line again, so a progress bar shows only its last state. */
+function terminalText(data: string): string {
+  if (!data.includes("\r")) return data;
+  return data.split("\n").map(line => {
+    const text = line.replace(/\r+$/, "");
+    return text.slice(text.lastIndexOf("\r") + 1);
+  }).join("\n");
+}
+
 function TextOutput(props: { data: string }) {
   const [limit, setLimit] = createSignal(TEXT_STEP);
+  const full = createMemo(() => terminalText(props.data));
   const visible = createMemo(() => {
-    const text = props.data;
+    const text = full();
     if (text.length <= limit()) return text;
     const end = /[\uD800-\uDBFF]/.test(text[limit() - 1]) ? limit() - 1 : limit();
     return text.slice(0, end);
@@ -466,9 +476,11 @@ function TextOutput(props: { data: string }) {
   return <>
     {/* eslint-disable-next-line solid/no-innerhtml -- ansi_up escapes the HTML of the text */}
     <pre class="result-text" innerHTML={ansiFor(themeName()).ansi_to_html(visible())} />
-    <Show when={props.data.length > limit()}>
-      <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
-      <button onClick={() => setLimit(props.data.length)}>Show all output</button>
+    <Show when={full().length > limit()}>
+      <div class="result-more">
+        <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
+        <button onClick={() => setLimit(full().length)}>Show all output</button>
+      </div>
     </Show>
   </>;
 }

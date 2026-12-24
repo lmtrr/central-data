@@ -275,6 +275,7 @@ it("sends no values when the user typed the text of a saved number", async () =>
 it.each([
   ['z.password("pw")', "password"],
   ["z . password ( 'pw' )", "password"],
+  ['z.password(name = "pw")', "password"],
   ['z.password("other")', "text"],
   ["z.password(pw)", "text"],
 ])("shows the form of the code %s as a %s field", async (text, type) => {
@@ -325,4 +326,25 @@ it.each(["Day", "a"])("gives the focus back to the field %s after a run, but doe
   other.focus();
   await unlock();
   expect(document.activeElement).toBe(other);
+});
+
+it("hides the value of a form that the code cannot make, because it can be an old password", async () => {
+  const old = { ...pw, defaultValue: "secret" };
+  const cell = (text: string) => formCell({ text, settings: { params: { pw: "secret" }, forms: { who, pw: old } } });
+  const { field } = await openNote([cell("%md ${who=world}")]);
+  expect(field("pw").type).toBe("password");
+  expect(field("who").type).toBe("text");
+  // The code can make the name of a form when it runs.
+  emit(cell('z.input("p" + "w")'));
+  await waitFor(() => expect(field("pw").type).toBe("text"));
+});
+
+it("does not send the saved value of a form that is gone and that the code cannot make", async () => {
+  const { type, getByLabelText } = await openNote([
+    formCell({ text: "%md ${who=world} ${later=1}", settings: { params: { pw: "secret", later: "2" }, forms: { who } } }),
+  ]);
+  type("who", "Tri");
+  fireEvent.click(getByLabelText("Run cell 1"));
+  await waitFor(() => expect(runs()).toHaveLength(1));
+  expect(runs()[0].params).toEqual({ who: "Tri", later: "2" });
 });

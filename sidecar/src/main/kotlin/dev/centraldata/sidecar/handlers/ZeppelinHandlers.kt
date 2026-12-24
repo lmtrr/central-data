@@ -438,7 +438,8 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     private fun removePasswords(paragraph: JsonNode): Boolean {
         val params = paragraph.at("/settings/params") as? ObjectNode
         val forms = paragraph.at("/settings/forms") as? ObjectNode
-        val removed = passwordNames(paragraph.path("text").asText(), forms).flatMap { name ->
+        val text = paragraph.path("text").textValue().orEmpty()
+        val removed = (passwordNames(text, forms) + unknownNames(text, params, forms)).flatMap { name ->
             listOfNotNull(params?.remove(name), (forms?.get(name) as? ObjectNode)?.remove("defaultValue"))
         }
         return removed.isNotEmpty()
@@ -453,10 +454,19 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
         return inText.map { it.trim() }.toSet() + typed
     }
 
+    /** The value of a name that the text does not contain can be an old password. */
+    private fun unknownNames(text: String, params: ObjectNode?, forms: ObjectNode?): Set<String> {
+        val names = listOfNotNull(params, forms).flatMap { it.fieldNames().asSequence() }
+        return names.filter { name ->
+            val form = forms?.get(name)
+            name !in text && form?.hasNonNull("options") != true && form?.hasNonNull("type") != true
+        }.toSet()
+    }
+
     private companion object {
         const val PASSWORD_TYPE = "Password"
         val PASSWORD_TEMPLATE = Regex("""\$\{\s*password\s*:([^=}(]+)""")
-        val PASSWORD_CALL = Regex("""\.\s*password\s*\(\s*(["'])(.*?)\1""")
+        val PASSWORD_CALL = Regex("""\.\s*password\s*\(\s*(?:name\s*=\s*)?(["'])(.*?)\1""")
         // A double would change the digits of a long number of the note.
         val exactNumbers: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))

@@ -95,12 +95,23 @@ class ZeppelinFormsTest {
         fun note(secret: (String) -> String) = """{"name":"N","version":1.10,"big":12345678901234567890.123456789,"paragraphs":[
             {"id":"t","text":"${'$'}{ password : a (A)=} ${'$'}{who=x}","settings":{"params":{${secret("a")}"who":"Tri"},
                 "forms":{"a":{${secret("defaultValue")}"name":"a"},"who":{"name":"who","defaultValue":"x"}}}},
-            {"id":"c","text":"z.password(\"b\") + z . password ( 'c' )","settings":{"params":{${secret("b")}${secret("c")}"n":2.50},"forms":{}}},
-            {"id":"d","text":null,"settings":{"params":{${secret("d")}"n":1},"forms":{"d":{${secret("defaultValue")}"type":"Password"}}}},
+            {"id":"c","text":"z.password(\"b\") + z . password ( 'c' ) + z.input(\"n\")","settings":{"params":{${secret("b")}${secret("c")}"n":2.50},"forms":{}}},
+            {"id":"d","text":null,"settings":{"params":{${secret("d")}"n":1},"forms":{"d":{${secret("defaultValue")}"type":"Password"},"n":{"type":"TextBox"}}}},
             {"id":"e","text":"no settings"}]}"""
         val exported = export(note { """"$it":"secret",""" })
         // The numbers must keep all their digits.
         assertEquals(exact.readTree(note { "" }), exact.readTree(exported))
+    }
+
+    @Test
+    fun `an exported note has no old value that the text does not name`() {
+        fun note(secret: (String) -> String) = """{"name":"N","paragraphs":[
+            {"id":"gone","text":"${'$'}{who=x}","settings":{"params":{${secret("pw")}"who":"Tri"},"forms":{"who":{"name":"who","defaultValue":"x"}}}},
+            {"id":"stale","text":"${'$'}{who=x}","settings":{"params":{${secret("pw")}"who":"Tri"},
+                "forms":{"pw":{${secret("defaultValue")}"name":"pw"},"day":{"name":"day","defaultValue":1,"options":[{"value":1}]}}}},
+            {"id":"named","text":"z.password(name = \"b\")","settings":{"params":{${secret("b")}"password":1},"forms":{}}},
+            {"id":"typed","text":"z.input(n)","settings":{"params":{"user":"Tri"},"forms":{"user":{"type":"TextBox","defaultValue":"x"}}}}]}"""
+        assertEquals(exact.readTree(note { "" }), exact.readTree(export(note { """"$it":"secret",""" })))
     }
 
     @Test

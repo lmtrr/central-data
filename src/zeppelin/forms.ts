@@ -6,7 +6,8 @@ export type FormValues = Record<string, unknown>;
 
 const KINDS: Record<string, FormKind> = { TextBox: "text", Password: "password", Select: "select", CheckBox: "checkbox" };
 const PASSWORD_TEMPLATE = /\$\{\s*password\s*:(?<name>[^=}(]+)/g;
-const PASSWORD_CALL = /\.\s*password\s*\(\s*(["'])(?<name>.*?)\1/g;
+const PASSWORD_CALL = /\.\s*password\s*\(\s*(?:name\s*=\s*)?(["'])(?<name>.*?)\1/g;
+const FORM_CALL = /\.\s*(?:input|textbox|select|checkbox|password)\s*\(/;
 
 const cellForms = (cell: ZeppelinParagraph) => cell.settings?.forms ?? {};
 
@@ -27,6 +28,14 @@ export function formKind(name: string, form: ZeppelinForm, text: string): FormKi
   return isPassword ? "password" : "text";
 }
 
+/** The code can compute the name of a form when it runs, so each form call can make each name. */
+const codeCanMake = (name: string, text: string) => text.includes(name) || FORM_CALL.test(text);
+
+/** The result is only for the current text. A new template can show later that the form is not a password. */
+export function canBeOldPassword(name: string, form: ZeppelinForm, text: string): boolean {
+  return !form.type && !form.options && !codeCanMake(name, text);
+}
+
 /** An edit can remove the template of a password, but its value is still saved. So a known password stays one. */
 export function passwordNames(cell: ZeppelinParagraph, known?: ReadonlySet<string>, serverText = ""): ReadonlySet<string> {
   const isPassword = (name: string, form: ZeppelinForm) => known?.has(name) ||
@@ -43,6 +52,12 @@ function isServerValue(cell: ZeppelinParagraph, name: string, value: unknown): b
   const saved = serverValue(cell, name);
   if (sameValue(value, saved)) return true;
   return !cellForms(cell)[name]?.options && value === String(saved ?? "");
+}
+
+/** A failed run does not list the forms that it did not reach, but their values must stay. */
+function savedParams(cell: ZeppelinParagraph): FormValues {
+  return Object.fromEntries(Object.entries(cell.settings?.params ?? {})
+    .filter(([name]) => name in cellForms(cell) || codeCanMake(name, cell.text ?? "")));
 }
 
 /** Keeps the form values that the user changed and that did not run yet. */
@@ -67,14 +82,11 @@ export function formEdits() {
       replace(cell.id, isServerValue(cell, name, value) ? others : { ...others, [name]: value });
     },
     isChanged: (cell: ZeppelinParagraph) => changes(cell).length > 0,
-    /**
-     * Zeppelin replaces all saved values, so the result also has the values that did not change.
-     * The server does not list the forms that a failed run did not reach, but their values must stay.
-     */
+    /** Zeppelin replaces all saved values, so the result also has the values that did not change. */
     params(cell: ZeppelinParagraph): FormValues | undefined {
       const changed = changes(cell);
       if (!changed.length) return undefined;
-      return { ...cell.settings?.params, ...Object.fromEntries(changed) };
+      return { ...savedParams(cell), ...Object.fromEntries(changed) };
     },
     /** Keeps a value that the user changed after the app sent the run. */
     accepted(cell: ZeppelinParagraph, sent: FormValues) {

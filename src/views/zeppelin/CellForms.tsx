@@ -1,5 +1,5 @@
 import { createComputed, createEffect, createMemo, For, Index, Match, on, Show, Switch } from "solid-js";
-import { formKind, sameValue, visibleForms } from "../../zeppelin/forms";
+import { canBeOldPassword, formKind, sameValue, visibleForms } from "../../zeppelin/forms";
 import type { ZeppelinForm, ZeppelinFormOption, ZeppelinParagraph } from "../../zeppelin/types";
 
 interface FieldProps {
@@ -96,8 +96,10 @@ export default function CellForms(props: Props) {
 
   function field(name: string) {
     const form = createMemo<ZeppelinForm>(last => props.cell.settings?.forms?.[name] ?? last, {});
-    const kind = createMemo(() => formKind(name, form(), props.cell.text ?? ""));
-    const isPassword = () => kind() === "password" || !!props.passwords?.has(name);
+    const text = () => props.cell.text ?? "";
+    const kind = createMemo(() => formKind(name, form(), text()));
+    const isPassword = () =>
+      kind() === "password" || !!props.passwords?.has(name) || canBeOldPassword(name, form(), text());
     const options = () => form().options ?? [];
     const shared = {
       get label() { return form().displayName || name; },

@@ -25,6 +25,7 @@ const GROUPS: { title: string; shortcuts: [keys: string, action: string][] }[] =
   { title: "Tables", shortcuts: [
     ["⌘C", "Copy the selected rows"],
     ["⌘A", "Select all files"],
+    ["⌘↑", "Go to the parent folder"],
   ] },
   { title: "Connections", shortcuts: [
     ["⌘O", "Open the connection"],

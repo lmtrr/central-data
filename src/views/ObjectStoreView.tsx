@@ -7,6 +7,7 @@ import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
+import FilterInput from "../components/FilterInput";
 import DataTable, { type Col } from "../components/DataTable";
 import PinButton from "../components/PinButton";
 import RefreshButton from "../components/RefreshButton";
@@ -155,6 +156,10 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   onFolderRequest(conn().id, go);
 
+  function goToParent() {
+    if (prefix() !== ROOT) go(parentPrefix(prefix()));
+  }
+
   function submitPath() {
     if (draft() === prefix()) return refresh();
     go(normalizePrefix(draft(), uri(ROOT)));
@@ -279,7 +284,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   return (
     <div class="editor" data-drop-kind={service} data-drop-conn={conn().id} data-drop-path={prefix()} data-drop-label={`Upload to ${uri(prefix())}`}>
       <div class="toolbar">
-        <button class="icon-btn" title="Up" disabled={prefix() === ROOT} onClick={() => go(parentPrefix(prefix()))}><ArrowUp /></button>
+        <button class="icon-btn" title="Parent folder (⌘↑)" disabled={prefix() === ROOT} onClick={goToParent}><ArrowUp /></button>
         <input
           class="hdfs-path"
           aria-label="Path"
@@ -290,7 +295,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
           onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) submitPath(); }}
         />
         <PinButton connId={conn().id} folder={prefix() === ROOT ? null : prefix()} />
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
         <UploadButton target={{ kind: service, connId: conn().id, path: prefix() }} />
         <button title="Create a folder in this folder" onClick={() => void createFolder()}><FolderPlus size={13} /> New folder</button>
       </div>
@@ -332,6 +337,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               onSelectKeys={selectKeys}
               onRowDragStart={dragEntry}
               onOpen={(e) => { if (e.folder) go(e.key); }}
+              onParent={goToParent}
               rowMenu={(e) => [
                 ...(e.folder ? [{ label: "Open", onClick: () => go(e.key) }, pinMenuItem(conn().id, e.key)] : []),
                 { label: "Download…", onClick: () => void download(e) },

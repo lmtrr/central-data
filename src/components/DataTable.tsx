@@ -104,6 +104,8 @@ interface DataTableProps<T> extends RowSelectionProps {
   onSelect?: (row: T) => void;
   /** Runs on a double-click, and on Enter for the selected row. */
   onOpen?: (row: T) => void;
+  /** Command and the up arrow, as in Finder. */
+  onParent?: () => void;
   rowMenu?: (row: T) => MenuItem[];
   /** The menu of a selection with more than one row. The rows are in the displayed order. */
   rowsMenu?: (rows: T[]) => MenuItem[];
@@ -418,6 +420,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
     if (e.target === e.currentTarget && selection.handleKey(e)) return;
     if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") return copySelected(e);
+    if (props.onParent && e.metaKey && e.key === "ArrowUp") {
+      e.preventDefault();
+      props.onParent();
+      return;
+    }
     const rows = flatRows();
     if (e.key === "Enter" && e.target === e.currentTarget) {
       const key = selection.isOn() ? selection.only() : props.selectedKey;

@@ -363,3 +363,15 @@ it("tells that the list hides a new name that starts with a dot, but not when it
   fireEvent.click(screen.getByRole("button", { name: "Show hidden files" }));
   expect(await create(".cache")).toBe('Created ".cache"');
 });
+
+it("goes to the parent folder with Command and the up arrow, but not above the root", async () => {
+  show();
+  const table = (await cell("data")).closest("table")!;
+  const up = () => fireEvent.keyDown(table, { key: "ArrowUp", metaKey: true });
+  up();
+  await waitFor(() => expect(pathInput().value).toBe("/home"));
+  up();
+  await waitFor(() => expect(pathInput().value).toBe("/"));
+  up();
+  expect(pathInput().value).toBe("/");
+});

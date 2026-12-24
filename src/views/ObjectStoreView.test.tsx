@@ -86,13 +86,13 @@ it("opens a requested folder in a new view and in an open view", async () => {
   await waitFor(() => expect(pathInput().value).toBe("data/2024/"));
 });
 
-it("opens a folder with a double-click and goes back with Up", async () => {
+it("opens a folder with a double-click and goes back with Command and the up arrow", async () => {
   show();
   fireEvent.dblClick(await screen.findByText("data"));
   await screen.findByText("inner.txt");
   expect(pathInput().value).toBe("data/");
   expect(callsOf("s3.list").at(-1)).toMatchObject({ bucket: "b", region: "r", username: "AKID", prefix: "data/" });
-  fireEvent.click(screen.getByTitle("Up"));
+  fireEvent.keyDown(document.querySelector("table")!, { key: "ArrowUp", metaKey: true });
   await screen.findByText("a.txt");
   expect(pathInput().value).toBe("");
 });
@@ -147,7 +147,7 @@ it("ignores a late answer for a folder that the user left", async () => {
   show();
   fireEvent.dblClick(await screen.findByText("slow"));
   await waitFor(() => expect(callsOf("s3.list")).toHaveLength(2));
-  fireEvent.click(screen.getByTitle("Up"));
+  fireEvent.click(screen.getByTitle("Parent folder (⌘↑)"));
   await screen.findByText("root.txt");
   answerSlow(page([], [object("slow/late.txt")]));
   await new Promise((resolve) => setTimeout(resolve, 10));

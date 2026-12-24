@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
 import { isComposingKey } from "../composition";
+import { clearWithEscape } from "./FilterInput";
 
 interface Props {
   label: string;
@@ -20,10 +21,7 @@ export default function FilterField(props: Props) {
       props.onArrowDown();
       return;
     }
-    if (e.key !== "Escape" || props.value === "") return;
-    e.preventDefault();
-    e.stopPropagation();
-    props.onChange("");
+    clearWithEscape(e, props.value, props.onChange);
   }
 
   function clear() {

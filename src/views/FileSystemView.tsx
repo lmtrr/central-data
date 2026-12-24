@@ -9,6 +9,7 @@ import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
 import { isComposingKey } from "../composition";
 import { openLink } from "../links";
+import FilterInput from "../components/FilterInput";
 import DataTable from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import PinButton from "../components/PinButton";
@@ -122,6 +123,11 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     setFilter("");
   }
 
+  const hasParent = () => path() !== null && path() !== ROOT;
+  function goToParent() {
+    if (hasParent()) go(parentPath(path()!));
+  }
+
   async function submitPath() {
     const text = draft().trim();
     if (!fs().startsInHome || (text !== HOME && !text.startsWith(`${HOME}/`))) return go(text);
@@ -181,7 +187,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
       data-drop-label={`Upload to ${path()}`}
     >
       <div class="toolbar">
-        <button class="icon-btn" title="Up" disabled={path() === null || path() === ROOT} onClick={() => go(parentPath(path() ?? ROOT))}><ArrowUp /></button>
+        <button class="icon-btn" title="Parent folder (⌘↑)" disabled={!hasParent()} onClick={goToParent}><ArrowUp /></button>
         <input
           class="hdfs-path"
           aria-label="Path"
@@ -191,7 +197,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) void submitPath(); }}
         />
         <PinButton connId={conn().id} folder={path() === ROOT ? null : path()} />
-        <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
         <Show when={fs().startsInHome}>
           <button class="icon-btn" classList={{ active: showsHidden() }} title="Show hidden files" aria-label="Show hidden files"
             aria-pressed={showsHidden()} onClick={() => setSetting(SHOW_HIDDEN_FILES, !showsHidden())}>
@@ -229,6 +235,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
               onSelectKeys={selectPaths}
               onRowDragStart={changes?.dragEntry}
               onOpen={(e) => { if (isFolder(e)) go(e.path); }}
+              onParent={goToParent}
               rowMenu={(e) => [
                 ...(isFolder(e) ? [{ label: "Open", onClick: () => go(e.path) }, pinMenuItem(conn().id, e.path)] : []),
                 ...(changes?.downloadItems(e) ?? []),

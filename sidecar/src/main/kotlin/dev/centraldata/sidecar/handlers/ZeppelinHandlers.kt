@@ -56,6 +56,11 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         }
     }
 
+    protected fun jobPath(params: JsonNode): String = "/notebook/job/${params.requireText("noteId")}"
+
+    protected fun noteJobs(params: JsonNode): ZeppelinNoteJobs =
+        modelMapper.treeToValue(unwrap("GET", params, jobPath(params)), ZeppelinNoteJobs::class.java)
+
     // A WebSocket message must carry the ticket of the session. Zeppelin gives the anonymous ticket to a client that is not logged in.
     protected fun ticket(params: JsonNode): ZeppelinTicket {
         val anonymous = fetchTicket(params)
@@ -183,15 +188,52 @@ class ZeppelinNoteRunAllHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
 class ZeppelinNoteStopAllHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return unwrap("DELETE", params, "/notebook/job/${params.requireText("noteId")}")
+        val cancelled = mutableSetOf<ZeppelinActiveCell>()
+        repeat(STOP_CHECKS) {
+            val jobs = noteJobs(params)
+            val active = activeCells(jobs)
+            if (active.isEmpty() && !jobs.isRunning) return mapper.nullNode()
+            // Some interpreters stop slowly, so a cell gets one cancel for each status.
+            val started = active - cancelled
+            started.forEach { cancel(params, it) }
+            cancelled += started
+            Thread.sleep(STOP_CHECK_INTERVAL_MS)
+        }
+        val jobs = noteJobs(params)
+        val active = activeCells(jobs)
+        val onlySlowCells = active.isNotEmpty() && cancelled.containsAll(active)
+        if (onlySlowCells || (active.isEmpty() && !jobs.isRunning)) return mapper.nullNode()
+        // This request also sets an abort flag on idle cells, and their next run then ends at once. Use it last.
+        return unwrap("DELETE", params, jobPath(params))
+    }
+
+    // After the cancel of a running cell, Zeppelin starts the next pending cell. Thus the pending cells are first.
+    private fun activeCells(jobs: ZeppelinNoteJobs): List<ZeppelinActiveCell> = ACTIVE_STATUSES.flatMap { status ->
+        jobs.paragraphs.filter { it.status == status }.map { ZeppelinActiveCell(it.id, status) }
+    }
+
+    private fun cancel(params: JsonNode, cell: ZeppelinActiveCell) {
+        try {
+            unwrap("DELETE", params, "${jobPath(params)}/${cell.id}")
+        } catch (e: HttpStatusException) {
+            // Zeppelin can refuse the cancel of a cell that ended after the read.
+            if (activeCells(noteJobs(params)).any { it.id == cell.id }) throw e
+        }
+    }
+
+    private companion object {
+        const val STOP_CHECKS = 8
+        const val STOP_CHECK_INTERVAL_MS = 400L
+        val ACTIVE_STATUSES = listOf("PENDING", "RUNNING")
     }
 }
+
+private data class ZeppelinActiveCell(val id: String, val status: String)
 
 class ZeppelinNoteJobsHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val body = unwrap("GET", params, "/notebook/job/${params.requireText("noteId")}")
-        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinNoteJobs::class.java))
+        return mapper.valueToTree(noteJobs(params))
     }
 }
 

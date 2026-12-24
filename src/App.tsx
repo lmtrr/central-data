@@ -63,7 +63,7 @@ const README_URL = "https://github.com/lmtrr/central-data";
 const RAIL_WIDTH = 44;
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;
-const READ_ONLY_TEXT = ".console-text, .result-text, .failure-reason pre, .sql-plan, .cell-history pre";
+const READ_ONLY_TEXT = ".console-text, .result-text, .failure-reason pre, .sql-plan, .text-diff";
 
 function DisabledConnection(props: { conn: Connection }) {
   return (

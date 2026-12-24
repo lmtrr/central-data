@@ -152,7 +152,7 @@ it("selects all text of each read-only text view", async () => {
     <pre class="result-text">result</pre>
     <details class="failure-reason" open><summary>title</summary><pre>reason</pre></details>
     <pre class="sql-plan">plan</pre>
-    <div class="cell-history"><pre><del>old</del><ins>new</ins></pre></div>
+    <pre class="text-diff"><del>old</del><ins>new</ins></pre>
   </>, { container: pane.appendChild(document.createElement("div")) });
   const selectedFrom = (text: string) => {
     getSelection()!.collapse(screen.getByText(text).firstChild, 1);

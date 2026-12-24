@@ -40,6 +40,7 @@ import {
   noteDefaultName, resolveInterpreter, usesNoteDefault, withInterpreter,
   type InterpreterGroup,
 } from "../../zeppelin/interpreters";
+import TextDiff from "../../components/TextDiff";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
@@ -403,7 +404,7 @@ export default function ZeppelinView(props: Props) {
     return !drafts.reviews().has(pid) && rev(pid) === savedRev(pid) && paragraphs().some(p => p.id === pid);
   }
 
-  async function prepareMerge(pid: string) {
+  async function prepareMerge(pid: string, showDifference: () => void) {
     const review = drafts.reviews().get(pid);
     if (!review?.base || pendingSaves.has(pid)) return;
     const { mergeLines } = await import("../../zeppelin/merge");
@@ -411,7 +412,10 @@ export default function ZeppelinView(props: Props) {
     const { base, local, remote } = review;
     const text = mergeLines(base.text, local.text, remote.text);
     const title = mergeLines(base.title, local.title, remote.title);
-    if (text === undefined || title === undefined) return reportInfo("Cannot combine these edits. Review both copies.");
+    if (text === undefined || title === undefined) {
+      showDifference();
+      return reportInfo("Both copies changed the same lines. Choose one copy.");
+    }
     const merged = { text, title };
     if (text === local.text && title === local.title) return reportInfo("The local draft already contains these changes.");
     if (!await confirmDialog({ title: "Use this combined draft?", confirmLabel: "Use draft",
@@ -2386,26 +2390,28 @@ export default function ZeppelinView(props: Props) {
       <For each={[...drafts.unconfirmed()].filter(id => ids().includes(id) && !drafts.reviews().has(id))}>
         {pid => <div class="error-banner draft-review">
           <span class="msg">Cell {ids().indexOf(pid) + 1}: Save not confirmed. The local draft is still open.</span>
-          <button onClick={() => selectParagraph(pid)}>View draft</button>
+          <button onClick={() => selectParagraph(pid)}>Go to cell</button>
           <button onClick={() => { if (!pendingSaves.has(pid)) void flushParagraph(pid); }}>Retry save</button>
         </div>}
       </For>
       <For each={[...drafts.reviews().keys()].filter(id => ids().includes(id))}>
-        {pid => <Show when={drafts.reviews().get(pid)}>
-          {review => <div class="error-banner draft-review">
-            <details class="msg">
+        {pid => <Show when={drafts.reviews().get(pid)}>{review => {
+          let details!: HTMLDetailsElement;
+          return <div class="error-banner draft-review">
+            <details class="msg" ref={details}>
               <summary>Cell {ids().indexOf(pid) + 1}: {review().recovered ? "Recovered local draft" : "Server text changed"}. Compare before saving.</summary>
-              <div class="draft-copies">
-                <div><strong>Local</strong><pre>{review().local.title}{"\n"}{review().local.text}</pre></div>
-                <div><strong>Server</strong><pre>{review().remote.title}{"\n"}{review().remote.text}</pre></div>
-              </div>
+              <div class="draft-legend">- Server copy, + Local draft</div>
+              <pre class="text-diff"><Show when={review().remote.title !== review().local.title}>
+                <del>- Title: {review().remote.title}</del><ins>+ Title: {review().local.title}</ins>
+              </Show>
+              <TextDiff before={review().remote.text} after={review().local.text} /></pre>
             </details>
-            <button onClick={() => selectParagraph(pid)}>View local</button>
-            <Show when={review().base}><button onClick={() => void prepareMerge(pid).catch(reportError)}>Combine edits</button></Show>
+            <button onClick={() => selectParagraph(pid)}>Go to cell</button>
+            <Show when={review().base}><button onClick={() => void prepareMerge(pid, () => { details.open = true; }).catch(reportError)}>Combine edits</button></Show>
             <button onClick={() => resolveDraft(pid, false)}>Use server</button>
             <button onClick={() => resolveDraft(pid, true)}>Save local</button>
-          </div>}
-        </Show>}
+          </div>;
+        }}</Show>}
       </For>
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         {(n) => (

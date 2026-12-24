@@ -683,11 +683,14 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .failure-reason { display: block; }
 .failure-reason summary { cursor: default; overflow-wrap: anywhere; }
 .failure-reason pre { max-height: 240px; overflow: auto; margin: var(--s-2) 0 0; color: var(--text); font-size: 12px; user-select: text; }
-.draft-review { flex-wrap: wrap; }
+.draft-review { flex-wrap: wrap; align-items: baseline; }
 .draft-review summary { cursor: pointer; }
-.draft-copies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: var(--s-3); }
-.draft-copies > div { min-width: 0; }
-.draft-review pre { max-height: 12em; overflow: auto; white-space: pre-wrap; color: var(--text); }
+.draft-legend { margin-top: var(--s-2); color: var(--text); }
+.draft-review pre { max-height: 40vh; margin: var(--s-2) 0 0; padding: var(--s-2); overflow: auto; white-space: pre-wrap; color: var(--text); background: var(--content); }
+.text-diff { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.text-diff del, .text-diff ins, .text-diff span { display: block; text-decoration: none; padding-inline: var(--s-2); }
+.text-diff del { color: var(--error-text); background: var(--error-soft); }
+.text-diff ins { color: var(--success-text); background: var(--success-soft); }
 .error-banner button { height: var(--control-h-sm); font-size: 12px; color: var(--text); flex: none; }
 
 .table-wrap > .empty-state {
@@ -1504,10 +1507,6 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .cell-history p { color: var(--muted); font-size: 12px; }
 .cell-history-selects { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cell-history select { max-width: 65%; }
-.cell-history pre { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.cell-history del, .cell-history ins { display: block; text-decoration: none; padding-inline: var(--s-2); }
-.cell-history del { color: var(--error-text); background: var(--error-soft); }
-.cell-history ins { color: var(--success-text); background: var(--success-soft); }
 .dialog-message { margin: 0 0 var(--s-3); color: var(--muted); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 .dialog-message:last-child { margin-bottom: 0; }
 .dialog input { width: 100%; }

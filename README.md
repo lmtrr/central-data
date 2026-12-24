@@ -305,7 +305,7 @@ a different server edit. Compare the server copy with the editor. **Save local**
 **Combine edits** previews independent line changes when the original copy is available.
 **Use draft** applies the preview locally. Review the result before selecting **Save local**.
 **Use server** discards the local draft. A successful save removes the saved draft.
-If the app cannot confirm a save, use **View draft** to inspect the current code.
+If the app cannot confirm a save, use **Go to cell** to inspect the current code.
 **Retry save** checks the server copy and saves the current draft. It does not run the cell.
 Zeppelin does not provide an atomic edit lock. Changes made during a save can still race.
 

@@ -1,6 +1,6 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
-import { diffLines } from "diff";
+import { createResource, createSignal, For, Show } from "solid-js";
 import Modal from "../../components/Modal";
+import TextDiff from "../../components/TextDiff";
 import { confirmDialog } from "../../dialogs";
 import { formatTime } from "../../format";
 import { reportError } from "../../status";
@@ -23,7 +23,6 @@ export default function CellHistory(props: Props) {
   const current = () => entries()?.[index()];
   const title = () => part() === "code" ? props.cell.title ?? "" : current()?.title ?? "";
   const text = () => part() === "title" ? props.cell.text ?? "" : current()?.text ?? "";
-  const changes = createMemo(() => diffLines(props.cell.text ?? "", text(), { timeout: 100 }));
   const same = () => (props.cell.title ?? "") === title() && (props.cell.text ?? "") === text();
 
   async function clear() {
@@ -53,12 +52,10 @@ export default function CellHistory(props: Props) {
               </select>
             </div>
             <p>Current to selected revision</p>
-            <pre><Show when={title() !== (props.cell.title ?? "")}>
+            <pre class="text-diff"><Show when={title() !== (props.cell.title ?? "")}>
               <del>- Title: {props.cell.title}{"\n"}</del><ins>+ Title: {title()}{"\n"}</ins>
             </Show>
-            <Show when={changes()} fallback={<span>Selected code (comparison timed out):{"\n"}{text()}</span>}>
-              <For each={changes()}>{c => c.added ? <ins>+ {c.value}</ins> : c.removed ? <del>- {c.value}</del> : <span>{c.value}</span>}</For>
-            </Show></pre>
+            <TextDiff before={props.cell.text ?? ""} after={text()} /></pre>
           </Show>
         </Show>
       </div>

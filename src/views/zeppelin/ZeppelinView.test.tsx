@@ -708,8 +708,26 @@ it("keeps an ordinary save as a draft when the server reports a conflict", async
   expect(api).toHaveBeenCalledWith("zeppelin.paragraph.update", expect.objectContaining({
     expected: { title: "", text: "original" }, text: "my original",
   }), connection.id);
-  expect([...ui.container.querySelectorAll(".draft-copies pre")].map(el => el.textContent?.trim())).toEqual(["my original", "remote"]);
+  expect(ui.container.querySelector(".draft-review ins")?.textContent).toBe("+ my original");
+  expect(ui.container.querySelector(".draft-review del")?.textContent).toBe("- remote");
   expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a" }).text).toBe("my original");
+});
+
+it("shows the title and the code difference when edits of the same line cannot be combined", async () => {
+  const drafts = notebookDrafts(connection.id, "n", vi.fn());
+  drafts.edit({ id: "a", text: "first\nlast" }, { text: "first\nmine" });
+  drafts.flush();
+  const ui = await draftNote();
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "PARAGRAPH", data: { paragraph: { id: "a", title: "New", text: "first\ntheirs" } },
+  } });
+  const review = ui.container.querySelector<HTMLDetailsElement>(".draft-review details")!;
+  expect(review.open).toBe(false);
+  fireEvent.click(ui.getByText("Combine edits"));
+  await waitFor(() => expect(review.open).toBe(true));
+  const lines = (tag: string) => [...review.querySelectorAll(tag)].map(line => line.textContent);
+  expect(lines("del")).toEqual(["- Title: New", "- theirs"]);
+  expect(lines("ins")).toEqual(["+ Title: ", "+ mine"]);
 });
 
 it.each([true, false])("reviews a merge after restart and checks for new edits: changed %s", async changed => {
@@ -1335,7 +1353,7 @@ it("keeps the newest server copy in a review when the answer of an older check c
   await settle();
   ui.editor.dispatch({ changes: { from: 0, insert: "new " } });
   emitCell("PARAGRAPH", { id: "a", text: "first remote" });
-  await ui.findByText("first remote");
+  await ui.findByText("- first remote");
   const reads = holdReads();
   const original = api.getMockImplementation()!;
   const check = Promise.withResolvers<unknown>();
@@ -1349,8 +1367,8 @@ it("keeps the newest server copy in a review when the answer of an older check c
   emitCell("PARAGRAPH", { id: "a", text: "second remote" });
   check.resolve({ id: "a", text: "first remote" });
   await settle();
-  expect(ui.queryByText("second remote")).toBeTruthy();
-  expect(ui.queryByText("first remote")).toBeNull();
+  expect(ui.queryByText("- second remote")).toBeTruthy();
+  expect(ui.queryByText("- first remote")).toBeNull();
 });
 
 it("keeps the saved text when a late event has the text from before the last two saves", async () => {

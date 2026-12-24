@@ -1051,7 +1051,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .detail-grid > .wide { grid-column: 1 / -1; }
 .detail-grid dt { padding: 2px 0; color: var(--muted); font-size: var(--label-size); line-height: 18px; }
 .detail-grid dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.detail-grid dd.no-value { color: var(--faint); }
+.detail-grid dd.no-value { color: var(--muted); }
 .table-properties { flex: 1; min-height: 0; overflow: auto; }
 .table-properties .kv-grid { border-top: 1px solid var(--hairline); }
 

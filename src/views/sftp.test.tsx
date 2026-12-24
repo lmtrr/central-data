@@ -175,6 +175,21 @@ it("accepts a colon in a name and refuses a slash", async () => {
   await waitFor(() => expect(callsOf("sftp.mkdir")).toEqual([expect.objectContaining({ path: `${HOME}/10:30` })]));
 });
 
+it("refuses the name of an item in the open folder and keeps the dialog open", async () => {
+  show();
+  await choose("data", "Rename…");
+  const enter = async (name: string, confirm: string) => {
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText(confirm, { selector: ".modal button" }));
+    return screen.getByRole("alert").textContent;
+  };
+  expect(await enter("a:b.log", "Rename")).toBe('"a:b.log" already exists.');
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByText("New folder"));
+  expect(await enter("data", "Create")).toBe('"data" already exists.');
+  expect([...callsOf("sftp.rename"), ...callsOf("sftp.mkdir")]).toEqual([]);
+});
+
 it("accepts a permission of three or four octal digits", async () => {
   show();
   await choose("data", "Change Permission…");

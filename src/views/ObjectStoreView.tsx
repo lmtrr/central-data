@@ -201,7 +201,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   function newNameProblem(name: string, folder: boolean): string | null {
     const isTaken = entries().some((e) => e.folder === folder && e.name === name);
-    return nameProblem(name) ?? (isTaken ? `"${name}" exists already.` : null);
+    return nameProblem(name) ?? (isTaken ? `"${name}" already exists.` : null);
   }
 
   async function rename(entry: ObjectEntry) {

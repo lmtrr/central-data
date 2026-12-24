@@ -142,7 +142,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   });
 
   const service = untrack(() => props.service);
-  const changes = isWritable(service) ? fileSystemChanges(service, conn, path, hidesDotFiles) : undefined;
+  const changes = isWritable(service) ? fileSystemChanges(service, conn, path, hidesDotFiles, () => entries.data() ?? []) : undefined;
 
   const refresh = () => shown().reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));

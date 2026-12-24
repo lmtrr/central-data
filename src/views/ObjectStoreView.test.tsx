@@ -428,14 +428,14 @@ it("refuses the name of an item in the open folder and keeps the dialog open", a
     fireEvent.click(screen.getByText(confirm, { selector: ".modal button" }));
   };
   await enter("t.csv", "Rename");
-  expect(screen.getByRole("alert").textContent).toBe('"t.csv" exists already.');
+  expect(screen.getByRole("alert").textContent).toBe('"t.csv" already exists.');
   // An object and a folder can have the same name.
   await enter("data", "Rename");
   await waitFor(() => expect(callsOf("s3.rename")).toHaveLength(1));
 
   fireEvent.click(screen.getByText("New folder"));
   await enter("data", "Create");
-  expect(screen.getByRole("alert").textContent).toBe('"data" exists already.');
+  expect(screen.getByRole("alert").textContent).toBe('"data" already exists.');
   expect(callsOf("s3.mkdir")).toEqual([]);
 });
 

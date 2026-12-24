@@ -233,3 +233,14 @@ it("keeps the cluster open while the list of a new state filter loads", async ()
   await screen.findByText("name of j-2");
   expect(document.querySelector(".detail-header")).toBe(header);
 });
+
+it("shows words for the codes of the instances", async () => {
+  answers["emr.instances"] = () => [{
+    id: "ig-1", name: "workers", role: "CORE", market: "ON_DEMAND, SPOT", instanceTypes: ["m5.xlarge"], requested: 2, running: 2, state: "RUNNING",
+  }];
+  show();
+  await click("name of j-1");
+  await click("Instances");
+  await screen.findByText("Core");
+  expect(screen.getByText("On demand, spot")).toBeTruthy();
+});

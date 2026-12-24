@@ -14,7 +14,7 @@ import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyOrReport } from "../clipboard";
-import { formatTime } from "../format";
+import { formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportInfo, trackLoading } from "../status";
@@ -113,10 +113,12 @@ const STEP_COLUMNS: Col<Timed<EmrStep>>[] = [
   { id: "duration", header: "Duration", kind: "duration", accessor: (s) => s.elapsed, width: 100 },
 ];
 
+const label = (code: string | null) => code && statusLabel(code);
+
 const INSTANCE_COLUMNS: Col<EmrInstances>[] = [
   { id: "name", header: "Name", accessor: (i) => i.name, width: 180 },
-  { id: "role", header: "Role", accessor: (i) => i.role, width: 90 },
-  { id: "market", header: "Market", accessor: (i) => i.market, width: 130 },
+  { id: "role", header: "Role", accessor: (i) => label(i.role), width: 90 },
+  { id: "market", header: "Market", accessor: (i) => label(i.market), width: 130 },
   { id: "types", header: "Instance types", accessor: (i) => i.instanceTypes.join(", "), width: 220 },
   { id: "requested", header: "Requested", kind: "number", accessor: (i) => i.requested, width: 100 },
   { id: "running", header: "Running", kind: "number", accessor: (i) => i.running, width: 90 },
@@ -202,7 +204,7 @@ function clusterDetails(cluster: EmrClusterDetail): Detail[] {
     ["Instance profile", text(cluster.instanceProfile)],
     ["Subnet", text(cluster.subnetId)],
     ["Availability zone", text(cluster.availabilityZone)],
-    ["Instance collection", text(cluster.instanceCollectionType)],
+    ["Instance collection", text(label(cluster.instanceCollectionType))],
     ["Tags", cluster.tags.map((tag) => `${tag.key} = ${tag.value ?? ""}`).join("\n") || "—", { wide: true }],
   ];
 }

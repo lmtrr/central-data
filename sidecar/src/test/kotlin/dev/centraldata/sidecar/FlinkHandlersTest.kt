@@ -22,15 +22,16 @@ class FlinkHandlersTest {
     private val requests = CopyOnWriteArrayList<String>()
     private val bodies = CopyOnWriteArrayList<String>()
     private var answers = mapOf<String, String>()
-    private var nextAnswer: String? = null
-    private var failure = """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}"""
+    private var nextAnswers: Map<String, String>? = null
+    // Without a text, the server closes the connection.
+    private var failure: String? = """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}"""
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
             bodies += exchange.requestBody.readBytes().decodeToString()
             val answer = answers[exchange.requestURI.path]
-            nextAnswer?.let { answers = mapOf(exchange.requestURI.path to it) }
-            val text = (answer ?: failure).toByteArray()
+            nextAnswers?.let { answers = it }
+            val text = (answer ?: failure)?.toByteArray() ?: return@createContext exchange.close()
             exchange.sendResponseHeaders(if (answer == null) 404 else 200, text.size.toLong())
             exchange.use { it.responseBody.write(text) }
         }
@@ -70,11 +71,22 @@ class FlinkHandlersTest {
             "metrics":{"read-records":${if (complete) 7 else 0},"read-records-complete":$complete}}]}"""
         fun recordsIn(status: String): JsonNode {
             answers = mapOf("/jobs/$JOB" to vertices(status, complete = false))
-            nextAnswer = vertices(status, complete = true)
+            nextAnswers = mapOf("/jobs/$JOB" to vertices(status, complete = true))
             return call("flink.job.vertices")["result"][0]["recordsIn"]
         }
         assertEquals(7, recordsIn("RUNNING").asInt())
         assertTrue(recordsIn("FINISHED").isNull)
+    }
+
+    @Test
+    fun `the first vertices stay when the second request for their metrics fails`() {
+        nextAnswers = emptyMap()
+        for (secondFailure in listOf("{}", null)) {
+            failure = secondFailure
+            answers = mapOf("/jobs/$JOB" to """{"vertices":[{"id":"v","status":"RUNNING","metrics":{"read-records-complete":false}}]}""")
+            val answer = call("flink.job.vertices")
+            assertEquals("v", answer.at("/result/0/id").asText(), answer.toString())
+        }
     }
 
     @Test
@@ -198,6 +210,13 @@ class FlinkHandlersTest {
         val cause = """{"class":"x","stack-trace":"org.apache.flink.runtime.checkpoint.CheckpointException: The job stopped.\n\tat C"}"""
         val status = savepointStatus("""{"status":{"id":"COMPLETED"},"operation":{"failure-cause":$cause}}""")
         assertEquals("The job stopped.", mapper.readTree(status)["failure"].asText())
+    }
+
+    @Test
+    fun `an error of Flink with more than one Flink class shows only the text`() {
+        failure = """{"errors":["org.apache.flink.util.SerializedThrowable: org.apache.flink.runtime.checkpoint.CheckpointException: msg"]}"""
+        val message = call("flink.job.cancel")["error"]["message"].asText()
+        assertTrue(message.startsWith("msg"), message)
     }
 
     @Test

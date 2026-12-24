@@ -20,7 +20,7 @@ private const val SERVER_EXCEPTION = "<Exception on server side:"
 private const val NO_EXTERNAL_PATH = "<checkpoint-not-externally-addressable>"
 // The name is different for a savepoint and for a stop with a savepoint.
 private val NO_TARGET_DIRECTORY = Regex("""Property \[target(Directory|-directory)] must be provided""")
-private val FLINK_CLASS = Regex("""^org\.apache\.flink\.[\w.$]+: """)
+private val FLINK_CLASS = Regex("""^(?:org\.apache\.flink\.[\w.$]+: )+""")
 private const val NO_DEFAULT_FOLDER = "The cluster has no default folder for savepoints. Enter a folder."
 
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
@@ -85,7 +85,14 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         val first = read()
         if (first.none(::waitsForMetrics)) return first.map(::vertex)
         Thread.sleep(METRICS_WAIT_MS)
-        return read().map(::vertex)
+        val second = try {
+            read()
+        } catch (_: HttpStatusException) {
+            first
+        } catch (_: UnreachableServerException) {
+            first
+        }
+        return second.map(::vertex)
     }
 
     fun cancel(params: JsonNode?): Any {

@@ -699,6 +699,33 @@ it("keeps the selection on the new servers when a group of the old servers is de
   expect((await groupCell()).closest("tr")!.getAttribute("aria-selected")).toBe("true");
 });
 
+it("does not show the offsets of a deleted group for a new group with the same name", async () => {
+  overrides["kafka.group.delete"] = {};
+  await openGroup();
+  fireEvent.click(screen.getByText("Delete group…"));
+  resolveDialog(true);
+  await screen.findByText(GROUP_HINT);
+  overrides["kafka.group"] = new Promise(() => {});
+  fireEvent.click(await groupCell());
+  await waitFor(() => expect(callsOf("kafka.group")).toHaveLength(2));
+  expect(screen.queryByText("broker:9093")).toBeNull();
+});
+
+it("keeps a partitions dialog of the new servers open when the old servers answer late", async () => {
+  const addition = Promise.withResolvers<unknown>();
+  overrides["kafka.topic.addPartitions"] = addition.promise;
+  const [edited, setEdited] = createSignal(conn);
+  render(() => <KafkaView conn={edited()} tabKey="conn:k" />);
+  menuItem(await topicCell("orders"), "Add Partitions…")!.onClick!();
+  fireEvent.input(screen.getByLabelText("New total"), { target: { value: "6" } });
+  fireEvent.click(dialogButton("Add partitions"));
+  setEdited(otherCluster);
+  menuItem(await topicCell("payments"), "Add Partitions…")!.onClick!();
+  addition.resolve({});
+  await waitFor(() => expect(statusMessages()).toHaveLength(1));
+  expect(screen.getByRole("dialog").textContent).toContain("Add partitions to payments");
+});
+
 it("closes the partitions dialog when the servers change", async () => {
   const [edited, setEdited] = createSignal(conn);
   render(() => <KafkaView conn={edited()} tabKey="conn:k" />);

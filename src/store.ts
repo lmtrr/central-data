@@ -4,6 +4,7 @@ import { batch, createEffect, createSignal, untrack } from "solid-js";
 import type { Connection, ConnectionType } from "./connections/types";
 import { withHdfsUrls } from "./connections/serviceAddress";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./connections/groups";
+import { queryClient } from "./queryClient";
 import { reportError, reportInfo } from "./status";
 import { forgetWorkspaces } from "./zeppelin/workspace";
 
@@ -433,16 +434,21 @@ export function removeGroup(id: string): void {
 
 export function removeConnection(id: string): void {
   forgetWorkspaces(id);
-  // The views close at the end of the batch. An error in a cleanup then cannot stop the changes or the save.
-  batch(() => {
-    setState("connections", state.connections.filter((c) => c.id !== id));
-    removeRecentConnection(id);
-    removeRecentItems((item) => item.connectionId === id);
-    if (id in savedPins()) setPins(id, []);
-    const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
-    for (const t of owned) closeTab(t.key);
-    saveState();
-  });
+  try {
+    // The views close at the end of the batch. An error in a cleanup then cannot stop the changes or the save.
+    batch(() => {
+      setState("connections", state.connections.filter((c) => c.id !== id));
+      removeRecentConnection(id);
+      removeRecentItems((item) => item.connectionId === id);
+      if (id in savedPins()) setPins(id, []);
+      const owned = state.tabs.filter((t) => t.key === `conn:${id}` || t.connectionId === id);
+      for (const t of owned) closeTab(t.key);
+      saveState();
+    });
+  } finally {
+    // An open view reads its data, so the data goes after the views close.
+    queryClient.removeQueries({ queryKey: [id] });
+  }
 }
 
 const [pendingApp, setPendingApp] = createSignal<Record<string, string>>({});

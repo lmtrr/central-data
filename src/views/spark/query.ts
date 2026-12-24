@@ -1,14 +1,15 @@
 import { errorText } from "../../errorText";
 import { createEffect, onCleanup } from "solid-js";
-import { createQuery, QueryClient, type UndefinedInitialDataOptions } from "@tanstack/solid-query";
+import { createQuery, type UndefinedInitialDataOptions } from "@tanstack/solid-query";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { appStatus, latestAttempt } from "../../format";
 import type { SparkApplication } from "../../format";
 import type { Connection } from "../../connections/types";
+import { CACHE_MS, queryClient } from "../../queryClient";
 import { setSetting, setting } from "../../store";
 
-export const CACHE_MS = 10 * 60_000;
+export { CACHE_MS, queryClient };
 
 // The command palette reads these lists from the cache, also when no view uses them for a long time.
 const PALETTE_LISTS: ReadonlySet<unknown> = new Set([
@@ -17,17 +18,6 @@ const PALETTE_LISTS: ReadonlySet<unknown> = new Set([
 ]);
 
 export const cacheMs = (method: unknown): number => (PALETTE_LISTS.has(method) ? Infinity : CACHE_MS);
-
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 10_000,
-      gcTime: CACHE_MS,
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
 
 export const APPS_STALE_MS = 5_000;
 export const RUNNING_STALE_MS = 10_000;

@@ -187,3 +187,13 @@ it("removes an old error when a view gets data, and does not add a result withou
   expect(connectionCheck("c1")).toMatchObject({ state: "success", text: "Connected." });
   expect(connectionCheck("c2")).toBeUndefined();
 });
+
+it("gives the result of a running check also when a view gets data before it ends", async () => {
+  useConnections(connection("c1"));
+  void checkConnection("c1");
+  markReachable("c1");
+  expect(connectionCheck("c1")?.state).toBe("running");
+  tests[0].fail("wrong password");
+  await settle();
+  expect(connectionCheck("c1")).toMatchObject({ state: "error", text: "wrong password" });
+});

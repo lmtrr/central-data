@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
 import { activateTab, clearRecentItems, closeTab, discardTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, recentItems, removeConnection, renameConnection, reopenTab, setSetting, setState, setTabTitle, setting, state, upsertConnection, type OpenTab } from "./store";
+import { queryClient } from "./views/spark/query";
 
 const saved = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
@@ -255,4 +256,13 @@ it.each<[string, unknown]>([
 it("shows a recent item one time when the saved list has it two times", () => {
   setSetting("recentItems", [fileTab("a"), fileTab("a")]);
   expect(recentTitles()).toEqual(["a"]);
+});
+
+it("removes the cached data of a removed connection, and keeps the data of the others", () => {
+  setState("connections", [
+    { id: "gone", name: "gone", type: "kafka", authType: "none" }, { id: "kept", name: "kept", type: "kafka", authType: "none" },
+  ]);
+  for (const id of ["gone", "kept"]) queryClient.setQueryData([id, "kafka.topics", {}], []);
+  removeConnection("gone");
+  expect(queryClient.getQueryCache().getAll().map(({ queryKey }) => queryKey[0])).toEqual(["kept"]);
 });

@@ -2,11 +2,18 @@
 import { undo } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { baseExtensions, cellActions } from "./kit";
 import { refactor } from "./refactor";
 import { parseInterpreter } from "../zeppelin/helpers";
+import { interpreterResolver, type InterpreterResolver } from "../zeppelin/interpreters";
+
+const GROUPS = [
+  { id: "spark3", name: "spark3", interpreters: ["spark", "sql", "pyspark"] },
+  { id: "python", name: "python", interpreters: ["python"] },
+  { id: "hive", name: "hive", interpreters: ["sql"] },
+];
 
 let view: EditorView;
 function editor(doc: string) {
@@ -15,8 +22,8 @@ function editor(doc: string) {
 }
 afterEach(() => view.destroy());
 
-function shortcut(doc: string, key: string, missing: string[] = []) {
-  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(parseInterpreter), baseExtensions] });
+function shortcut(doc: string, key: string, missing: string[] = [], resolve: InterpreterResolver = parseInterpreter) {
+  view = new EditorView({ doc, parent: document.body, extensions: [cellActions(resolve), baseExtensions] });
   view.dispatch(setDiagnostics(view.state, missing.map(name => ({
     from: doc.lastIndexOf(name), to: doc.lastIndexOf(name) + name.length,
     message: doc.startsWith("%spark\n") ? `not found: value ${name}` : "Undefined variable", severity: "error",
@@ -144,4 +151,27 @@ it("inserts a PySpark import after the interpreter only for an undefined name at
   view.dispatch({ selection: { anchor: from } });
   importSparkSymbol(view);
   expect(view.state.doc.toString()).toBe("%spark.pyspark\nfrom pyspark.sql import functions as F\nF.col('x')");
+});
+
+it.each([
+  ["%python\na()", "spark3", "%python\nif True:\n  a()"],
+  ["%pyspark\na()", "spark3", "%pyspark\nif True:\n  a()"],
+  ["%spark3\na()", "hive", "%spark3\nif (true) {\n  a()\n}"],
+])("wraps the code of %j when the interpreter groups are known", (doc, group, expected) => {
+  view = new EditorView({ doc, parent: document.body, selection: { anchor: doc.length },
+    extensions: [cellActions(interpreterResolver(group, GROUPS)), baseExtensions] });
+  view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "t", ctrlKey: true, altKey: true, bubbles: true }));
+  expect(view.state.doc.toString()).toBe(expected);
+});
+
+it.each([
+  ["%spark3.pyspark", "%spark3.pyspark\nfrom pyspark.sql.functions import col\ncol('x')"],
+  ["%python", "%python\ncol('x')"],
+])("adds a Spark import only in a Spark group: %s", (directive, expected) => {
+  expect(shortcut(`${directive}\ncol('x')`, "i", ["col"], interpreterResolver("hive", GROUPS))).toBe(expected);
+});
+
+it.each(["spark3", "hive"])("formats the SQL of the group %s", async group => {
+  shortcut("%sql\nselect 1", "l", [], interpreterResolver(group, GROUPS));
+  await vi.waitFor(() => expect(view.state.doc.toString()).toMatch(/^%sql\nSELECT\s+1$/));
 });

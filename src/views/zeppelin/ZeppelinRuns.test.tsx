@@ -238,3 +238,19 @@ it("starts a run without the progress of the previous run", async () => {
   await waitFor(() => expect(tasks()).toHaveLength(1));
   expect(tasks()[0].progress).toBeUndefined();
 });
+
+it("keeps the old output and sends no notification when the read before a run fails", async () => {
+  const old = { id: "a", text: "a", status: "FINISHED", results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "old output" }] } };
+  const { run, findByText, getByLabelText } = await openNote({
+    "zeppelin.live.open": () => null,
+    "zeppelin.note.get": () => ({ id: "n", name: "Test", paragraphs: [old, { id: "b", text: "b" }] }),
+    "zeppelin.paragraph.get": () => { throw new Error("no answer"); },
+  });
+  await findByText("old output");
+  run(0);
+  await waitFor(() => expect(messages().at(-1)?.text).toBe("The run did not start. Error: no answer"));
+  await findByText("old output");
+  expect(getByLabelText("Run cell 1").classList.contains("pg-glyph")).toBe(true);
+  expect(notify).not.toHaveBeenCalled();
+  expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
+});

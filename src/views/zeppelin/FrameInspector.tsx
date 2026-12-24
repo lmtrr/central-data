@@ -1,6 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { parseInterpreter } from "../../zeppelin/helpers";
-import type { InterpreterResolver } from "../../zeppelin/interpreters";
+import { sparkLanguage, writtenInterpreter, type ResultInterpreter } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 const actions = ["Schema", "Preview", "Statistics", "Plan"] as const;
@@ -18,36 +17,43 @@ function statement(name: string, python: boolean, action: Action) {
 
 export default function FrameInspector(props: {
   cells: ZeppelinParagraph[];
-  resolve?: InterpreterResolver;
+  interpreter?: ResultInterpreter;
   busy: boolean;
   run: (text: string) => void;
 }) {
   const [python, setPython] = createSignal(true);
   const [name, setName] = createSignal("");
   const [action, setAction] = createSignal<Action>("Schema");
+  const sources = createMemo(() => {
+    const language = python() ? "python" : "scala";
+    return props.cells.flatMap(cell => {
+      const interpreter = (props.interpreter ?? writtenInterpreter)(cell);
+      return interpreter && sparkLanguage(interpreter) === language ? [{ cell, interpreter }] : [];
+    });
+  });
   const assignments = createMemo(() => {
-    const found = new Map<string, string[]>();
-    for (const cell of props.cells) {
-      const kind = (props.resolve ?? parseInterpreter)(cell.text);
-      const allowed = python() ? ["spark.pyspark", "pyspark"] : ["spark", "spark.spark"];
-      if (!kind || !allowed.includes(kind)) continue;
+    const found = new Map<string, { path: string[]; interpreter: string }>();
+    for (const { cell, interpreter } of sources()) {
       const pattern = python() ? /^([A-Za-z_]\w*)\s*=(?!=)/gm : /^(?:val|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=/gm;
-      const source = cell.text ?? "";
-      for (const match of source.matchAll(pattern)) {
-        const rhs = source.slice(match.index + match[0].length).split("\n", 1)[0].trim();
+      const code = cell.text ?? "";
+      for (const match of code.matchAll(pattern)) {
+        const rhs = code.slice(match.index + match[0].length).split("\n", 1)[0].trim();
         const parent = rhs.match(/^(\w+)\.(\w+)\(/);
-        const upstream = parent && found.get(parent[1]);
+        const source = parent && found.get(parent[1]);
+        const upstream = parent && source?.interpreter === interpreter ? [...source.path, parent[2]] : undefined;
         const origin = rhs.match(/^spark\.(?:read\.)?table\(["']([\w.]+)["']\)/)?.[1];
-        const path = upstream ? [...upstream, parent[2]] : origin ? [origin] : [];
-        found.set(match[1], [...path.slice(-20), match[1]]);
+        const path = upstream ?? (origin ? [origin] : []);
+        found.set(match[1], { path: [...path.slice(-20), match[1]], interpreter });
       }
     }
     return found;
   });
   const names = createMemo(() => [...assignments().keys()].sort());
-  const path = () => assignments().get(name()) ?? [];
+  const path = () => assignments().get(name())?.path ?? [];
+  const interpreter = () => assignments().get(name())?.interpreter ?? sources().at(-1)?.interpreter ??
+    (python() ? "spark.pyspark" : "spark");
   const code = () => /^[A-Za-z_]\w*$/.test(name())
-    ? `${python() ? "%spark.pyspark" : "%spark"}\n${statement(name(), python(), action())}` : "";
+    ? `%${interpreter()}\n${statement(name(), python(), action())}` : "";
   return <>
     <div class="note-nav-controls">
       <select aria-label="DataFrame language" onChange={e => { setPython(e.currentTarget.value === "PySpark"); setName(""); }}>

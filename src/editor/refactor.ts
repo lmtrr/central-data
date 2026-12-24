@@ -3,15 +3,17 @@ import { indentUnit } from "@codemirror/language";
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { reportInfo } from "../status";
+import { languageFor } from "../zeppelin/helpers";
 
 function reject(message: string) {
   reportInfo(message);
   return true;
 }
 
-export function refactor(view: EditorView, language: string | null, wrap: boolean) {
-  const scala = ["scala", "spark", "spark.spark"].includes(language ?? "");
-  if (!scala && !["python", "pyspark", "spark.pyspark"].includes(language ?? "")) return false;
+export function refactor(view: EditorView, interpreter: string | null, wrap: boolean) {
+  const language = languageFor(interpreter);
+  const scala = language === "scala";
+  if (!scala && language !== "python") return false;
   const { doc, selection, readOnly } = view.state;
   if (readOnly || selection.ranges.length !== 1) return false;
   const { from, to } = selection.main;

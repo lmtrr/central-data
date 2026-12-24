@@ -1,5 +1,5 @@
 import { DIRECTIVE, parseInterpreter } from "./helpers";
-import type { ZeppelinInterpreterSetting } from "./types";
+import type { ZeppelinInterpreterSetting, ZeppelinParagraph } from "./types";
 
 export interface InterpreterGroup {
   id: string;
@@ -7,8 +7,13 @@ export interface InterpreterGroup {
   interpreters: string[];
 }
 
-/** Gives the interpreter that runs a cell with this text. */
-export type InterpreterResolver = (text: string | null | undefined) => string | null;
+/** Gives the interpreter that runs a cell with this text. Without a group, it uses the current default of the note. */
+export type InterpreterResolver = (text: string | null | undefined, group?: string | null) => string | null;
+
+/** Gives the interpreter that made the result of a cell. */
+export type ResultInterpreter = (cell: ZeppelinParagraph) => string | null;
+
+export const writtenInterpreter: ResultInterpreter = cell => parseInterpreter(cell.text);
 
 export function groupsFromSettings(settings: ZeppelinInterpreterSetting[]): InterpreterGroup[] {
   return settings.map(({ id, name, interpreterGroup }) => ({
@@ -40,8 +45,16 @@ export function fullInterpreterName(name: string | null, groups: InterpreterGrou
 export function interpreterResolver(
   defaultGroup: string | null | undefined, groups: InterpreterGroup[] | null,
 ): InterpreterResolver {
-  if (!groups) return text => parseInterpreter(text) ?? defaultGroup ?? null;
-  return text => fullInterpreterName(resolveInterpreter(text ?? "", defaultGroup, groups), groups);
+  if (!groups) return (text, group = defaultGroup) => parseInterpreter(text) ?? group ?? null;
+  return (text, group = defaultGroup) => fullInterpreterName(resolveInterpreter(text ?? "", group, groups), groups);
+}
+
+/** A Spark group can have any name, but the short names of its interpreters stay the same. */
+export function sparkLanguage(interpreter: string | null | undefined): "python" | "scala" | null {
+  if (interpreter === "scala") return "scala";
+  const shortName = interpreter?.slice(interpreter.lastIndexOf(".") + 1);
+  if (shortName === "pyspark") return "python";
+  return shortName === "spark" ? "scala" : null;
 }
 
 export function usesNoteDefault(text: string): boolean {
@@ -53,7 +66,7 @@ export function changesWithDefault(
   text: string, before: string | null | undefined, after: string | null | undefined, groups: InterpreterGroup[] | null,
 ): boolean {
   if (before === after || !usesNoteDefault(text)) return false;
-  return !groups || resolveInterpreter(text, before, groups) !== resolveInterpreter(text, after, groups);
+  return !groups || interpreterResolver(before, groups)(text) !== interpreterResolver(after, groups)(text);
 }
 
 /** The name to write for the note default. Null removes the directive, which is not safe before options or a second directive. */

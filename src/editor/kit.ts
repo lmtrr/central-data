@@ -16,7 +16,8 @@ import { directiveHighlight } from "./directive";
 import { cellTemplates } from "./templates";
 import { refactor } from "./refactor";
 import { formatSparkSql, importSparkSymbol, organizeSparkImports } from "./cellActions";
-import type { InterpreterResolver } from "../zeppelin/interpreters";
+import { languageFor } from "../zeppelin/helpers";
+import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";
 export { historyField, isolateHistory } from "@codemirror/commands";
@@ -26,18 +27,18 @@ export { EditorView, keymap } from "@codemirror/view";
 export { languageExtension } from "./languages";
 
 export function cellActions(resolve: InterpreterResolver) {
-  const language = (view: EditorView) => resolve(view.state.doc.toString());
+  const interpreter = (view: EditorView) => resolve(view.state.doc.toString());
   function imports(view: EditorView, action: "one" | "all" | "organize") {
-    const kind = language(view) ?? "";
-    const scala = ["spark", "spark.spark", "scala"].includes(kind);
-    if (!scala && !["pyspark", "spark.pyspark"].includes(kind)) return false;
+    const language = sparkLanguage(interpreter(view));
+    if (!language) return false;
+    const scala = language === "scala";
     return action === "organize" ? organizeSparkImports(view, scala) : importSparkSymbol(view, scala, action === "all");
   }
   return [cellTemplates(resolve), keymap.of([
-    { key: "Mod-Alt-v", run: view => refactor(view, language(view), false) },
-    { key: "Mod-Alt-t", run: view => refactor(view, language(view), true) },
+    { key: "Mod-Alt-v", run: view => refactor(view, interpreter(view), false) },
+    { key: "Mod-Alt-t", run: view => refactor(view, interpreter(view), true) },
     { key: "Mod-Alt-l", run(view) {
-      if (!["sql", "spark.sql"].includes(language(view) ?? "")) return false;
+      if (languageFor(interpreter(view)) !== "sql") return false;
       void formatSparkSql(view);
       return true;
     } },

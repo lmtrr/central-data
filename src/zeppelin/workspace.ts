@@ -1,7 +1,7 @@
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import { reportError } from "../status";
 import { parseTsv, parseZeppelinDate } from "./helpers";
-import type { InterpreterResolver } from "./interpreters";
+import type { InterpreterResolver, ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
 type Field = { name: string; type: string; partition: boolean };
@@ -51,20 +51,24 @@ function time(value?: string | null) {
   return parseZeppelinDate(value) ?? (value ? Date.parse(value) || 0 : 0);
 }
 
-function verifiedResults(cells: () => ZeppelinParagraph[]) {
-  let previous = new Map<string, { text?: string | null; finished?: string | null }>();
+type DefaultGroup = string | null | undefined;
+type Source = { text?: string | null; finished?: string | null; group: DefaultGroup };
+
+function verifiedResults(cells: () => ZeppelinParagraph[], runGroup: () => DefaultGroup) {
+  let previous = new Map<string, Source>();
   return createMemo(() => {
-    const next = new Map<string, { text?: string | null; finished?: string | null }>();
+    const next = new Map<string, Source>();
     const valid = cells().filter(cell => {
       if (cell.status !== "FINISHED") return false;
       const before = previous.get(cell.id);
-      const source = before && before.finished === cell.dateFinished ? before : { text: cell.text, finished: cell.dateFinished };
+      const known = before?.finished === cell.dateFinished ? before : undefined;
+      const source = { text: cell.text, finished: cell.dateFinished, ...known, group: known?.group ?? runGroup() };
       next.set(cell.id, source);
       const finished = time(cell.dateFinished);
       return source.text === cell.text && !(finished && time(cell.dateUpdated) > finished);
     });
     previous = next;
-    return valid;
+    return { valid, sources: next };
   });
 }
 
@@ -80,11 +84,11 @@ function read(key: string): Snapshot | undefined {
   } catch { reportError("Could not read the local Spark workspace."); }
 }
 
-function metadata(cells: ZeppelinParagraph[], resolve: InterpreterResolver) {
+function metadata(cells: ZeppelinParagraph[], interpreter: ResultInterpreter) {
   const events: { at: number; namespace?: string; apply: (tables: Map<string, Table>) => void }[] = [];
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
-        resolve(cell.text) !== "spark.sql") continue;
+        interpreter(cell) !== "spark.sql") continue;
     const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
     const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
     const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
@@ -126,7 +130,10 @@ function metadata(cells: ZeppelinParagraph[], resolve: InterpreterResolver) {
   return events.sort((a, b) => a.at - b.at);
 }
 
-export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], resolver: () => InterpreterResolver) {
+/** `runGroup` gives the default group that a run uses now, or undefined while the app does not know it. */
+export function sparkWorkspace(
+  key: string, cells: () => ZeppelinParagraph[], resolver: () => InterpreterResolver, runGroup: () => DefaultGroup = () => undefined,
+) {
   const storageKey = PREFIX + key;
   const [saved, setSaved] = createSignal(read(storageKey));
   const [invalid, setInvalid] = createSignal(false);
@@ -138,17 +145,23 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], re
     handlers.delete(reset);
     if (!handlers.size) resets.delete(storageKey);
   });
-  const verified = verifiedResults(cells);
+  const results = verifiedResults(cells, runGroup);
+  const verified = () => results().valid;
+  const interpreter: ResultInterpreter = cell => resolver()(cell.text, results().sources.get(cell.id)?.group);
   type Query = { id: string; sql: string; finished: number; duration?: number };
   const queries = createMemo<Query[]>(previous => {
     if (invalid()) return [];
     const history = new Map(previous.map(q => [q.id, q]));
     for (const cell of verified()) {
-      if (!cell.text || cell.text.length > MAX_QUERY_LENGTH || cell.results?.code === "ERROR" ||
-          resolver()(cell.text) !== "spark.sql") continue;
+      if (!cell.text || cell.text.length > MAX_QUERY_LENGTH || cell.results?.code === "ERROR") continue;
       const finished = time(cell.dateFinished);
       if (!finished) continue;
       const id = JSON.stringify([cell.id, finished]);
+      if (interpreter(cell) !== "spark.sql") {
+        // The app can learn after the end of a run that another client changed the default.
+        history.delete(id);
+        continue;
+      }
       const start = time(cell.dateStarted);
       const duration = start && start <= finished ? finished - start : undefined;
       if (!history.has(id)) history.set(id, { id, finished, duration, sql: cell.text.replace(/^\s*%[\w.-]+\s+/, "") });
@@ -168,7 +181,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], re
     }
     return [...tables.values()];
   });
-  const current = createMemo(() => metadata(verified(), resolver()));
+  const current = createMemo(() => metadata(verified(), interpreter));
   const listed = createMemo(() => new Set(current().map(event => event.namespace).filter(ns => ns !== undefined)));
   const tables = createMemo(() => {
     if (invalid()) return [];
@@ -193,7 +206,7 @@ export function sparkWorkspace(key: string, cells: () => ZeppelinParagraph[], re
       changed(n => n + 1);
     } catch { reportError("Could not clear the local Spark workspace."); }
   }
-  return { tables, shared, queries, save, clear, invalid, verified, listed, savedAt: () => saved()?.saved };
+  return { tables, shared, queries, save, clear, invalid, verified, interpreter, listed, savedAt: () => saved()?.saved };
 }
 
 export type SparkWorkspace = ReturnType<typeof sparkWorkspace>;

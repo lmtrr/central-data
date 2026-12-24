@@ -7,9 +7,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { baseExtensions, cellActions, languageExtension } from "./kit";
 import { interpreterCompletion } from "../zeppelin/completion";
 import { parseInterpreter } from "../zeppelin/helpers";
+import { interpreterResolver } from "../zeppelin/interpreters";
+import { setState } from "../store";
+import { saveTemplates } from "./templates";
+
+const GROUPS = [
+  { id: "spark3", name: "spark3", interpreters: ["spark", "sql", "pyspark"] },
+  { id: "python", name: "python", interpreters: ["python"] },
+  { id: "hive", name: "hive", interpreters: ["sql"] },
+];
 
 let view: EditorView;
-afterEach(() => view?.destroy());
+afterEach(() => { view?.destroy(); setState("settings", {}); });
 
 async function open(doc: string, interpreter: string) {
   view = new EditorView({
@@ -77,4 +86,22 @@ it.each(["df.zshow", "# zshow", 's = """\nzshow'])("does not offer templates ins
   await open(doc, "pyspark");
   await new Promise(resolve => setTimeout(resolve, 150));
   expect(currentCompletions(view.state).some(c => c.section === "Cell templates")).toBe(false);
+});
+
+it.each([
+  ["%spark3.pyspark", "pyspark", ["zgroup", "zmine", "zread", "zshow", "zview"]],
+  ["%spark3", "spark", ["zgroup", "zmine", "zread", "zshow", "zview"]],
+  ["%hive", "spark.sql", ["zcte", "zgroup", "zmine", "zselect"]],
+  ["%python", "pyspark", []],
+])("offers the templates for %s, and the saved %s templates", async (directive, language, expected) => {
+  saveTemplates([{ language, label: "zmine", code: "mine" }]);
+  const doc = `${directive}\nz`;
+  view = new EditorView({
+    doc, parent: document.body, selection: { anchor: doc.length },
+    extensions: [cellActions(interpreterResolver("hive", GROUPS)), baseExtensions],
+  });
+  view.focus();
+  startCompletion(view);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  expect(currentCompletions(view.state).map(c => c.label).sort()).toEqual(expected);
 });

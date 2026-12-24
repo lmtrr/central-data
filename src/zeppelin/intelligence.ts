@@ -66,6 +66,7 @@ export function notebookIntelligence(
   write: (id: string, text: string) => void,
   reveal: (id: string) => Promise<void>,
   resolver: () => InterpreterResolver = () => interpreterResolver(note()?.defaultInterpreterGroup, null),
+  runGroup?: () => string | null | undefined,
 ) {
   const [requested, setRequested] = createSignal<Partial<Record<ServerKind, boolean>>>({});
   const attached = {
@@ -86,17 +87,17 @@ export function notebookIntelligence(
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.text === b[i].text &&
       p.dateFinished === b[i].dateFinished && p.dateUpdated === b[i].dateUpdated && p.results === b[i].results),
   });
-  const workspace = sparkWorkspace(key, finished, resolver);
+  const workspace = sparkWorkspace(key, finished, resolver, runGroup);
   const frameHints = (kind: ServerKind) => createMemo(() => {
-    const autocomplete = frameColumns(workspace.verified(), kind, resolver());
+    const autocomplete = frameColumns(workspace.verified(), kind, workspace.interpreter);
     return EditorState.languageData.of(() => [{ autocomplete }]);
   });
   const frames = { python: frameHints("python"), scala: frameHints("scala") };
-  const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), resolver()));
+  const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), workspace.interpreter));
   const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions, catalog().relations));
   const sparkTables = createMemo(() => {
-    const spark = workspace.verified().filter(p => resolver()(p.text) === "spark.sql");
-    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, resolver());
+    const spark = workspace.verified().filter(p => workspace.interpreter(p) === "spark.sql");
+    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, workspace.interpreter);
     const current = new Set(workspace.tables().map(t => t.path.toLowerCase()));
     for (const name of relations) {
       const id = name.toLowerCase();

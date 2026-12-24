@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
 import type { ZeppelinCompletion } from "./live";
-import { languageFor, parseInterpreter } from "./helpers";
-import type { InterpreterResolver } from "./interpreters";
+import { languageFor } from "./helpers";
+import { writtenInterpreter, type ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
 const IDENTIFIER = /[\p{ID_Continue}$]*/u;
@@ -227,11 +227,11 @@ function derivedFields(expression: string, frames: Map<string, Field[]>, languag
 }
 
 export function frameColumns(
-  cells: ZeppelinParagraph[], language: Language, resolve: InterpreterResolver = parseInterpreter,
+  cells: ZeppelinParagraph[], language: Language, interpreter: ResultInterpreter = writtenInterpreter,
 ): CompletionSource {
   const frames = new Map<string, Field[]>();
   for (const cell of cells) {
-    const kind = resolve(cell.text);
+    const kind = interpreter(cell);
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
     const code = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
     const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
@@ -337,9 +337,9 @@ const SHOW = /^show\s+(catalogs|databases|schemas|tables|views|functions)(?:\s+(
 const DESCRIBE = /^(?:desc(?:ribe)?(?:\s+table)?|show\s+columns\s+(?:in|from))\s+([\w$.]+)$/i;
 
 /** Reuse metadata the user has already requested. Never run SQL to populate a menu. */
-export function sqlCatalog(paragraphs: ZeppelinParagraph[], resolve: InterpreterResolver = parseInterpreter) {
+export function sqlCatalog(paragraphs: ZeppelinParagraph[], interpreter: ResultInterpreter = writtenInterpreter) {
   const sql = paragraphs.filter(p => p.status === "FINISHED" &&
-    languageFor(resolve(p.text)) === "sql");
+    languageFor(interpreter(p)) === "sql");
   const columns = resultColumns(sql);
   const relations = new Set(columns.keys());
   const functions = new Set<string>();

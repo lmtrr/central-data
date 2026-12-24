@@ -26,6 +26,7 @@ export interface MenuItem {
   label: string;
   onClick?: () => void;
   disabled?: boolean;
+  title?: string;
   checked?: boolean;
   separator?: boolean;
   accelerator?: string;
@@ -161,6 +162,7 @@ export default function PopupMenu(props: Props) {
                 role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
                 aria-checked={item.checked}
                 aria-disabled={item.disabled}
+                title={item.title}
                 aria-haspopup={item.submenu ? "menu" : undefined}
                 aria-expanded={item.submenu ? submenu()?.index === i() : undefined}
                 class={`item ${item.disabled ? "disabled" : ""} ${item.danger ? "danger" : ""} ${hl() === i() || submenu()?.index === i() ? "hl" : ""}`}

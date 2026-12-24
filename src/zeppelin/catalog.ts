@@ -1,5 +1,5 @@
-import { parseInterpreter, parseTsv } from "./helpers";
-import type { InterpreterResolver } from "./interpreters";
+import { parseTsv } from "./helpers";
+import { writtenInterpreter, type ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
 export const quote = (name: string) => "`" + name.replaceAll("`", "``") + "`";
@@ -18,11 +18,11 @@ export function planChecks(plan: string) {
 const normalize = (sql: string) => sql.trim().replace(/;$/, "").trimEnd()
   .replace(/`([\w$]+)`/g, "$1").replace(/\s+/g, " ").toLowerCase();
 
-export function catalogResults(cells: ZeppelinParagraph[], resolve: InterpreterResolver = parseInterpreter) {
+export function catalogResults(cells: ZeppelinParagraph[], interpreter: ResultInterpreter = writtenInterpreter) {
   const results = new Map<string, ReturnType<typeof parseTsv>>();
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR") continue;
-    if (resolve(cell.text) !== "spark.sql") continue;
+    if (interpreter(cell) !== "spark.sql") continue;
     const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
     if (!/^(show|describe|desc|explain formatted select \* from)\s/i.test(sql)) continue;
     const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;

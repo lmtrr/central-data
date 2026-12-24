@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fullInterpreterName, interpreterResolver, resolveInterpreter, withInterpreter } from "./interpreters";
+import { changesWithDefault, fullInterpreterName, interpreterResolver, resolveInterpreter, withInterpreter } from "./interpreters";
 
 const GROUPS = [
   { id: "spark", name: "spark", interpreters: ["spark", "sql"] },
@@ -33,4 +33,12 @@ it.each([
 ])("gives the full name for %j when the groups are known, and else the written name", (text, full, written) => {
   expect(interpreterResolver("spark", GROUPS)(text)).toBe(full);
   expect(interpreterResolver("spark", null)(text)).toBe(written);
+});
+
+it.each([
+  ["%spark\n1", false],
+  ["%sql\nselect 1", true],
+  ["val x = 1", true],
+])("tells if %j runs with another interpreter after a change of the default", (text, changes) => {
+  expect(changesWithDefault(text, "spark", "sh", GROUPS)).toBe(changes);
 });

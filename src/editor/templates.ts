@@ -1,7 +1,8 @@
 import { snippetCompletion, type CompletionSource } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
-import type { InterpreterResolver } from "../zeppelin/interpreters";
+import { languageFor } from "../zeppelin/helpers";
+import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 import { setting, setSetting } from "../store";
 
 function template(label: string, detail: string, code: string) {
@@ -24,19 +25,20 @@ function frames(scala: boolean) {
   ];
 }
 
-const python = frames(false);
-const scala = frames(true);
-const templates = new Map([
-  ["sql", sql], ["spark.sql", sql], ["pyspark", python], ["spark.pyspark", python],
-  ["spark", scala], ["spark.spark", scala], ["scala", scala],
-]);
+const sparkTemplates = { python: frames(false), scala: frames(true) };
+
+function templatesFor(interpreter: string | null) {
+  const language = sparkLanguage(interpreter);
+  if (language) return sparkTemplates[language];
+  return languageFor(interpreter) === "sql" ? sql : undefined;
+}
 
 export type CustomTemplate = { language: string; label: string; code: string };
 const KEY = "zeppelin.templates";
 export const customTemplates = () => setting<CustomTemplate[]>(KEY, []);
 export const saveTemplates = (items: CustomTemplate[]) => setSetting(KEY, items);
 export function reserved(language: string, label: string) {
-  return templates.get(language)?.some(t => t.label === label);
+  return templatesFor(language)?.some(t => t.label === label);
 }
 
 export function cellTemplates(resolve: InterpreterResolver) {
@@ -54,9 +56,9 @@ export function cellTemplates(resolve: InterpreterResolver) {
       if (!node.parent) break;
       node = node.parent;
     }
-    const builtins = templates.get(resolve(state.doc.toString()) ?? "");
+    const builtins = templatesFor(resolve(state.doc.toString()));
     if (!builtins) return null;
-    const custom = customTemplates().filter(t => templates.get(t.language) === builtins)
+    const custom = customTemplates().filter(t => templatesFor(t.language) === builtins)
       .map(t => template(t.label, "My template", t.code));
     return { from: word.from, options: [...builtins, ...custom] };
   };

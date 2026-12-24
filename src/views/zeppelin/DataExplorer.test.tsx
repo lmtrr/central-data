@@ -313,3 +313,23 @@ it("reads the results of a cell with a short name that runs with Spark SQL", () 
   fireEvent.click(app.getByText("Workspace"));
   expect(app.getByText("price")).toBeTruthy();
 });
+
+it("resolves a result with the default of its run, also when the app learns that default after the run", () => createRoot(dispose => {
+  const resolveWith = (group: string) => interpreterResolver(group, [
+    { id: "spark", name: "spark", interpreters: ["spark", "sql"] }, { id: "hive", name: "hive", interpreters: ["sql"] },
+  ]);
+  const [group, setGroup] = createSignal("spark");
+  const [checking, setChecking] = createSignal(false);
+  const run = (table: string, minute: number) => ({
+    ...result("", "col_name\tdata_type\nid\tint"), id: table, text: `%sql\nDESCRIBE db.${table}`, dateFinished: `2026-01-01T12:0${minute}:00Z`,
+  });
+  const [cells, setCells] = createSignal([run("a", 1)]);
+  const workspace = sparkWorkspace("note:a:n", cells, () => resolveWith(group()), () => checking() ? undefined : group());
+  setChecking(true);
+  setCells([...cells(), run("b", 2)]);
+  setGroup("hive");
+  setChecking(false);
+  expect(workspace.tables().map(table => table.path)).toEqual(["db.a"]);
+  expect(workspace.queries().map(query => query.sql)).toEqual(["DESCRIBE db.a"]);
+  dispose();
+}));

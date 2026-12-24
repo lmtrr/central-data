@@ -343,7 +343,7 @@ it("shows an error and sends nothing for a port that is out of range", async () 
   fireEvent.click(await screen.findByLabelText("Connect to an existing process"));
   fireEvent.input(screen.getByLabelText("Port"), { target: { value: "70000" } });
   fireEvent.click(screen.getByText("Save"));
-  await screen.findByText(/setting spark: Use a port from 1 to 65535\./);
+  await screen.findByText(/Cannot save the interpreter "spark": Use a port from 1 to 65535\./);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
 });
@@ -352,7 +352,7 @@ it("shows an error and sends nothing for a permission without an owner, which wo
   await open("Interpreter settings");
   fireEvent.click(await screen.findByLabelText("Set permission"));
   fireEvent.click(screen.getByText("Save"));
-  await screen.findByText(/setting spark: Add at least one owner/);
+  await screen.findByText(/Cannot save the interpreter "spark": Add at least one owner/);
   expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
 });
 

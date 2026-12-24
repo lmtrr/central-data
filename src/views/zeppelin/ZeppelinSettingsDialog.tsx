@@ -290,11 +290,11 @@ export default function ZeppelinSettingsDialog(props: Props) {
 
   function describe(op: PlanOp): string {
     switch (op.kind) {
-      case "setting.delete": return `delete setting ${op.id}`;
-      case "setting.update": return `update setting ${op.setting.name}`;
-      case "setting.create": return `create setting ${op.setting.name}`;
-      case "repo.delete": return `delete repository ${op.id}`;
-      case "repo.add": return `add repository ${op.repository.id}`;
+      case "setting.delete": return `Cannot remove the interpreter "${settings().find((s) => s.id === op.id)?.name ?? op.id}"`;
+      case "setting.update":
+      case "setting.create": return `Cannot save the interpreter "${op.setting.name}"`;
+      case "repo.delete": return `Cannot remove the repository "${op.id}"`;
+      case "repo.add": return `Cannot save the repository "${op.repository.id}"`;
     }
   }
 

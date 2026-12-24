@@ -411,6 +411,7 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
   color: var(--muted);
 }
 .rail-btn:hover, .rail-btn:active { background: none; color: var(--text); }
+.tab-pill:focus-visible { outline-offset: -2px; }
 .rail-btn:focus-visible { outline-offset: -2px; }
 .rail-btn.active { box-shadow: inset 2px 0 0 var(--accent); color: var(--text); }
 .rail-btn svg { width: 18px; height: 18px; }
@@ -978,8 +979,8 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .pane-header-right:has(> .job-links) { flex: 0 100 auto; min-width: 0; }
 .job-links { display: flex; gap: var(--s-2); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .job-links .link-button { flex: none; }
-.pane-title { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pane-filter { width: 120px; min-width: 0; height: 22px; font-size: 12px; }
+.pane-title { font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pane-filter { width: 120px; min-width: 70px; flex-shrink: 9999; height: 22px; font-size: 12px; }
 .pane-header .subtabs { flex: 0 1 auto; min-width: 0; border-bottom: none; padding: 0; margin-left: var(--s-2-neg); align-self: stretch; }
 .pane-header .subtab { height: auto; }
 .pane-header .icon-btn, .detail-header > .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }

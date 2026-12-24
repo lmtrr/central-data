@@ -100,6 +100,7 @@ it.each<[ServiceName, string, string]>([
   ["resourceManager", "http://rm:8088/cluster", "http://rm:8088"],
   ["resourceManager", "http://rm:8088/cluster/cluster", "http://rm:8088"],
   ["resourceManager", "http://rm:8088/ui2/#/cluster-overview", "http://rm:8088"],
+  ["resourceManager", "http://rm:8088/ui2/index.html#/cluster-overview", "http://rm:8088"],
   ["resourceManager", "https://gateway/yarn/cluster/apps?user=ann", "https://gateway/yarn"],
   ["nodeManager", "http://nm:8042/node/node", "http://nm:8042"],
   ["nodeManager", "http://nm:8042/node/allApplications", "http://nm:8042"],

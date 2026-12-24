@@ -29,7 +29,7 @@ const SERVICES = {
   zeppelin: { label: "Zeppelin server", example: "zeppelin:8080", port: 8080 },
   resourceManager: {
     label: "ResourceManager", example: "resourcemanager:8088", port: 8088, tlsPorts: [8090],
-    page: /(^\/cluster\/?(\?.*)?|\/cluster\/(about|app|appattempt|apps|cluster|container|nodelabels|nodes|scheduler)([/?].*)?|\/ui2\/?(\?.*)?)$/,
+    page: /(^\/cluster\/?(\?.*)?|\/cluster\/(about|app|appattempt|apps|cluster|container|nodelabels|nodes|scheduler)([/?].*)?|\/ui2(\/(index\.html)?)?(\?.*)?)$/,
   },
   nodeManager: {
     label: "NodeManager", example: "nodemanager:8042", port: 8042, tlsPorts: [8044],

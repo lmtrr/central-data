@@ -546,7 +546,7 @@ export default function ResultView(props: Props) {
     const scheme = themeName();
     return `<!doctype html><html><head><style>
       :root{color-scheme:${scheme}}
-      body{margin:0;padding:0;background:${token("--content")};color:${token("--text")};font:13px ${token("--ui-font")}}
+      body{margin:0;padding:0;background:${token("--content")};color:${token("--text")};font:13px ${token("--ui-font")};-webkit-font-smoothing:antialiased}
       body>:first-child,body>:first-child>:first-child{margin-top:0}
       body>:last-child,body>:last-child>:last-child{margin-bottom:0}
       a{color:${token("--accent")}}

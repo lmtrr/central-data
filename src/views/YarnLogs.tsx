@@ -85,7 +85,7 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
     attempts.error() ?? (readsContainers() ? running.error() : null) ?? (filesUnavailable() ? null : files.error());
   const hasNoContainer = () => !!attempts.data() && !containers().length && !(readsContainers() && running.loading()) && !error();
 
-  const isPending = () => attempts.loading() || (readsContainers() && running.loading()) || files.loading();
+  const isPending = () => attempts.loading() || files.loading() || (!container() && readsContainers() && running.loading());
 
   function retry() {
     attempts.reload();

@@ -362,6 +362,16 @@ it("tells why a waiting YARN application has no logs, and shows its diagnostics 
   expect(calls("yarn.log.files")).toEqual([]);
 });
 
+it("tells that the log of the application master is empty before the other containers arrive", async () => {
+  answer({
+    "yarn.application.attempts": [{ id: 1, appAttemptId: "attempt_1", containerId: "c_1" }],
+    "yarn.containers": new Promise(() => {}),
+    "yarn.log.files": { source: "NODE", files: [] },
+  });
+  render(() => <YarnLogs conn={() => ({ ...conn, type: "yarn" })} appId="a" active />);
+  await screen.findByText("No log output");
+});
+
 it("does not tell that a YARN log is empty while its files still load", async () => {
   answer({ "yarn.application.attempts": [{ id: 1, appAttemptId: "attempt_1", containerId: "c_1" }], "yarn.containers": [] });
   const others = call.getMockImplementation()!;

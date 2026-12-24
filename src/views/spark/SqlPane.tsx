@@ -10,15 +10,18 @@ import { reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
+const inOrder = (jobIds: number[]) => [...jobIds].sort((a, b) => a - b);
+const jobList = (jobIds: number[]) => inOrder(jobIds).join(", ");
+
 const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
   { id: "id", header: LABELS.sql.id, kind: "number", accessor: (s) => s.id, width: 60 },
   { id: "status", header: LABELS.sql.status, kind: "status", accessor: (s) => s.status, width: 110 },
   { id: "description", header: LABELS.sql.description, accessor: (s) => s.description, width: 300 },
   { id: "submitted", header: LABELS.sql.submitted, kind: "date", accessor: (s) => s.submissionTime, width: 170 },
   { id: "duration", header: LABELS.sql.duration, kind: "duration", accessor: (s) => s.duration, width: 100 },
-  { id: "running", header: LABELS.sql.runningJobs, accessor: (s) => s.runningJobIds.join(", "), width: 110 },
-  { id: "succeeded", header: LABELS.sql.succeededJobs, accessor: (s) => s.successJobIds.join(", "), width: 120 },
-  { id: "failed", header: LABELS.sql.failedJobs, accessor: (s) => s.failedJobIds.join(", "), width: 100 },
+  { id: "running", header: LABELS.sql.runningJobs, accessor: (s) => jobList(s.runningJobIds), width: 110 },
+  { id: "succeeded", header: LABELS.sql.succeededJobs, accessor: (s) => jobList(s.successJobIds), width: 120 },
+  { id: "failed", header: LABELS.sql.failedJobs, accessor: (s) => jobList(s.failedJobIds), width: 100 },
 ];
 
 export default function SqlPane(props: PaneProps) {
@@ -85,7 +88,7 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
     () => ({ ...appParams(props.app), executionId: String(props.execution.id) }), () => appDetailStaleMs(props.app));
   const operators = createMemo(() => (detail.data()?.nodes ?? []).filter((node) => node.metrics.length > 0)
     .sort((a, b) => a.nodeId - b.nodeId));
-  const jobIds = () => [...props.execution.runningJobIds, ...props.execution.failedJobIds, ...props.execution.successJobIds];
+  const jobIds = () => inOrder([...props.execution.runningJobIds, ...props.execution.failedJobIds, ...props.execution.successJobIds]);
   return (
     <div class="pane">
       <PaneHeader closable right={(

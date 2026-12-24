@@ -55,8 +55,12 @@ class SparkApplicationHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
             mapper.nullNode()
         }
 
-    override fun read(body: JsonNode) = modelMapper.treeToValue(body, ApplicationInfo::class.java)!!
+    override fun read(body: JsonNode) = modelMapper.treeToValue(body, ApplicationInfo::class.java)!!.withKnownTimes()
 }
+
+/** For a running application, Spark gives the end time -1 and the duration 0. */
+internal fun ApplicationInfo.withKnownTimes() =
+    copy(attempts = attempts.map { if (it.endTimeEpoch < 0) it.copy(endTime = null, duration = null) else it })
 
 class SparkJobsHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/jobs"

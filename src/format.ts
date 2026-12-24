@@ -165,7 +165,7 @@ export interface AppAttempt {
   startTime?: number | null;
   endTime?: number | null;
   lastUpdated?: number | null;
-  duration?: number;
+  duration?: number | null;
   sparkUser?: string;
   completed?: boolean;
   appSparkVersion?: string;
@@ -202,6 +202,15 @@ function inBounds(ms: number | null | undefined, bounds: TimeBounds | undefined)
 export function latestAttempt(app: SparkApplication): AppAttempt | undefined {
   return app.attempts[0];
 }
+
+export function elapsed(start: number | null | undefined, end: number | null | undefined, running: boolean): number | null {
+  if (start == null) return null;
+  if (end != null) return end - start;
+  return running ? Date.now() - start : null;
+}
+
+export const attemptDuration = (attempt: AppAttempt) =>
+  attempt.duration ?? elapsed(attempt.startTime, attempt.endTime, !attempt.completed);
 
 export function appStatus(app: SparkApplication): string {
   const latest = latestAttempt(app);

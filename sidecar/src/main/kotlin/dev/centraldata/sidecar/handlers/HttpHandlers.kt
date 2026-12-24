@@ -345,7 +345,7 @@ class SparkApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val body = get(baseUrl, "/api/v1/applications" + applicationsQuery(params), basicCredentials(params), params)
         val applications: List<ApplicationInfo> = modelMapper.readValue(
             body.traverse(), object : TypeReference<List<ApplicationInfo>>() {})
-        return mapper.valueToTree(applications)
+        return mapper.valueToTree(applications.map { it.withKnownTimes() })
     }
 
     private fun applicationsQuery(params: JsonNode): String {

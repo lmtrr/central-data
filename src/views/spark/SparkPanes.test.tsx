@@ -8,7 +8,7 @@ import type { SparkApplication } from "../../format";
 import { clearMessages, messages } from "../../status";
 import { pendingAppSelection, requestAppSelection, setSetting } from "../../store";
 import { queryClient } from "./query";
-import { ConsolePane, EnvironmentPane, ExecutorsPane, JobsPane, SqlPane, StagesPane } from "./panes";
+import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane } from "./panes";
 import SparkConnectionView from "./SparkConnectionView";
 import { metricParts } from "./SqlPane";
 
@@ -181,6 +181,25 @@ it("opens the shown attempt from the graph of a stage", async () => {
   await waitFor(() => expect(document.querySelector("g.cluster")).not.toBeNull());
   fireEvent.click(document.querySelector("g.cluster")!);
   expect(onStageClick).toHaveBeenCalledWith(7, 1);
+});
+
+it("shows the time since the start for a running application, and a dash for each unknown value", async () => {
+  const running = { ...app, attempts: [{ attemptId: "", startTime: Date.now() - 90_000, endTime: null, duration: null, completed: false }] };
+  call.mockImplementation(async (method: string) => (method === "spark.applications" ? [running] : []));
+  const { container, unmount } = render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  await screen.findByText("job");
+  expect(container.querySelector("tbody")!.textContent).toContain("1 min 30 s");
+  unmount();
+  render(() => <InfoPane conn={() => conn} app={running} />);
+  const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+  expect(["Duration", "End time", "Attempt ID"].map(value)).toEqual(["1 min 30 s", "—", "—"]);
+});
+
+it("shows the jobs of a query in the order of their numbers", async () => {
+  call.mockImplementation(async (method: string) => (method === "spark.sql"
+    ? [{ id: 1, status: "COMPLETED", description: "collect", duration: 5, runningJobIds: [], successJobIds: [5, 10, 3], failedJobIds: [] }] : []));
+  render(() => <SqlPane conn={() => conn} app={app} />);
+  await screen.findByText("3, 5, 10");
 });
 
 it("shows the operators and the plan of a query, and goes to its job", async () => {

@@ -8,7 +8,7 @@ import Tabs from "../../components/Tabs";
 import PopupMenu from "../../components/PopupMenu";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import { LABELS } from "../../spark/labels";
-import { appStatus, filterApps, latestAttempt, sortApps, statusLabel, type SparkApplication } from "../../format";
+import { attemptDuration, appStatus, filterApps, latestAttempt, sortApps, statusLabel, type SparkApplication } from "../../format";
 import { liveBounds, presetRange, type DatePreset, type DateRange } from "../../daterange";
 import type { Connection } from "../../connections/types";
 import { connExtras } from "../../connections/params";
@@ -28,7 +28,7 @@ const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "id", header: LABELS.app.id, kind: "link", accessor: (a) => a.id, width: 220 },
   { id: "name", header: LABELS.app.name, accessor: (a) => a.name, width: 220 },
   { id: "sparkUser", header: LABELS.app.user, accessor: (a) => latestAttempt(a)?.sparkUser, width: 120 },
-  { id: "duration", header: LABELS.app.duration, kind: "duration", accessor: (a) => latestAttempt(a)?.duration, width: 100 },
+  { id: "duration", header: LABELS.app.duration, kind: "duration", accessor: (a) => attemptDuration(latestAttempt(a) ?? {}), width: 100 },
   { id: "startTime", header: LABELS.app.startTime, kind: "date", accessor: (a) => latestAttempt(a)?.startTime, width: 170 },
   { id: "endTime", header: LABELS.app.endTime, kind: "date", accessor: (a) => latestAttempt(a)?.endTime, width: 170 },
   { id: "attemptId", header: LABELS.app.attemptId, accessor: (a) => latestAttempt(a)?.attemptId, width: 90, defaultHidden: true },

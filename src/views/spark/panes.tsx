@@ -7,7 +7,7 @@ import SummaryStrip, { type Metric } from "../../components/SummaryStrip";
 import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
-import { formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
+import { attemptDuration, elapsed, formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
 import type {
   EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, StageData,
 } from "../../spark/types";
@@ -31,24 +31,18 @@ export function InfoPane(props: PaneProps) {
     const entries: Detail[] = [
       ["App ID", props.app.id],
       ["Name", props.app.name],
-      ["Attempt ID", a.attemptId ?? "—"],
+      ["Attempt ID", a.attemptId || "—"],
       ["Spark user", a.sparkUser ?? "—"],
       ["Spark version", a.appSparkVersion ?? "—"],
       ["Start time", formatTime(a.startTime)],
       ["End time", formatTime(a.endTime)],
       ["Last updated", formatTime(a.lastUpdated)],
-      ["Duration", formatDuration(a.duration)],
+      ["Duration", formatDuration(attemptDuration(a))],
       ["Completed", a.completed ? "Yes" : "No"],
     ];
     return entries;
   });
   return <DetailGrid rows={rows()} />;
-}
-
-function elapsed(start: number | null | undefined, end: number | null | undefined, running: boolean): number | null {
-  if (start == null) return null;
-  if (end != null) return end - start;
-  return running ? Date.now() - start : null;
 }
 
 const JOB_COLUMNS: Col<JobData>[] = [

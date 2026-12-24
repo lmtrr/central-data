@@ -70,6 +70,18 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `a running spark application has no end time and no duration`() {
+        val running = """{"id":"app-1","name":"job","attempts":[{"startTime":"2024-01-01T00:00:00.000GMT",
+            "endTime":"1969-12-31T23:59:59.999GMT","endTimeEpoch":-1,"duration":0,"completed":false}]}"""
+        val one = call("spark.application", mapOf("baseUrl" to stub("/api/v1/applications/app-1", running), "appId" to "app-1")).get("result")
+        stop()
+        val list = call("spark.applications", stub("/api/v1/applications", "[$running]")).get("result")
+        for (attempt in listOf(one, list[0]).map { it.get("attempts")[0] }) {
+            assertEquals(listOf(true, true), listOf("endTime", "duration").map { !attempt.hasNonNull(it) })
+        }
+    }
+
+    @Test
     fun `yarn applications returns typed app list`() {
         val base = stub("/ws/v1/cluster/apps",
             """{"apps":{"app":[{"id":"application_1_1","user":"me","state":"RUNNING"}]}}""")

@@ -147,6 +147,18 @@ it("pins and unpins the open folder, not the typed path", async () => {
   expect(pinnedFolders("h")).toEqual([]);
 });
 
+it("does not open the path with the Enter key that ends a text composition", () => {
+  call.mockResolvedValue([]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const path = screen.getByLabelText("Path");
+  const listed = () => call.mock.calls.filter(([, params]) => (params as { path?: string }).path === "/data");
+  fireEvent.input(path, { target: { value: "/data" } });
+  fireEvent.keyDown(path, { key: "Enter", isComposing: true });
+  expect(listed()).toHaveLength(0);
+  fireEvent.keyDown(path, { key: "Enter" });
+  expect(listed()).toHaveLength(1);
+});
+
 it("does not pin a folder before the server tells the home folder", () => {
   call.mockReturnValue(new Promise(() => {}));
   const sftp = { id: "s", name: "s", type: "sftp", authType: "none", sftp: { sshHost: "host" } } as Connection;

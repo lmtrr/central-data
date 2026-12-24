@@ -7,6 +7,7 @@ import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderSearch from "lucide-solid/icons/folder-search";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
+import { isComposingKey } from "../composition";
 import { openLink } from "../links";
 import DataTable from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
@@ -187,7 +188,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") void submitPath(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) void submitPath(); }}
         />
         <PinButton connId={conn().id} folder={path() === ROOT ? null : path()} />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />

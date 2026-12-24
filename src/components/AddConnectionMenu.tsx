@@ -1,4 +1,5 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { isComposingKey } from "../composition";
 import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
 import { pointerMoved } from "./pointer";
@@ -112,6 +113,7 @@ export default function AddConnectionMenu(props: Props) {
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (isComposingKey(e)) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
     else if (e.key === "Enter") { e.preventDefault(); const it = flat()[index()]; if (it) pick(it); }

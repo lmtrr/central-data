@@ -1,3 +1,4 @@
+import { isComposingKey } from "../composition";
 import { errorText } from "../errorText";
 import { createEffect, createMemo, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery } from "@tanstack/solid-query";
@@ -280,7 +281,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") submitPath(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) submitPath(); }}
         />
         <PinButton connId={conn().id} folder={prefix() === ROOT ? null : prefix()} />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />

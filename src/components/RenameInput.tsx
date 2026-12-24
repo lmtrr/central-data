@@ -1,4 +1,5 @@
 import { onMount } from "solid-js";
+import { isComposingKey } from "../composition";
 import { keepKeys } from "../keys";
 
 interface Props {
@@ -34,6 +35,7 @@ export default function RenameInput(props: Props) {
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
         keepKeys(e);
+        if (isComposingKey(e)) return;
         if (e.key === "Enter") finish(true);
         if (e.key === "Escape") finish(false);
       }}

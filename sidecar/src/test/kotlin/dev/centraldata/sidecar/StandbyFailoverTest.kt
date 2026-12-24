@@ -236,8 +236,7 @@ class StandbyFailoverTest {
         }
         assertEquals("Cannot reach rm1:8088 through the SSH tunnel. The connection closed before the end of the answer.",
             message("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc"))
-        val notHttp = message("this is not HTTP\r\n\r\n")
-        assertTrue(notHttp.contains("status line"), notHttp)
+        assertEquals("rm1:8088 did not answer with HTTP. Check the port of the connection.", message("this is not HTTP\r\n\r\n"))
     }
 
     @Test

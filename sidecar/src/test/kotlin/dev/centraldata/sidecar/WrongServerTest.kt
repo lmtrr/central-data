@@ -1,0 +1,186 @@
+package dev.centraldata.sidecar
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.sun.net.httpserver.HttpServer
+import dev.centraldata.sidecar.handlers.registerHandlers
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.concurrent.thread
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Test
+
+private const val UNREADABLE = "The server sent an answer that this app cannot read. Check the address and the type of the connection."
+private const val JOB = "0123456789abcdef0123456789abcdef"
+private const val HTML_PAGE = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>Login<br></body></html>"
+
+class WrongServerTest {
+    private val mapper = ObjectMapper().registerKotlinModule()
+    private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
+    private var reply = ""
+    private var contentType = "application/json"
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { exchange ->
+            exchange.requestBody.readBytes()
+            val bytes = reply.toByteArray()
+            exchange.responseHeaders.add("Content-Type", contentType)
+            // The value -1 means that the answer has no body.
+            exchange.sendResponseHeaders(200, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+            exchange.use { if (bytes.isNotEmpty()) it.responseBody.write(bytes) }
+        }
+        start()
+    }
+    private val port = server.address.port
+    private val url = "http://127.0.0.1:$port"
+    private val socket = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+
+    @AfterEach
+    fun stop() {
+        server.stop(0)
+        socket.close()
+    }
+
+    private fun call(method: String, vararg extra: Pair<String, Any>): JsonNode {
+        val params = mapOf("baseUrl" to url, "url" to url, "schemaRegistryUrl" to url, "path" to "/a", "appId" to "app-1",
+            "noteId" to "n", "paragraphId" to "p", "jobId" to JOB) + extra
+        val line = mapper.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params))
+        return mapper.valueToTree(dispatcher.dispatch(line))
+    }
+
+    private fun failure(method: String, vararg extra: Pair<String, Any>): String =
+        call(method, *extra).at("/error/message").asText()
+
+    private fun webPage(address: String) =
+        "$address sent a web page, not data. Check the address of the connection. A proxy can also need a login."
+
+    @Test
+    fun `a web page in place of data gives the URL and the possible causes`() {
+        val paths = mapOf(
+            "spark.applications" to "/api/v1/applications", "yarn.version" to "/ws/v1/cluster/info",
+            "flink.jobs" to "/jobs/overview", "zeppelin.notes" to "/api/notebook",
+            "hdfs.status" to "/webhdfs/v1/a", "hdfs.read" to "/webhdfs/v1/a", "kafka.subjects" to "/subjects")
+        for (page in listOf(HTML_PAGE, "\uFEFF\r\n $HTML_PAGE")) for ((method, path) in paths) {
+            reply = page
+            assertEquals(webPage("$url$path"), failure(method), method)
+        }
+    }
+
+    @Test
+    fun `the URL of a web page has the real address and no login`() {
+        reply = HTML_PAGE
+        assertEquals(webPage("http://rm1:8088/ws/v1/cluster/info"),
+            failure("yarn.version", "tunnelHosts" to mapOf("$port" to "rm1:8088")))
+        assertEquals(webPage("$url/webhdfs/v1/a"),
+            failure("hdfs.status", "baseUrl" to "http://ann:secret@127.0.0.1:$port", "hdfsUser" to "ann"))
+    }
+
+    @Test
+    fun `an answer that is not JSON and not a web page gives the URL`() {
+        reply = "It works!"
+        for ((method, path) in mapOf("spark.applications" to "/api/v1/applications", "hdfs.status" to "/webhdfs/v1/a")) {
+            assertEquals("$url$path sent an answer that is not valid JSON. Check the address of the connection.", failure(method), method)
+        }
+    }
+
+    @Test
+    fun `JSON of a different server gives a clear message`() {
+        val methods = listOf("spark.version", "spark.application", "spark.applications", "spark.jobs", "spark.stages", "spark.executors",
+            "spark.environment", "spark.storage", "spark.sql")
+        for (body in listOf("""{"a":1}""", "\"text\"", "")) for (method in methods) {
+            reply = body
+            assertEquals(UNREADABLE, failure(method), "$method $body")
+        }
+        reply = """{"apps":"text"}"""
+        assertEquals(UNREADABLE, failure("yarn.applications"))
+    }
+
+    @Test
+    fun `a Zeppelin body with a wrong shape gives a clear message`() {
+        for (body in listOf("\"text\"", "null")) {
+            reply = """{"status":"OK","body":$body}"""
+            for (method in listOf("zeppelin.notes", "zeppelin.note.get", "zeppelin.paragraph.get", "zeppelin.note.jobs")) {
+                assertEquals(UNREADABLE, failure(method), "$method $body")
+            }
+        }
+    }
+
+    @Test
+    fun `a Zeppelin answer without a status gives a clear message`() {
+        for (body in listOf("{}", "[]", """{"status":null}""", "")) {
+            reply = body
+            assertEquals(UNREADABLE, failure("zeppelin.version"), body)
+        }
+    }
+
+    @Test
+    fun `a Zeppelin failure without a message shows its status`() {
+        for (body in listOf("""{"status":"NOT_FOUND","message":null}""", """{"status":"NOT_FOUND"}""")) {
+            reply = body
+            assertEquals("Zeppelin error (NOT_FOUND)", failure("zeppelin.version"), body)
+        }
+    }
+
+    @Test
+    fun `the connection test refuses JSON of a different server`() {
+        for (body in listOf("{}", "[]", "")) for (method in listOf("yarn.version", "hdfs.status", "flink.overview")) {
+            reply = body
+            assertEquals(UNREADABLE, failure(method), "$method $body")
+        }
+    }
+
+    @Test
+    fun `an S3 list refuses a web page and accepts an answer without a content type`() {
+        val s3 = arrayOf<Pair<String, Any>>("bucket" to "b", "region" to "us-east-1", "endpoint" to url, "username" to "AKID", "password" to "secret")
+        contentType = "text/html; charset=utf-8"
+        for (page in listOf("<html><body>Login</body></html>", HTML_PAGE, "")) {
+            reply = page
+            assertEquals(webPage(url), failure("s3.list", *s3), page)
+        }
+        contentType = ""
+        reply = "<ListBucketResult></ListBucketResult>"
+        assertFalse(call("s3.list", *s3).hasNonNull("error"))
+    }
+
+    /** Gives the port of a server that sends the same bytes on each connection. */
+    private fun rawServer(answer: String): Int {
+        thread(isDaemon = true) {
+            while (!socket.isClosed) runCatching {
+                val connection = socket.accept()
+                thread(isDaemon = true) { runCatching { connection.use { it.answer(answer) } } }
+            }
+        }
+        return socket.localPort
+    }
+
+    private fun Socket.answer(text: String) {
+        getOutputStream().write(text.toByteArray())
+        getInputStream().readAllBytes()
+    }
+
+    @Test
+    fun `HTTPS to a server without TLS gives the advice to use http`() {
+        val port = rawServer("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+        val https = "https://127.0.0.1:$port"
+        for (method in listOf("yarn.version", "flink.job.cancel")) {
+            assertEquals("127.0.0.1:$port does not use HTTPS. Use http:// in the address of the connection.",
+                failure(method, "baseUrl" to https), method)
+        }
+        assertEquals("rm1:8088 does not use HTTPS. Use http:// in the address of the connection.",
+            failure("yarn.version", "baseUrl" to https, "tunnelHosts" to mapOf("$port" to "rm1:8088")))
+    }
+
+    @Test
+    fun `a server that does not speak HTTP gives the advice to check the port`() {
+        val port = rawServer("SSH-2.0-OpenSSH_9\r\n")
+        val ssh = "http://127.0.0.1:$port"
+        assertEquals("127.0.0.1:$port did not answer with HTTP. Check the port of the connection.",
+            failure("yarn.version", "baseUrl" to ssh))
+        assertEquals("rm1:22 did not answer with HTTP. Check the port of the connection.",
+            failure("yarn.version", "baseUrl" to ssh, "tunnelHosts" to mapOf("$port" to "rm1:22")))
+    }
+}

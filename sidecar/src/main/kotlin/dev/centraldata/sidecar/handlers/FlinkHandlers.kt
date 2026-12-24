@@ -42,7 +42,7 @@ internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     register("flink.log") { params -> log(params) }
 }
 
-data class FlinkOverview(val version: String?, val taskManagers: Int, val slots: Int, val freeSlots: Int,
+data class FlinkOverview(val version: String, val taskManagers: Int, val slots: Int, val freeSlots: Int,
     val running: Int, val finished: Int, val cancelled: Int, val failed: Int)
 
 data class FlinkJob(val id: String, val name: String?, val state: String?, val startTime: Long?, val endTime: Long?,
@@ -169,7 +169,7 @@ internal fun JsonNode.int(name: String): Int? = path(name).takeIf { it.isNumber 
 private fun JsonNode.long(name: String): Long? = path(name).takeIf { it.isNumber }?.asLong()?.takeIf { it >= 0 }
 
 private fun overview(body: JsonNode) = FlinkOverview(
-    body.text("flink-version"), body.path("taskmanagers").asInt(), body.path("slots-total").asInt(),
+    body.text("flink-version") ?: throw UnreadableAnswerException(), body.path("taskmanagers").asInt(), body.path("slots-total").asInt(),
     body.path("slots-available").asInt(), body.path("jobs-running").asInt(), body.path("jobs-finished").asInt(),
     body.path("jobs-cancelled").asInt(), body.path("jobs-failed").asInt())
 

@@ -1,6 +1,5 @@
 package dev.centraldata.sidecar.handlers
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.RpcException
@@ -59,7 +58,7 @@ class FailoverWait(val interval: Duration = Duration.ofSeconds(2), val limit: Du
 
 /** No server did the request. During a failover this can be true for some seconds. */
 internal fun isUnanswered(e: Throwable): Boolean =
-    e is ServerUnavailableException || (e is IOException && e !is JsonProcessingException && isClosedConnection(e))
+    e is ServerUnavailableException || (e is IOException && isClosedConnection(e))
 
 /** Runs one step of a request again on the other server when the first one cannot do it. */
 internal fun <T> onActiveServer(params: JsonNode, step: (JsonNode) -> T): T =

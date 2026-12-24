@@ -40,7 +40,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun content(params: JsonNode, response: HttpResponse<ByteArray>): JsonNode {
         if (response.statusCode() !in 200..299) throw failure(params, response)
-        return mapper.readTree(decodeBody(response.body(), response.headers()))
+        return parseJson(decodeBody(response.body(), response.headers()), params, response.uri())
     }
 
     protected fun bytes(params: JsonNode, url: String, method: String = "GET", upload: HttpRequest.BodyPublisher? = null,
@@ -67,7 +67,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
                           path: String = fsPath(params)): String {
         val response = bytes(params, opUrl(params, op, "&noredirect=true$range", path), method)
         val location = when (response.statusCode()) {
-            in 200..299 -> mapper.readTree(decodeBody(response.body(), response.headers())).get("Location")?.asText()
+            in 200..299 -> content(params, response).get("Location")?.asText()
             in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
             else -> throw failure(params, response)
         } ?: throw RuntimeException("WebHDFS did not return a data location")
@@ -142,7 +142,7 @@ class HdfsListHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
 class HdfsStatusHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return getJson(params, "GETFILESTATUS").get("FileStatus") ?: mapper.createObjectNode()
+        return getJson(params, "GETFILESTATUS").get("FileStatus") ?: throw UnreadableAnswerException()
     }
 }
 

@@ -1,6 +1,5 @@
 package dev.centraldata.sidecar.handlers
 
-import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -37,9 +36,10 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         .toString()
 
     protected fun envelope(body: JsonNode): JsonNode {
-        val status = body.get("status")?.asText()
+        if (!body.hasNonNull("status")) throw UnreadableAnswerException()
+        val status = body.get("status").asText()
         if (status != "OK") {
-            throw RuntimeException(body.get("message")?.asText() ?: "Zeppelin error ($status)")
+            throw RuntimeException(body.text("message") ?: "Zeppelin error ($status)")
         }
         return body.get("body") ?: mapper.nullNode()
     }
@@ -73,7 +73,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun jobPath(params: JsonNode): String = "/notebook/job/${params.requireText("noteId")}"
 
     protected fun noteJobs(params: JsonNode): ZeppelinNoteJobs =
-        modelMapper.treeToValue(unwrap("GET", params, jobPath(params)), ZeppelinNoteJobs::class.java)
+        readModel<ZeppelinNoteJobs>(unwrap("GET", params, jobPath(params)))
 
     // A WebSocket message must carry the ticket of the session. Zeppelin gives the anonymous ticket to a client that is not logged in.
     protected fun ticket(params: JsonNode): ZeppelinTicket {
@@ -110,7 +110,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     private fun fetchTicket(params: JsonNode): ZeppelinTicket =
-        modelMapper.treeToValue(unwrap("GET", params, TICKET_PATH), ZeppelinTicket::class.java)
+        readModel<ZeppelinTicket>(unwrap("GET", params, TICKET_PATH))
 
     private fun login(params: JsonNode) {
         val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
@@ -189,9 +189,7 @@ class ZeppelinNotesHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val body = unwrap("GET", params, "/notebook")
-        val notes: List<ZeppelinNoteInfo> =
-            modelMapper.readValue(body.traverse(), object : TypeReference<List<ZeppelinNoteInfo>>() {})
-        return mapper.valueToTree(notes)
+        return mapper.valueToTree(readModel<List<ZeppelinNoteInfo>>(body))
     }
 }
 
@@ -199,7 +197,7 @@ class ZeppelinNoteGetHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val body = unwrap("GET", params, "/notebook/${params.requireText("noteId")}")
-        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinNote::class.java))
+        return mapper.valueToTree(readModel<ZeppelinNote>(body))
     }
 }
 
@@ -368,7 +366,7 @@ class ZeppelinParagraphGetHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper
         requireNotNull(params) { "params are required" }
         val body = unwrap("GET", params,
             "/notebook/${params.requireText("noteId")}/paragraph/${params.requireText("paragraphId")}")
-        return mapper.valueToTree(modelMapper.treeToValue(body, ZeppelinParagraph::class.java))
+        return mapper.valueToTree(readModel<ZeppelinParagraph>(body))
     }
 }
 

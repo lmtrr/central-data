@@ -1,6 +1,5 @@
 package dev.centraldata.sidecar.handlers
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
@@ -60,7 +59,7 @@ internal class SparkMasterHandler(
 
     private fun masterJson(params: JsonNode?): JsonNode = try {
         get(params.requireText("baseUrl"), "/json/", basicCredentials(params), params)
-    } catch (_: JsonProcessingException) {
+    } catch (_: InvalidJsonException) {
         throw IllegalStateException(NOT_A_MASTER)
     } catch (e: HttpStatusException) {
         // The web UI of an application redirects each unknown path to its jobs page.

@@ -1,6 +1,5 @@
 package dev.centraldata.sidecar.handlers
 
-import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.jetbrains.spark.monitoring.data.ApplicationEnvironmentInfo
@@ -40,7 +39,7 @@ abstract class SparkAppHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 class SparkVersionHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val body = get(params.requireText("baseUrl"), "/api/v1/version", basicCredentials(params), params)
-        val version = modelMapper.treeToValue(body, VersionInfo::class.java)
+        val version = readModel<VersionInfo>(body)
         return mapper.valueToTree(version)
     }
 }
@@ -55,7 +54,7 @@ class SparkApplicationHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
             mapper.nullNode()
         }
 
-    override fun read(body: JsonNode) = modelMapper.treeToValue(body, ApplicationInfo::class.java)!!.withKnownTimes()
+    override fun read(body: JsonNode) = readModel<ApplicationInfo>(body).withKnownTimes()
 }
 
 /** For a running application, Spark gives the end time -1 and the duration 0. */
@@ -64,14 +63,12 @@ internal fun ApplicationInfo.withKnownTimes() =
 
 class SparkJobsHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/jobs"
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<JobData>>() {})
+    override fun read(body: JsonNode) = readModel<List<JobData>>(body)
 }
 
 class SparkStagesHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/stages"
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<StageData>>() {})
+    override fun read(body: JsonNode) = readModel<List<StageData>>(body)
 }
 
 class SparkStageTasksHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
@@ -85,8 +82,7 @@ class SparkStageTasksHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
         }
         return "/stages/$stageId/$stageAttemptId/taskList?length=$TASK_LIST_LENGTH$choice"
     }
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<TaskData>>() {})
+    override fun read(body: JsonNode) = readModel<List<TaskData>>(body)
     companion object { const val TASK_LIST_LENGTH = 500 }
 }
 
@@ -98,27 +94,23 @@ class SparkStageSummaryHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
 
 class SparkExecutorsHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/allexecutors"
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<ExecutorSummary>>() {})
+    override fun read(body: JsonNode) = readModel<List<ExecutorSummary>>(body)
 }
 
 class SparkEnvironmentHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/environment"
-    override fun read(body: JsonNode) =
-        modelMapper.treeToValue(body, ApplicationEnvironmentInfo::class.java)!!
+    override fun read(body: JsonNode) = readModel<ApplicationEnvironmentInfo>(body)
 }
 
 class SparkStorageHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun pathSuffix(params: JsonNode) = "/storage/rdd"
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<RDDStorageInfo>>() {})
+    override fun read(body: JsonNode) = readModel<List<RDDStorageInfo>>(body)
 }
 
 class SparkSqlHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     // Spark returns only 20 executions when the request has no length.
     override fun pathSuffix(params: JsonNode) = "/sql?details=false&length=$SQL_LIST_LENGTH"
-    override fun read(body: JsonNode) =
-        modelMapper.readValue(body.traverse(), object : TypeReference<List<SqlExecutionInfo>>() {})
+    override fun read(body: JsonNode) = readModel<List<SqlExecutionInfo>>(body)
     companion object { const val SQL_LIST_LENGTH = 1000 }
 }
 
@@ -130,7 +122,7 @@ class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
 
 class YarnInfoHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val info = cluster(params, "/info").get("clusterInfo") ?: return mapper.createObjectNode()
+        val info = cluster(params, "/info").get("clusterInfo") ?: throw UnreadableAnswerException()
         // A ResourceManager in standby redirects the other requests, but it answers this one.
         if (info.path("haState").asText() == STANDBY_STATE) throw standbyServer(RESOURCE_MANAGER, params)
         return info
@@ -233,8 +225,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             ?.takeIf { now - it.first < EXECUTORS_CACHE_MS }?.second
         if (executors == null || executors.none { it.id == executorId }) {
             val body = get(baseUrl, appPath(params) + "/allexecutors", credentials, params)
-            executors = modelMapper.readValue(
-                body.traverse(), object : TypeReference<List<ExecutorSummary>>() {})
+            executors = readModel<List<ExecutorSummary>>(body)
             executorsCache[cacheKey] = now to executors
         }
         val executor = executors.firstOrNull { it.id == executorId }

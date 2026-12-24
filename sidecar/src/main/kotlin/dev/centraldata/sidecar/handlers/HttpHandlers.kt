@@ -1,10 +1,12 @@
 package dev.centraldata.sidecar.handlers
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.module.SimpleModule
+import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import com.jetbrains.hadoop.monitoring.rest.resourcemanager.dao.AppsInfo
 import com.jetbrains.spark.monitoring.data.ApplicationInfo
 import dev.centraldata.sidecar.InvalidParamsException
@@ -26,6 +28,15 @@ open class HttpStatusException(val status: Int, val uri: String, val reason: Str
     else -> "HTTP $status from $uri"
 })
 
+class InvalidJsonException(message: String, cause: Throwable) : RuntimeException(message, cause)
+
+/** The answer does not have the data that the server of this type gives. */
+class UnreadableAnswerException(cause: Throwable? = null) : RuntimeException(
+    "The server sent an answer that this app cannot read. Check the address and the type of the connection.", cause)
+
+private const val BYTE_ORDER_MARK = '\uFEFF'
+private const val PLAIN_TEXT_ANSWER = "Unrecognized SSL message, plaintext connection?"
+private const val NOT_HTTP_ANSWER = "Invalid status line"
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
 private const val READ_METHOD = "GET"
@@ -41,7 +52,29 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
 
     protected fun get(baseUrl: String, path: String, credentials: BasicCredentials? = null,
                       params: JsonNode? = null): JsonNode =
-        mapper.readTree(getText(baseUrl, path, credentials, params))
+        sendJson("GET", baseUrl, path, credentials, params = params)
+
+    /** Gives a missing node for an empty text, because some changes have an answer without a body. */
+    protected fun parseJson(text: String, params: JsonNode?, uri: URI): JsonNode = try {
+        mapper.readTree(text)
+    } catch (e: JsonProcessingException) {
+        val url = urlWithoutSecrets(params, uri)
+        val isWebPage = text.trimStart { it.isWhitespace() || it == BYTE_ORDER_MARK }.startsWith('<')
+        val message = if (isWebPage) webPageMessage(url)
+            else "$url sent an answer that is not valid JSON. Check the address of the connection."
+        throw InvalidJsonException(message, e)
+    }
+
+    protected inline fun <reified T : Any> readModel(body: JsonNode): T = readModel(body, jacksonTypeRef<T>())
+
+    protected fun <T : Any> readModel(body: JsonNode, type: TypeReference<T>): T {
+        if (body.isMissingNode || body.isNull) throw UnreadableAnswerException()
+        return try {
+            modelMapper.readValue(body.traverse(), type)
+        } catch (e: JsonProcessingException) {
+            throw UnreadableAnswerException(e)
+        }
+    }
 
     protected fun request(method: String, url: String, credentials: BasicCredentials?,
                           body: JsonNode?, params: JsonNode?, upload: HttpRequest.BodyPublisher? = null,
@@ -79,10 +112,22 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         } catch (e: java.net.ConnectException) {
             throw requestFailure(e, request.uri(), limitSec(request, params), params)
         } catch (e: java.io.IOException) {
+            wrongProtocolFailure(e, request.uri(), params)?.let { throw it }
             // After a change, the server possibly did the request, so only a read counts as not done.
             if (request.method() != READ_METHOD) throw e
             throw proxyFailure(e, request.uri(), params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e
         }
+    }
+
+    private fun wrongProtocolFailure(e: java.io.IOException, uri: URI, params: JsonNode?): RuntimeException? {
+        val authority = realAuthority(params, uri)
+        if (causes(e).any { it is javax.net.ssl.SSLException && it.message == PLAIN_TEXT_ANSWER }) {
+            return RuntimeException("$authority does not use HTTPS. Use http:// in the address of the connection.", e)
+        }
+        // With a proxy, the answer can come from the proxy.
+        if (usesProxy(params, uri)) return null
+        if (causes(e).none { it is java.net.ProtocolException && it.message.orEmpty().startsWith(NOT_HTTP_ANSWER) }) return null
+        return RuntimeException("$authority did not answer with HTTP. Check the port of the connection.", e)
     }
 
     // The ssh program accepts the local connection, and closes it when it cannot reach the server.
@@ -164,7 +209,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun sendJson(method: String, baseUrl: String, path: String,
                            credentials: BasicCredentials? = null, body: JsonNode? = null,
                            params: JsonNode? = null, cookieKey: String? = null): JsonNode =
-        mapper.readTree(send(method, baseUrl, path, credentials, body, params, cookieKey))
+        parseJson(send(method, baseUrl, path, credentials, body, params, cookieKey), params, URI.create(baseUrl.trimEnd('/') + path))
 
     protected fun basicCredentials(params: JsonNode?): BasicCredentials? {
         val username = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
@@ -251,6 +296,13 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         }
     }
 }
+
+internal fun webPageMessage(url: String): String =
+    "$url sent a web page, not data. Check the address of the connection. A proxy can also need a login."
+
+/** The real address, without the login and the query. */
+internal fun urlWithoutSecrets(params: JsonNode?, uri: URI): String =
+    "${uri.scheme}://${realAuthority(params, uri)}${uri.rawPath}"
 
 internal fun causes(e: Throwable): Sequence<Throwable> = generateSequence(e) { it.cause }
 
@@ -343,9 +395,7 @@ class SparkApplicationsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         requireNotNull(params) { "params are required" }
         val baseUrl = params.requireText("baseUrl")
         val body = get(baseUrl, "/api/v1/applications" + applicationsQuery(params), basicCredentials(params), params)
-        val applications: List<ApplicationInfo> = modelMapper.readValue(
-            body.traverse(), object : TypeReference<List<ApplicationInfo>>() {})
-        return mapper.valueToTree(applications.map { it.withKnownTimes() })
+        return mapper.valueToTree(readModel<List<ApplicationInfo>>(body).map { it.withKnownTimes() })
     }
 
     private fun applicationsQuery(params: JsonNode): String {
@@ -373,7 +423,7 @@ class YarnApplicationsHandler(mapper: ObjectMapper) : ResourceManagerHandler(map
         val body = cluster(params, "/apps$query")
         val apps = body.get("apps")
         if (apps == null || apps.isNull) return mapper.createArrayNode()
-        val appsInfo = modelMapper.treeToValue(apps, AppsInfo::class.java)
+        val appsInfo = readModel<AppsInfo>(apps)
         return mapper.valueToTree(appsInfo.app)
     }
 }

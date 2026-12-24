@@ -86,7 +86,7 @@ internal fun endpoint(params: JsonNode): URI? {
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
 }
 
-private fun defaultEndpoint(hostPrefix: String, region: Region): URI =
+internal fun defaultEndpoint(hostPrefix: String, region: Region): URI =
     URI("https://${ServiceMetadata.of(hostPrefix).endpointFor(region)}")
 
 /** The address of the HTTP proxy that the connection uses for [target]. */

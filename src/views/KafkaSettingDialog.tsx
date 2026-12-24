@@ -32,7 +32,7 @@ export default function KafkaSettingDialog(props: Props) {
   const [value, setValue] = createSignal(oldValue());
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const canSave = () => !!name().trim() && !(isHidden() && !value());
+  const canSave = () => !saving() && !!name().trim() && !(isHidden() && !value());
 
   // A closed dialog cannot show the error of a request that is on its way.
   const close = () => { if (!saving()) props.onClose(); };
@@ -58,6 +58,7 @@ export default function KafkaSettingDialog(props: Props) {
 
   return (
     <Modal class="conn-form" label={props.setting ? "Edit setting" : "Add setting"} onClose={close} busy={saving()}
+      onEnter={() => { if (canSave()) void save(); }}
       hasChanges={() => name() !== oldName() || value() !== oldValue()}>
       <div class="modal-title">{props.setting ? "Edit a setting of" : "Add a setting to"} {props.topic}</div>
       <div class="modal-body">
@@ -82,7 +83,7 @@ export default function KafkaSettingDialog(props: Props) {
       <div class="modal-footer">
         <span class="modal-footer-gap" />
         <button disabled={saving()} onClick={close}>Cancel</button>
-        <button class="primary" disabled={saving() || !canSave()} onClick={() => void save()}>
+        <button class="primary" disabled={!canSave()} onClick={() => void save()}>
           {saving() ? "Saving…" : "Save"}
         </button>
       </div>

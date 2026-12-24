@@ -24,6 +24,8 @@ export default function KafkaTopicDialog(props: Props) {
   const [creating, setCreating] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
+  const canCreate = () => !creating() && !!name().trim();
+
   // A closed dialog cannot show the error of a request that is on its way.
   const close = () => { if (!creating()) props.onClose(); };
 
@@ -54,7 +56,7 @@ export default function KafkaTopicDialog(props: Props) {
   }
 
   return (
-    <Modal class="conn-form" label="New topic" onClose={close} busy={creating()}
+    <Modal class="conn-form" label="New topic" onClose={close} busy={creating()} onEnter={() => { if (canCreate()) void create(); }}
       hasChanges={() => [name(), partitions(), replication()].some(Boolean) || settings().length > 0}>
       <div class="modal-title">Create a topic</div>
       <div class="modal-body">
@@ -85,7 +87,7 @@ export default function KafkaTopicDialog(props: Props) {
       <div class="modal-footer">
         <span class="modal-footer-gap" />
         <button disabled={creating()} onClick={close}>Cancel</button>
-        <button class="primary" disabled={creating() || !name().trim()} onClick={() => void create()}>
+        <button class="primary" disabled={!canCreate()} onClick={() => void create()}>
           {creating() ? "Creating…" : "Create"}
         </button>
       </div>

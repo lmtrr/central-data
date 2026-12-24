@@ -1191,3 +1191,28 @@ it("reads no topic data on auto-refresh while the groups are open, and shows the
     setSetting("autorefresh:k", 0);
   }
 });
+
+it("creates a topic with the Enter key, but not without a name", async () => {
+  overrides["kafka.topic.create"] = {};
+  await openTopicDialog();
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" });
+  expect(callsOf("kafka.topic.create")).toEqual([]);
+  fill("Name", "clicks");
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" });
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.create")).toHaveLength(1);
+});
+
+it("saves a topic setting with the Enter key, but not without a name", async () => {
+  overrides["kafka.topic.setConfig"] = {};
+  await openTopic("Config");
+  await settingCell();
+  fireEvent.click(screen.getByText("Add setting…"));
+  fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
+  expect(callsOf("kafka.topic.setConfig")).toEqual([]);
+  fill("Name", "retention.ms");
+  fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.topic.setConfig")).toHaveLength(1);
+});

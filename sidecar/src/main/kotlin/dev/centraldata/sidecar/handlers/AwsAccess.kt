@@ -65,11 +65,12 @@ internal fun <T> withAws(
     val endpoint = endpoint(params)
     val tunnelPort = params.get("tunnelPort")?.takeIf { it.isInt }?.asInt()
     val proxy = if (tunnelPort == null) httpProxy(params, endpoint ?: defaultEndpoint(hostPrefix, region)) else null
+    val tunnelTarget = if (tunnelPort == null) null else endpoint ?: defaultEndpoint(hostPrefix, region)
     val access = AwsAccess(region, endpoint, credentials(params), proxy, tunnelPort)
     try {
         return action(access)
     } catch (e: SdkException) {
-        throw RuntimeException(failureMessage(e, service, limit, proxy), e)
+        throw RuntimeException(failureMessage(e, service, limit, proxy, tunnelTarget), e)
     } finally {
         // An AWS client does not close a provider that it did not create.
         (access.credentials as? AutoCloseable)?.close()
@@ -122,11 +123,13 @@ private fun profileCredentials(name: String): AwsCredentialsProvider {
 
 internal fun throughProxy(proxy: URI?): String = proxy?.let { " through the proxy ${it.authority}" }.orEmpty()
 
-private fun failureMessage(e: SdkException, service: String, limit: Duration?, proxy: URI?): String = when (e) {
+private fun failureMessage(
+    e: SdkException, service: String, limit: Duration?, proxy: URI?, tunnelTarget: URI?,
+): String = when (e) {
     is AwsServiceException -> serviceMessage(e, service)
     is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
         throughProxy(proxy)
-    is SdkClientException -> clientMessage(e, service, proxy)
+    is SdkClientException -> clientMessage(e, service, proxy, tunnelTarget)
     else -> e.message ?: e.javaClass.simpleName
 }
 
@@ -140,22 +143,24 @@ private fun serviceMessage(e: AwsServiceException, service: String): String {
     return listOfNotNull(code, "$service answered with HTTP ${e.statusCode()}").joinToString(": ")
 }
 
-private fun clientMessage(e: SdkClientException, service: String, proxy: URI?): String {
+private fun clientMessage(e: SdkClientException, service: String, proxy: URI?, tunnelTarget: URI?): String {
     val message = e.message ?: e.javaClass.simpleName
     if (message.startsWith(NO_CREDENTIALS)) {
         return "No usable AWS credentials were found. Add an access key to the connection, " +
             "enter the name of an AWS profile, or sign in to your default AWS profile."
     }
     val causes = generateSequence<Throwable>(e) { it.cause }
-    connectionMessage(causes, proxy)?.let { return it }
+    connectionMessage(causes, proxy, tunnelTarget)?.let { return it }
     val cause = causes.firstOrNull { it is IOException } ?: return message
     return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
 }
 
-private fun connectionMessage(causes: Sequence<Throwable>, proxy: URI?): String? {
+private fun connectionMessage(causes: Sequence<Throwable>, proxy: URI?, tunnelTarget: URI?): String? {
     // The Java message can have a reason after the host name.
     val unknownHost = causes.filterIsInstance<UnknownHostException>().firstOrNull()?.message?.substringBefore(':')
     if (unknownHost != null) return unknownHostMessage(unknownHost)
-    if (proxy != null && causes.any { it is ConnectException }) return "Cannot connect to the proxy ${proxy.authority}"
+    if (causes.none { it is ConnectException }) return null
+    if (tunnelTarget != null) return "Cannot connect to $tunnelTarget through the SSH tunnel"
+    if (proxy != null) return "Cannot connect to the proxy ${proxy.authority}"
     return causes.filterIsInstance<HttpHostConnectException>().firstOrNull()?.let { "Cannot connect to ${it.host.toURI()}" }
 }

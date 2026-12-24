@@ -251,6 +251,12 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `a closed SSH tunnel gives the address of the connection and not the local port`() {
+        val message = failure("s3.list", "endpoint" to "https://minio.example.com:9000", "tunnelPort" to 1)
+        assertEquals("Cannot connect to https://minio.example.com:9000 through the SSH tunnel", message)
+    }
+
+    @Test
     fun `a server that does not answer or does not exist gives a short message`() {
         assertTrue(failure("s3.list").matches(Regex("Cannot connect to http://127\\.0\\.0\\.1:\\d+")), failure("s3.list"))
         val unknownHost = failure("s3.list", "endpoint" to "http://s3.invalid")

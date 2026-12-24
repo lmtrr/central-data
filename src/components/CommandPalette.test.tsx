@@ -225,6 +225,15 @@ it("finds an EMR cluster an hour after its view closed", async () => {
   expect(labels()).toEqual(["nightly"]);
 });
 
+it("tells why a search without results can miss the content of a connection", () => {
+  const reason = /only after you open the connection/;
+  openPalette();
+  search("revenue");
+  expect(screen.getByText(reason)).toBeTruthy();
+  setState("connections", []);
+  expect(screen.queryByText(reason)).toBeNull();
+});
+
 it("shows no notes without a query", () => {
   queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Revenue", path: "/Revenue" }]);
   openPalette();

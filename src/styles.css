@@ -1417,6 +1417,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   flex: none;
 }
 .palette-empty { padding: var(--s-5); color: var(--muted); font-size: var(--table-size); text-align: center; }
+.palette-empty p { margin: var(--s-1) 0 0; font-size: 12px; }
 
 /* ---------- settings ---------- */
 .settings-view { padding: var(--s-4) var(--page-inset) var(--s-8); overflow: auto; flex: 1; }

@@ -404,7 +404,12 @@ export default function CommandPalette() {
               )}
             </For>
             <Show when={results().length === 0}>
-              <div class="palette-empty">No results</div>
+              <div class="palette-empty">
+                No results
+                <Show when={paletteOpen() === "search" && state.connections.length > 0}>
+                  <p>Search finds notes, jobs, topics and tables only after you open the connection.</p>
+                </Show>
+              </div>
             </Show>
           </div>
           <div class="palette-footer">

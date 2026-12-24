@@ -497,6 +497,11 @@ it("keeps an HTML output when the user clicks a link in it", () => {
   expect([...frame.contentDocument!.links].map(link => link.target)).toEqual(["_blank", "_blank"]);
 });
 
+it("gives a transparent image of an HTML output a white background", () => {
+  const { container } = render(() => <ResultView results={{ msg: [{ type: "HTML", data: "<p>plot</p>" }] }} noteKey="n" paragraphId="p" />);
+  expect(container.querySelector("iframe")!.srcdoc).toContain('img[src^="data:image/png"]{background:#fff}');
+});
+
 it("keeps the paging controls outside the scrolling rows", () => {
   const { container } = mount("id\n1");
   expect(container.querySelector(".result-paging")).toBeTruthy();

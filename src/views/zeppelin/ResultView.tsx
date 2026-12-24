@@ -19,7 +19,7 @@ import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/he
 import ResizeHandle from "./ResizeHandle";
 import { chartOption } from "./chartOption";
 import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
-import type { ZeppelinParagraphConfig, ZeppelinResults } from "../../zeppelin/types";
+import type { ZeppelinMsg, ZeppelinParagraphConfig, ZeppelinResults } from "../../zeppelin/types";
 import { themeName, type ThemeName } from "../../appearance";
 
 const ANSI_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
@@ -90,7 +90,7 @@ interface Props {
   noteKey: string;
   paragraphId: string;
   config?: ZeppelinParagraphConfig | null;
-  setHeight?: (index: number, height: number) => void;
+  setHeight?: (index: number, height: number, type: ZeppelinMsg["type"]) => void;
 }
 
 type ChartMode = (typeof CHART_MODES)[number];
@@ -596,6 +596,7 @@ export default function ResultView(props: Props) {
       body>:first-child,body>:first-child>:first-child{margin-top:0}
       body>:last-child,body>:last-child>:last-child{margin-bottom:0}
       a{color:${token("--accent")}}
+      img[src^="data:image/png"]{background:#fff}
       code,pre{font:${token("--code-size")} ${token("--mono")};color:${token("--text")}}
       </style></head><body>${data}</body></html>`;
   }
@@ -626,8 +627,8 @@ export default function ResultView(props: Props) {
           <OutputBox
             label={`Height of output ${i + 1}`}
             resizable={!!props.setHeight && RESIZABLE_TYPES.includes(output().type ?? "TEXT")}
-            height={outputHeight(props.config, i)}
-            setHeight={height => props.setHeight?.(i, height)}
+            height={outputHeight(props.config, i, output().type)}
+            setHeight={height => props.setHeight?.(i, height, output().type)}
           >
             <Show when={output()} keyed>
               {msg => <>

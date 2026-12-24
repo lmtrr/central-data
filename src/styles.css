@@ -1670,7 +1670,8 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 }
 .result-html { width: 100%; border: none; display: block; }
 .result-cut { margin: var(--s-1) 0; color: var(--muted); font-size: 12px; user-select: text; }
-.result-img { max-width: 100%; }
+/* A plot can have a transparent background and black text. */
+.result-img { max-width: 100%; background: #fff; }
 .result-toolbar, .result-paging { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .result-toolbar { padding-bottom: var(--s-2); }
 .result-paging { padding-top: var(--s-2); }
@@ -2027,8 +2028,8 @@ img.menu-icon { object-fit: contain; }
 .run-failed { color: var(--error-text); }
 .cell-state { flex: none; display: grid; width: 14px; }
 @container (max-width: 520px) { .run-extra { display: none; } }
-@container (max-width: 360px) { .run-interpreter { display: none; } }
-@container (max-width: 240px) { .run-info { display: none; } }
+@container (max-width: 360px) { .run-state { display: none; } }
+@container (max-width: 180px) { .run-info { display: none; } }
 .pg-collapsed {
   display: flex; align-items: center; gap: var(--s-2); min-width: 0; white-space: nowrap;
   color: var(--muted);

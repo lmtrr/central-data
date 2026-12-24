@@ -159,32 +159,41 @@ it("sends the next change of the same cell only after the first save ends", asyn
   expect(saves[1].config).toMatchObject({ colWidth: 9, editorHide: true, tableHide: true });
 });
 
-it("sets the height of an output, keeps the other fields and keeps it after a new run", async () => {
-  const { getByLabelText, box, saves } = await openNote();
+it.each([
+  ["TEXT", { graph, textHeight: 450 }],
+  ["TABLE", { graph: { ...graph, height: 450 } }],
+])("sets the height of a %s output, keeps the other fields and keeps it after a new run", async (type, savedOutput) => {
+  const results = { code: "SUCCESS", msg: [{ type, data: "output" }] };
+  const { getByLabelText, box, saves } = await openNote({ results });
   expect(box().style.height).toBe("");
   const handle = getByLabelText(HEIGHT);
   drag(handle, 0, 150);
   expect(box().style.height).toBe("350px");
-  live({ ...cell, results: { msg: [{ type: "TEXT", data: "more output" }] } });
+  live({ ...cell, results: { msg: [{ type, data: "more output" }] } });
   fireEvent.pointerMove(handle, { clientX: 600, clientY: 450 });
   fireEvent.pointerUp(handle);
-  const saved = { ...config, results: { "0": { graph: { ...graph, height: 450 }, helium: { kept: 2 } } } };
+  const saved = { ...config, results: { "0": { ...savedOutput, helium: { kept: 2 } } } };
   expect(saves.map(save => save.config)).toEqual([saved]);
   saves[0].done.resolve(null);
   await settle();
   live({ ...cell, config: saved, status: "RUNNING", results: null });
-  live({ ...cell, config: saved });
+  live({ ...cell, config: saved, results });
   expect(box().style.height).toBe("450px");
 });
 
 it("returns to the automatic height on a double click", async () => {
   const { getByLabelText, box, saves } = await openNote({
-    config: { ...config, results: [{ graph: { ...graph, height: 500 } }] },
+    config: { ...config, results: [{ graph, textHeight: 500 }] },
   });
   expect(box().style.height).toBe("500px");
   fireEvent.dblClick(getByLabelText(HEIGHT));
   expect(box().style.height).toBe("");
-  expect(saves[0].config.results).toEqual([{ graph }]);
+  expect(saves[0].config.results).toEqual([{ graph, textHeight: 300 }]);
+});
+
+it("ignores the height that the Zeppelin page wrote for a text output", async () => {
+  const { box } = await openNote({ config: { ...config, results: [{ graph: { ...graph, height: 500 } }] } });
+  expect(box().style.height).toBe("");
 });
 
 it("does not save a height when the pointer goes down and up at one place", async () => {

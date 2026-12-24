@@ -1,5 +1,5 @@
 import { compareNames } from "../sortOrder";
-import type { ZeppelinParagraph, ZeppelinParagraphConfig, ZeppelinParagraphJob } from "./types";
+import type { ZeppelinOutputConfig, ZeppelinParagraph, ZeppelinParagraphConfig, ZeppelinParagraphJob } from "./types";
 import type { ZeppelinNoteInfo } from "./types";
 
 export interface NoteNode {
@@ -178,22 +178,30 @@ export function columnWidth(config: ZeppelinParagraphConfig | null | undefined):
 // Zeppelin writes this height for each output, so it does not show a choice of the user.
 export const DEFAULT_OUTPUT_HEIGHT = 300;
 
+// The Zeppelin page also writes graph.height for text and HTML, but it uses it only for tables.
+const usesGraphHeight = (type: string | null | undefined) => type === "TABLE";
+
 /** The height in pixels that the user set for an output. Undefined means an automatic height. */
-export function outputHeight(config: ZeppelinParagraphConfig | null | undefined, index: number): number | undefined {
-  const outputs = config?.results as Record<number, { graph?: { height?: unknown } | null } | null> | null | undefined;
-  const height = Number(outputs?.[index]?.graph?.height);
+export function outputHeight(
+  config: ZeppelinParagraphConfig | null | undefined, index: number, type: string | null | undefined,
+): number | undefined {
+  const outputs = config?.results as Record<number, ZeppelinOutputConfig | null> | null | undefined;
+  const output = outputs?.[index];
+  const height = Number(usesGraphHeight(type) ? output?.graph?.height : output?.textHeight);
   return Number.isFinite(height) && height > 0 && height !== DEFAULT_OUTPUT_HEIGHT ? height : undefined;
 }
 
-export function withOutputHeight(config: ZeppelinParagraphConfig, index: number, height: number): ZeppelinParagraphConfig {
+export function withOutputHeight(
+  config: ZeppelinParagraphConfig, index: number, height: number, type: string | null | undefined,
+): ZeppelinParagraphConfig {
   const { results } = config;
-  if (!Array.isArray(results)) {
-    const output = results?.[index];
-    return { ...config, results: { ...results, [index]: { ...output, graph: { ...output?.graph, height } } } };
-  }
+  const resized = (output: ZeppelinOutputConfig | undefined): ZeppelinOutputConfig => usesGraphHeight(type)
+    ? { ...output, graph: { ...output?.graph, height } }
+    : { ...output, textHeight: height };
+  if (!Array.isArray(results)) return { ...config, results: { ...results, [index]: resized(results?.[index]) } };
   const outputs = [...results];
   while (outputs.length <= index) outputs.push({});
-  outputs[index] = { ...outputs[index], graph: { ...outputs[index]?.graph, height } };
+  outputs[index] = resized(outputs[index]);
   return { ...config, results: outputs };
 }
 

@@ -246,12 +246,24 @@ describe("columnWidth", () => {
 
 describe("output height", () => {
   it("reads the object form and the array form", () => {
-    expect(outputHeight({ results: { "1": { graph: { height: 420 } } } }, 1)).toBe(420);
-    expect(outputHeight({ results: [{}, { graph: { height: "250.0" } }] }, 1)).toBe(250);
+    expect(outputHeight({ results: { "1": { graph: { height: 420 } } } }, 1, "TABLE")).toBe(420);
+    expect(outputHeight({ results: [{}, { graph: { height: "250.0" } }] }, 1, "TABLE")).toBe(250);
   });
 
   it.each([300, "300", undefined, null, "tall", 0, -5])("gives an automatic height for %j", (height) => {
-    expect(outputHeight({ results: { "0": { graph: { height } } } } as never, 0)).toBeUndefined();
+    expect(outputHeight({ results: { "0": { graph: { height } } } } as never, 0, "TABLE")).toBeUndefined();
+    expect(outputHeight({ results: { "0": { textHeight: height } } } as never, 0, "TEXT")).toBeUndefined();
+  });
+
+  it.each(["TEXT", "HTML", undefined])("reads only the text height for the type %s", (type) => {
+    expect(outputHeight({ results: { "0": { graph: { height: 420 } } } }, 0, type)).toBeUndefined();
+    expect(outputHeight({ results: [{ graph: { height: 420 }, textHeight: 250 }] }, 0, type)).toBe(250);
+  });
+
+  it.each(["TEXT", "HTML", undefined])("writes the text height and keeps the graph for the type %s", (type) => {
+    const output = { graph: { mode: "table", height: 420 }, helium: { a: 1 } };
+    expect(withOutputHeight({ results: { "0": output } }, 0, 500, type).results).toEqual({ "0": { ...output, textHeight: 500 } });
+    expect(withOutputHeight({ results: [output] }, 1, 500, type).results).toEqual([output, { textHeight: 500 }]);
   });
 
   it("changes one output of the object form and keeps all other fields", () => {
@@ -259,7 +271,7 @@ describe("output height", () => {
       colWidth: 6, fontSize: 9,
       results: { "0": { graph: { mode: "table", height: 300 }, helium: { a: 1 } }, "1": { graph: { mode: "pieChart" } } },
     };
-    expect(withOutputHeight(config, 0, 500)).toEqual({
+    expect(withOutputHeight(config, 0, 500, "TABLE")).toEqual({
       ...config,
       results: { ...config.results, "0": { graph: { mode: "table", height: 500 }, helium: { a: 1 } } },
     });
@@ -267,10 +279,10 @@ describe("output height", () => {
 
   it("keeps the array form and fills the outputs before a new one", () => {
     const first = { graph: { mode: "table" }, helium: {} };
-    expect(withOutputHeight({ results: [first] }, 2, 500).results).toEqual([first, {}, { graph: { height: 500 } }]);
+    expect(withOutputHeight({ results: [first] }, 2, 500, "TABLE").results).toEqual([first, {}, { graph: { height: 500 } }]);
   });
 
   it("starts from a config without results", () => {
-    expect(withOutputHeight({ enabled: true }, 1, 90)).toEqual({ enabled: true, results: { "1": { graph: { height: 90 } } } });
+    expect(withOutputHeight({ enabled: true }, 1, 90, "TABLE")).toEqual({ enabled: true, results: { "1": { graph: { height: 90 } } } });
   });
 });

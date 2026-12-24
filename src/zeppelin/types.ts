@@ -75,6 +75,8 @@ export interface ZeppelinNoteJobs {
 
 export interface ZeppelinOutputConfig {
   graph?: { height?: number | string; [key: string]: unknown } | null;
+  /** Only this app uses this field. Zeppelin keeps it. */
+  textHeight?: number;
   [key: string]: unknown;
 }
 

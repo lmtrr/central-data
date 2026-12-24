@@ -2757,7 +2757,7 @@ export default function ZeppelinView(props: Props) {
                                 })}>
                                   <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
                                     config={p().config}
-                                    setHeight={(index, height) => changeConfig([pid], config => withOutputHeight(config, index, height))}
+                                    setHeight={(index, height, type) => changeConfig([pid], config => withOutputHeight(config, index, height, type))}
                                     source={p().text ?? ""} select={async (from, to, source) => {
                                       reveal(pid);
                                       if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");

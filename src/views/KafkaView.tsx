@@ -100,7 +100,7 @@ interface KafkaMessage {
 interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean; scanned: number; registryError?: string | null }
 
 const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
-  { id: "name", header: "Name", accessor: (t) => t.name, width: 260 },
+  { id: "name", header: "Name", accessor: (t) => t.name, width: 190 },
   { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions, width: 90 },
   { id: "replication", header: "Replication", kind: "number", accessor: (t) => t.replication, width: 100 },
   { id: "underReplicated", header: "Under-replicated", kind: "number", accessor: (t) => t.underReplicated, width: 130 },
@@ -149,9 +149,9 @@ const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
 
 const MESSAGE_COLUMNS: Col<KafkaMessage>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (m) => m.partition, width: 80 },
-  { id: "offset", header: "Offset", kind: "number", accessor: (m) => m.offset, width: 100 },
-  { id: "timestamp", header: "Time", kind: "date", accessor: (m) => m.timestamp, width: 170 },
-  { id: "key", header: "Key", accessor: (m) => m.key, maxChars: CELL_PREVIEW_CHARS, width: 140 },
+  { id: "offset", header: "Offset", kind: "number", accessor: (m) => m.offset, width: 95 },
+  { id: "timestamp", header: "Time", kind: "date", accessor: (m) => m.timestamp, width: 150 },
+  { id: "key", header: "Key", accessor: (m) => m.key, maxChars: CELL_PREVIEW_CHARS, width: 110 },
   { id: "value", header: "Value", accessor: (m) => m.value, maxChars: CELL_PREVIEW_CHARS, width: 320 },
 ];
 
@@ -326,7 +326,7 @@ function TopicsTab(props: TopicsTabProps) {
       <SplitPane
         direction="horizontal"
         persistKey={`kafka-topics:${props.conn().id}`}
-        defaultRatio={0.4}
+        defaultRatio={0.33}
         first={
           <DataTable
             tableKey={`kafka-topics:${props.conn().id}`}

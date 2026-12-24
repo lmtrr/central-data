@@ -47,6 +47,12 @@ async function open(tab: string) {
   return close;
 }
 
+function saveWithRestart() {
+  fireEvent.click(screen.getByText("Save"));
+  const yes = screen.queryByText("Save and restart");
+  if (yes) fireEvent.click(yes);
+}
+
 async function answer(text: string) {
   const dialog = await screen.findByRole("alertdialog");
   fireEvent.input(dialog.querySelector("input")!, { target: { value: text } });
@@ -71,7 +77,7 @@ it("adds a property with the name that the user gives", async () => {
   fireEvent.click(screen.getByTitle("Add property"));
   await answer("spark.executor.cores");
   await screen.findByText("spark.executor.cores");
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties).toHaveProperty(["spark.executor.cores"]);
 });
@@ -83,7 +89,7 @@ it("does not replace a repository of the server when the user adds one", async (
   fireEvent.click(screen.getByTitle("Add"));
   await answer("mirror");
   await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(2));
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.repository.add")).toHaveLength(1));
   expect(calls("zeppelin.repository.add")[0].repository.id).toBe("mirror");
   expect(calls("zeppelin.repository.delete")).toHaveLength(0);
@@ -96,10 +102,10 @@ it("applies only the failed changes again", async () => {
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
   expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(2);
@@ -113,7 +119,7 @@ it("lets the user type a comma in the exclusions", async () => {
     fireEvent.input(input, { target: { value: text } });
     expect(input.value).toBe(text);
   }
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.dependencies[0].exclusions).toEqual(["a", "b"]);
 });
@@ -153,10 +159,10 @@ it("does not create a setting twice when the reply has no id", async () => {
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
 });
@@ -166,10 +172,10 @@ it("adds a changed repository again after its add and its restore fail", async (
   failing = "zeppelin.repository.add";
   const close = await open("Repository settings");
   fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: "http://new" } });
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await screen.findByText(/refused/);
   failing = "";
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(calls("zeppelin.repository.delete")).toHaveLength(1);
   expect(calls("zeppelin.repository.add").map((p) => p.repository.url)).toEqual(["http://new", "http://old", "http://new"]);
@@ -184,7 +190,7 @@ it("lets the user type a comma in the owners", async () => {
     fireEvent.input(input, { target: { value: text } });
     expect(input.value).toBe(text);
   }
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.option.owners).toEqual(["ann", "bob"]);
 });
@@ -203,11 +209,11 @@ it("changes a created setting by its server id when the reply has no id", async 
   fireEvent.click(screen.getByTitle("Add"));
   fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
   fireEvent.click(screen.getByText("Add"));
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await screen.findByText(/refused/);
   failing = "";
   fireEvent.input(screen.getByDisplayValue("a:b:1"), { target: { value: "a:b:2" } });
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update").map((p) => p.settingId)).toContain("server-id"));
 });
 
@@ -272,7 +278,7 @@ it("shows and changes a checkbox property that the server gives as a JSON boolea
   const box = document.querySelector<HTMLInputElement>(".zs-props input")!;
   expect(box.checked).toBe(true);
   fireEvent.click(box);
-  fireEvent.click(screen.getByText("Save"));
+  saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties.hive.value).toBe(false);
 });
@@ -314,4 +320,20 @@ it("does not offer a save until the settings load", async () => {
   failing = "";
   fireEvent.click(retry);
   await waitFor(() => expect(save().disabled).toBe(false));
+});
+
+it("asks before a changed interpreter restarts, and sends nothing without a yes", async () => {
+  const close = await open("Interpreter settings");
+  fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+  fireEvent.click(screen.getByText("Save"));
+  const question = await screen.findByRole("alertdialog");
+  expect(question.textContent).toContain('Restart the interpreter "spark"?');
+  fireEvent.keyDown(question, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Save"));
+  fireEvent.click(await screen.findByText("Save and restart"));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1);
 });

@@ -335,9 +335,23 @@ export default function ZeppelinSettingsDialog(props: Props) {
     void refresh();
   }
 
+  // The server restarts an interpreter after each change of its settings.
+  function confirmRestart(ops: PlanOp[]): Promise<boolean> {
+    const names = ops.flatMap((op) => (op.kind === "setting.update" ? [`"${op.setting.name}"`] : []));
+    if (!names.length) return Promise.resolve(true);
+    const isOne = names.length === 1;
+    return confirmDialog({
+      title: `Restart the interpreter${isOne ? "" : "s"} ${names.join(", ")}?`,
+      message: "Zeppelin restarts an interpreter after a change of its settings. "
+        + "Its running cells stop, and the notes that use it lose their variables.",
+      confirmLabel: "Save and restart", danger: true,
+    });
+  }
+
   async function onOk() {
     const ops = changes();
     if (ops.length === 0) { props.onClose(); return; }
+    if (!await confirmRestart(ops)) return;
     setBusy(true);
     const errors: ApplyError[] = [];
     const reposBefore = repos();

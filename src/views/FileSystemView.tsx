@@ -1,5 +1,4 @@
 import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Eye from "lucide-solid/icons/eye";
 import EyeOff from "lucide-solid/icons/eye-off";
@@ -12,6 +11,7 @@ import { openLink } from "../links";
 import DataTable from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import PinButton from "../components/PinButton";
+import RefreshButton from "../components/RefreshButton";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
 import { createHeldPane } from "../components/heldPane";
@@ -155,7 +155,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   createEffect(() => {
     registerHeaderActions(props.tabKey,
       <>
-        <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>
+        <RefreshButton connId={conn().id} onClick={refresh} />
         <Show when={fs().browserUrl}>
           {(browserUrl) => (
             <button

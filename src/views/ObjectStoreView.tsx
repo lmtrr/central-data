@@ -1,7 +1,6 @@
 import { errorText } from "../errorText";
 import { createEffect, createMemo, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery } from "@tanstack/solid-query";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
@@ -9,6 +8,7 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import DataTable, { type Col } from "../components/DataTable";
 import PinButton from "../components/PinButton";
+import RefreshButton from "../components/RefreshButton";
 import RemotePreview from "../components/RemotePreview";
 import SelectedItems from "../components/SelectedItems";
 import { createHeldPane } from "../components/heldPane";
@@ -264,7 +264,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     folderTrail(root(), prefix().split("/").slice(0, -1), (folders) => go(folders.map((name) => `${name}/`).join("")))));
   createEffect(() => {
     registerHeaderActions(props.tabKey,
-      <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>);
+      <RefreshButton connId={conn().id} onClick={refresh} />);
   });
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 

@@ -6,6 +6,7 @@ import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
 import { noteListQuery, noteTitle, openNote } from "../../zeppelin/noteList";
 import DataTable, { type Col } from "../../components/DataTable";
+import RefreshButton from "../../components/RefreshButton";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./NotebookNavigator";
@@ -16,7 +17,6 @@ import { reportError } from "../../status";
 import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
 import Notebook from "lucide-solid/icons/notebook";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { registerHeaderActions, unregisterHeaderChrome } from "../../breadcrumb";
 import SavedTables from "./SavedTables";
 
@@ -126,7 +126,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const notes = queryFrom(() => noteListQuery(props.conn));
   onCleanup(onRefreshRequest(props.tabKey, notes.reload));
   createEffect(() => registerHeaderActions(props.tabKey,
-    <button class="icon-btn" title="Refresh (⌘R)" onClick={notes.reload}><RefreshCw /></button>));
+    <RefreshButton connId={props.conn.id} onClick={notes.reload} />));
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   const rows = createMemo(() =>

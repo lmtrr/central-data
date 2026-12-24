@@ -2,12 +2,12 @@ import { errorText } from "../errorText";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import DataTable, { type Col } from "../components/DataTable";
 import OpenLocation from "../components/OpenLocation";
 import DetailHeader from "../components/DetailHeader";
+import RefreshButton from "../components/RefreshButton";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
@@ -267,7 +267,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
   const refresh = () => invalidateConnection(conn().id);
   onCleanup(onRefreshRequest(props.tabKey, refresh));
   createEffect(() => registerHeaderActions(props.tabKey,
-    <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>));
+    <RefreshButton connId={conn().id} onClick={refresh} />));
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   return (

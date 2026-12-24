@@ -1,5 +1,4 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Clock from "lucide-solid/icons/clock";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ExternalLink from "lucide-solid/icons/external-link";
@@ -10,6 +9,7 @@ import {
   AUTO_REFRESH_CHOICES, autoRefreshConnection, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds, startAutoRefresh,
 } from "../views/spark/query";
 import PopupMenu from "./PopupMenu";
+import RefreshButton from "./RefreshButton";
 
 function MonitorActions(props: { connId: string; openPage?: () => void }) {
   const [seconds, setSeconds] = createSignal(autoRefreshSeconds(props.connId));
@@ -24,7 +24,7 @@ function MonitorActions(props: { connId: string; openPage?: () => void }) {
 
   return (
     <>
-      <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>
+      <RefreshButton connId={props.connId} onClick={refresh} />
       <button class="icon-btn labeled" title="Auto-refresh" onClick={(e) => openMenu(e.currentTarget)}>
         <Clock size={14} />
         <span>{seconds() === 0 ? "Auto-refresh: Off" : `Every ${seconds()} s`}</span>

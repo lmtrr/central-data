@@ -1,9 +1,9 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
 import DataTable, { type Col } from "../components/DataTable";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import OpenLocation from "../components/OpenLocation";
+import RefreshButton from "../components/RefreshButton";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import PaneHeader from "../components/PaneHeader";
@@ -75,7 +75,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   }
   onCleanup(onRefreshRequest(props.tabKey, refresh));
   createEffect(() => registerHeaderActions(props.tabKey,
-    <button class="icon-btn" title="Refresh (⌘R)" onClick={refresh}><RefreshCw /></button>));
+    <RefreshButton connId={conn().id} onClick={refresh} />));
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
 
   function selectDatabase(name: string) {

@@ -1902,6 +1902,8 @@ img.menu-icon { object-fit: contain; }
 .pgutter.running .pg-glyph, .cell-state.running { color: var(--accent); }
 .pgutter.pending .pg-glyph, .cell-state.pending { color: var(--warning); }
 .pg-glyph .spin, .spin { animation: pg-spin 1s linear infinite; }
+/* A fast answer must not make the icon flicker. */
+.refresh-btn[aria-busy="true"] svg { animation: pg-spin 1s linear 0.4s infinite; }
 @keyframes pg-spin { to { transform: rotate(360deg); } }
 .pg-chevron {
   flex: none;
@@ -2123,7 +2125,8 @@ img.menu-icon { object-fit: contain; }
   /* A bar that does not move shows as a full bar with a low opacity. */
   .progress-bar.indeterminate .fill { width: 100%; opacity: 0.45; animation: none; }
   .pblock.running,
-  .pg-glyph .spin { animation: none; }
+  .pg-glyph .spin,
+  .refresh-btn[aria-busy="true"] svg { animation: none; }
 }
 
 /* ---------- motion ---------- */

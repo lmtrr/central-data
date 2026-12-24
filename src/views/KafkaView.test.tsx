@@ -852,7 +852,7 @@ it.each([
   const load = Promise.withResolvers<unknown>();
   overrides["kafka.messages"] = load.promise;
   fireEvent.click(screen.getByText("Load"));
-  await screen.findByText("Loading...");
+  await screen.findByRole("button", { name: "Loading…" });
   edit(otherCluster);
   fireEvent.click(await screen.findByText("orders"));
   fireEvent.click(await screen.findByText("Messages", { selector: ".subtab-label" }));
@@ -1042,7 +1042,7 @@ it("does not let a late answer of a stopped poll replace the messages of a new l
   fireEvent.click(button("Load"));
   late.reject("late error");
   await vi.advanceTimersByTimeAsync(0);
-  expect(button("Loading...").disabled).toBe(true);
+  expect(button("Loading…").disabled).toBe(true);
   expect(screen.queryByText(/late error/)).toBeNull();
   load.resolve({ messages: [message(5, "first")], complete: true });
   await vi.advanceTimersByTimeAsync(0);

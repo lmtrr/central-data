@@ -743,7 +743,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       </div>
       <Show when={props.pageSize}>
         <div class="result-paging">
-          <span>{props.loading ? "Preparing rows..." : `${ordered().length} rows`}</span>
+          <span>{props.loading ? "Preparing rows…" : `${ordered().length} rows`}</span>
           <Show when={pages() > 1}>
             <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
             <span>{page() + 1} / {pages()}</span>

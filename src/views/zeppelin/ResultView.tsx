@@ -130,7 +130,7 @@ function SelectionExport(props: { headers: string[]; rows: Row[] }) {
     event.currentTarget.value = "";
     if (format) void copy(format);
   }}>
-    <option value="" disabled selected>Copy as...</option>
+    <option value="" disabled selected>Copy as…</option>
     <For each={formats}>{format => <option>{format}</option>}</For>
   </select>;
 }
@@ -207,7 +207,7 @@ function DiskPages(props: { data: string; close: () => void }) {
     <div class="result-toolbar">
       <button onClick={props.close}>Return to grid</button>
       <button disabled={pending() || !page()} onClick={() => void load(page() - 1)}>Previous</button>
-      <span>{pending() ? "Reading snapshot..." : `Page ${page() + 1} / ${pages()}`}</span>
+      <span>{pending() ? "Reading snapshot…" : `Page ${page() + 1} / ${pages()}`}</span>
       <button disabled={pending() || page() + 1 >= pages()} onClick={() => void load(page() + 1)}>Next</button>
     </div>
     <div class="table-wrap"><table class="data">
@@ -405,7 +405,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           <input type="search" aria-label="Filter results" placeholder="Filter rows" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
         </Show>
         <Show when={mode() !== "Table"}>
-          <Show when={large() && !index()}><span>Preparing chart...</span></Show>
+          <Show when={large() && !index()}><span>Preparing chart…</span></Show>
           <Show when={chartSource().length > CHART_ROW_LIMIT}
             fallback={<Show when={query().trim() && (!large() || index())}><span>Filtered: {chartSource().length} rows</span></Show>}>
             <select aria-label="Chart preview" value={spread() ? "spread" : "first"}

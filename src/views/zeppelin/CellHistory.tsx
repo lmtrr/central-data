@@ -42,7 +42,7 @@ export default function CellHistory(props: Props) {
           Keep the last 20 revisions per cell in this notebook</label>
         <p>Code and titles stay on this device without app encryption. Turning this off keeps existing revisions.</p>
         <Show when={!entries.error} fallback={<p>Local history is unavailable.</p>}>
-          <Show when={current()} fallback={<p>{entries.loading ? "Loading..." : "No saved revisions for this cell."}</p>}>
+          <Show when={current()} fallback={<p>{entries.loading ? "Loading…" : "No saved revisions for this cell."}</p>}>
             <div class="cell-history-selects">
               <select aria-label="Revision" value={index()} onChange={e => setIndex(Number(e.currentTarget.value))}>
                 <For each={entries()}>{(entry, i) => <option value={i()}>{formatTime(entry.replacedAt)} - {entry.title || "Untitled"}</option>}</For>

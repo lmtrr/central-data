@@ -135,7 +135,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       <span class="panel-note">{props.note.name}</span>
     </PanelHeader>
     <div class="note-nav-controls">
-      <Show when={current()} fallback={busy() ? "Reading tables..." : "No saved table rows."}>{table => <>
+      <Show when={current()} fallback={busy() ? "Reading tables…" : "No saved table rows."}>{table => <>
         <select aria-label="Saved table" disabled={busy()} value={table().id}
           onChange={e => void query(tables()[e.currentTarget.selectedIndex], true)}>
           <For each={tables()}>{(item, i) => <option value={item.id}>Cell {item.cell}, table {i() + 1}</option>}</For>

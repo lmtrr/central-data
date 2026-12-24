@@ -653,7 +653,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>
         <button class="primary" type="submit" disabled={!following() && (loading() || !startValid())}>
-          {following() ? "Stop" : loading() ? "Loading..." : "Load"}
+          {following() ? "Stop" : loading() ? "Loading…" : "Load"}
         </button>
       </form>
       <Show when={note()}>

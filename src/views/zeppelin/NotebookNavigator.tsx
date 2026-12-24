@@ -210,7 +210,7 @@ export default function NotebookNavigator(props: Props) {
             <option value="scala">Scala code</option>
             <option value="sql">SQL code</option>
           </select>
-          <Show when={kind() && syntax.loading}>Loading parser...</Show>
+          <Show when={kind() && syntax.loading}>Loading parser…</Show>
           <Show when={kind() && syntax.error}>Cannot load the parser. Select All text.</Show>
           <label><input type="checkbox" checked={across()} onChange={e => { setAcross(e.currentTarget.checked); searchAgain(); }} />All open notes</label>
         </Show>

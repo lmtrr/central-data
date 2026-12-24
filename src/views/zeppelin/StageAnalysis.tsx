@@ -62,7 +62,7 @@ function TaskTiming(props: Source & { stage: StageData }) {
   });
   return (
     <div class="stage-timing">
-      <Show when={tasks.loading()}>Loading task times...</Show>
+      <Show when={tasks.loading()}>Loading task times…</Show>
       <Show when={tasks.error()}><span class="error-banner">{tasks.error()}</span></Show>
       <Show when={tasks.data()}>
         <Show when={skew()}>{s => <div>Possible skew: partition {s().partition} read {formatBytes(s().largest)}
@@ -103,7 +103,7 @@ export default function StageAnalysis(props: Source) {
         <For each={Object.keys(metrics)}>{label => <option>{label}</option>}</For>
       </select></label>
       <span>Top {LIMIT} attempts in this application. Executor time is the sum across tasks.</span>
-      <Show when={stages.loading()}><span>Loading stages...</span></Show>
+      <Show when={stages.loading()}><span>Loading stages…</span></Show>
     </div>
     <Show when={stages.error()}><div class="error-banner">{stages.error()}</div></Show>
     <Show when={stages.data()}>

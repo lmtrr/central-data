@@ -102,5 +102,5 @@ it("shows very large sizes in PiB", () => {
 });
 
 it("gives a count with its word in the correct form", () => {
-  expect([0, 1, 1200].map((n) => counted(n, "row"))).toEqual(["0 rows", "1 row", "1,200 rows"]);
+  expect([0, 1, 1200].map((n) => counted(n, "row"))).toEqual(["0 rows", "1 row", `${(1200).toLocaleString()} rows`]);
 });

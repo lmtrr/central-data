@@ -420,7 +420,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     }
     if (e.target === e.currentTarget && selection.handleKey(e)) return;
     if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") return copySelected(e);
-    if (props.onParent && e.metaKey && e.key === "ArrowUp") {
+    if (props.onParent && e.metaKey && !e.shiftKey && !e.altKey && e.key === "ArrowUp") {
       e.preventDefault();
       props.onParent();
       return;

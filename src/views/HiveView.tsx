@@ -110,7 +110,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
           first={
             <div class="pane">
               <PaneHeader>
-                <span class="pane-title">{listFailed() ? "Databases" : counted(rows().length, "database")}</span>
+                <span class="pane-title">{databases.data() ? counted(rows().length, "database") : "Databases"}</span>
                 <FilterInput class="pane-filter" placeholder="Filter" label="Filter databases" value={filter()} onChange={setFilter} />
               </PaneHeader>
               <DataTable
@@ -166,7 +166,7 @@ function TablesPane(props: {
   return (
     <div class="pane">
       <PaneHeader>
-        <span class="pane-title">{counted(rows().length, "table")} in {props.database}</span>
+        <span class="pane-title">{tables.data() ? counted(rows().length, "table") : "Tables"} in {props.database}</span>
         <FilterInput class="pane-filter" placeholder="Filter" label="Filter tables" value={props.filter} onChange={props.onFilter} />
       </PaneHeader>
       <DataTable

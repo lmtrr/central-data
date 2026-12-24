@@ -103,7 +103,7 @@ it("does not tell the user to download a local file", async () => {
     fireEvent.click(await screen.findByText("Show more"));
     await waitFor(() => expect(lastLimit()).not.toBe(before));
   }
-  await screen.findByText("The first 5,000 rows are shown. Open the file in a different app to see all rows.");
+  await screen.findByText(`The first ${(5000).toLocaleString()} rows are shown. Open the file in a different app to see all rows.`);
 });
 
 it("opens a typed path that starts with ~ in the home folder, also with a different start folder", async () => {

@@ -20,7 +20,7 @@ describe("findInsights", () => {
     ["spill to disk", { diskBytesSpilled: 300 * MB }, /spill to disk/],
     ["too much shuffle data for each task", { shuffleReadBytes: 10_000 * MB }, /shuffle data for each task/],
     ["a long garbage collection", { jvmGcTime: 15_000 }, /^25% of the task time/],
-    ["many small tasks", { numTasks: 5000, numCompleteTasks: 5000 }, /^5,000 tasks with an average of/],
+    ["many small tasks", { numTasks: 5000, numCompleteTasks: 5000 }, new RegExp(`^${(5000).toLocaleString()} tasks with an average of`)],
   ])("finds %s", (_name, extra, title) => {
     expect(findInsights([stage(extra)], [])).toEqual([
       expect.objectContaining({ level: "warn", stageId: 3, title: expect.stringMatching(title) }),

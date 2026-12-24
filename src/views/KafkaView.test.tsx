@@ -166,7 +166,7 @@ it("sends the start time and the search text, and tells how many messages it rea
   expect(callsOf("kafka.messages")).toEqual([
     expect.objectContaining({ from: "time", time: new Date(2026, 11, 22, 10).getTime(), contains: "A-7" }),
   ]);
-  expect(screen.getByText(/^Read 12,000 messages to find "A-7"\. The search is not complete/)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`^Read ${(12000).toLocaleString()} messages to find "A-7"\\. The search is not complete`))).toBeTruthy();
 });
 
 it("formats a JSON value and does not change its large numbers", async () => {

@@ -118,7 +118,7 @@ function failureText({ action, subject, count }: Report, note: string, { complet
   const end = notTried > 0 && !stopped
     ? ` The app stopped after ${MAX_FAILURES_IN_A_ROW} failures in a row and did not try ${counted(notTried, noun)}.`
     : "";
-  return `Could not ${action} ${failed} of ${counted(count, noun)}${source}.${end}${note} The first failure is ${firstFailure}`;
+  return `Could not ${action} ${failed.toLocaleString()} of ${counted(count, noun)}${source}.${end}${note} The first failure is ${firstFailure}`;
 }
 
 export function reportOutcome(report: Report, outcome: Outcome): void {

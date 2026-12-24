@@ -88,16 +88,16 @@ it("tells the user when the partition list is partial, and lets the server searc
   partitions = { names: ["day=2", "day=1"], total: 12000 };
   await openTable("orders");
   await click("Partitions");
-  expect((await screen.findByText(/last 2 of 12,000 partitions/))).toBeTruthy();
+  expect((await screen.findByText(new RegExp(`last 2 of ${(12000).toLocaleString()} partitions`)))).toBeTruthy();
   const search = (value: string) => fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value } });
   partitions = { names: ["day=0"], total: 1 };
   search("day=0");
-  await screen.findByText("1 of 12,000 partitions have this text.");
+  await screen.findByText(`1 of ${(12000).toLocaleString()} partitions have this text.`);
   expect(screen.getByText("day=0")).toBeTruthy();
   expect(call).toHaveBeenLastCalledWith("hive.partitions", expect.objectContaining({ filter: "day=0" }), "c");
   call.mockRejectedValue(new Error("metastore is busy"));
   search("day=2");
-  await screen.findByText(/Could not search all 12,000 partitions/, undefined, { timeout: 3000 });
+  await screen.findByText(new RegExp(`Could not search all ${(12000).toLocaleString()} partitions`), undefined, { timeout: 3000 });
   expect(screen.getByText("day=2")).toBeTruthy();
 });
 
@@ -297,3 +297,11 @@ it("changes the database for a requested table", async () => {
   requestTableSelection("c", "staging", "raw_events");
   await waitFor(() => expect(selectedRows()).toEqual(["staging", "raw_events"]));
 });
+
+it("does not say that a database has no tables when the read of its tables fails", async () => {
+  call.mockImplementation(async () => { throw "Cannot connect to the Hive Metastore"; });
+  requestTableSelection("c", "sales", "orders");
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await screen.findByText("Could not read the tables", {}, { timeout: 5000 });
+  expect(screen.queryByText("0 tables in sales")).toBeNull();
+}, 10_000);

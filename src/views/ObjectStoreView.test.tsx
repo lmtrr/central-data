@@ -374,7 +374,7 @@ it("shows the progress of a folder delete, and a stop gives the number of delete
   progress(1);
   expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1 object']);
   progress(1200);
-  expect(tasks().map((t) => t.label)).toEqual(['Deleting "data"… 1,200 objects']);
+  expect(tasks().map((t) => t.label)).toEqual([`Deleting "data"… ${(1200).toLocaleString()} objects`]);
   stopTask(tasks()[0].id);
   expect(callsOf("transfer.cancel")).toEqual([{ id }]);
   expect(callsOf("s3.list")).toHaveLength(1);

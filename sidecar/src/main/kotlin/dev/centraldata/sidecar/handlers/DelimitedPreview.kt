@@ -22,9 +22,14 @@ private val QUOTED_TEXT = Regex("\"[^\"]*\"")
 
 object CsvPreview : DelimitedPreview("csv", ::headerDelimiter)
 
-object TsvPreview : DelimitedPreview("tsv", { '\t' })
+object TsvPreview : DelimitedPreview("tsv", { '\t' }, canIgnoreQuotes = true)
 
-sealed class DelimitedPreview(private val format: String, private val delimiter: (BufferedReader) -> Char) : PreviewFormat {
+/** [canIgnoreQuotes] is only for a delimiter that values do not contain. For other files, the values would go to wrong columns. */
+sealed class DelimitedPreview(
+    private val format: String,
+    private val delimiter: (BufferedReader) -> Char,
+    private val canIgnoreQuotes: Boolean = false,
+) : PreviewFormat {
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
         readAnyQuotes(file.name, limit, mapper, offset, file::inputStream)
 
@@ -33,29 +38,29 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
 
     // Only the parser can tell which quotes a file has. A backslash before a quote can also be the end of a value.
     private fun readAnyQuotes(name: String, limit: Int, mapper: ObjectMapper, offset: Int, open: () -> InputStream): JsonNode {
-        fun read(quotes: (Reader) -> Reader) = open().use { input ->
+        fun read(quote: Char? = QUOTE, quotes: (Reader) -> Reader = { it }) = open().use { input ->
             val text = previewText(input, name)
-            table(text, quotes(text.reader()).buffered(HEADER_CHARS), limit, mapper, offset)
+            table(text, quotes(text.reader()).buffered(HEADER_CHARS), quote, limit, mapper, offset)
         }
-        try {
-            return read { it }
+        val failure = try {
+            return read()
         } catch (e: Exception) {
             if (!e.isQuoteFailure()) throw e
-            return try {
-                read(::BackslashQuotes)
-            } catch (damage: DamagedFileException) {
-                throw damage
-            } catch (_: Exception) {
-                throw e
-            }
+            e
         }
+        try {
+            return read(quotes = ::BackslashQuotes)
+        } catch (e: Exception) {
+            if (!e.isQuoteFailure()) throw e
+        }
+        if (!canIgnoreQuotes) throw failure
+        return read(quote = null)
     }
 
-    private fun table(text: PreviewText, reader: BufferedReader, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        val parser = CSVFormat.DEFAULT.builder().setDelimiter(delimiter(reader)).setHeader().setSkipHeaderRecord(true)
-            .setAllowMissingColumnNames(true).build().parse(reader)
-        val headers = parser.headerNames
-        val records = text.page(parser.asSequence(), offset, limit).toList()
+    private fun table(text: PreviewText, reader: BufferedReader, quote: Char?, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+        val csv = CSVFormat.DEFAULT.builder().setDelimiter(delimiter(reader)).setQuote(quote).setHeader().setSkipHeaderRecord(true)
+            .setAllowMissingColumnNames(true).build()
+        val (headers, records) = readRecords(csv, text, reader, limit, offset)
         val columns = maxOf(headers.size, records.maxOfOrNull(::usedColumns) ?: 0)
         val shown = minOf(columns, headers.size + MAX_EXTRA_COLUMNS)
         val names = List(shown) { headers.getOrElse(it) { "" } }
@@ -63,6 +68,19 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
         if (shown == columns) return textResult(names, rows, mapper)
         val hidden = columns - shown
         return textResult(names + if (hidden == 1) "1 more column" else "$hidden more columns", rows.map { it + null }, mapper)
+    }
+
+    private fun readRecords(csv: CSVFormat, text: PreviewText, reader: Reader, limit: Int, offset: Int): Pair<List<String>, List<CSVRecord>> {
+        // The line in the message of a CSVException is the line of the value, which can be after the start of the row.
+        var line = 1L
+        try {
+            val parser = csv.parse(reader)
+            line = parser.currentLineNumber + 1
+            val records = parser.asSequence().onEach { line = parser.currentLineNumber + 1 }
+            return parser.headerNames to text.page(records, offset, limit).toList()
+        } catch (e: Exception) {
+            throw if (e.hasCause<CSVException>()) InvalidQuotesException(line, e) else e
+        }
     }
 
     private fun textResult(names: List<String>, rows: List<List<String?>>, mapper: ObjectMapper): JsonNode =
@@ -73,8 +91,12 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
 }
 
 // A quote that the parser reads incorrectly can also join all the next rows to one value that is too large.
-private fun Exception.isQuoteFailure() =
-    generateSequence<Throwable>(this) { it.cause }.any { it is CSVException || it is TextTooLargeException }
+private fun Exception.isQuoteFailure() = this is InvalidQuotesException || hasCause<TextTooLargeException>()
+
+private inline fun <reified T : Throwable> Exception.hasCause() = generateSequence<Throwable>(this) { it.cause }.any { it is T }
+
+private class InvalidQuotesException(line: Long, cause: Exception) :
+    RuntimeException("The quotes are not valid in the row that starts in line $line. Open the file as text.", cause)
 
 /** Spreadsheets write ";" in many countries, and Hive tables often have "|". */
 private fun headerDelimiter(reader: BufferedReader): Char {

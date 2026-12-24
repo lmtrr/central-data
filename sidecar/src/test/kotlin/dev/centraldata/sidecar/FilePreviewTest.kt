@@ -649,6 +649,66 @@ class FilePreviewTest {
         assertEquals("""[["1","a,b"]]""", result["rows"].toString())
     }
 
+    @Test
+    fun `preview tsv file shows a quote without an end as a normal character`() {
+        val file = textFile("quote.tsv", "a\tb\n1\t\"x\n2\ty\n")
+        val local = preview(file)
+        assertEquals(listOf(listOf("1", "\"x"), listOf("2", "y")), local["rows"].map { row -> row.map { it.asText() } })
+        assertEquals(local, previewRanges(RangeServer(file), name = file.name))
+    }
+
+    private fun largeFileWithStrayQuote(name: String, delimiter: Char): File {
+        val file = File(dir, name)
+        file.bufferedWriter().use { writer ->
+            writer.write("a${delimiter}b\n1$delimiter\"x\n")
+            repeat(LARGE_VALUES) { writer.write("2$delimiter${"a".repeat(LARGE_VALUE_CHARS)}\n") }
+        }
+        return file
+    }
+
+    @Test
+    fun `preview of a large tsv file shows a quote without an end as a normal character`() {
+        val file = largeFileWithStrayQuote("quote.tsv", '\t')
+        val rows = previewFormat(file.name).preview(file, 1, mapper)["rows"]
+        assertEquals(listOf("1", "\"x"), rows.single().map { it.asText() })
+    }
+
+    @Test
+    fun `preview of a large csv file with a quote without an end tells that the text is too large`() {
+        assertEquals(TOO_LARGE, previewFailure(largeFileWithStrayQuote("quote.csv", ',')))
+    }
+
+    @Test
+    fun `preview csv file tells the line of the row with quotes that are not valid`() {
+        val lines = mapOf(
+            "a,\"b\n1,x\n" to 1,
+            "a,b\n1,\"x\n2,y\n" to 2,
+            "a,b\n1,\"x\"y\n2,z\n" to 2,
+            "a,b\n1,\"x\ny\"\n2,\"z\n3,w\n" to 4,
+            "a,b\r\n1,\"x\r\ny\"\r\n2,\"z\r\n3,w\r\n" to 4,
+            "a,b\n1,x\n\"2\n3\",\"y\n4,z\n" to 3,
+        )
+        for ((text, line) in lines) {
+            val file = textFile("quote.csv", text)
+            val message = "The quotes are not valid in the row that starts in line $line. Open the file as text."
+            assertEquals(message, previewFailure(file), text)
+            val remote = assertThrows(RuntimeException::class.java, { previewRanges(RangeServer(file), name = file.name) }, text)
+            assertEquals(message, remote.message, text)
+        }
+    }
+
+    @Test
+    fun `a failed read after a failure of the quotes keeps its reason`() {
+        val text = "a,b\n1,\"x\n".toByteArray()
+        var reads = 0
+        val file = RemoteFile("t.csv", text.size.toLong(), smallLimits) { _, _ ->
+            if (reads++ > 0) throw RuntimeException("No read access.")
+            text
+        }
+        val error = assertThrows(RuntimeException::class.java) { previewRemoteFile(CsvPreview, file, 100, mapper) }
+        assertEquals("No read access.", error.message)
+    }
+
     /** Half of the text of each row is in a list. */
     private fun largeRowFiles(): List<File> {
         val value = "a".repeat(LARGE_VALUE_CHARS / 2)
@@ -1053,7 +1113,8 @@ class FilePreviewTest {
     fun `preview of a gzip file that is cut in the middle tells that the file is damaged`() {
         val lines = people(5000).joinToString("\n")
         val spark = "id,text\n1,\"a\\\"b\"\n" + people(5000).joinToString("") { "${it["age"]},${it["name"]}\n" }
-        for ((name, text) in mapOf("cut.jsonl.gz" to lines, "cut.csv.gz" to spark)) {
+        val strayQuote = "id\ttext\n1\t\"a\"b\n" + people(5000).joinToString("") { "${it["age"]}\t${it["name"]}\n" }
+        for ((name, text) in mapOf("cut.jsonl.gz" to lines, "cut.csv.gz" to spark, "cut.tsv.gz" to strayQuote)) {
             val file = writeGzip(name, text.toByteArray())
             file.writeBytes(file.readBytes().let { it.copyOf(it.size / 2) })
             val error = assertThrows(RuntimeException::class.java, { previewFormat(name).preview(file, 5000, mapper) }, name)

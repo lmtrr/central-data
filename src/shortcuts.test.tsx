@@ -142,3 +142,20 @@ it("selects all text of a text field or of the text view with the cursor, but no
   expect(getSelection()!.toString()).toBe("line 1line 2");
   getSelection()!.removeAllRanges();
 });
+
+it("selects all text of each read-only text view", async () => {
+  const pane = await openTabs();
+  render(() => <>
+    <pre class="result-text">result</pre>
+    <details class="failure-reason" open><summary>title</summary><pre>reason</pre></details>
+    <pre class="sql-plan">plan</pre>
+    <div class="cell-history"><pre><del>old</del><ins>new</ins></pre></div>
+  </>, { container: pane.appendChild(document.createElement("div")) });
+  const selectedFrom = (text: string) => {
+    getSelection()!.collapse(screen.getByText(text).firstChild, 1);
+    fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+    return getSelection()!.toString();
+  };
+  expect(["result", "reason", "plan", "old"].map(selectedFrom)).toEqual(["result", "reason", "plan", "oldnew"]);
+  getSelection()!.removeAllRanges();
+});

@@ -22,10 +22,14 @@ export function parentPath(path: string): string {
 const FOLDER_DELETE_NOTE = " The delete of a folder also deletes all its content.";
 const LINK_DELETE_NOTE = " The delete of a link does not delete its target.";
 
+const HIDDEN_NAME_NOTE = "The name starts with a dot, so the list hides it.";
+
 const childPath = (folder: string, name: string) => `${folder === ROOT ? "" : folder}/${name}`;
 
 /** The transfers and the changes of a file system. The path is the open folder. */
-export function fileSystemChanges(service: WritableFileSystemType, conn: () => Connection, path: () => string | null) {
+export function fileSystemChanges(
+  service: WritableFileSystemType, conn: () => Connection, path: () => string | null, isHidden: (name: string) => boolean,
+) {
   const rules = FILE_SYSTEMS[service];
 
   const downloadOf = (entry: FileEntry): Omit<DraggableFile, "name"> => ({
@@ -52,6 +56,8 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     }
   }
 
+  const withHiddenNote = (done: string, name: string) => (isHidden(name) ? `${done}. ${HIDDEN_NAME_NOTE}` : done);
+
   async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
     const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
     if (name === undefined || name === initialValue) return null;
@@ -69,7 +75,7 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     const parent = path();
     if (parent === null) return;
     const name = await askName(`New folder in ${parent}`, "Create");
-    if (name) await change("mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, `Created "${name}"`);
+    if (name) await change("mkdir", { path: childPath(parent, name) }, `Creating "${name}"…`, withHiddenNote(`Created "${name}"`, name));
   }
 
   async function rename(entry: FileEntry) {
@@ -77,7 +83,7 @@ export function fileSystemChanges(service: WritableFileSystemType, conn: () => C
     if (!name) return;
     const destination = childPath(parentPath(entry.path), name);
     const renamed = await change("rename", { path: entry.path, destination },
-      `Renaming "${entry.pathSuffix}"…`, `Renamed "${entry.pathSuffix}" to "${name}"`);
+      `Renaming "${entry.pathSuffix}"…`, withHiddenNote(`Renamed "${entry.pathSuffix}" to "${name}"`, name));
     if (renamed) replacePinnedFolder(conn().id, entry.path, destination);
   }
 

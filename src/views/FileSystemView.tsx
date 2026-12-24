@@ -94,10 +94,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const showsHidden = () => setting(SHOW_HIDDEN_FILES, false);
   // A home folder has many hidden files. In a file system for data, a dot file is a normal find.
   const hidesDotFiles = () => fs().startsInHome && !showsHidden() && !filter().trim().startsWith(".");
-  const listed = createMemo(() => {
-    const all = entries.data() ?? [];
-    return hidesDotFiles() ? all.filter((e) => !e.pathSuffix.startsWith(".")) : all;
-  });
+  const isHidden = (name: string) => name.startsWith(".") && hidesDotFiles();
+  const listed = createMemo(() => (entries.data() ?? []).filter((e) => !isHidden(e.pathSuffix)));
   const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
   const pane = createHeldPane(() => chosen().length > 0);
@@ -143,7 +141,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   });
 
   const service = untrack(() => props.service);
-  const changes = isWritable(service) ? fileSystemChanges(service, conn, path) : undefined;
+  const changes = isWritable(service) ? fileSystemChanges(service, conn, path, isHidden) : undefined;
 
   const refresh = () => shown().reload();
   onCleanup(onRefreshRequest(props.tabKey, refresh));

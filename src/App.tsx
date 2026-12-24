@@ -63,6 +63,7 @@ const README_URL = "https://github.com/lmtrr/central-data";
 const RAIL_WIDTH = 44;
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;
+const READ_ONLY_TEXT = ".console-text, .result-text, .failure-reason pre, .sql-plan, .cell-history pre";
 
 function DisabledConnection(props: { conn: Connection }) {
   return (
@@ -269,7 +270,7 @@ export default function App() {
     if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
     e.preventDefault();
     const selection = getSelection();
-    const textView = selection?.anchorNode?.parentElement?.closest(".console-text");
+    const textView = selection?.anchorNode?.parentElement?.closest(READ_ONLY_TEXT);
     if (textView) selection!.selectAllChildren(textView);
   }
 

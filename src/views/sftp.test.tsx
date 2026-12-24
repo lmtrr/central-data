@@ -322,3 +322,26 @@ it("removes only the pins of the deleted folders when a delete of several items 
   fireEvent.click(await screen.findByText("Delete", { selector: ".modal button" }));
   await waitFor(() => expect(pins()).toEqual(["data"]));
 });
+
+it("tells that the list hides a new name that starts with a dot, but not when it shows hidden files", async () => {
+  const HIDDEN_NOTE = " The name starts with a dot, so the list hides it.";
+  show();
+  await cell("data");
+  const enterName = async (name: string, action: string) => {
+    clearMessages();
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText(action, { selector: ".modal button" }));
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    return messages()[0].text;
+  };
+  const create = (name: string) => {
+    fireEvent.click(screen.getByText("New folder"));
+    return enterName(name, "Create");
+  };
+  expect(await create(".cache")).toBe(`Created ".cache".${HIDDEN_NOTE}`);
+  await choose("data", "Rename…");
+  expect(await enterName(".data", "Rename")).toBe(`Renamed "data" to ".data".${HIDDEN_NOTE}`);
+  expect(await create("cache")).toBe('Created "cache"');
+  fireEvent.click(screen.getByRole("button", { name: "Show hidden files" }));
+  expect(await create(".cache")).toBe('Created ".cache"');
+});

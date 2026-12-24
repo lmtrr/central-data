@@ -347,6 +347,8 @@ export default function CommandPalette() {
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }
     if (e.key === "Enter") {
+      // The focus goes back to the button that opened the list, and the same key press must not push it.
+      e.preventDefault();
       const item = results()[index()];
       if (item) pick(item);
     }

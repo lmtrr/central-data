@@ -412,3 +412,8 @@ it("uses the loaded note list and not the recent notes", () => {
   search("revenue");
   expect(labels()).toEqual(["Revenue"]);
 });
+
+it("stops the default action of Enter, because the focus goes back to the button that opened the list", () => {
+  openPalette();
+  expect(fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" })).toBe(false);
+});

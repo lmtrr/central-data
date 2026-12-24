@@ -1,6 +1,8 @@
 import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ArrowUp from "lucide-solid/icons/arrow-up";
+import Eye from "lucide-solid/icons/eye";
+import EyeOff from "lucide-solid/icons/eye-off";
 import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderSearch from "lucide-solid/icons/folder-search";
@@ -25,7 +27,7 @@ import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportError } from "../status";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { onFolderRequest } from "../store";
+import { onFolderRequest, setSetting, setting } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
 import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
 import { createServerSignal, serverAddress } from "./serverSignal";
@@ -71,6 +73,8 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
   );
 }
 
+const SHOW_HIDDEN_FILES = "showHiddenFiles";
+
 /** Shows the files of an HDFS cluster, of an SFTP server or of this Mac. */
 export default function FileSystemView(props: { conn: Connection; service: FileSystemType; tabKey: string }) {
   const conn = () => props.conn;
@@ -87,6 +91,13 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const home = cachedQuery(() => [conn().id, method("home"), connExtras(conn())], readHome, LIST_STALE_MS, () => path() === null);
   const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
   const shown = () => (path() === null ? home : entries);
+  const showsHidden = () => setting(SHOW_HIDDEN_FILES, false);
+  // A home folder has many hidden files. In a file system for data, a dot file is a normal find.
+  const hidesDotFiles = () => fs().startsInHome && !showsHidden() && !filter().trim().startsWith(".");
+  const listed = createMemo(() => {
+    const all = entries.data() ?? [];
+    return hidesDotFiles() ? all.filter((e) => !e.pathSuffix.startsWith(".")) : all;
+  });
   const chosen = createMemo(() => (entries.data() ?? []).filter((e) => selectedPaths().has(e.path)));
   const selected = () => (chosen().length === 1 ? chosen()[0] : null);
   const pane = createHeldPane(() => chosen().length > 0);
@@ -181,6 +192,12 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
         />
         <PinButton connId={conn().id} folder={path() === ROOT ? null : path()} />
         <input placeholder="Filter" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        <Show when={fs().startsInHome}>
+          <button class="icon-btn" classList={{ active: showsHidden() }} title="Show hidden files" aria-label="Show hidden files"
+            aria-pressed={showsHidden()} onClick={() => setSetting(SHOW_HIDDEN_FILES, !showsHidden())}>
+            <Show when={showsHidden()} fallback={<EyeOff />}><Eye /></Show>
+          </button>
+        </Show>
         <Show when={changes}>
           {(can) => (
             <>
@@ -200,13 +217,13 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           <div class="table-host">
             <DataTable
               tableKey={`${props.service}-entries:${conn().id}`}
-              data={entries.data() ?? []}
+              data={listed()}
               columns={fs().columns}
               rowKey={(e) => e.path}
               loading={shown().loading()}
               error={shown().error()}
               onRetry={refresh}
-              emptyText="This folder is empty"
+              emptyText={entries.data()?.length ? "This folder has only hidden files" : "This folder is empty"}
               filter={filter()}
               selectedKeys={selectedPaths()}
               onSelectKeys={selectPaths}

@@ -124,3 +124,27 @@ it("offers only the copy of the paths for several items", async () => {
   await screen.findByText("Copy Paths");
   expect([...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent)).toEqual(["Copy Paths"]);
 });
+
+it("shows hidden files only when the user asks for them", async () => {
+  call.mockImplementation(async (method: string) => method === "local.home" ? { path: HOME } : [file(".profile"), file("a.csv")]);
+  show();
+  await cell("a.csv");
+  expect(screen.queryByText(".profile")).toBeNull();
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: ".pro" } });
+  await cell(".profile");
+  fireEvent.input(screen.getByPlaceholderText("Filter"), { target: { value: "" } });
+  await waitFor(() => expect(screen.queryByText(".profile")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Show hidden files" }));
+  await cell(".profile");
+  cleanup();
+  show();
+  await cell(".profile");
+  fireEvent.click(screen.getByRole("button", { name: "Show hidden files" }));
+  await waitFor(() => expect(screen.queryByText(".profile")).toBeNull());
+});
+
+it("tells that a folder has only hidden files", async () => {
+  call.mockImplementation(async (method: string) => method === "local.home" ? { path: HOME } : [file(".profile")]);
+  show();
+  await screen.findByText("This folder has only hidden files");
+});

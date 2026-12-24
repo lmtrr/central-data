@@ -4,20 +4,36 @@ import { acknowledgeError } from "./status";
 
 const CONNECTION_FAILURE = /^Cannot (connect to|reach) /;
 
-// One connection can have more than one server, so a success clears only the failures of the same method.
-const connectionFailures = new Map<string, Set<string>>();
+// These values can change between two tries of the same action, or they are large.
+const CHANGING_PARAMS = new Set([
+  "transferId", "sessionId", "requestId", "overwrite",
+  "text", "title", "expected", "config", "params", "buf", "cursor",
+  "offset", "byteLength", "continuationToken", "marker", "minDate", "minEndDate",
+]);
+
+// One connection can have more than one server, so a success clears only the failures of the same method and item.
+const connectionFailures = new Map<string, Map<string, Set<string>>>();
 
 const callKey = (connectionId: string, method: string): string => `${connectionId} ${method}`;
 
-function rememberConnectionFailure(key: string, reason: unknown): void {
+const itemKey = (params: Record<string, unknown>): string =>
+  JSON.stringify(Object.entries(params).filter(([name]) => !CHANGING_PARAMS.has(name)).sort());
+
+function rememberConnectionFailure(call: string, params: Record<string, unknown>, reason: unknown): void {
   const text = errorText(reason);
   if (!CONNECTION_FAILURE.test(text)) return;
-  connectionFailures.set(key, (connectionFailures.get(key) ?? new Set()).add(text));
+  const items = connectionFailures.get(call) ?? new Map<string, Set<string>>();
+  const item = itemKey(params);
+  connectionFailures.set(call, items.set(item, (items.get(item) ?? new Set()).add(text)));
 }
 
-function acknowledgeConnectionFailures(key: string): void {
-  connectionFailures.get(key)?.forEach(acknowledgeError);
-  connectionFailures.delete(key);
+function acknowledgeConnectionFailures(call: string, params: Record<string, unknown>): void {
+  const items = connectionFailures.get(call);
+  if (!items) return;
+  const item = itemKey(params);
+  items.get(item)?.forEach(acknowledgeError);
+  items.delete(item);
+  if (!items.size) connectionFailures.delete(call);
 }
 
 export async function callSidecar<T>(
@@ -27,11 +43,11 @@ export async function callSidecar<T>(
 ): Promise<T> {
   try {
     const result = await invoke<T>("sidecar_call", { method, params, connectionId: connectionId ?? null });
-    if (connectionId) acknowledgeConnectionFailures(callKey(connectionId, method));
+    if (connectionId) acknowledgeConnectionFailures(callKey(connectionId, method), params);
     return result;
   } catch (reason) {
     const error = typeof reason === "string" ? withoutProtocolCode(reason) : reason;
-    if (connectionId) rememberConnectionFailure(callKey(connectionId, method), error);
+    if (connectionId) rememberConnectionFailure(callKey(connectionId, method), params, error);
     throw error;
   }
 }

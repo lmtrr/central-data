@@ -74,6 +74,25 @@ class ZeppelinLoginTest {
     }
 
     @Test
+    fun `a new note sends its path in the name field`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val bodies = java.util.concurrent.ConcurrentLinkedQueue<JsonNode>()
+        server.createContext("/api/notebook") { exchange ->
+            bodies.add(mapper.readTree(exchange.requestBody))
+            val reply = """{"status":"OK","message":"","body":"2N9"}"""
+            exchange.sendResponseHeaders(200, reply.length.toLong())
+            exchange.responseBody.use { it.write(reply.toByteArray()) }
+        }
+        server.start()
+        servers.add(server)
+        val created = call(Methods.ZEPPELIN_NOTE_CREATE, mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "path" to "/sales/daily"))
+        assertEquals("2N9", created["result"].asText())
+        // Zeppelin ignores other fields and gives the name "Untitled Note".
+        assertEquals("/sales/daily", bodies.single()["name"]?.asText())
+    }
+
+    @Test
     fun `proxy params map to a ProxySelector`() {
         val none = mapper.readTree("""{"proxy":{"mode":"none"}}""")
         assertEquals(null, HttpGetHandler.proxySelector(none))

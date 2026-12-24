@@ -151,7 +151,7 @@ class ZeppelinNoteGetHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
 class ZeppelinNoteCreateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val body = mapper.createObjectNode().put("notePath", params.requireText("path"))
+        val body = mapper.createObjectNode().put("name", params.requireText("path"))
         return unwrap("POST", params, "/notebook", body)
     }
 }

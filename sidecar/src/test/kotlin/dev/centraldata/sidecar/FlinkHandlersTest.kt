@@ -176,10 +176,23 @@ class FlinkHandlersTest {
     }
 
     @Test
+    fun `an error of Flink has no name of a Flink class`() {
+        failure = """{"errors":["org.apache.flink.runtime.rest.handler.RestHandlerException: Job could not be found."]}"""
+        val message = call("flink.job.cancel")["error"]["message"].asText()
+        assertTrue(message.startsWith("Job could not be found."), message)
+        val cause = """{"class":"x","stack-trace":"org.apache.flink.runtime.checkpoint.CheckpointException: The job stopped.\n\tat C"}"""
+        val status = savepointStatus("""{"status":{"id":"COMPLETED"},"operation":{"failure-cause":$cause}}""")
+        assertEquals("The job stopped.", mapper.readTree(status)["failure"].asText())
+    }
+
+    @Test
     fun `a savepoint without a folder tells that the cluster has no default folder`() {
-        failure = """{"errors":["org.apache.flink.runtime.rest.handler.RestHandlerException: Config key [execution.checkpointing.savepoint-dir] is not set. Property [targetDirectory] must be provided."]}"""
-        val message = call("flink.job.savepoint", extra = mapOf("jobId" to JOB))["error"]["message"].asText()
-        assertTrue(message.startsWith("The cluster has no default folder for savepoints. Enter a folder."), message)
+        // A stop has the first name, and a savepoint has the second name.
+        for (property in listOf("targetDirectory", "target-directory")) {
+            failure = """{"errors":["org.apache.flink.runtime.rest.handler.RestHandlerException: Config key [execution.checkpointing.savepoint-dir] is not set. Property [$property] must be provided."]}"""
+            val message = call("flink.job.savepoint", extra = mapOf("jobId" to JOB))["error"]["message"].asText()
+            assertTrue(message.startsWith("The cluster has no default folder for savepoints. Enter a folder."), message)
+        }
     }
 
     @Test

@@ -14,7 +14,9 @@ private const val COMPLETED = "COMPLETED"
 private const val CAUSE_PREFIX = "Caused by:"
 private const val SERVER_EXCEPTION = "<Exception on server side:"
 private const val NO_EXTERNAL_PATH = "<checkpoint-not-externally-addressable>"
-private const val NO_TARGET_DIRECTORY = "Property [targetDirectory] must be provided"
+// The name is different for a savepoint and for a stop with a savepoint.
+private val NO_TARGET_DIRECTORY = Regex("""Property \[target(Directory|-directory)] must be provided""")
+private val FLINK_CLASS = Regex("""^org\.apache\.flink\.[\w.$]+: """)
 private const val NO_DEFAULT_FOLDER = "The cluster has no default folder for savepoints. Enter a folder."
 
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
@@ -190,14 +192,18 @@ private fun failureCause(cause: JsonNode): String =
 
 private fun rootCause(stackTrace: String): String {
     val lines = stackTrace.trim().lines()
-    return lines.lastOrNull { it.startsWith(CAUSE_PREFIX) }?.removePrefix(CAUSE_PREFIX)?.trim() ?: lines.first()
+    val cause = lines.lastOrNull { it.startsWith(CAUSE_PREFIX) }?.removePrefix(CAUSE_PREFIX)?.trim() ?: lines.first()
+    return withoutFlinkClass(cause)
 }
+
+/** Only the text after the name of a Flink class helps the user. Other names, as UnknownHostException, are a part of the reason. */
+private fun withoutFlinkClass(reason: String): String = reason.replace(FLINK_CLASS, "")
 
 /** The first error is often only "Internal server error.", and a later one has the stack trace of the server. */
 internal fun flinkErrorReason(errors: JsonNode): String? {
     val messages = errors.map { it.asText() }.filter { it.isNotBlank() }
-    if (messages.any { NO_TARGET_DIRECTORY in it }) return NO_DEFAULT_FOLDER
-    val trace = messages.find { it.startsWith(SERVER_EXCEPTION) } ?: return messages.firstOrNull()
+    if (messages.any(NO_TARGET_DIRECTORY::containsMatchIn)) return NO_DEFAULT_FOLDER
+    val trace = messages.find { it.startsWith(SERVER_EXCEPTION) } ?: return messages.firstOrNull()?.let(::withoutFlinkClass)
     return rootCause(trace.removePrefix(SERVER_EXCEPTION))
 }
 

@@ -4,11 +4,13 @@ import { acknowledgeError } from "./status";
 
 const CONNECTION_FAILURE = /^Cannot (connect to|reach) /;
 
-// These values can change between two tries of the same action, or they are large.
-const CHANGING_PARAMS = new Set([
-  "transferId", "sessionId", "requestId", "overwrite",
-  "text", "title", "expected", "config", "params", "buf", "cursor",
-  "offset", "byteLength", "continuationToken", "marker", "minDate", "minEndDate",
+// The other values can change between two tries of the same action, for example the address of an edited connection.
+const ITEM_PARAMS = new Set([
+  "path", "key", "prefix", "folder",
+  "database", "table", "topic", "groupId", "subject",
+  "noteId", "paragraphId", "settingId", "repositoryId", "id", "name",
+  "appId", "attemptId", "containerId", "executorId", "executionId", "stageId", "stageAttemptId",
+  "jobId", "taskManagerId", "clusterId", "driverId", "file", "logType",
 ]);
 
 // One connection can have more than one server, so a success clears only the failures of the same method and item.
@@ -17,7 +19,7 @@ const connectionFailures = new Map<string, Map<string, Set<string>>>();
 const callKey = (connectionId: string, method: string): string => `${connectionId} ${method}`;
 
 const itemKey = (params: Record<string, unknown>): string =>
-  JSON.stringify(Object.entries(params).filter(([name]) => !CHANGING_PARAMS.has(name)).sort());
+  JSON.stringify(Object.entries(params).filter(([name]) => ITEM_PARAMS.has(name)).sort());
 
 function rememberConnectionFailure(call: string, params: Record<string, unknown>, reason: unknown): void {
   const text = errorText(reason);

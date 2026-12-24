@@ -62,6 +62,8 @@ describe("the message of a lost connection", () => {
       { paragraphId: "a", text: "xy", title: "T", expected: { text: "x", title: "" } }],
     ["spark.applications", { minDate: 1, limit: 100 }, { minDate: 2, limit: 100 }],
     ["yarn.log", { file: "stderr", byteLength: 10, offset: 10 }, { file: "stderr", byteLength: 10, offset: 20 }],
+    ["yarn.version", { baseUrl: "http://old:8088", timeoutSec: 5 }, { baseUrl: "http://new:8088", timeoutSec: 30 }],
+    ["hdfs.download", { path: "/a.csv", dest: "/tmp/a.csv" }, { path: "/a.csv", dest: "/tmp/b.csv" }],
   ])("is read after a new try of %s with other values for the same item", async (method, first, next) => {
     await failCall(method, CONNECT_FAILURE, first);
     await succeedCall(method, "c1", next);

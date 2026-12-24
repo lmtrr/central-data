@@ -1,4 +1,4 @@
-import { batch as inOneUpdate, createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { batch as inOneUpdate, createEffect, createMemo, createSignal, createUniqueId, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -31,8 +31,9 @@ import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
+import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, noteFormCell, notePasswordNames, passwordNames, visibleForms, type FormValues } from "../../zeppelin/forms";
+import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
@@ -662,6 +663,8 @@ export default function ZeppelinView(props: Props) {
   const notePasswords = createMemo<ReadonlySet<string>>(known => notePasswordNames(noteForms(), noteCode(), known), new Set());
   // During a save, an edit is compared with the sent values. Thus the user can go back to the old value.
   const [sentNoteParams, setSentNoteParams] = createSignal<FormValues>();
+  let sentNoteParamsArrived = false;
+  const noteFormsLabel = createUniqueId();
   const noteCell = createMemo(() =>
     noteFormCell(props.noteId, { params: sentNoteParams() ?? noteParams(), forms: noteForms() }, noteCode(), notePasswords()));
   const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
@@ -1371,10 +1374,27 @@ export default function ZeppelinView(props: Props) {
   function takeNoteForms(change: Pick<ZeppelinNote, "noteParams" | "noteForms">) {
     // A read that started before the change can have the old values.
     liveRevision++;
+    const params = change.noteParams ?? {};
+    const sent = sentNoteParams();
+    if (sent && Object.entries(sent).every(([name, value]) => sameValue(params[name], value))) sentNoteParamsArrived = true;
     inOneUpdate(() => {
       setNote(n => n && { ...n, ...change });
-      forms.accepted(noteCell(), change.noteParams ?? {});
+      // During a save, a broadcast can have the values from before the save. Only the reply can drop an edit.
+      if (!sent) forms.accepted(noteCell(), params);
     });
+  }
+
+  function takeSavedNoteForms(sent: FormValues) {
+    inOneUpdate(() => {
+      // After the broadcast of the sent values, a newer change of another client can arrive before the reply.
+      if (!sentNoteParamsArrived) takeNoteForms({ noteParams: sent });
+      forms.accepted(noteCell(), sent);
+    });
+  }
+
+  function discardNoteForms() {
+    const cell = noteCell();
+    forms.accepted(cell, forms.params(cell) ?? {});
   }
 
   let noteFormsSave = Promise.resolve(true);
@@ -1391,10 +1411,11 @@ export default function ZeppelinView(props: Props) {
       if (!disposed) reportError(`The values for all cells were not saved. ${LIVE_CLOSED}`);
       return false;
     }
+    sentNoteParamsArrived = false;
     setSentNoteParams(params);
     try {
       await live.saveNoteParams(params);
-      takeNoteForms({ noteParams: params });
+      takeSavedNoteForms(params);
       return true;
     } catch (e) {
       if (!disposed) reportError(`The values for all cells were not saved. ${e}`);
@@ -2193,7 +2214,7 @@ export default function ZeppelinView(props: Props) {
 
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event.
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || isComposingKey(e)) return;
     if (e.altKey && e.shiftKey && e.code === "KeyU") {
       e.preventDefault();
       const current = location();
@@ -2209,7 +2230,7 @@ export default function ZeppelinView(props: Props) {
       return;
     }
     const target = e.target as HTMLElement;
-    if (target.closest(".note-nav")) return;
+    if (target.closest(".note-nav, .note-forms")) return;
     const pid = selected();
     const onCollapsed = target.classList.contains("pcollapsed-row");
     const onBlock = onCollapsed || target.classList.contains("pblock");
@@ -2418,12 +2439,16 @@ export default function ZeppelinView(props: Props) {
           <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
             <div class="pblocks">
               <Show when={visibleForms(noteCell()).length}>
-                <div class="note-forms" role="group" aria-label="Values for all cells" onFocusOut={() => void saveNoteForms()}>
-                  <span>Values for all cells</span>
+                <div class="note-forms" role="group" aria-labelledby={noteFormsLabel} onFocusOut={() => void saveNoteForms()}>
+                  <span id={noteFormsLabel}>Values for all cells</span>
                   <CellForms cell={noteCell()} passwords={notePasswords()} value={name => forms.value(noteCell(), name)}
                     edit={(name, value) => forms.edit(noteCell(), name, value)}
                     disabled={!hasLive()} run={() => void saveNoteForms()} />
-                  <Show when={hasLive() === false}><span>{NOTE_FORMS_NEED_LIVE}</span></Show>
+                  <span role="status">{hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
+                  <Show when={hasLive() === false && forms.isChanged(noteCell())}>
+                    {/* A click must not move the focus, because a field without focus starts a save. */}
+                    <button onMouseDown={(e) => e.preventDefault()} onClick={discardNoteForms}>Discard changes</button>
+                  </Show>
                 </div>
               </Show>
               <For each={ids()}>

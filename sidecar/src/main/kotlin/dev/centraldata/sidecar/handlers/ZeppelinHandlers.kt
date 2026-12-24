@@ -435,25 +435,34 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     private fun removePasswords(note: JsonNode): Int {
         val texts = note.path("paragraphs").map { it.path("text").textValue().orEmpty() }
         val fromParagraphs = note.path("paragraphs").zip(texts).sumOf { (paragraph, text) ->
-            val code = ZeppelinFormCode(text, ZeppelinFormCode.COMPUTED_PASSWORD_CALL)
-            removeValues(paragraph.at("/settings/params"), paragraph.at("/settings/forms"), code)
+            val code = ZeppelinFormCode(text)
+            removeValues(paragraph.at("/settings/params"), paragraph.at("/settings/forms")) { name, form ->
+                isCellPassword(name, form, code)
+            }
         }
-        // A password call of a paragraph cannot make a form of the note.
-        val noteCode = ZeppelinFormCode(texts.joinToString("\n"), ZeppelinFormCode.COMPUTED_NOTE_PASSWORD_CALL)
-        // After a Python run, Zeppelin gives the type of a text field to a password of the note.
-        return fromParagraphs + removeValues(note.path("noteParams"), note.path("noteForms"), noteCode, trustsTextType = false)
+        val noteCode = ZeppelinFormCode(texts.joinToString("\n"))
+        return fromParagraphs + removeValues(note.path("noteParams"), note.path("noteForms")) { name, form ->
+            isNotePassword(name, form, noteCode)
+        }
     }
 
-    /** Returns the number of names that lost a value. Zeppelin 0.12.1 sends no type, so there the code must show the passwords. */
-    private fun removeValues(params: JsonNode, forms: JsonNode, code: ZeppelinFormCode, trustsTextType: Boolean = true): Int {
-        fun isPassword(name: String): Boolean {
-            val form = forms.path(name)
-            val type = form.path("type").textValue()
-            if (type != null && (trustsTextType || type != TEXT_TYPE)) return type == PASSWORD_TYPE
-            return !form.hasNonNull("options") && code.canMakePassword(name)
-        }
+    /** Zeppelin 0.12.1 sends no type, so there the code must show the passwords. */
+    private fun isCellPassword(name: String, form: JsonNode, code: ZeppelinFormCode): Boolean {
+        val type = form.path("type").textValue()
+        if (type != null) return type == PASSWORD_TYPE
+        return !form.hasNonNull("options") && code.canMakePassword(name)
+    }
+
+    /** After a Python run, Zeppelin gives the type of a text field to a password of the note. So only the code is a proof. */
+    private fun isNotePassword(name: String, form: JsonNode, code: ZeppelinFormCode): Boolean {
+        if (form.hasNonNull("options")) return false
+        return form.path("type").textValue() == PASSWORD_TYPE || !code.showsNoteText(name)
+    }
+
+    /** Returns the number of names that lost a value. */
+    private fun removeValues(params: JsonNode, forms: JsonNode, isPassword: (String, JsonNode) -> Boolean): Int {
         val names = listOf(params, forms).flatMap { it.fieldNames().asSequence() }.toSet()
-        return names.filter(::isPassword).count { name ->
+        return names.filter { isPassword(it, forms.path(it)) }.count { name ->
             val saved = (params as? ObjectNode)?.remove(name)
             val default = (forms.path(name) as? ObjectNode)?.remove("defaultValue")
             listOfNotNull(saved, default).any { it.asText().isNotEmpty() }
@@ -462,7 +471,6 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
 
     private companion object {
         const val PASSWORD_TYPE = "Password"
-        const val TEXT_TYPE = "TextBox"
         // A double would change the digits of a long number of the note.
         val exactNumbers: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
@@ -470,14 +478,17 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
 }
 
 /** The forms that a text shows. The same rules are in src/zeppelin/forms.ts. */
-private class ZeppelinFormCode(private val text: String, computedPasswordCall: Regex) {
+private class ZeppelinFormCode(private val text: String) {
     private val passwords = literalNames(PASSWORD_TEMPLATE, PASSWORD_CALL)
     private val textForms = literalNames(TEXT_TEMPLATE, TEXT_CALL)
-    private val hasComputedPassword = computedPasswordCall.containsMatchIn(text)
+    private val noteTextForms = literalNames(NOTE_TEXT_TEMPLATE, NOTE_TEXT_CALL)
+    private val hasComputedPassword = COMPUTED_PASSWORD_CALL.containsMatchIn(text)
 
     /** The value of a name that the text does not contain can be an old password. */
     fun canMakePassword(name: String): Boolean =
         name in passwords || (hasComputedPassword && name !in textForms) || !contains(name)
+
+    fun showsNoteText(name: String): Boolean = name in noteTextForms && name !in passwords
 
     private fun contains(name: String): Boolean =
         Regex("""(?<![\p{L}\p{N}_])${Regex.escape(name)}(?![\p{L}\p{N}_])""").containsMatchIn(text)
@@ -488,13 +499,13 @@ private class ZeppelinFormCode(private val text: String, computedPasswordCall: R
     companion object {
         private const val LITERAL_NAME =
             """(?:name\s*=\s*)?(?<quote>["'])(?<name>(?:(?!\k<quote>)[^\\\n])*)\k<quote>\s*[,)]"""
-        private const val COMPUTED_NAME = """(?!$LITERAL_NAME|[\s)])"""
         private val PASSWORD_TEMPLATE = Regex("""\$\{\s*password\s*:(?<name>[^=}(]+)""")
         private val PASSWORD_CALL = Regex("""\.\s*(?:password|notePassword)\s*\(\s*$LITERAL_NAME""")
         private val TEXT_TEMPLATE = Regex("""\$\{(?<name>[^=}(]+)""")
         private val TEXT_CALL = Regex("""\bz\s*\.\s*(?:input|textbox|noteInput|noteTextbox)\s*\(\s*$LITERAL_NAME""")
-        val COMPUTED_PASSWORD_CALL = Regex("""\.\s*password\s*\(\s*$COMPUTED_NAME""")
-        val COMPUTED_NOTE_PASSWORD_CALL = Regex("""\.\s*notePassword\s*\(\s*$COMPUTED_NAME""")
+        private val NOTE_TEXT_TEMPLATE = Regex("""\$\$\{(?<name>[^=}(]+)""")
+        private val NOTE_TEXT_CALL = Regex("""\bz\s*\.\s*(?:noteInput|noteTextbox)\s*\(\s*$LITERAL_NAME""")
+        private val COMPUTED_PASSWORD_CALL = Regex("""\.\s*password\s*\(\s*(?!$LITERAL_NAME|[\s)])""")
     }
 }
 

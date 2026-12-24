@@ -13,11 +13,10 @@ const TEXT_TEMPLATE = /\$\{(?<name>[^=}(]+)/g;
 const TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:input|textbox)\s*\(\s*${LITERAL_NAME}`, "g");
 const FORM_CALL = /\bz\s*\.\s*(?:input|textbox|select|checkbox|password)\s*\(/;
 
-// The note rules agree with the export rules in ZeppelinHandlers.kt.
+// The export in ZeppelinHandlers.kt uses the same rules for the values of a note.
 const NOTE_PASSWORD_CALL = new RegExp(String.raw`\.\s*(?:password|notePassword)\s*\(\s*${LITERAL_NAME}`, "g");
-const COMPUTED_NOTE_PASSWORD_CALL = new RegExp(String.raw`\.\s*notePassword\s*\(\s*(?!${LITERAL_NAME}|[\s)])`);
-const NOTE_TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:input|textbox|noteInput|noteTextbox)\s*\(\s*${LITERAL_NAME}`, "g");
-const NOTE_FORM_CALL = /\bz\s*\.\s*note(?:Input|Textbox|Select|Checkbox|Password)\s*\(/;
+const NOTE_TEXT_TEMPLATE = /\$\$\{(?<name>[^=}(]+)/g;
+const NOTE_TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:noteInput|noteTextbox)\s*\(\s*${LITERAL_NAME}`, "g");
 const TEXT_TYPE = "TextBox";
 const PASSWORD_TYPE = "Password";
 
@@ -69,15 +68,11 @@ export function notePasswordNames(forms: ZeppelinParagraphSettings["forms"], cod
   return new Set([...known, ...found.map(([name]) => name)]);
 }
 
-function canBeNotePassword(name: string, code: string): boolean {
-  if (hasLiteralName(name, code, [TEXT_TEMPLATE, NOTE_TEXT_CALL])) return false;
-  return COMPUTED_NOTE_PASSWORD_CALL.test(code) || !(hasWord(name, code) || NOTE_FORM_CALL.test(code));
-}
-
-/** Zeppelin can give the type TextBox to each form of a note, so this type tells nothing. */
+/** Zeppelin can give the type TextBox to each form of a note, so only the code can prove that a form is not a password. */
 function noteFormType(name: string, form: ZeppelinForm, code: string, passwords: ReadonlySet<string>) {
-  if (form.options) return form.type === TEXT_TYPE ? null : form.type;
-  return passwords.has(name) || canBeNotePassword(name, code) ? PASSWORD_TYPE : TEXT_TYPE;
+  if (form.options) return form.type === TEXT_TYPE || form.type === PASSWORD_TYPE ? null : form.type;
+  const isText = !passwords.has(name) && hasLiteralName(name, code, [NOTE_TEXT_TEMPLATE, NOTE_TEXT_CALL]);
+  return isText ? TEXT_TYPE : PASSWORD_TYPE;
 }
 
 /** Gives the forms of a note as a cell, with a correct type for each form. */

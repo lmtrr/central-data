@@ -27,6 +27,7 @@ const RUN = "zeppelin.paragraph.run";
 const RUN_ALL = "zeppelin.note.runAll";
 const HINT = "The app needs the live connection to change these values.";
 const LABEL = "Values for all cells";
+const DISCARD = "Discard changes";
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
@@ -71,7 +72,7 @@ async function openNote(change: Partial<ZeppelinNote> = {}, replies: Record<stri
 it("shows the saved values of the note above the first cell", async () => {
   const { field, getByRole, container } = await openNote();
   const row = getByRole("group", { name: LABEL });
-  expect(row.textContent).toContain(LABEL);
+  expect(document.getElementById(row.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(LABEL);
   expect(row.compareDocumentPosition(container.querySelector(".pcell")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(field("city").value).toBe("Hanoi");
   expect(field<HTMLSelectElement>("Day").selectedOptions[0].text).toBe("1");
@@ -125,6 +126,38 @@ it("saves the old value again when the user goes back to it during a save", asyn
   expect(field("b").checked).toBe(false);
 });
 
+/** Types "Hue" and starts a save that ends when the test resolves the result. */
+async function startSave(noteParams: Record<string, unknown>) {
+  const save = deferred();
+  const answers = [save.promise];
+  const ui = await openNote({ noteParams }, { [SAVE]: () => answers.shift() ?? null });
+  ui.type("city", "Hue");
+  fireEvent.focusOut(ui.field("city"));
+  await waitFor(() => expect(calls(SAVE)).toHaveLength(1));
+  return { ...ui, save };
+}
+
+it("keeps an edit when a broadcast with the old values arrives during a save", async () => {
+  const { field, type, save } = await startSave({ city: "Hanoi" });
+  type("city", "Hanoi");
+  sendForms({ city: "Hanoi" });
+  sendForms({ city: "Hue" });
+  save.resolve(null);
+  await settle();
+  expect(field("city").value).toBe("Hanoi");
+  fireEvent.focusOut(field("city"));
+  await waitFor(() => expect(savedParams()).toEqual([{ city: "Hue" }, { city: "Hanoi" }]));
+});
+
+it("keeps the change of another client that arrives between the broadcast and the reply of a save", async () => {
+  const { field, save } = await startSave({ city: "Hanoi", day: 1 });
+  sendForms({ day: 1, city: "Hue" });
+  sendForms({ day: 2, city: "Hue" });
+  save.resolve(null);
+  await settle();
+  expect(field<HTMLSelectElement>("Day").selectedOptions[0].text).toBe("Tuesday");
+});
+
 const starts: [string, string, (ui: Awaited<ReturnType<typeof openNote>>) => void][] = [
   ["one cell", RUN, ui => fireEvent.click(ui.getByLabelText("Run cell 1"))],
   ["selected cells", RUN, ui => {
@@ -165,6 +198,48 @@ it("makes the fields read-only when there is no live connection", async () => {
   expect(field("Day").disabled).toBe(true);
 });
 
+it("discards the unsaved values without a live connection, so a run starts again", async () => {
+  const { field, type, findByText, getByLabelText, queryByText } = await openNote();
+  type("city", "Hue");
+  expect(queryByText(DISCARD)).toBeNull();
+  send("CLOSED", {});
+  fireEvent.click(await findByText(DISCARD));
+  expect(field("city").value).toBe("Hanoi");
+  expect(queryByText(DISCARD)).toBeNull();
+  fireEvent.click(getByLabelText("Run cell 1"));
+  await waitFor(() => expect(calls(RUN)).toHaveLength(1));
+});
+
+it("tells a screen reader that the live connection is closed", async () => {
+  const { container } = await openNote();
+  const status = container.querySelector(".note-forms [role=status]");
+  expect(status?.textContent).toBe("");
+  send("CLOSED", {});
+  await waitFor(() => expect(status?.textContent).toBe(HINT));
+});
+
+it("starts no run of the selected cell for Shift+Enter in the row", async () => {
+  const { field, container } = await openNote();
+  fireEvent.keyDown(field("city"), { key: "Enter", shiftKey: true });
+  await settle();
+  expect(calls(RUN)).toHaveLength(0);
+  fireEvent.keyDown(container.querySelector(".pblock")!, { key: "Enter", shiftKey: true });
+  await waitFor(() => expect(calls(RUN)).toHaveLength(1));
+});
+
+it("opens the search of the notebook from the row", async () => {
+  const { field, findByLabelText } = await openNote();
+  fireEvent.keyDown(field("city"), { code: "KeyF", key: "f", metaKey: true, shiftKey: true });
+  await findByLabelText("Search notebook");
+});
+
+it("starts no run for Shift+Enter during a text composition", async () => {
+  const { container } = await openNote();
+  fireEvent.keyDown(container.querySelector(".pblock")!, { key: "Enter", shiftKey: true, isComposing: true });
+  await settle();
+  expect(calls(RUN)).toHaveLength(0);
+});
+
 it("shows the change of another client, but keeps a value that the user edits", async () => {
   const { field, type } = await openNote();
   sendForms({ city: "Hue" });
@@ -180,13 +255,23 @@ it.each([
   ['z.notePassword("pw")', "password"],
   ['z.password("pw")', "password"],
   ["z.notePassword(name)", "password"],
-  ["z.password(name) + z.noteInput(pw)", "text"],
+  ["z.password(name) + z.noteInput(pw)", "password"],
   ['z.notePassword(name) + z.noteInput("pw")', "text"],
+  ['z.noteTextbox("pw", "x")', "text"],
   ["$${pw=x}", "text"],
+  ['z.input("pw")', "password"],
+  ["echo ${pw}", "password"],
+  ['os.environ["pw"]', "password"],
+  ['z.noteInput("city")', "password"],
   ["%md nothing", "password"],
 ])("shows the note form of the code %s as a %s field", async (text, type) => {
   const { field } = await openNote({ noteForms: { pw }, paragraphs: [{ id: "a", text }] });
   expect(field("pw").type).toBe(type);
+});
+
+it("shows a note form with options as a list, also when its type is Password", async () => {
+  const { field } = await openNote({ noteForms: { day: { ...day, type: "Password" } } });
+  expect(field("Day").tagName).toBe("SELECT");
 });
 
 it("keeps a known password masked after an edit of the code", async () => {

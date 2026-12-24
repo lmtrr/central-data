@@ -138,6 +138,34 @@ class ZeppelinFormsTest {
         assertEquals(exact.readTree(note { "" }), exact.readTree(export(note { """"$it":"secret",""" })))
     }
 
+    private fun exportedNoteValue(code: String, form: String = """"type":"TextBox""""): String? {
+        val text = mapper.writeValueAsString(code)
+        return mapper.readTree(export("""{"noteParams":{"pw":"value"},"noteForms":{"pw":{$form}},"paragraphs":[{"text":$text}]}"""))
+            .at("/noteParams/pw").textValue()
+    }
+
+    @Test
+    fun `an exported note has no note value without a proof that the form is a text form of the note`() {
+        val computed = "k = 'pw'; z.notePassword(k)"
+        val codes = listOf("os.environ[\"pw\"]", "z.noteInput(\"city\")", "z.noteInput(pw)", "z.input(\"pw\")", "echo ${'$'}{pw}",
+            "${'$'}${'$'}{password:pw}", "z.notePassword(\"pw\")", computed, "$computed; z.input(\"pw\")", "# nothing")
+        val forms = listOf(""""type":"TextBox"""", """"name":"pw"""")
+        val kept = codes.flatMap { code -> forms.filter { exportedNoteValue(code, it) != null }.map { code to it } }
+        assertEquals(emptyList<Pair<String, String>>(), kept)
+    }
+
+    @Test
+    fun `an exported note keeps the value of a text form of the note`() {
+        val codes = listOf("${'$'}${'$'}{pw=x}", "z.noteInput(\"pw\")", "z.noteTextbox('pw', 'x')", "z.notePassword(k); z.noteInput(\"pw\")")
+        assertEquals(codes, codes.filter { exportedNoteValue(it) == "value" })
+    }
+
+    @Test
+    fun `an exported note keeps the value of a note form with options`() {
+        val types = listOf("", """"type":"Select",""", """"type":"TextBox",""", """"type":"Password",""")
+        assertEquals(types, types.filter { exportedNoteValue("# nothing", """$it"options":[{"value":"value"}]""") == "value" })
+    }
+
     @Test
     fun `an exported note without password forms keeps its original text`() {
         val note = """{ "name" : "N",  "paragraphs" : [ {"text":"${'$'}{who=x}","settings":{"params":{"who":"password"},"forms":{}}} ] }"""

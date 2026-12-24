@@ -23,3 +23,11 @@ it.each([
   fireEvent.change(fontSelect(label), { target: { value: "" } });
   expect(shown(label)).toBe(system);
 });
+
+it("gives each selector and each button group the name of its row", () => {
+  render(() => <SettingsView />);
+  const unnamed = [...screen.getAllByRole("combobox"), ...screen.getAllByRole("group")].filter((e) => !e.getAttribute("aria-label"));
+  expect(unnamed).toEqual([]);
+  screen.getByRole("combobox", { name: "Interface font" });
+  screen.getByRole("group", { name: "Theme" });
+});

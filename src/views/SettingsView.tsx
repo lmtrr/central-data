@@ -40,21 +40,27 @@ function Row(props: { label: string; hint?: string; children: JSX.Element }) {
   );
 }
 
-function Segmented(props: { choices: Choice[]; value: string; onPick: (value: string) => void }) {
+interface ChoiceRowProps { label: string; hint?: string; choices: Choice[]; value: string; onPick: (value: string) => void }
+
+function SegmentedRow(props: ChoiceRowProps) {
   return (
-    <div class="segmented">
-      <For each={props.choices}>
-        {(c) => <button aria-pressed={props.value === c.value} class={props.value === c.value ? "active" : ""} onClick={() => props.onPick(c.value)}>{c.label}</button>}
-      </For>
-    </div>
+    <Row label={props.label} hint={props.hint}>
+      <div class="segmented" role="group" aria-label={props.label}>
+        <For each={props.choices}>
+          {(c) => <button aria-pressed={props.value === c.value} class={props.value === c.value ? "active" : ""} onClick={() => props.onPick(c.value)}>{c.label}</button>}
+        </For>
+      </div>
+    </Row>
   );
 }
 
-function Select(props: { choices: Choice[]; value: string; onPick: (value: string) => void }) {
+function SelectRow(props: ChoiceRowProps) {
   return (
-    <select value={props.value} onChange={(e) => props.onPick(e.currentTarget.value)}>
-      <For each={props.choices}>{(c) => <option value={c.value} selected={c.value === props.value}>{c.label}</option>}</For>
-    </select>
+    <Row label={props.label} hint={props.hint}>
+      <select aria-label={props.label} value={props.value} onChange={(e) => props.onPick(e.currentTarget.value)}>
+        <For each={props.choices}>{(c) => <option value={c.value} selected={c.value === props.value}>{c.label}</option>}</For>
+      </select>
+    </Row>
   );
 }
 
@@ -74,56 +80,64 @@ export default function SettingsView() {
   return (
     <div class="settings-view">
       <Section title="Appearance">
-        <Row label="Theme" hint="System follows the appearance of macOS">
-          <Segmented choices={THEME_CHOICES} value={appearance().theme} onPick={(v) => setSetting("theme", v)} />
-        </Row>
-        <Row label="Interface font" hint="The font of menus, tables and labels">
-          <Select choices={uiFonts()} value={appearance().uiFont} onPick={(v) => setSetting("uiFont", v)} />
-        </Row>
-        <Row label="Interface size" hint="Scales all text and controls. Shortcuts: ⌘+, ⌘− and ⌘0">
-          <Select
-            choices={UI_SCALES.map((s) => ({ value: String(s), label: `${s} %` }))}
-            value={String(appearance().uiScale)}
-            onPick={(v) => setSetting("uiScale", Number(v))}
-          />
-        </Row>
+        <SegmentedRow
+          label="Theme" hint="System follows the appearance of macOS"
+          choices={THEME_CHOICES}
+          value={appearance().theme}
+          onPick={(v) => setSetting("theme", v)}
+        />
+        <SelectRow
+          label="Interface font" hint="The font of menus, tables and labels"
+          choices={uiFonts()}
+          value={appearance().uiFont}
+          onPick={(v) => setSetting("uiFont", v)}
+        />
+        <SelectRow
+          label="Interface size" hint="Scales all text and controls. Shortcuts: ⌘+, ⌘− and ⌘0"
+          choices={UI_SCALES.map((s) => ({ value: String(s), label: `${s} %` }))}
+          value={String(appearance().uiScale)}
+          onPick={(v) => setSetting("uiScale", Number(v))}
+        />
         <Row label="Reset appearance" hint="Sets the theme, the fonts and the sizes back to their first values">
           <button onClick={resetAppearance}>Reset</button>
         </Row>
       </Section>
 
       <Section title="Code">
-        <Row label="Code font" hint="The font of editors, logs and text results">
-          <Select choices={codeFonts()} value={appearance().codeFont} onPick={(v) => setSetting("codeFont", v)} />
-        </Row>
-        <Row label="Code font size">
-          <Select
-            choices={CODE_FONT_SIZES.map((s) => ({ value: String(s), label: `${s} px` }))}
-            value={String(appearance().codeFontSize)}
-            onPick={(v) => setSetting("codeFontSize", Number(v))}
-          />
-        </Row>
+        <SelectRow
+          label="Code font" hint="The font of editors, logs and text results"
+          choices={codeFonts()}
+          value={appearance().codeFont}
+          onPick={(v) => setSetting("codeFont", v)}
+        />
+        <SelectRow
+          label="Code font size"
+          choices={CODE_FONT_SIZES.map((s) => ({ value: String(s), label: `${s} px` }))}
+          value={String(appearance().codeFontSize)}
+          onPick={(v) => setSetting("codeFontSize", Number(v))}
+        />
         <pre class="settings-sample">{CODE_SAMPLE}</pre>
       </Section>
 
       <Section title="Data">
-        <Row label="Time display" hint="Time zone used for all dates and times">
-          <Segmented choices={TIME_MODES} value={setting("timeZone", "local")} onPick={(v) => setSetting("timeZone", v)} />
-        </Row>
-        <Row label="Default auto-refresh" hint="Used when a connection has no saved choice">
-          <Select
-            choices={AUTO_REFRESH_CHOICES.map((c) => ({ value: String(c.seconds), label: c.label === "Off" ? "Off" : `Every ${c.seconds} s` }))}
-            value={String(setting("defaultAutoRefresh", 0))}
-            onPick={(v) => setSetting("defaultAutoRefresh", Number(v))}
-          />
-        </Row>
-        <Row label="Sort connections by" hint="Groups always come before connections">
-          <Select
-            choices={SORT_MODES}
-            value={setting<SortMode>("connectionSort", "added")}
-            onPick={(v) => setSetting("connectionSort", v)}
-          />
-        </Row>
+        <SegmentedRow
+          label="Time display" hint="Time zone used for all dates and times"
+          choices={TIME_MODES}
+          value={setting("timeZone", "local")}
+          onPick={(v) => setSetting("timeZone", v)}
+        />
+        <SelectRow
+          label="Default auto-refresh" hint="Used when a connection has no saved choice"
+          choices={AUTO_REFRESH_CHOICES.map((c) => ({ value: String(c.seconds), label: c.label === "Off" ? "Off" : `Every ${c.seconds} s` }))}
+          value={String(setting("defaultAutoRefresh", 0))}
+          onPick={(v) => setSetting("defaultAutoRefresh", Number(v))}
+        />
+        <SelectRow
+          label="Sort connections by" hint="Groups always come before connections"
+          choices={SORT_MODES}
+          value={setting<SortMode>("connectionSort", "added")}
+          onPick={(v) => setSetting("connectionSort", v)}
+        />
       </Section>
 
       <Section title="Connections">

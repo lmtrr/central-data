@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 
@@ -188,6 +189,12 @@ class HttpHandlersTest {
     fun `an unreachable server is reported with its url`() {
         val message = call("spark.version", "http://127.0.0.1:1").get("error").get("message").asText()
         assert(message.contains("Cannot connect to http://127.0.0.1:1/api/v1/version")) { message }
+    }
+
+    @Test
+    fun `a host name that does not exist is reported as the cause`() {
+        val message = call("spark.version", "http://namenode.invalid:9870").get("error").get("message").asText()
+        assertTrue(message.contains("Cannot find the host namenode.invalid. Check the name and the network, for example the VPN.")) { message }
     }
 
     @Test

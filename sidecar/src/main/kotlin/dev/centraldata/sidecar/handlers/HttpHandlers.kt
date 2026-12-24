@@ -197,7 +197,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             return "${uri.scheme}://$authority" + "$uri".substringAfter(uri.rawAuthority)
         }
 
-        private fun usesProxy(params: JsonNode?, uri: URI): Boolean =
+        internal fun usesProxy(params: JsonNode?, uri: URI): Boolean =
             proxySelector(params)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
 
         fun timeoutSec(params: JsonNode?): Long =
@@ -285,6 +285,11 @@ private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Bool
 private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
     val isTunneled = HttpGetHandler.tunneledAuthority(params, uri) != null
     if (isTunneled && isResetDuringConnect(e)) return closedConnectionMessage(uri, params, hasAnswer = false)
+    val isUnknownHost = causes(e).any { it is java.nio.channels.UnresolvedAddressException }
+    // With a proxy, the unknown host is the proxy.
+    if (isUnknownHost && !HttpGetHandler.usesProxy(params, uri)) {
+        return "Cannot find the host ${uri.host}. Check the name and the network, for example the VPN."
+    }
     // The JDK ConnectException has no message.
     return "Cannot connect to ${HttpGetHandler.realUrl(params, uri)}"
 }

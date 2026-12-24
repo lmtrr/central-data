@@ -1,3 +1,4 @@
+import { DIRECTIVE } from "./helpers";
 import type { ZeppelinResults } from "./types";
 
 const checks: Record<string, string> = {
@@ -34,11 +35,25 @@ function sqlLine(text: string, source: string) {
   return source.slice(0, offset).split("\n").length + relative;
 }
 
+const IPYTHON_FRAME = /^-+> (?<number>\d+) (?<code>.+)$/gm;
+const IPYTHON_SYNTAX_ERROR = /^ *File "[^"\n]*ipy[^"\n]*", line (?<number>\d+)\n(?<code>.+)$/gm;
+
+// The frames go from the cell to the libraries. IPython counts from the first line of code after the directive.
+function ipythonLine(text: string, source: string) {
+  const code = source.replace(DIRECTIVE, "").trimStart();
+  const lines = code.split("\n");
+  const frame = [...text.matchAll(IPYTHON_FRAME), ...text.matchAll(IPYTHON_SYNTAX_ERROR)]
+    .findLast(({ groups }) => lines[Number(groups!.number) - 1]?.trim() === groups!.code.trim());
+  if (!frame) return;
+  const linesBefore = source.slice(0, source.length - code.length).split("\n").length - 1;
+  return linesBefore + Number(frame.groups!.number);
+}
+
 export function failureLine(results: ZeppelinResults | null | undefined, source: string) {
   if (results?.code !== "ERROR") return;
   const text = errorText(results);
   const python = /^Fail to execute line (\d+): (.+)$/m.exec(text);
-  const number = python ? Number(python[1]) : sqlLine(text, source) ?? scalaLine(text, source);
+  const number = python ? Number(python[1]) : sqlLine(text, source) ?? scalaLine(text, source) ?? ipythonLine(text, source);
   if (!number) return;
   const lines = source.split("\n");
   if (number < 1 || number > lines.length) return;
@@ -58,7 +73,7 @@ export function failureDetails(results: ZeppelinResults | null | undefined) {
   const text = errorText(results);
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
-    ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]/.test(line))
+    ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|KeyboardInterrupt|SystemExit|StopIteration|\[[A-Z_][\w.]*\])[:\s]/.test(line))?.replace(/:$/, "")
     ?? shellCause(lines)
     ?? lines[0];
   if (!cause) return null;

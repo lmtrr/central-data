@@ -60,3 +60,21 @@ it("shows the last Python exception without terminal colors or HTML output", () 
 it("shows the error of a shell command and not its earlier output", () => {
   expect(failure("before\nls: /missing: No such file or directory\nExitValue: 1").cause).toBe("ls: /missing: No such file or directory");
 });
+
+it.each([
+  ["the deepest line of the cell", "%python\n\nimport json\ndef g():\n    json.loads('{')\n\ng()", `/tmp/ipykernel_344/1.py in <module>
+      4 \n----> 5 g()\n
+/tmp/ipykernel_344/1.py in g()
+      2 def g():\n----> 3     json.loads('{')\n
+/lib/python3.7/json/__init__.py in loads(s)
+--> 348         return _default_decoder.decode(s)`, 5],
+  ["a syntax error", "%python\ny = 2\ndef f(:\n  pass", "  File \"/tmp/ipykernel_344/1.py\", line 2\n    def f(:\n          ^\nSyntaxError: invalid syntax", 3],
+  ["code on the line of the directive", "%python raise KeyError('k')", "----> 1 raise KeyError('k')", 1],
+  ["only a line that is not in the cell", "%python.sql\nselect * from", "-> 1901     cursor, statement, parameters, context", undefined],
+])("maps an IPython error to %s", (_case, source, data, number) => {
+  expect(failureLine({ code: "ERROR", msg: [{ data }] }, source)?.number).toBe(number);
+});
+
+it("names a Python exception without Error in its name, not the first output line", () => {
+  expect(failure("line 0\nKeyboardInterrupt        Traceback (most recent call last)\n----> 5 time.sleep(1)\n\nKeyboardInterrupt: ").cause).toBe("KeyboardInterrupt");
+});

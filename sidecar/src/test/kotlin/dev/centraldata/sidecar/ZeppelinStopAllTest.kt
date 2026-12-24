@@ -27,6 +27,7 @@ class ZeppelinStopAllTest {
     private val cells = ConcurrentHashMap<String, String>()
     private val cancels = ConcurrentLinkedQueue<String>()
     @Volatile private var noteRuns = false
+    @Volatile private var isOldServer = false
     @Volatile private var onRead: () -> Unit = {}
     /** Returns the HTTP status of the answer. */
     @Volatile private var onCancel: (String) -> Int = { id -> cells[id] = "ABORT"; 200 }
@@ -44,8 +45,8 @@ class ZeppelinStopAllTest {
         if (exchange.requestMethod == "GET") {
             onRead()
             val paragraphs = cells.toSortedMap().map { (id, status) -> mapOf("id" to id, "status" to status) }
-            return reply(exchange, 200, mapOf("status" to "OK",
-                "body" to mapOf("id" to "n", "isRunning" to noteRuns, "paragraphs" to paragraphs)))
+            val body = if (isOldServer) paragraphs else mapOf("id" to "n", "isRunning" to noteRuns, "paragraphs" to paragraphs)
+            return reply(exchange, 200, mapOf("status" to "OK", "body" to body))
         }
         val id = exchange.requestURI.path.removePrefix(JOB_PATH).trimStart('/').ifEmpty { WHOLE_NOTE }
         cancels.add(id)
@@ -68,6 +69,14 @@ class ZeppelinStopAllTest {
         cells += mapOf("a" to "FINISHED", "b" to "RUNNING", "c" to "PENDING", "d" to "READY", "e" to "PENDING")
         assertNull(stopAll().get("error"))
         assertEquals(listOf("c", "e", "b"), cancels.toList())
+    }
+
+    @Test
+    fun `the cells of Zeppelin 0_8, which gives a list of paragraphs, get a cancel`() {
+        isOldServer = true
+        cells += mapOf("a" to "FINISHED", "b" to "RUNNING", "c" to "PENDING")
+        assertNull(stopAll().get("error"))
+        assertEquals(listOf("c", "b"), cancels.toList())
     }
 
     @Test

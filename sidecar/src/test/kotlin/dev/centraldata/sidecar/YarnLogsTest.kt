@@ -72,6 +72,15 @@ class YarnLogsTest {
     }
 
     @Test
+    fun `a web page in place of the log files gives a clear reason`() {
+        val path = "/ws/v1/node/containers/$CONTAINER/logs"
+        val node = server("node", mapOf(path to "<html><body>Login</body></html>"))
+        val message = call("yarn.log.files", "nodeUrl" to node).at("/error/message").asText()
+        assertEquals("$node$path sent a web page, not data. Check the address of the connection. A proxy can also need a login.",
+            message.substringAfter("Reason: "))
+    }
+
+    @Test
     fun `a log is read from the source of its files`() {
         val body = "LogType:std err\nLogLength:12\nLogContents:\nlast\nEnd of LogType:std err\n"
         val history = server("history", mapOf("/ws/v1/history/containerlogs/$CONTAINER/std%20err?size=-5" to body))

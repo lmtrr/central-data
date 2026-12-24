@@ -6,9 +6,6 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.awscore.exception.AwsServiceException
-import software.amazon.awssdk.core.interceptor.Context
-import software.amazon.awssdk.core.interceptor.ExecutionAttributes
-import software.amazon.awssdk.core.interceptor.ExecutionInterceptor
 import software.amazon.awssdk.core.sync.ResponseTransformer
 import software.amazon.awssdk.http.AbortableInputStream
 import software.amazon.awssdk.services.s3.S3Client
@@ -19,7 +16,6 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.HttpURLConnection
-import java.net.URI
 import java.nio.file.Path
 import java.time.Duration
 
@@ -37,22 +33,13 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers:
     dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper, transfers))
 }
 
-/** The SDK reads some web pages as a list without objects, and gives an XML error for the others. */
-private class WebPageCheck(private val endpoint: URI) : ExecutionInterceptor {
-    override fun beforeUnmarshalling(context: Context.BeforeUnmarshalling, attributes: ExecutionAttributes) {
-        // An object can be a web page.
-        if (context.request() !is ListObjectsV2Request || !context.httpResponse().isSuccessful) return
-        val type = context.httpResponse().firstMatchingHeader("Content-Type").orElse("")
-        if (type.startsWith("text/html", ignoreCase = true)) throw RuntimeException(webPageMessage(urlWithoutSecrets(null, endpoint)))
-    }
-}
-
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun <T> withS3(params: JsonNode, limit: Duration?, action: (S3Client) -> T): T =
         withAws(params, "S3", limit) { aws ->
             val builder = S3Client.builder().region(aws.region).credentialsProvider(aws.credentials)
                 .overrideConfiguration {
-                    it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.endpoint ?: defaultEndpoint("s3", aws.region)))
+                    // An object can be a web page.
+                    it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.address) { request -> request is ListObjectsV2Request })
                 }
                 // Some S3-compatible servers, for example GCS, refuse the aws-chunked encoding.
                 .serviceConfiguration(S3Configuration.builder().chunkedEncodingEnabled(false).build())

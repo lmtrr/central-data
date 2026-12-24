@@ -51,7 +51,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         var nodeFailure: Exception? = null
         for (source in LogSource.entries.filter { params.optionalText(it.urlParam) != null }) {
             try {
-                return YarnLogFiles(source.name, logFiles(fetch(params, source, "/containers/$id/logs").let(mapper::readTree)))
+                return YarnLogFiles(source.name, logFiles(fetchJson(params, source, "/containers/$id/logs")))
             } catch (e: Exception) {
                 if (source == LogSource.HISTORY) throw RuntimeException("The JobHistory server did not give the logs. ${e.message}")
                 nodeFailure = e
@@ -78,11 +78,15 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         }
     }
 
+    private fun fetch(params: JsonNode?, source: LogSource, path: String): ByteArray =
+        getBytes(params.requireText(source.urlParam), source.path + path, login(params, source), params)
+
+    private fun fetchJson(params: JsonNode?, source: LogSource, path: String): JsonNode =
+        get(params.requireText(source.urlParam), source.path + path, login(params, source), params)
+
     // YARN tells the address of the node, so only the user's own JobHistory server gets the login.
-    private fun fetch(params: JsonNode?, source: LogSource, path: String): ByteArray {
-        val login = if (source == LogSource.HISTORY) basicCredentials(params) else null
-        return getBytes(params.requireText(source.urlParam), source.path + path, login, params)
-    }
+    private fun login(params: JsonNode?, source: LogSource): BasicCredentials? =
+        if (source == LogSource.HISTORY) basicCredentials(params) else null
 
     private fun containerId(params: JsonNode?): String {
         val id = params.requireText("containerId")

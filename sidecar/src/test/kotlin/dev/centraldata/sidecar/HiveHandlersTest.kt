@@ -326,6 +326,22 @@ class HiveHandlersTest {
     }
 
     @Test
+    fun `a connection that the server resets gives the reason without a Java class name`() {
+        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) {
+                server.accept().use {
+                    it.getInputStream().read()
+                    // With this value, the close sends a reset.
+                    it.setSoLinger(true, 0)
+                }
+            }
+            val address = "thrift://127.0.0.1:${server.localPort}"
+            assertEquals("The connection to the Hive Metastore at $address failed: Connection reset. " +
+                "A server that requires Kerberos or TLS is not supported", failure("hive.databases", address).get("message").asText())
+        }
+    }
+
+    @Test
     fun `refuses an invalid address`() {
         for (uri in listOf("", "localhost:9083", "http://localhost:9083", "thrift://localhost", "thrift://localhost:70000", "thrift://a:1,b:2")) {
             val error = failure("hive.databases", uri)

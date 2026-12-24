@@ -122,7 +122,10 @@ class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
 
 class YarnInfoHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
-        val info = cluster(params, "/info").get("clusterInfo") ?: throw UnreadableAnswerException()
+        val answer = cluster(params, "/info")
+        // A YARN Router gives a list of its clusters.
+        if (answer.has("subCluster")) return mapper.createObjectNode()
+        val info = answer.get("clusterInfo") ?: throw UnreadableAnswerException()
         // A ResourceManager in standby redirects the other requests, but it answers this one.
         if (info.path("haState").asText() == STANDBY_STATE) throw standbyServer(RESOURCE_MANAGER, params)
         return info

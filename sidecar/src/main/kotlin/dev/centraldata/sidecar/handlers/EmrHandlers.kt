@@ -66,7 +66,7 @@ private fun <T> withEmr(params: JsonNode, action: (EmrClient) -> T): T {
     val limit = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
     return withAws(params, "EMR", limit, EMR_HOST_PREFIX) { aws ->
         val builder = EmrClient.builder().region(aws.region).credentialsProvider(aws.credentials)
-            .overrideConfiguration { it.apiCallTimeout(limit) }
+            .overrideConfiguration { it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.address)) }
         aws.endpoint?.let { builder.endpointOverride(it) }
         aws.httpClient()?.let { builder.httpClientBuilder(it) }
         builder.build().use(action)
@@ -95,7 +95,7 @@ private fun clusterRow(cluster: ClusterSummary): EmrClusterRow {
 
 private fun cluster(emr: EmrClient, params: JsonNode): Cluster {
     val id = params.requireText("clusterId")
-    return emr.describeCluster { it.clusterId(id) }.cluster()
+    return emr.describeCluster { it.clusterId(id) }.cluster() ?: throw UnreadableAnswerException()
 }
 
 private fun describe(cluster: Cluster): EmrClusterDetail {

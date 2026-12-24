@@ -13,9 +13,11 @@ import kotlin.concurrent.thread
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-private const val UNREADABLE = "The server sent an answer that this app cannot read. Check the address and the type of the connection."
+private const val UNREADABLE = "The server sent an answer that this app cannot read. Check the address and the type of the connection. " +
+    "This version of the server is possibly not supported."
 private const val JOB = "0123456789abcdef0123456789abcdef"
 private const val HTML_PAGE = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>Login<br></body></html>"
 
@@ -24,13 +26,14 @@ class WrongServerTest {
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private var reply = ""
     private var contentType = "application/json"
+    private var status = 200
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             exchange.requestBody.readBytes()
             val bytes = reply.toByteArray()
             exchange.responseHeaders.add("Content-Type", contentType)
             // The value -1 means that the answer has no body.
-            exchange.sendResponseHeaders(200, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+            exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
             exchange.use { if (bytes.isNotEmpty()) it.responseBody.write(bytes) }
         }
         start()
@@ -146,6 +149,64 @@ class WrongServerTest {
         assertFalse(call("s3.list", *s3).hasNonNull("error"))
     }
 
+    @Test
+    fun `an AWS answer with data and the content type of a web page is accepted`() {
+        contentType = "text/html; charset=utf-8"
+        val list = "<ListBucketResult><Contents><Key>a.txt</Key><Size>1</Size></Contents></ListBucketResult>"
+        for (start in listOf("", "\uFEFF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")) {
+            reply = start + list
+            assertEquals("a.txt", awsCall("s3.list").at("/result/objects/0/key").asText(), start)
+        }
+        reply = """{"DatabaseList":[{"Name":"shop"}]}"""
+        assertTrue("shop" in awsCall("glue.databases").get("result").toString())
+    }
+
+    @Test
+    fun `the information of a YARN Router is accepted`() {
+        reply = """{"subCluster":[{"subClusterId":"SC-1"}]}"""
+        assertEquals("{}", call("yarn.version").get("result").toString())
+    }
+
+    private fun awsCall(method: String): JsonNode = call(method, "region" to "us-east-1", "endpoint" to url, "bucket" to "b",
+        "username" to "AKID", "password" to "secret")
+
+    private fun awsFailure(method: String): String = failure(method, "region" to "us-east-1", "endpoint" to url,
+        "username" to "AKID", "password" to "secret", "clusterId" to "j-1", "database" to "shop", "table" to "orders")
+
+    @Test
+    fun `EMR and Glue refuse a web page`() {
+        contentType = "text/html; charset=utf-8"
+        for (page in listOf(HTML_PAGE, "")) for (method in listOf("emr.clusters", "glue.databases")) {
+            reply = page
+            assertEquals(webPage(url), awsFailure(method), "$method $page")
+        }
+    }
+
+    @Test
+    fun `an EMR or Glue answer that is not JSON gives the URL`() {
+        for (body in listOf("It works!", """{"Clusters":[""")) for (method in listOf("emr.clusters", "glue.databases")) {
+            reply = body
+            assertEquals("$url sent an answer that is not valid JSON. Check the address of the connection.", awsFailure(method), "$method $body")
+        }
+    }
+
+    @Test
+    fun `an EMR or Glue answer without the cluster or the table gives a clear message`() {
+        reply = "{}"
+        for (method in listOf("emr.cluster", "emr.instances", "glue.table", "glue.partitions")) {
+            assertEquals(UNREADABLE, awsFailure(method), method)
+        }
+    }
+
+    @Test
+    fun `a null message in an error body is not a reason`() {
+        status = 500
+        for (body in listOf("""{"message":null}""", """{"RemoteException":{"message":null}}""")) {
+            reply = body
+            assertEquals("HTTP 500 from $url/ws/v1/cluster/info", failure("yarn.version"), body)
+        }
+    }
+
     /** Gives the port of a server that sends the same bytes on each connection. */
     private fun rawServer(answer: String): Int {
         thread(isDaemon = true) {
@@ -175,12 +236,27 @@ class WrongServerTest {
     }
 
     @Test
+    fun `HTTPS to a DataNode without TLS gives no advice about the address of the connection`() {
+        val dataNode = "127.0.0.1:${rawServer("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")}"
+        reply = """{"Location":"https://$dataNode/webhdfs/v1/a?op=OPEN"}"""
+        assertEquals("$dataNode does not use HTTPS.", failure("hdfs.read"))
+    }
+
+    @Test
+    fun `HTTP to a server with TLS gives the advice to use https`() {
+        val unexpectedMessageAlert = "\u0015\u0003\u0003\u0000\u0002\u0002\n"
+        val port = rawServer(unexpectedMessageAlert)
+        assertEquals("127.0.0.1:$port did not answer with HTTP. Check the port of the connection, or use https:// in the address.",
+            failure("yarn.version", "baseUrl" to "http://127.0.0.1:$port"))
+    }
+
+    @Test
     fun `a server that does not speak HTTP gives the advice to check the port`() {
         val port = rawServer("SSH-2.0-OpenSSH_9\r\n")
         val ssh = "http://127.0.0.1:$port"
-        assertEquals("127.0.0.1:$port did not answer with HTTP. Check the port of the connection.",
+        assertEquals("127.0.0.1:$port did not answer with HTTP. Check the port of the connection, or use https:// in the address.",
             failure("yarn.version", "baseUrl" to ssh))
-        assertEquals("rm1:22 did not answer with HTTP. Check the port of the connection.",
+        assertEquals("rm1:22 did not answer with HTTP. Check the port of the connection, or use https:// in the address.",
             failure("yarn.version", "baseUrl" to ssh, "tunnelHosts" to mapOf("$port" to "rm1:22")))
     }
 }

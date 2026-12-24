@@ -72,8 +72,12 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun jobPath(params: JsonNode): String = "/notebook/job/${params.requireText("noteId")}"
 
-    protected fun noteJobs(params: JsonNode): ZeppelinNoteJobs =
-        readModel<ZeppelinNoteJobs>(unwrap("GET", params, jobPath(params)))
+    protected fun noteJobs(params: JsonNode): ZeppelinNoteJobs {
+        val body = unwrap("GET", params, jobPath(params))
+        // Zeppelin 0.8 gives only the list of paragraphs.
+        if (body.isArray) return ZeppelinNoteJobs(id = params.requireText("noteId"), paragraphs = readModel(body))
+        return readModel(body)
+    }
 
     // A WebSocket message must carry the ticket of the session. Zeppelin gives the anonymous ticket to a client that is not logged in.
     protected fun ticket(params: JsonNode): ZeppelinTicket {

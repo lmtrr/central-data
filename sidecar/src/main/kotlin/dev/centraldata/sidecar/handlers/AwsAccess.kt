@@ -13,14 +13,20 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.SdkRequest
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException
 import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.exception.SdkException
+import software.amazon.awssdk.core.interceptor.Context
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor
 import software.amazon.awssdk.http.apache.ApacheHttpClient
 import software.amazon.awssdk.http.apache.ProxyConfiguration
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.regions.ServiceMetadata
+import software.amazon.awssdk.thirdparty.jackson.core.JsonProcessingException
 import java.io.IOException
+import java.io.InputStream
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -29,13 +35,18 @@ import java.net.Proxy
 import java.net.URI
 import java.net.UnknownHostException
 import java.time.Duration
+import java.util.Optional
 
 private const val HTTPS = "https"
 private val ENDPOINT_SCHEMES = setOf("http", HTTPS)
+private const val DATA_START_BYTES = 1024
+/** The start of a JSON object or of an S3 list. */
+private val DATA_START = Regex("^[\\s\uFEFF]*\\{|<(\\w+:)?ListBucketResult\\b")
 private const val NO_CREDENTIALS = "Unable to load credentials"
 
+/** [address] is the endpoint of the connection, or the default endpoint of the service. */
 internal class AwsAccess(
-    val region: Region, val endpoint: URI?, val credentials: AwsCredentialsProvider, val proxy: URI?, val tunnelPort: Int?,
+    val region: Region, val endpoint: URI?, val address: URI, val credentials: AwsCredentialsProvider, val proxy: URI?, val tunnelPort: Int?,
 ) {
     /** Gives null without a tunnel and a proxy, and then the service client uses its default HTTP client. */
     fun httpClient(): ApacheHttpClient.Builder? {
@@ -45,6 +56,22 @@ internal class AwsAccess(
             .useSystemPropertyValues(false).useEnvironmentVariableValues(false).build()
         val client = ApacheHttpClient.builder().proxyConfiguration(configuration)
         return if (tunnelPort == null) client else client.httpRoutePlanner(tunnelRoute(tunnelPort))
+    }
+}
+
+/** The SDK reads some web pages as an answer without data, and gives a parser error for the others. */
+internal class WebPageCheck(private val address: URI, private val expectsData: (SdkRequest) -> Boolean = { true }) : ExecutionInterceptor {
+    override fun modifyHttpResponseContent(context: Context.ModifyHttpResponse, attributes: ExecutionAttributes): Optional<InputStream> {
+        val body = context.responseBody()
+        if (!context.httpResponse().isSuccessful || !expectsData(context.request())) return body
+        val type = context.httpResponse().firstMatchingHeader("Content-Type").orElse("")
+        if (!type.startsWith("text/html", ignoreCase = true)) return body
+        // Some AWS-compatible servers send data with this content type.
+        val bytes = body.map { it.readAllBytes() }.orElse(ByteArray(0))
+        if (!DATA_START.containsMatchIn(String(bytes.copyOf(minOf(bytes.size, DATA_START_BYTES))))) {
+            throw RuntimeException(webPageMessage(urlWithoutSecrets(null, address)))
+        }
+        return Optional.of(bytes.inputStream())
     }
 }
 
@@ -63,14 +90,15 @@ internal fun <T> withAws(
 ): T {
     val region = Region.of(params.requireText("region"))
     val endpoint = endpoint(params)
+    val address = endpoint ?: defaultEndpoint(hostPrefix, region)
     val tunnelPort = params.get("tunnelPort")?.takeIf { it.isInt }?.asInt()
-    val proxy = if (tunnelPort == null) httpProxy(params, endpoint ?: defaultEndpoint(hostPrefix, region)) else null
-    val tunnelTarget = if (tunnelPort == null) null else endpoint ?: defaultEndpoint(hostPrefix, region)
-    val access = AwsAccess(region, endpoint, credentials(params), proxy, tunnelPort)
+    val proxy = if (tunnelPort == null) httpProxy(params, address) else null
+    val tunnelTarget = if (tunnelPort == null) null else address
+    val access = AwsAccess(region, endpoint, address, credentials(params), proxy, tunnelPort)
     try {
         return action(access)
     } catch (e: SdkException) {
-        throw RuntimeException(failureMessage(e, service, limit, proxy, tunnelTarget), e)
+        throw RuntimeException(failureMessage(e, service, limit, address, proxy, tunnelTarget), e)
     } finally {
         // An AWS client does not close a provider that it did not create.
         (access.credentials as? AutoCloseable)?.close()
@@ -124,12 +152,12 @@ private fun profileCredentials(name: String): AwsCredentialsProvider {
 internal fun throughProxy(proxy: URI?): String = proxy?.let { " through the proxy ${it.authority}" }.orEmpty()
 
 private fun failureMessage(
-    e: SdkException, service: String, limit: Duration?, proxy: URI?, tunnelTarget: URI?,
+    e: SdkException, service: String, limit: Duration?, address: URI, proxy: URI?, tunnelTarget: URI?,
 ): String = when (e) {
     is AwsServiceException -> serviceMessage(e, service)
     is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
         throughProxy(proxy)
-    is SdkClientException -> clientMessage(e, service, proxy, tunnelTarget)
+    is SdkClientException -> clientMessage(e, service, address, proxy, tunnelTarget)
     else -> e.message ?: e.javaClass.simpleName
 }
 
@@ -143,7 +171,7 @@ private fun serviceMessage(e: AwsServiceException, service: String): String {
     return listOfNotNull(code, "$service answered with HTTP ${e.statusCode()}").joinToString(": ")
 }
 
-private fun clientMessage(e: SdkClientException, service: String, proxy: URI?, tunnelTarget: URI?): String {
+private fun clientMessage(e: SdkClientException, service: String, address: URI, proxy: URI?, tunnelTarget: URI?): String {
     val message = e.message ?: e.javaClass.simpleName
     if (message.startsWith(NO_CREDENTIALS)) {
         return "No usable AWS credentials were found. Add an access key to the connection, " +
@@ -151,6 +179,7 @@ private fun clientMessage(e: SdkClientException, service: String, proxy: URI?, t
     }
     val causes = generateSequence<Throwable>(e) { it.cause }
     connectionMessage(causes, proxy, tunnelTarget)?.let { return it }
+    if (causes.any { it is JsonProcessingException }) return invalidJsonMessage(urlWithoutSecrets(null, address))
     val cause = causes.firstOrNull { it is IOException } ?: return message
     return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
 }

@@ -43,7 +43,7 @@ private fun <T> withGlue(params: JsonNode, action: (GlueClient) -> T): T {
     val limit = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
     return withAws(params, "Glue", limit) { aws ->
         val builder = GlueClient.builder().region(aws.region).credentialsProvider(aws.credentials)
-            .overrideConfiguration { it.apiCallTimeout(limit) }
+            .overrideConfiguration { it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.address)) }
         aws.endpoint?.let { builder.endpointOverride(it) }
         aws.httpClient()?.let { builder.httpClientBuilder(it) }
         builder.build().use(action)
@@ -53,7 +53,7 @@ private fun <T> withGlue(params: JsonNode, action: (GlueClient) -> T): T {
 private fun table(glue: GlueClient, params: JsonNode): Table {
     val database = params.requireText("database")
     val name = params.requireText("table")
-    return glue.getTable { it.databaseName(database).name(name) }.table()
+    return glue.getTable { it.databaseName(database).name(name) }.table() ?: throw UnreadableAnswerException()
 }
 
 private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {

@@ -7,23 +7,37 @@ repositories {
     mavenCentral()
 }
 
+// The AWS clients use the Apache HTTP client. Netty is only for the asynchronous clients.
+configurations.configureEach {
+    exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+}
+
 dependencies {
     implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.3")
     implementation("org.jetbrains:annotations:26.0.2")
     implementation("org.slf4j:slf4j-api:2.0.16")
-    implementation("ch.qos.logback:logback-classic:1.5.12")
+    implementation("ch.qos.logback:logback-classic:1.5.38")
 
     implementation("org.apache.parquet:parquet-avro:1.15.2")
     implementation("org.apache.avro:avro:1.12.0")
-    implementation("org.apache.orc:orc-core:1.9.8")
-    implementation("org.apache.hive:hive-storage-api:2.8.1")
+    implementation("org.apache.orc:orc-core:2.1.2")
+    implementation("org.apache.hive:hive-storage-api:4.1.0")
     implementation("org.apache.commons:commons-csv:1.12.0")
     implementation("commons-io:commons-io:2.17.0")
-    implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0")
-    implementation("org.apache.kafka:kafka-clients:3.9.1")
+    // Only the Thrift API is in use. The other packages are for the metastore server, and many of them have known faults.
+    implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0") { isTransitive = false }
+    implementation("org.apache.thrift:libthrift:0.25.0") { isTransitive = false }
+    // The Thrift client of Hive extends a class of this library.
+    implementation("org.apache.thrift:libfb303:0.9.3") { isTransitive = false }
+    implementation("org.apache.kafka:kafka-clients:3.9.2")
     implementation("com.google.protobuf:protobuf-java-util:3.25.5")
-    implementation("com.squareup.wire:wire-schema-jvm:5.3.11")
+    // Version 7 needs a newer Kotlin compiler. The two libraries are only for the generation of source code.
+    implementation("com.squareup.wire:wire-schema-jvm:6.4.7") {
+        exclude(group = "com.palantir.javapoet")
+        exclude(group = "com.squareup", module = "kotlinpoet")
+        exclude(group = "com.squareup", module = "kotlinpoet-jvm")
+    }
     implementation("software.amazon.awssdk:s3:2.29.52")
     implementation("software.amazon.awssdk:glue:2.29.52")
     implementation("software.amazon.awssdk:emr:2.29.52")
@@ -42,7 +56,15 @@ dependencies {
         exclude(group = "org.bouncycastle")
         exclude(group = "com.hierynomus", module = "asn-one")
     }
-    implementation("org.jsoup:jsoup:1.21.2")
+    implementation("org.jsoup:jsoup:1.24.1")
+
+    constraints {
+        implementation("org.xerial.snappy:snappy-java:1.1.10.13") { because("older versions have known faults") }
+        implementation("io.airlift:aircompressor:2.0.3") { because("older versions have known faults") }
+        implementation("at.yawk.lz4:lz4-java:1.16.0") { because("older versions have known faults") }
+        implementation("org.apache.commons:commons-lang3:3.20.0") { because("older versions have known faults") }
+        implementation("com.google.guava:guava:33.8.0-android") { because("older versions have known faults") }
+    }
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")

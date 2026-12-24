@@ -4,18 +4,24 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.File
 import java.net.URI
+import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Base64
+import java.util.Optional
+import java.util.concurrent.CompletableFuture
+import java.util.function.IntFunction
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.FSDataInputStream
 import org.apache.hadoop.fs.FSDataOutputStream
 import org.apache.hadoop.fs.FSInputStream
+import org.apache.hadoop.fs.FileRange
 import org.apache.hadoop.fs.FileStatus
 import org.apache.hadoop.fs.FileSystem
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.fs.RawLocalFileSystem
+import org.apache.hadoop.fs.VectoredReadUtils
 import org.apache.hadoop.fs.permission.FsPermission
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.ColumnVector
@@ -177,4 +183,21 @@ private class RemoteOrcInput(file: RemoteFile) : FSInputStream() {
     override fun read(): Int = input.read()
 
     override fun read(target: ByteArray, offset: Int, length: Int): Int = input.read(target, offset, length)
+
+    // ORC asks for each column stream on its own. One request for adjacent streams is faster on a remote server.
+    override fun readVectored(ranges: List<FileRange>, allocate: IntFunction<ByteBuffer>) {
+        val sorted = VectoredReadUtils.validateAndSortRanges(ranges, Optional.empty())
+        for (part in VectoredReadUtils.mergeSortedRanges(sorted, 1, MIN_GAP_BYTES, Int.MAX_VALUE)) {
+            val content = ByteArray(part.length)
+            readFully(part.offset, content)
+            part.underlying.forEach {
+                it.data = CompletableFuture.completedFuture(VectoredReadUtils.sliceTo(ByteBuffer.wrap(content), part.offset, it))
+            }
+        }
+    }
+
+    private companion object {
+        /** Only streams without a gap share one request. */
+        const val MIN_GAP_BYTES = 1
+    }
 }

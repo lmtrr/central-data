@@ -54,7 +54,10 @@ function zeppelinServer() {
   let notes = [{ id: "1", path: "/first" }];
   call.mockImplementation(async (method: string, params: { path: string; noteId: string }) => {
     if (method === "zeppelin.notes") return notes;
-    if (method === "zeppelin.note.create") notes = [...notes, { id: "2", path: params.path }];
+    if (method === "zeppelin.note.create") {
+      notes = [...notes, { id: "2", path: params.path }];
+      return "2";
+    }
     if (method === "zeppelin.note.rename") notes = notes.map((n) => (n.id === params.noteId ? { ...n, path: params.path } : n));
     if (method === "zeppelin.note.delete") notes = notes.filter((n) => n.id !== params.noteId);
     return null;
@@ -632,6 +635,16 @@ it("creates a note from the header, and asks for the connection only when there 
   menus.items[1].onClick!();
   await answer("third", "Create");
   await waitFor(() => expect(call).toHaveBeenCalledWith("zeppelin.note.create", expect.objectContaining({ path: "/third" }), "prod"));
+});
+
+it("opens a new note, and accepts a slash before its name", async () => {
+  zeppelinServer();
+  openNotebooks("lab");
+  await row("first");
+  fireEvent.click(screen.getByTitle("New note"));
+  await answer("/sales/daily", "Create");
+  await waitFor(() => expect(state.tabs.map((tab) => tab.title)).toEqual(["daily"]));
+  expect(call).toHaveBeenCalledWith("zeppelin.note.create", expect.objectContaining({ path: "/sales/daily" }), "lab");
 });
 
 it("shows a new note also when a slow refresh with the old list still runs", async () => {

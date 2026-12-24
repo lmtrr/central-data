@@ -555,12 +555,14 @@ export default function ToolWindow() {
 
   async function newNoteHere(conn: Connection, node: NoteNode) {
     const name = await promptDialog({ title: "New note", placeholder: "Note name", confirmLabel: "Create" });
-    if (!name?.trim()) return;
-    const path = `${node.path}/${name.trim()}`;
+    const cleanName = name?.trim().replace(/^\/+|\/+$/g, "");
+    if (!cleanName) return;
+    const path = `${node.path}/${cleanName}`;
     try {
-      await callSidecar("zeppelin.note.create",
+      const id = await callSidecar<string>("zeppelin.note.create",
         { url: conn.url, ...connExtras(conn), path }, conn.id);
       void refreshNotes(conn);
+      openNote(conn, { id, name: cleanName, path });
     } catch (e) {
       reportError(e);
     }

@@ -755,7 +755,7 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .home-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .conn-columns, .conn-row {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) minmax(0, 5fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) minmax(0, 7fr);
   align-items: center;
   column-gap: var(--s-4);
   width: calc(100% + 2 * var(--s-2));

@@ -17,7 +17,7 @@ it.each([
   setState({ connections: [], tabs: [], activeTab: null, sidebarVisible: true });
   arrange();
   render(() => <App />);
-  setPaletteOpen("new");
+  setPaletteOpen(true);
   fireEvent.click(await screen.findByText("Add connection", { selector: ".palette-item span" }));
   expect(await screen.findByPlaceholderText("Add connection")).toBeTruthy();
   expect(state.sidebarVisible).toBe(true);

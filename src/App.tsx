@@ -19,6 +19,7 @@ import { callSidecar } from "./sidecar";
 import ToolWindow from "./components/ToolWindow";
 import TypeIcon from "./components/TypeIcon";
 import { createTabDrag, moveTabElement } from "./components/tabDrag";
+import { requestAddConnection } from "./addConnection";
 import CommandPalette, { setPaletteOpen } from "./components/CommandPalette";
 import DialogHost from "./components/DialogHost";
 import ShortcutsDialog, { showShortcuts } from "./components/ShortcutsDialog";
@@ -279,7 +280,7 @@ export default function App() {
     // An editor that handled the key marks the event. On a Mac, Control has the cursor keys of a text field.
     if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
     const key = e.key.toLowerCase();
-    if (key === "k") { e.preventDefault(); setPaletteOpen("search"); return; }
+    if (key === "k") { e.preventDefault(); setPaletteOpen(true); return; }
     if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); closeOverlays(); requestFind(state.activeTab); return; }
     if (key === "a" && !e.shiftKey && !e.altKey) { selectAllText(e); return; }
     if (key === "/") { e.preventDefault(); closeOverlays(); showShortcuts(); return; }
@@ -335,8 +336,8 @@ export default function App() {
     }
     if (el.closest(".titlebar, .rail")) {
       items.push(
-        { label: "New…", onClick: () => setPaletteOpen("new") },
-        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+        { label: "Add Connection…", onClick: () => requestAddConnection() },
+        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen(true) },
         { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", onClick: toggleSidebar },
         { label: "", separator: true },
         { label: "Settings…", accelerator: "CmdOrCtrl+,", onClick: openSettingsTab },
@@ -351,7 +352,7 @@ export default function App() {
         );
       }
       items.push(
-        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+        { label: "Search…", accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen(true) },
         { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", onClick: toggleSidebar },
       );
     }
@@ -428,9 +429,9 @@ export default function App() {
             )}
           </For>
         </div>
-        <button class="icon-btn new-tab" title="New" onClick={() => setPaletteOpen("new")}><Plus /></button>
+        <button class="icon-btn new-tab" title="Open (⌘K)" onClick={() => setPaletteOpen(true)}><Plus /></button>
         <div class="titlebar-right">
-          <button class="search-pill" onClick={() => setPaletteOpen("search")}>
+          <button class="search-pill" onClick={() => setPaletteOpen(true)}>
             <Search size={12} /> Search <span class="kbd">⌘K</span>
           </button>
         </div>

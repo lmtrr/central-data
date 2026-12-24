@@ -226,7 +226,7 @@ export default function ToolWindow() {
   const commonItems = (conn: Connection): MenuItem[] => [
     { label: "Refresh", icon: RefreshCw, onClick: () => refreshConnection(conn) },
     SEPARATOR,
-    { label: "Search…", icon: SearchIcon, accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+    { label: "Search…", icon: SearchIcon, accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen(true) },
   ];
 
   function refreshConnection(conn: Connection) {
@@ -381,7 +381,7 @@ export default function ToolWindow() {
       SEPARATOR,
       { label: "Remove Group…", icon: Trash, danger: true, accelerator: "CmdOrCtrl+Backspace", onClick: () => void confirmRemoveGroup(group) },
       SEPARATOR,
-      { label: "Search…", icon: SearchIcon, accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen("search") },
+      { label: "Search…", icon: SearchIcon, accelerator: "CmdOrCtrl+K", onClick: () => setPaletteOpen(true) },
     ];
   }
 

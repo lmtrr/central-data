@@ -33,7 +33,7 @@ import { requestRefresh } from "../refresh";
 import { pointerMoved } from "./pointer";
 import TypeIcon from "./TypeIcon";
 
-export const [paletteOpen, setPaletteOpen] = createSignal<false | "search" | "new">(false);
+export const [paletteOpen, setPaletteOpen] = createSignal(false);
 
 interface PaletteItem {
   label: string;
@@ -242,10 +242,8 @@ function command(label: string, Icon: typeof Plus, run: () => void, shortcut?: s
   return { label, hint: "Command", icon: () => <Icon size={ICON_SIZE} />, run, shortcut };
 }
 
-const ADD_CONNECTION = command("Add connection", Plus, () => requestAddConnection());
-
 const COMMANDS: PaletteItem[] = [
-  ADD_CONNECTION,
+  command("Add connection", Plus, () => requestAddConnection()),
   command("Open file", FolderOpen, () => void openLocalFile()),
   command("Import connections", Import, () => void runImport()),
   command("Export connections", Upload, () => void runExport()),
@@ -280,8 +278,7 @@ function searchResults(query: string): PaletteItem[] {
   return rankItems(all, query).slice(0, MAX_RESULTS);
 }
 
-function paletteSections(mode: "search" | "new", query: string): PaletteSection[] {
-  if (mode === "new") return [{ items: rankItems([ADD_CONNECTION], query) }];
+function paletteSections(query: string): PaletteSection[] {
   if (query.trim() === "") return startSections();
   return [{ items: searchResults(query) }];
 }
@@ -309,10 +306,9 @@ export default function CommandPalette() {
   let list: HTMLDivElement | undefined;
 
   const sections = createMemo(() => {
-    const mode = paletteOpen();
-    if (!mode) return [];
+    if (!paletteOpen()) return [];
     let next = 0;
-    return paletteSections(mode, query())
+    return paletteSections(query())
       .map(({ title, items }) => ({ title, rows: items.map((item) => ({ item, index: next++ })) }));
   });
   const results = createMemo(() => sections().flatMap(({ rows }) => rows.map(({ item }) => item)));
@@ -369,7 +365,7 @@ export default function CommandPalette() {
               aria-expanded="true"
               aria-controls={LIST_ID}
               aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
-              placeholder={paletteOpen() === "new" ? "New…" : "Search connections, commands, notes, applications, tables"}
+              placeholder="Search connections, commands, notes, applications, tables"
               value={query()}
               onInput={(e) => { setQuery(e.currentTarget.value); setIndex(0); if (list) list.scrollTop = 0; }}
               onKeyDown={onKeyDown}
@@ -406,7 +402,7 @@ export default function CommandPalette() {
             <Show when={results().length === 0}>
               <div class="palette-empty">
                 No results
-                <Show when={paletteOpen() === "search" && state.connections.length > 0}>
+                <Show when={state.connections.length > 0}>
                   <p>Search finds notes, jobs, topics and tables only after you open the connection.</p>
                 </Show>
               </div>

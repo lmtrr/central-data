@@ -38,7 +38,7 @@ const labels = () => [...document.querySelectorAll(".palette-label")].map((e) =>
 
 function openPalette() {
   render(() => <CommandPalette />);
-  setPaletteOpen("search");
+  setPaletteOpen(true);
 }
 
 function search(text: string) {
@@ -375,7 +375,7 @@ it("finds a recent file by its folder and opens it, and shows an open file only 
   expect(screen.getByText("File · /warehouse")).toBeTruthy();
   fireEvent.click(screen.getByRole("option"));
   expect(state.activeTab).toBe(file.key);
-  setPaletteOpen("search");
+  setPaletteOpen(true);
   search("orders");
   expect(labels()).toEqual(["orders.csv"]);
   expect(screen.getByText("Open tab")).toBeTruthy();
@@ -399,7 +399,7 @@ it("finds a recent note and opens it while the note list is not loaded, and show
   expect(screen.getByText("Note · lab")).toBeTruthy();
   fireEvent.click(screen.getByRole("option"));
   expect(state.activeTab).toBe("note:z:n1");
-  setPaletteOpen("search");
+  setPaletteOpen(true);
   search("revenue");
   expect(labels()).toEqual(["Revenue"]);
   expect(screen.getByText("Open tab")).toBeTruthy();

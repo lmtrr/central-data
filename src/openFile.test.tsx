@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); open.mockReset(); });
 
 it.each([
   ["start screen", () => screen.findByText("Open file", { selector: ".welcome button" })],
-  ["palette", () => { setPaletteOpen("search"); return screen.findByText("Open file", { selector: ".palette-item span" }); }],
+  ["palette", () => { setPaletteOpen(true); return screen.findByText("Open file", { selector: ".palette-item span" }); }],
 ])("opens a local file from the %s", async (_, button) => {
   setState({ connections: [], tabs: [], activeTab: null });
   open.mockResolvedValue("/data/orders.parquet");

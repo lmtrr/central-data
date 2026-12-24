@@ -158,6 +158,91 @@ it("keeps the change of another client that arrives between the broadcast and th
   expect(field<HTMLSelectElement>("Day").selectedOptions[0].text).toBe("Tuesday");
 });
 
+const sendStatus = (status: string) => send("PARAGRAPH", { paragraph: { id: "a", text: CODE, status } });
+
+/** Saves the city "Hanoi" during a run that started with the city "Hue". The first save has the first answer. */
+async function saveDuringRun(...answers: (() => unknown)[]) {
+  const ui = await openNote({ noteParams: { city: "Hue", other: 1 } }, { [SAVE]: () => answers.shift()?.() ?? null });
+  sendStatus("RUNNING");
+  ui.type("city", "Hanoi");
+  fireEvent.focusOut(ui.field("city"));
+  await waitFor(() => expect(savedParams()).toEqual([{ city: "Hanoi", other: 1 }]));
+  sendForms({ city: "Hanoi", other: 1 });
+  await settle();
+  return ui;
+}
+
+it("saves a value again when the end of the run puts the old value back", async () => {
+  const { field } = await saveDuringRun();
+  sendForms({ city: "Hue", other: 2 });
+  sendStatus("FINISHED");
+  await waitFor(() => expect(savedParams().slice(1)).toEqual([{ city: "Hanoi", other: 2 }]));
+  await settle();
+  expect(field("city").value).toBe("Hanoi");
+  expect(calls(SAVE)).toHaveLength(2);
+});
+
+it("saves a value again when the run ends before the reply of the save", async () => {
+  const save = deferred();
+  const { field } = await saveDuringRun(() => save.promise);
+  sendForms({ city: "Hue", other: 1 });
+  sendStatus("FINISHED");
+  save.resolve(null);
+  await waitFor(() => expect(savedParams().slice(1)).toEqual([{ city: "Hanoi", other: 1 }]));
+  await settle();
+  expect(field("city").value).toBe("Hanoi");
+  expect(calls(SAVE)).toHaveLength(2);
+});
+
+it("saves an earlier value again when the run ends during the save of another value", async () => {
+  const second = deferred();
+  const { field } = await saveDuringRun(() => null, () => second.promise);
+  fireEvent.click(field("b"));
+  await waitFor(() => expect(calls(SAVE)).toHaveLength(2));
+  sendForms({ city: "Hanoi", other: 1, c: ["a", "b"] });
+  sendForms({ city: "Hue", other: 1 });
+  sendStatus("FINISHED");
+  second.resolve(null);
+  await waitFor(() => expect(savedParams().slice(2)).toEqual([{ city: "Hanoi", other: 1, c: ["a", "b"] }]));
+});
+
+it("takes a third value of another client during a run", async () => {
+  const { field } = await saveDuringRun();
+  sendForms({ city: "Saigon", other: 1 });
+  sendStatus("FINISHED");
+  await settle();
+  expect(field("city").value).toBe("Saigon");
+  expect(calls(SAVE)).toHaveLength(1);
+});
+
+it("takes the old value of another client after the run ended", async () => {
+  const { field } = await saveDuringRun();
+  sendStatus("FINISHED");
+  sendForms({ city: "Hue", other: 1 });
+  await settle();
+  expect(field("city").value).toBe("Hue");
+  expect(calls(SAVE)).toHaveLength(1);
+});
+
+it.each(["Da N", "Hue"])("keeps the edit %s when the end of the run puts the old value back", async (edit) => {
+  const { field, type } = await saveDuringRun();
+  type("city", edit);
+  sendForms({ city: "Hue", other: 1 });
+  sendStatus("FINISHED");
+  await settle();
+  expect(field("city").value).toBe(edit);
+  expect(calls(SAVE)).toHaveLength(1);
+});
+
+it("tries only one time to save a value again, and keeps it in the field when the save fails", async () => {
+  const { field } = await saveDuringRun(() => null, () => { throw new Error("offline"); });
+  sendForms({ city: "Hue", other: 1 });
+  await waitFor(() => expect(calls(SAVE)).toHaveLength(2));
+  await settle();
+  expect(field("city").value).toBe("Hanoi");
+  expect(calls(SAVE)).toHaveLength(2);
+});
+
 const starts: [string, string, (ui: Awaited<ReturnType<typeof openNote>>) => void][] = [
   ["one cell", RUN, ui => fireEvent.click(ui.getByLabelText("Run cell 1"))],
   ["selected cells", RUN, ui => {

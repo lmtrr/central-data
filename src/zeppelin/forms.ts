@@ -81,7 +81,7 @@ export function noteFormCell(id: string, { params, forms }: ZeppelinParagraphSet
   return { id, settings: { params, forms: Object.fromEntries(typed) } };
 }
 
-function serverValue(cell: ZeppelinParagraph, name: string): unknown {
+export function serverValue(cell: ZeppelinParagraph, name: string): unknown {
   return cell.settings?.params?.[name] ?? cellForms(cell)[name]?.defaultValue;
 }
 
@@ -113,6 +113,7 @@ export function formEdits() {
       const { [name]: _replaced, ...others } = editsOf(cell.id);
       replace(cell.id, isServerValue(cell, name, value) ? others : { ...others, [name]: value });
     },
+    isEdited: (cell: ZeppelinParagraph, name: string) => name in editsOf(cell.id),
     isChanged: (cell: ZeppelinParagraph) => changes(cell).length > 0,
     /**
      * Zeppelin replaces all saved values, so the result also has the values that did not change.

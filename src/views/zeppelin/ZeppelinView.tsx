@@ -33,7 +33,7 @@ import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
 import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, visibleForms, type FormValues } from "../../zeppelin/forms";
+import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, serverValue, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
@@ -97,6 +97,11 @@ const RunHistory = lazy(() => import("./RunHistory"));
 interface ConfigChange {
   pid: string;
   apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
+}
+
+interface SavedValue {
+  before: unknown;
+  saved: unknown;
 }
 
 interface InterpreterMenu {
@@ -682,6 +687,12 @@ export default function ZeppelinView(props: Props) {
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
+  // At the end of a run, Zeppelin puts back the values of the note from the start of the run.
+  const savedDuringRun = new Map<string, SavedValue>();
+  createEffect(() => {
+    // The end of a save must first compare the values that arrived during the save.
+    if (!runningCount() && !sentNoteParams()) savedDuringRun.clear();
+  });
 
   function dirtyIds(): Set<string> {
     const ids = new Set([...titleTimers.keys(), ...pendingSaves]);
@@ -1380,8 +1391,36 @@ export default function ZeppelinView(props: Props) {
     inOneUpdate(() => {
       setNote(n => n && { ...n, ...change });
       // During a save, a broadcast can have the values from before the save. Only the reply can drop an edit.
-      if (!sent) forms.accepted(noteCell(), params);
+      if (sent) return;
+      restoreSavedValues();
+      forms.accepted(noteCell(), params);
     });
+  }
+
+  function changedValues(params: FormValues): [string, SavedValue][] {
+    const cell = noteCell();
+    return Object.entries(params)
+      .map(([name, saved]): [string, SavedValue] => [name, { before: serverValue(cell, name), saved }])
+      .filter(([, { before, saved }]) => !sameValue(before, saved));
+  }
+
+  function rememberSavedValues(changed: [string, SavedValue][]) {
+    for (const [name, value] of changed) {
+      const { before } = savedDuringRun.get(name) ?? value;
+      savedDuringRun.set(name, { before, saved: value.saved });
+    }
+  }
+
+  function restoreSavedValues() {
+    const cell = noteCell();
+    const replaced = [...savedDuringRun].filter(([name, { saved }]) => !sameValue(serverValue(cell, name), saved));
+    // A successful save adds the value again. Thus a save that fails does not repeat.
+    replaced.forEach(([name]) => savedDuringRun.delete(name));
+    const reverted = replaced.filter(([name, { before }]) =>
+      sameValue(serverValue(cell, name), before) && !forms.isEdited(cell, name));
+    if (!reverted.length) return;
+    reverted.forEach(([name, { saved }]) => forms.edit(cell, name, saved));
+    void saveNoteForms();
   }
 
   function takeSavedNoteForms(sent: FormValues) {
@@ -1411,17 +1450,23 @@ export default function ZeppelinView(props: Props) {
       if (!disposed) reportError(`The values for all cells were not saved. ${LIVE_CLOSED}`);
       return false;
     }
+    const changed = changedValues(params);
+    const startedDuringRun = runningCount() > 0;
     sentNoteParamsArrived = false;
     setSentNoteParams(params);
     try {
       await live.saveNoteParams(params);
+      if (startedDuringRun || runningCount() > 0) rememberSavedValues(changed);
       takeSavedNoteForms(params);
       return true;
     } catch (e) {
       if (!disposed) reportError(`The values for all cells were not saved. ${e}`);
       return false;
     } finally {
-      setSentNoteParams(undefined);
+      inOneUpdate(() => {
+        setSentNoteParams(undefined);
+        restoreSavedValues();
+      });
     }
   }
 

@@ -114,16 +114,21 @@ function sampleRows(data: string): Row[] {
   return parseTsv(sample.slice(0, sample.lastIndexOf("\n") + 1)).rows;
 }
 
-/** The rows that a chart shows first. The table of a large result does not have them. */
-function firstChartRows(data: string): Row[] {
-  let end = data.indexOf("\n");
-  for (let row = 0; row < CHART_ROW_LIMIT && end >= 0; row++) end = data.indexOf("\n", end + 1);
-  return parseTsv(end < 0 ? data : data.slice(0, end)).rows;
-}
-
 function chartValue(cell: string | undefined): number | null {
   const text = cell?.trim();
   return text && Number.isFinite(Number(text)) ? Number(text) : null;
+}
+
+/** A large live result changes often, so this reads only the Y cells, up to the first number. */
+function hasChartValue(data: string, column: number): boolean {
+  let start = data.indexOf("\n") + 1;
+  for (let row = 0; row < CHART_ROW_LIMIT && start > 0 && start < data.length; row++) {
+    const newline = data.indexOf("\n", start);
+    const line = data.slice(start, newline < 0 ? data.length : newline);
+    if (chartValue(line.split("\t", column + 1)[column]) !== null) return true;
+    start = newline + 1;
+  }
+  return false;
 }
 
 const NO_VALUE = /^\s*(?:null|nan)?\s*$/i;
@@ -299,17 +304,13 @@ function Grid(props: TableProps & { snapshot: () => void }) {
     return (kept(chosen) ?? saved()?.split)?.index ?? NO_SPLIT;
   });
   const hasChoice = () => choice !== undefined || [chosenMode(), chosenX(), chosenY(), chosenSplit()].some(value => value !== undefined);
-  const hasChartValues = () => {
-    const rows = large() ? firstChartRows(props.data) : table().rows.slice(0, CHART_ROW_LIMIT);
-    return rows.some(row => chartValue(row[yCol()]) !== null);
-  };
   // The memos of the chart keep it as it is when another field of the config changes, for example the height.
   const mode = createMemo<ChartMode>(() => {
     const chosen = chosenMode();
     if (chosen) return chosen;
     const chart = saved();
     // Without a number the chart is empty. A user who selects a column wants to see the chart.
-    return chart && (hasChoice() || hasChartValues()) ? chart.mode : "Table";
+    return chart && (hasChoice() || hasChartValue(props.data, yCol())) ? chart.mode : "Table";
   });
   function storedAxis(axis: AxisColumn | undefined, index: number): AxisColumn | undefined {
     if (axis?.chosen) return { ...column(index), chosen: true };

@@ -177,3 +177,22 @@ it("closes a snapshot that arrives after the view is gone", async () => {
   await Promise.resolve();
   expect(invoke).toHaveBeenLastCalledWith("close_result", { id: 5 });
 });
+
+it("reads all rows again when the user clears an applied filter", async () => {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10")
+    .mockResolvedValueOnce({ pages: 1, matches: 2 }).mockResolvedValueOnce("b\t2")
+    .mockResolvedValueOnce({ pages: 3, matches: 201 }).mockResolvedValueOnce("a\t10");
+  const app = mount();
+  await app.findByText("10");
+  const filter = app.getByLabelText("Filter all pages");
+  fireEvent.input(filter, { target: { value: "b" } });
+  fireEvent.keyDown(filter, { key: "Escape" });
+  expect(invoke).not.toHaveBeenCalledWith("query_result", expect.anything());
+  fireEvent.input(filter, { target: { value: "b" } });
+  fireEvent.click(app.getByText("Apply"));
+  await app.findByText("2 of 201 rows");
+  fireEvent.keyDown(filter, { key: "Escape" });
+  await app.findByText("201 of 201 rows");
+  expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({ filter: "" }));
+  app.unmount();
+});

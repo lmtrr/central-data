@@ -215,6 +215,7 @@ input[type="search"]::-webkit-search-decoration { display: none; }
 input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
   -webkit-appearance: none;
+  align-self: center;
   width: 14px;
   height: 14px;
   margin: 0 -2px 0 var(--s-1);

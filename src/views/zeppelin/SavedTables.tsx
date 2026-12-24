@@ -58,6 +58,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   const [page, setPage] = createSignal(0);
   const [busy, setBusy] = createSignal(true);
   const [filter, setFilter] = createSignal("");
+  let appliedFilter = "";
   const [filterColumn, setFilterColumn] = createSignal(ALL_COLUMNS);
   const [primary, setPrimary] = createSignal(NO_SORT);
   const [secondary, setSecondary] = createSignal(NO_SORT);
@@ -95,12 +96,17 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
         },
       });
       if (closed) return;
+      appliedFilter = filter();
       if (result.pages) return await load({ ...table, ...result }, 0);
       setCurrent({ ...table, ...result });
       setRows([]);
       setPage(0);
     } catch (error) { if (!closed) reportError(error); }
     finally { setBusy(false); }
+  }
+  function changeFilter(table: Table, value: string) {
+    setFilter(value);
+    if (!value && appliedFilter) void query(table);
   }
   let closed = false;
   function release(items: Table[]) {
@@ -165,7 +171,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       e.preventDefault();
       if (!busy()) void query(table());
     }}>
-      <FilterInput placeholder="Filter all pages" disabled={busy()} value={filter()} onChange={setFilter} />
+      <FilterInput placeholder="Filter all pages" disabled={busy()} value={filter()} onChange={value => changeFilter(table(), value)} />
       <select aria-label="Filter column" disabled={busy()} value={filterColumn()} onChange={e => setFilterColumn(Number(e.currentTarget.value))}>
         <option value={ALL_COLUMNS}>All columns</option>
         <For each={table().headers}>{(name, i) => <option value={i()}>{name}</option>}</For>

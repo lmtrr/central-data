@@ -3,7 +3,7 @@ import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import FilterInput from "./FilterInput";
-import { withoutColorCodes } from "../colorCodes";
+import { lastState, withoutColorCodes } from "../colorCodes";
 import { copyText } from "../contextmenu";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
@@ -105,8 +105,7 @@ export default function LogViewer(props: Props) {
     stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 30;
   }
 
-  const text = createMemo(() => withoutColorCodes(log().text));
-  const lines = createMemo(() => text().split("\n"));
+  const lines = createMemo(() => withoutColorCodes(log().text).split("\n").map(lastState));
   const matches = createMemo(() => {
     const q = search().toLowerCase();
     if (q === "") return [] as number[];
@@ -132,7 +131,7 @@ export default function LogViewer(props: Props) {
   }
 
   function copyAll() {
-    void copyText(text()).then(() => reportSuccess("Log copied")).catch(reportError);
+    void copyText(lines().join("\n")).then(() => reportSuccess("Log copied")).catch(reportError);
   }
 
   createEffect(on(props.target, (current) => {

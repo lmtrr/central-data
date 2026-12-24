@@ -116,3 +116,9 @@ it("shows a line without its color codes and finds its level", async () => {
   const line = await screen.findByText("ERROR bad");
   expect(line.classList).toContain("error");
 });
+
+it("shows only the last state of a progress bar", async () => {
+  mount(async () => chunk(0, "start\r\n[Stage 1:> (0 + 1) / 9]\r[Stage 1:> (8 + 1) / 9]\r\nend"));
+  await screen.findByText("[Stage 1:> (8 + 1) / 9]");
+  expect(screen.queryByText(/\(0 \+ 1\)/)).toBeNull();
+});

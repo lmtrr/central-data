@@ -1,3 +1,4 @@
+import { lastState } from "../../colorCodes";
 import { counted } from "../../format";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type JSX } from "solid-js";
 import { AnsiUp } from "ansi_up";
@@ -472,13 +473,6 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
 }
 
 const TEXT_STEP = 64 * 1024;
-
-/** A carriage return starts the line again, so a progress bar shows only its last state. */
-function lastState(line: string): string {
-  let end = line.length;
-  while (end > 0 && line[end - 1] === "\r") end--;
-  return line.slice(line.lastIndexOf("\r", end - 1) + 1, end);
-}
 
 /** Stops after the line that passes the limit, because a live log can be long and changes many times each second. */
 function terminalText(data: string, limit: number): string {

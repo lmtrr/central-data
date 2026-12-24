@@ -551,3 +551,19 @@ it("aligns a column to the right only when it has a number and no other text", (
   expect(numeric("thead th:not(.th-chooser)")).toEqual([false, true, false, false, false]);
   expect(numeric("tbody tr:first-child td")).toEqual([false, true, false, false, false]);
 });
+
+it("uses the first column with numbers as the values of a new chart", () => {
+  const app = mount("day\tcity\tcount\nMon\tHue\t4\nTue\tHanoi\t7");
+  fireEvent.click(app.getByText("Bar"));
+  expect(app.getByDisplayValue("X: day")).toBeTruthy();
+  expect(app.getByDisplayValue("Y: count")).toBeTruthy();
+});
+
+it("shows the server message about a cut output as a note of the app", () => {
+  const data = '<div class="result-alert alert-warning" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close">'
+    + '<span aria-hidden="true">&times;</span></button><strong>Output is truncated</strong> to 102400 bytes. '
+    + "Learn more about <strong>ZEPPELIN_INTERPRETER_OUTPUT_LIMIT</strong></div>";
+  const app = render(() => <ResultView results={{ msg: [{ type: "HTML", data }] }} noteKey="n" paragraphId="cut" />);
+  expect(app.container.querySelector("iframe")).toBeNull();
+  expect(app.getByText(/Zeppelin cut the output at 102,400 bytes/)).toBeTruthy();
+});

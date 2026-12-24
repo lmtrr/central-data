@@ -103,6 +103,7 @@ const WORKER_THRESHOLD = 1_000_000;
 const CHART_ROW_LIMIT = 5000;
 type Row = string[];
 const NO_SPLIT = -1;
+const NO_CHOICE = -1;
 const SAMPLE_LENGTH = 64 * 1024;
 
 /** A streaming output changes often, so only the start of the text gives the column types. */
@@ -251,12 +252,18 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const keptColumn = (column: ChartColumn | undefined, initial: number) =>
     column && table().headers[column.index] === column.header ? column.index : initial;
   const [xCol, setXCol] = createSignal(keptColumn(choice?.x, 0));
-  const [yCol, setYCol] = createSignal(keptColumn(choice?.y, Math.min(1, table().headers.length - 1)));
+  const [chosenY, setChosenY] = createSignal(keptColumn(choice?.y, NO_CHOICE));
+  const firstValues = createMemo(() => {
+    const sample = sampleRows(props.data);
+    const numeric = table().headers.findIndex((_, i) => i !== xCol() && isNumeric(sample, i));
+    return numeric < 0 ? Math.min(1, table().headers.length - 1) : numeric;
+  });
+  const yCol = () => chosenY() === NO_CHOICE ? firstValues() : chosenY();
   const [splitCol, setSplitCol] = createSignal(keptColumn(choice?.split, NO_SPLIT));
   createEffect(() => {
     const column = (index: number) => ({ index, header: table().headers[index] });
     chartChoices.set(props.tableKey, { mode: mode(), x: column(xCol()),
-      y: table().headers.length > 1 ? column(yCol()) : undefined,
+      y: chosenY() === NO_CHOICE ? undefined : column(chosenY()),
       split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
   const [query, setQuery] = createSignal("");
@@ -420,7 +427,7 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
           <select value={xCol()} onChange={(e) => setXCol(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
           </select>
-          <select value={yCol()} onChange={(e) => setYCol(Number(e.currentTarget.value))}>
+          <select value={yCol()} onChange={(e) => setChosenY(Number(e.currentTarget.value))}>
             <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
           </select>
           <Show when={mode() !== "Pie" && table().headers.length > 2}>
@@ -495,6 +502,14 @@ function TextOutput(props: { data: string }) {
       </div>
     </Show>
   </>;
+}
+
+/** The server puts this message after an output that it cut. Its close button needs a script of the server page. */
+const CUT_OUTPUT = /^\s*<div class="result-alert[^>]*>.*Output is truncated<\/strong> to (\d+) bytes.*<\/div>\s*$/s;
+
+function cutLimit(html: string): number | undefined {
+  const bytes = CUT_OUTPUT.exec(html)?.[1];
+  return bytes ? Number(bytes) : undefined;
 }
 
 function HtmlFrame(props: { doc: string }) {
@@ -616,7 +631,12 @@ export default function ResultView(props: Props) {
                   <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`} />
                 </Show>
                 <Show when={msg.type === "HTML"}>
-                  <HtmlFrame doc={htmlDoc(msg.data ?? "")} />
+                  <Show when={cutLimit(msg.data ?? "")} fallback={<HtmlFrame doc={htmlDoc(msg.data ?? "")} />}>{bytes =>
+                    <p class="result-cut">
+                      Zeppelin cut the output at {bytes().toLocaleString()} bytes.
+                      To see more, increase <code>ZEPPELIN_INTERPRETER_OUTPUT_LIMIT</code> on the server.
+                    </p>
+                  }</Show>
                 </Show>
                 <Show when={msg.type === "IMG"}>
                   <img class="result-img" src={`data:image/png;base64,${msg.data ?? ""}`} alt="" />

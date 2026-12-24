@@ -1668,6 +1668,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   user-select: text;
 }
 .result-html { width: 100%; border: none; display: block; }
+.result-cut { margin: var(--s-1) 0; color: var(--muted); font-size: 12px; user-select: text; }
 .result-img { max-width: 100%; }
 .result-toolbar, .result-paging { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .result-toolbar { padding-bottom: var(--s-2); }

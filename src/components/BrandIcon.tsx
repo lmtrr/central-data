@@ -74,6 +74,7 @@ export default function BrandIcon(props: { type: ConnectionType; size?: number }
       ) : (
         <span
           class="brand-icon"
+          aria-hidden="true"
           style={{ "--brand-color": iconColor(def()?.hex ?? FALLBACK_LIGHT, themeName()), width: `${size()}px`, height: `${size()}px` }}
           // eslint-disable-next-line solid/no-innerhtml -- the app bundles the SVG
           innerHTML={def()?.svg ?? ""}

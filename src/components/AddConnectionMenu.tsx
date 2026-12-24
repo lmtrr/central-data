@@ -59,6 +59,7 @@ export function MenuIcon(props: { icon: string }) {
     }>
       <span
         class="menu-icon brand-icon"
+        aria-hidden="true"
         style={{ color: iconColor(def().hex, themeName()) }}
         // eslint-disable-next-line solid/no-innerhtml -- the app bundles the SVG
         innerHTML={def().svg}

@@ -839,6 +839,11 @@ export default function ToolWindow() {
     for (const c of zeppelinConns()) if (before.includes(c.id)) void loadNotes(c);
   }));
 
+  // The row of the open tab has its own highlight. A second one from an earlier click looks the same.
+  createEffect(on(() => state.activeTab, () => {
+    if (!document.activeElement?.closest(".tree-item")) setSelected(null);
+  }, { defer: true }));
+
   function GroupRow(props: { group: ConnectionGroup; depth: number }) {
     const key = () => groupKey(props.group.id);
     const open = () => isGroupOpen(props.group.id);

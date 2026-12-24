@@ -381,7 +381,8 @@ it("opens a connection with one click, and a double click opens it one time", as
   setState("connections", [kafka("queue", { type: "s3", tunnel: { sshHost: "jump" }, s3: { region: "r", bucket: "b", endpoint: "http://minio:9000" } }),
     kafka("off", { enabled: false })]);
   render(() => <ToolWindow />);
-  const queue = await row("queue");
+  const queue = await row("queue") as HTMLElement;
+  queue.focus();
   fireEvent.click(queue, { detail: 1 });
   fireEvent.click(queue, { detail: 2 });
   fireEvent.dblClick(queue);
@@ -795,4 +796,19 @@ it("does not show the pinned folders of a disabled connection", async () => {
   render(() => <ToolWindow />);
   await row("store");
   expect(screen.queryByText("data", { selector: ".name" })).toBeNull();
+});
+
+it("removes the selection of the tree when the user goes to a tab outside the tree", async () => {
+  setState({ connections: [zeppelin("a"), zeppelin("b")] });
+  render(() => <ToolWindow />);
+  const [first, second] = [await row("a") as HTMLElement, await row("b") as HTMLElement];
+  const selected = () => [...document.querySelectorAll('[aria-selected="true"] .name')].map((name) => name.textContent);
+  second.focus();
+  fireEvent.click(second);
+  first.focus();
+  fireEvent.click(first);
+  expect(selected()).toEqual(["a"]);
+  first.blur();
+  setState({ activeTab: "conn:b" });
+  expect(selected()).toEqual([]);
 });

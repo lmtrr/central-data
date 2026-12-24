@@ -417,6 +417,28 @@ it("renames an object in its folder and has no rename for a folder", async () =>
   await waitFor(() => expect(callsOf("s3.rename")).toEqual([expect.objectContaining({ key: "data/inner.txt", destination: "data/outer.txt" })]));
 });
 
+it("refuses the name of an item in the open folder and keeps the dialog open", async () => {
+  answers["s3.rename"] = () => ({});
+  answers["s3.mkdir"] = () => ({});
+  showWithMenus();
+  fireEvent.contextMenu(await screen.findByText("a.txt", { selector: "td" }));
+  fireEvent.click(await screen.findByText("Rename…"));
+  const enter = async (name: string, confirm: string) => {
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText(confirm, { selector: ".modal button" }));
+  };
+  await enter("t.csv", "Rename");
+  expect(screen.getByRole("alert").textContent).toBe('"t.csv" exists already.');
+  // An object and a folder can have the same name.
+  await enter("data", "Rename");
+  await waitFor(() => expect(callsOf("s3.rename")).toHaveLength(1));
+
+  fireEvent.click(screen.getByText("New folder"));
+  await enter("data", "Create");
+  expect(screen.getByRole("alert").textContent).toBe('"data" exists already.');
+  expect(callsOf("s3.mkdir")).toEqual([]);
+});
+
 const sizePart = (objects: number, bytes: number, lastModified: string | null, nextToken: string | null = null) =>
   ({ objects, bytes, lastModified, nextToken });
 const sizeRow = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;

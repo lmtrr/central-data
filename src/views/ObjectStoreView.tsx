@@ -199,6 +199,11 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     reload();
   }
 
+  function newNameProblem(name: string, folder: boolean): string | null {
+    const isTaken = entries().some((e) => e.folder === folder && e.name === name);
+    return nameProblem(name) ?? (isTaken ? `"${name}" exists already.` : null);
+  }
+
   async function rename(entry: ObjectEntry) {
     const name = (await promptDialog({
       title: `Rename "${entry.name}"`,
@@ -206,7 +211,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       confirmLabel: "Rename",
       initialValue: entry.name,
       placeholder: "Name",
-      problem: (value) => (value === entry.name ? null : nameProblem(value)),
+      problem: (value) => (value === entry.name ? null : newNameProblem(value, false)),
     }))?.trim();
     if (name === undefined || name === entry.name) return;
     await change(`${service}.rename`, { key: entry.key, destination: `${parentPrefix(entry.key)}${name}` },
@@ -216,7 +221,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   async function createFolder() {
     const parent = prefix();
     const name = (await promptDialog({
-      title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name", problem: nameProblem,
+      title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name",
+      problem: (value) => newNameProblem(value, true),
     }))?.trim();
     if (name === undefined) return;
     await change(`${service}.mkdir`, { key: `${parent}${name}/` }, `Creating "${name}"…`, `Created "${name}"`);

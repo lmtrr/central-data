@@ -663,6 +663,66 @@ it("keeps the draft when a review appears while the server copy is read", async 
   expect(ui.getByText("Server text changed", { exact: false })).toBeTruthy();
 });
 
+async function reconnect() {
+  const reads = callsOf("zeppelin.note.get");
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "CLOSED", data: {} } });
+  await waitFor(() => expect(callsOf("zeppelin.note.get")).toBe(reads + 1));
+  await new Promise(resolve => setTimeout(resolve, 20));
+}
+
+it.each(["the dialog is open", "the server copy is read"])("does not send the draft that the user discards when the app reconnects while %s", async moment => {
+  const ui = await refusedSave();
+  const read = Promise.withResolvers<unknown>();
+  ui.onRead(() => read.promise);
+  if (moment === "the dialog is open") {
+    fireEvent.click(ui.getByText("Use server"));
+    await reconnect();
+    resolveDialog(true);
+  } else {
+    await confirmUseServer(ui);
+    await reconnect();
+  }
+  read.resolve({ id: "a", text: "original" });
+  await waitFor(() => expect(ui.editor.state.doc.toString()).toBe("original"));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(ui.save).toHaveBeenCalledOnce();
+});
+
+it.each(["the user answers no", "the read fails"])("saves the draft again after a reconnect when %s", async end => {
+  const ui = await refusedSave();
+  ui.onRead(() => { throw new Error("read failed"); });
+  fireEvent.click(ui.getByText("Use server"));
+  await reconnect();
+  expect(ui.save).toHaveBeenCalledOnce();
+  resolveDialog(end === "the read fails" ? true : null);
+  await waitFor(() => expect(ui.save).toHaveBeenCalledTimes(2));
+  expect(ui.save.mock.lastCall?.[0].text).toBe("my original");
+});
+
+it("tells the user when the draft was saved before the discard", async () => {
+  const ui = await refusedSave();
+  ui.save.mockImplementation(() => {});
+  fireEvent.click(ui.getByText("Use server"));
+  fireEvent.click(ui.getByText("Retry save"));
+  await waitFor(() => expect(ui.queryByText("Retry save")).toBeNull());
+  resolveDialog(true);
+  await waitFor(() => expect(messages().at(-1)).toMatchObject({
+    kind: "info", text: "The draft is already saved on the server. The app did not discard it.",
+  }));
+  expect(ui.editor.state.doc.toString()).toBe("my original");
+});
+
+it("starts one discard for two clicks", async () => {
+  const ui = await refusedSave();
+  const read = Promise.withResolvers<unknown>();
+  ui.onRead(() => read.promise);
+  await confirmUseServer(ui);
+  fireEvent.click(ui.getByText("Use server"));
+  expect(dialogRequest()).toBeNull();
+  read.resolve({ id: "a", text: "theirs" });
+  await waitFor(() => expect(ui.editor.state.doc.toString()).toBe("theirs"));
+});
+
 it("does not discard a draft during a save", async () => {
   const ui = await refusedSave();
   const original = api.getMockImplementation()!;

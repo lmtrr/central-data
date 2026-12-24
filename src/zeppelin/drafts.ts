@@ -177,7 +177,8 @@ export function notebookDrafts(
     const remote = content(p);
     if (draft.sending && same(remote, draft.sending)) return;
     const review = reviews().get(p.id);
-    if (review && !draft.sending && same(remote, draft.local)) return discardMatched(p.id, remote);
+    const waits = review || unconfirmed().has(p.id);
+    if (waits && !draft.sending && same(remote, draft.local)) return discardMatched(p.id, remote);
     if (review && same(remote, review.remote)) return;
     if (!review && (same(remote, draft.base) || same(remote, draft.local))) return;
     setReviews(prev => new Map(prev).set(p.id, { remote, recovered: same(remote, draft.base), local: draft.local, base: draft.base }));

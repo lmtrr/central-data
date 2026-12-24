@@ -214,3 +214,15 @@ it("drops a draft without a review when the cell comes back with the same text",
   expect(drafts.reviews().size).toBe(0);
   expect(drafts.has("a")).toBe(false);
 });
+
+it("drops an unconfirmed draft when the server copy shows that the save worked", () => {
+  const matched = vi.fn();
+  const drafts = notebookDrafts("local", "note", vi.fn(), matched);
+  drafts.edit(cell, { text: "sent" });
+  drafts.sending(cell);
+  drafts.settled("a", false, "timeout");
+  drafts.observe({ ...cell, text: "sent" });
+  expect(drafts.unconfirmed().size).toBe(0);
+  expect(drafts.has("a")).toBe(false);
+  expect(matched).toHaveBeenCalledWith("a", { title: "Title", text: "sent" });
+});

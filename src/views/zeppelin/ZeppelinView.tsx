@@ -67,6 +67,7 @@ const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
 const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
+const DRAFT_SAVED = "The draft is already saved on the server. The app did not discard it.";
 const LIVE_CLOSED = "The live connection to Zeppelin is closed. Try again later.";
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
 const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
@@ -214,6 +215,7 @@ export default function ZeppelinView(props: Props) {
   const replacedCopies = new Map<string, Content[]>();
   const verifying = new Set<string>();
   const cancelling = new Set<string>();
+  const discards = new Map<string, { missedRetry: boolean }>();
   let stoppingAll = false;
   let submittingAll = false;
   let stopRevision = 0;
@@ -495,9 +497,10 @@ export default function ZeppelinView(props: Props) {
   }
 
   function canDiscardUnconfirmed(pid: string): boolean {
-    if (disposed || !byId().has(pid) || !drafts.unconfirmed().has(pid) || drafts.reviews().has(pid)) return false;
-    if (!pendingSaves.has(pid)) return true;
-    reportInfo("Wait for the current save to finish.");
+    if (disposed || !byId().has(pid) || drafts.reviews().has(pid)) return false;
+    const isPending = pendingSaves.has(pid);
+    if (!isPending && drafts.unconfirmed().has(pid)) return true;
+    reportInfo(isPending ? "Wait for the current save to finish." : DRAFT_SAVED);
     return false;
   }
 
@@ -507,7 +510,18 @@ export default function ZeppelinView(props: Props) {
   }
 
   async function discardUnconfirmed(pid: string) {
-    if (!canDiscardUnconfirmed(pid)) return;
+    if (discards.has(pid) || !canDiscardUnconfirmed(pid)) return;
+    const discard = { missedRetry: false };
+    discards.set(pid, discard);
+    try {
+      await confirmDiscardUnconfirmed(pid);
+    } finally {
+      discards.delete(pid);
+      if (discard.missedRetry) retryUnconfirmed(pid);
+    }
+  }
+
+  async function confirmDiscardUnconfirmed(pid: string) {
     const title = `Discard the local draft of cell ${ids().indexOf(pid) + 1}?`;
     if (!await confirmDialog({ title, confirmLabel: "Discard", danger: true }) || !canDiscardUnconfirmed(pid)) return;
     const discarded = editorCopy(pid);
@@ -794,7 +808,15 @@ export default function ZeppelinView(props: Props) {
   function snapshotTaken() {
     if (!needsSnapshot) return;
     needsSnapshot = false;
-    for (const pid of drafts.unconfirmed().keys()) if (!pendingSaves.has(pid)) void flushParagraph(pid);
+    for (const pid of drafts.unconfirmed().keys()) {
+      const discard = discards.get(pid);
+      if (discard) discard.missedRetry = true;
+      else retryUnconfirmed(pid);
+    }
+  }
+
+  function retryUnconfirmed(pid: string) {
+    if (!disposed && drafts.unconfirmed().has(pid) && !pendingSaves.has(pid)) void flushParagraph(pid);
   }
 
   function verifyReviews() {
@@ -2098,9 +2120,18 @@ export default function ZeppelinView(props: Props) {
     ];
   }
 
+  /** The app can have an old default after a change of another client or during a change of this app. */
+  async function settleDefaultGroup(pid: string) {
+    const p = byId().get(pid);
+    if (disposed || !p || !defaultGroup() || !usesNoteDefault(copyCell(p).text)) return;
+    await defaultChange;
+    await updateDefaultGroup();
+  }
+
   async function restartCellInterpreter(pid: string) {
     try {
       const available = await knownGroups();
+      await settleDefaultGroup(pid);
       const p = byId().get(pid);
       if (disposed || !p) return;
       const interpreter = resolveInterpreter(copyCell(p).text, defaultGroup(), available);

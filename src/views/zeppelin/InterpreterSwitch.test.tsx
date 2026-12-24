@@ -147,6 +147,29 @@ it.each([
   await waitFor(() => expect(restarts()).toMatchObject([{ settingId, noteId: "n" }]));
 });
 
+it("restarts the new default interpreter that another client set", async () => {
+  const { server, label, restart, findByRole } = await openNote("%sql\nselect 1");
+  await waitFor(() => expect(label().textContent).toBe("spark.sql"));
+  server.group = "hive";
+  restart();
+  expect((await findByRole("alertdialog")).textContent).toContain('Restart the interpreter "hive"?');
+});
+
+it("waits for a change of the default before it asks for the restart", async () => {
+  const { server, label, choose, restart, findByRole, queryByRole } = await openNote("%sql\nselect 1");
+  await waitFor(() => expect(label().textContent).toBe("spark.sql"));
+  const change = Promise.withResolvers<null>();
+  const original = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => method === "zeppelin.live.defaultInterpreter" ? change.promise : original(method, params));
+  await choose("Change Note Default", "hive");
+  restart();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(queryByRole("alertdialog")).toBeNull();
+  server.group = "hive";
+  change.resolve(null);
+  expect((await findByRole("alertdialog")).textContent).toContain('Restart the interpreter "hive"?');
+});
+
 it("does not restart the interpreter without a yes", async () => {
   const { restart, restarts, findByRole, queryByRole } = await openNote("%hive\nselect 1");
   restart();

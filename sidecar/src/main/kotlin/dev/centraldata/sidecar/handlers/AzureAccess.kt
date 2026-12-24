@@ -154,9 +154,9 @@ internal class AzureAccess(
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
         return when {
             causes.any { it is HttpTimeoutException } -> "Azure did not answer in time${throughProxy(proxy)}"
-            causes.any { it is UnresolvedAddressException } -> "The Azure request failed: The host ${(proxy ?: endpoint).host} was not found"
+            causes.any { it is UnresolvedAddressException } -> unknownHostMessage((proxy ?: endpoint).host)
             // The JDK ConnectException can have no message.
-            causes.any { it is ConnectException } -> "The Azure request failed: Cannot connect to ${endpoint.authority}${throughProxy(proxy)}"
+            causes.any { it is ConnectException } -> "Cannot connect to ${endpoint.authority}${throughProxy(proxy)}"
             else -> "The Azure request failed: ${cause.message ?: cause.javaClass.simpleName}"
         }
     }

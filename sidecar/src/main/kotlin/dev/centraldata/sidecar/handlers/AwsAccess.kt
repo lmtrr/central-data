@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.http.HttpHost
+import org.apache.http.conn.HttpHostConnectException
 import org.apache.http.conn.routing.HttpRoute
 import org.apache.http.conn.routing.HttpRoutePlanner
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
@@ -20,11 +21,13 @@ import software.amazon.awssdk.http.apache.ProxyConfiguration
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.regions.ServiceMetadata
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
+import java.net.UnknownHostException
 import java.time.Duration
 
 private const val HTTPS = "https"
@@ -123,7 +126,7 @@ private fun failureMessage(e: SdkException, service: String, limit: Duration?, p
     is AwsServiceException -> serviceMessage(e, service)
     is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
         throughProxy(proxy)
-    is SdkClientException -> clientMessage(e, service)
+    is SdkClientException -> clientMessage(e, service, proxy)
     else -> e.message ?: e.javaClass.simpleName
 }
 
@@ -137,12 +140,22 @@ private fun serviceMessage(e: AwsServiceException, service: String): String {
     return listOfNotNull(code, "$service answered with HTTP ${e.statusCode()}").joinToString(": ")
 }
 
-private fun clientMessage(e: SdkClientException, service: String): String {
+private fun clientMessage(e: SdkClientException, service: String, proxy: URI?): String {
     val message = e.message ?: e.javaClass.simpleName
     if (message.startsWith(NO_CREDENTIALS)) {
         return "No usable AWS credentials were found. Add an access key to the connection, " +
             "enter the name of an AWS profile, or sign in to your default AWS profile."
     }
-    val cause = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IOException } ?: return message
+    val causes = generateSequence<Throwable>(e) { it.cause }
+    connectionMessage(causes, proxy)?.let { return it }
+    val cause = causes.firstOrNull { it is IOException } ?: return message
     return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
+}
+
+private fun connectionMessage(causes: Sequence<Throwable>, proxy: URI?): String? {
+    // The Java message can have a reason after the host name.
+    val unknownHost = causes.filterIsInstance<UnknownHostException>().firstOrNull()?.message?.substringBefore(':')
+    if (unknownHost != null) return unknownHostMessage(unknownHost)
+    if (proxy != null && causes.any { it is ConnectException }) return "Cannot connect to the proxy ${proxy.authority}"
+    return causes.filterIsInstance<HttpHostConnectException>().firstOrNull()?.let { "Cannot connect to ${it.host.toURI()}" }
 }

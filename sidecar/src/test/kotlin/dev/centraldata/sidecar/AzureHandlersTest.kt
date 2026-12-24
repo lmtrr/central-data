@@ -248,7 +248,7 @@ class AzureHandlersTest {
     @Test
     fun `a server that does not answer or does not exist gives a short message in a short time`() {
         val start = System.nanoTime()
-        assertEquals("The Azure request failed: Cannot connect to 127.0.0.1:1", failure("azure.list"))
+        assertEquals("Cannot connect to 127.0.0.1:1", failure("azure.list"))
         assertTrue(System.nanoTime() - start < Duration.ofSeconds(5).toNanos())
         serve { Thread.sleep(3000) }
         assertEquals("Azure did not answer in 1 s", failure("azure.list", "timeoutSec" to 1))

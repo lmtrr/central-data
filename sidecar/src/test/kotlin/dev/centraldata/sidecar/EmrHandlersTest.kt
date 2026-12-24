@@ -8,7 +8,6 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -145,7 +144,7 @@ class EmrHandlersTest {
         })
         try {
             val message = call("emr.clusters", "endpoint" to "", "proxy" to mapOf("mode" to "system"))["error"]["message"].asText()
-            assertTrue(message.startsWith("The EMR request failed: "), message)
+            assertEquals("Cannot connect to the proxy 127.0.0.1:1", message)
             assertEquals(listOf(URI("https://elasticmapreduce.us-east-1.amazonaws.com")), asked)
         } finally {
             ProxySelector.setDefault(previous)

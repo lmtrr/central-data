@@ -252,8 +252,9 @@ class S3HandlersTest {
 
     @Test
     fun `a server that does not answer or does not exist gives a short message`() {
-        val refused = failure("s3.list")
-        assertTrue(refused.startsWith("The S3 request failed: ") && refused.contains("refused"), refused)
+        assertTrue(failure("s3.list").matches(Regex("Cannot connect to http://127\\.0\\.0\\.1:\\d+")), failure("s3.list"))
+        val unknownHost = failure("s3.list", "endpoint" to "http://s3.invalid")
+        assertTrue(unknownHost.startsWith("Cannot find the host ") && unknownHost.contains("s3.invalid. Check the name and the network"), unknownHost)
         serve { Thread.sleep(3000) }
         assertEquals("S3 did not answer in 1 s", failure("s3.list", "timeoutSec" to 1))
     }
@@ -292,7 +293,7 @@ class S3HandlersTest {
         })
         try {
             val message = failure("s3.list", "region" to "eu-west-1", "endpoint" to "", "proxy" to mapOf("mode" to "system"))
-            assertTrue(message.startsWith("The S3 request failed: ") && message.contains("127.0.0.1:1 "), message)
+            assertEquals("Cannot connect to the proxy 127.0.0.1:1", message)
             assertEquals(listOf(URI("https://s3.eu-west-1.amazonaws.com")), asked)
         } finally {
             ProxySelector.setDefault(previous)

@@ -282,13 +282,16 @@ private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Bool
     return "Cannot reach ${realAuthority(params, uri)}$route. The connection closed $end."
 }
 
+internal fun unknownHostMessage(host: String): String =
+    "Cannot find the host $host. Check the name and the network, for example the VPN."
+
 private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
     val isTunneled = HttpGetHandler.tunneledAuthority(params, uri) != null
     if (isTunneled && isResetDuringConnect(e)) return closedConnectionMessage(uri, params, hasAnswer = false)
     val isUnknownHost = causes(e).any { it is java.nio.channels.UnresolvedAddressException }
     // With a proxy, the unknown host is the proxy.
     if (isUnknownHost && !HttpGetHandler.usesProxy(params, uri)) {
-        return "Cannot find the host ${uri.host}. Check the name and the network, for example the VPN."
+        return unknownHostMessage(uri.host)
     }
     // The JDK ConnectException has no message.
     return "Cannot connect to ${HttpGetHandler.realUrl(params, uri)}"

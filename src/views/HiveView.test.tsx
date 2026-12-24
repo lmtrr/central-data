@@ -305,3 +305,13 @@ it("does not say that a database has no tables when the read of its tables fails
   await screen.findByText("Could not read the tables", {}, { timeout: 5000 });
   expect(screen.queryByText("0 tables in sales")).toBeNull();
 }, 10_000);
+
+it("shows the table 2 before the table 10", async () => {
+  const answer = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string, params: unknown) =>
+    (method === "hive.tables" ? ["raw_1", "raw_10", "raw_2"] : answer(method, params)));
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  await screen.findByText("raw_10");
+  expect(screen.getAllByText(/^raw_/).map((cell) => cell.textContent)).toEqual(["raw_1", "raw_2", "raw_10"]);
+});

@@ -1,3 +1,4 @@
+import { compareNames } from "../sortOrder";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
 
 export interface BindingRow {
@@ -20,7 +21,7 @@ export function bindingRows(
     interpreters: (s.interpreterGroup ?? []).map((i) => `%${i.name}`),
   }));
   return rows.sort((a, b) =>
-    Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+    Number(b.isDefault) - Number(a.isDefault) || compareNames(a.name, b.name));
 }
 
 export interface SettingsDraft {

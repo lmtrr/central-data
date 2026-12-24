@@ -13,6 +13,7 @@ import { copyOrReport } from "../clipboard";
 import { confirmDialog } from "../dialogs";
 import { formatTime, parseDateTimeInput, showsUtc, statusLabel, type StatusTone } from "../format";
 import { callSidecar } from "../sidecar";
+import { sortByName } from "../sortOrder";
 import { reportError, reportSuccess, runTask } from "../status";
 import { onAppSelection, state } from "../store";
 import KafkaPartitionsDialog from "./KafkaPartitionsDialog";
@@ -273,7 +274,7 @@ function TopicsTab(props: TopicsTabProps) {
   const [growing, setGrowing] = createServerSignal<KafkaTopic | null>(props.conn, null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()), undefined, () => props.open);
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
-  const rows = createMemo(() => (topics.data() ?? []).filter((t) => showInternal() || !t.internal));
+  const rows = createMemo(() => sortByName(topics.data() ?? [], (t) => t.name).filter((t) => showInternal() || !t.internal));
 
   function forgetTopic(connId: string, name: string) {
     if (props.selected === name) props.onSelect(null);
@@ -490,17 +491,20 @@ function MissingGroupsNote(props: { page: KafkaGroupPage | null }) {
   );
 }
 
+const sortedGroups = (page: KafkaGroupPage | null | undefined) => sortByName(page?.groups ?? [], (g) => g.groupId);
+
 function TopicConsumers(props: { conn: () => Connection; topic: string; open: boolean; onOpenGroup: (groupId: string) => void }) {
   const [selected, setSelected] = createSignal<string | null>(null);
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
   }), undefined, () => props.open);
+  const rows = createMemo(() => sortedGroups(groups.data()));
   return (
     <>
       <MissingGroupsNote page={groups.data()} />
       <DataTable
         tableKey={`kafka-consumers:${props.conn().id}`}
-        data={groups.data()?.groups ?? []}
+        data={rows()}
         columns={GROUP_COLUMNS}
         rowKey={(g) => g.groupId}
         loading={groups.loading()}
@@ -750,6 +754,7 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
 function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string | null) => void }) {
   const [filter, setFilter] = createSignal("");
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
+  const rows = createMemo(() => sortedGroups(groups.data()));
   const members = (groupId: string) => groups.data()?.groups.find((g) => g.groupId === groupId)?.members;
 
   async function deleteGroup(groupId: string) {
@@ -793,7 +798,7 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
         first={
           <DataTable
             tableKey={`kafka-groups:${props.conn().id}`}
-            data={groups.data()?.groups ?? []}
+            data={rows()}
             columns={GROUP_COLUMNS}
             rowKey={(g) => g.groupId}
             loading={groups.loading()}
@@ -819,6 +824,7 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
 function SchemasTab(props: { conn: () => Connection; selected: string | null; onSelect: (subject: string) => void }) {
   const [filter, setFilter] = createSignal("");
   const subjects = sparkQuery<string[]>(props.conn, "kafka.subjects", () => registryParams(props.conn()));
+  const rows = createMemo(() => sortByName(subjects.data() ?? [], String));
 
   return (
     <>
@@ -832,7 +838,7 @@ function SchemasTab(props: { conn: () => Connection; selected: string | null; on
         first={
           <DataTable
             tableKey={`kafka-schemas:${props.conn().id}`}
-            data={subjects.data() ?? []}
+            data={rows()}
             columns={SUBJECT_COLUMNS}
             rowKey={(s) => s}
             loading={subjects.loading()}

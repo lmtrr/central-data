@@ -1,3 +1,4 @@
+import { sortByName } from "../sortOrder";
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import { reportError } from "../status";
 import { parseTsv, parseZeppelinDate } from "./helpers";
@@ -187,7 +188,7 @@ export function sparkWorkspace(
     if (invalid()) return [];
     const all = new Map(saved()?.tables.map(t => [t.path.toLowerCase(), t]));
     for (const event of current()) event.apply(all);
-    return [...all.values()].sort((a, b) => a.path.localeCompare(b.path));
+    return sortByName([...all.values()], (table) => table.path);
   });
   function save() {
     const snapshot = { saved: Date.now(), tables: tables(), shared: read(storageKey)?.shared };

@@ -14,6 +14,7 @@ import { copyOrReport } from "../clipboard";
 import { counted, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { trackLoading } from "../status";
+import { sortByName } from "../sortOrder";
 import { onTableSelection } from "../store";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
@@ -72,7 +73,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
   const [filter, setFilter] = createSignal("");
   const [tableFilter, setTableFilter] = createServerSignal(conn, "");
   const databases = sparkQuery<string[]>(conn, method(conn, "databases"), () => ({}));
-  const rows = createMemo(() => (databases.data() ?? []).map(toRow));
+  const rows = createMemo(() => sortByName(databases.data() ?? [], String).map(toRow));
   const listFailed = () => !databases.data() && !!databases.error();
 
   function refresh() {
@@ -162,7 +163,7 @@ function TablesPane(props: {
   const tables = sparkQuery<string[]>(props.conn, method(props.conn, "tables"), () => ({
     database: props.database,
   }));
-  const rows = createMemo(() => (tables.data() ?? []).map(toRow));
+  const rows = createMemo(() => sortByName(tables.data() ?? [], String).map(toRow));
   return (
     <div class="pane">
       <PaneHeader>

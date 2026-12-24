@@ -10,6 +10,10 @@ const collator = new Intl.Collator("en", { numeric: true, sensitivity: "accent" 
 /** The order of names for a person: "2" comes before "10". */
 export const compareNames = collator.compare;
 
+export function sortByName<T>(items: T[], name: (item: T) => string): T[] {
+  return items.toSorted((a, b) => compareNames(name(a), name(b)));
+}
+
 export interface SortKey { kind: number; value: number; text: string }
 
 /** Makes the key of one cell. Make each key one time, before the sort. */

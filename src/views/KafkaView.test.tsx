@@ -1242,3 +1242,16 @@ it("does not create a topic with the Enter key while a setting has no name or no
   fireEvent.keyDown(screen.getByLabelText("Setting value"), { key: "Enter" });
   await waitFor(() => expect(callsOf("kafka.topic.create")).toMatchObject([{ configs: { "cleanup.policy": "compact" } }]));
 });
+
+it("shows the topics, the groups and the subjects in natural order", async () => {
+  const names = ["n1", "n10", "n2"];
+  overrides["kafka.topics"] = names.map((name) => ({ name, partitions: 1, replication: 1, internal: false, underReplicated: 0 }));
+  overrides["kafka.groups"] = { groups: names.map((groupId) => ({ groupId, state: "Empty", members: 0, lag: 0 })), complete: true };
+  overrides["kafka.subjects"] = names;
+  mount({ ...conn.kafka!, schemaRegistryUrl: "http://registry" });
+  const visible = (tab: string) => {
+    fireEvent.click(screen.getByText(tab));
+    return waitFor(() => expect(screen.getAllByText(/^n\d+$/).map((cell) => cell.textContent)).toEqual(["n1", "n2", "n10"]));
+  };
+  for (const tab of ["Topics", "Consumer groups", "Schemas"]) await visible(tab);
+});

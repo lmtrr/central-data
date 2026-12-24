@@ -47,6 +47,16 @@ it("shows the vertices, the exceptions and the missing checkpoints of a job", as
   expect(calls("flink.job.exceptions")[0]).toMatchObject({ jobId: failed.id });
 });
 
+it("says that the server keeps no history when it counts checkpoints but lists none", async () => {
+  results["flink.job.checkpoints"] = { enabled: true, completed: 12, failed: 0, history: [] };
+  open();
+  await click("Payments");
+  await click("Checkpoints");
+  await screen.findByText("12 completed, 0 failed");
+  await screen.findByText("The server keeps no checkpoint history");
+  expect(screen.queryByText("No checkpoints yet")).toBeNull();
+});
+
 it("shows the last cause of an exception above its stack trace", async () => {
   results["flink.job.exceptions"] = [{ name: "JobException", time: 1, task: null,
     stackTrace: "JobException: Recovery is suppressed\n\tat A.b\nCaused by: E: first\n\tat C.d\nCaused by: java.net.UnknownHostException: nohost\n\t... 3 more\n" }];

@@ -169,6 +169,7 @@ function Exceptions(props: JobPaneProps) {
 
 function Checkpoints(props: JobPaneProps) {
   const checkpoints = sparkQuery<FlinkCheckpoints>(props.conn, "flink.job.checkpoints", () => ({ jobId: props.job.id }), APPS_STALE_MS);
+  const counted = () => (checkpoints.data()?.completed ?? 0) + (checkpoints.data()?.failed ?? 0) > 0;
   return (
     <Show when={checkpoints.data()?.enabled !== false} fallback={<div class="nothing">This job has no checkpoints.</div>}>
       <Show when={checkpoints.data()}>
@@ -182,7 +183,7 @@ function Checkpoints(props: JobPaneProps) {
         loading={checkpoints.loading()}
         error={checkpoints.error()}
         onRetry={checkpoints.reload}
-        emptyText="No checkpoints yet"
+        emptyText={counted() ? "The server keeps no checkpoint history" : "No checkpoints yet"}
       />
     </Show>
   );

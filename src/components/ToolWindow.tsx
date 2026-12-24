@@ -367,7 +367,7 @@ export default function ToolWindow() {
       { label: "Expand All", icon: ChevronsUpDown, onClick: () => setAllExpanded(true) },
       { label: "Collapse All", icon: ChevronsDownUp, onClick: () => setAllExpanded(false) },
       SEPARATOR,
-      { label: "Test All Connections", icon: PlugZap, onClick: testAll },
+      { label: "Test All Connections", icon: PlugZap, disabled: !state.connections.some((c) => c.enabled !== false), onClick: testAll },
       { label: "Open File…", icon: FolderOpen, onClick: () => void openLocalFile() },
     ];
   }

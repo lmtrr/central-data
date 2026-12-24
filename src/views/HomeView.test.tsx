@@ -87,6 +87,15 @@ it("marks a disabled connection, and opens a connection with a click", () => {
   expect(state.activeTab).toBe("conn:a");
 });
 
+it("offers the check only when a connection is enabled", () => {
+  setState("connections", [connection("a", { enabled: false }), connection("b", { enabled: false })]);
+  render(() => <HomeView />);
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Check connections" });
+  expect(button.disabled).toBe(true);
+  setState("connections", 1, "enabled", true);
+  expect(button.disabled).toBe(false);
+});
+
 it("shows the state of each connection after a click on 'Check connections', and starts no check by itself", async () => {
   const answers: Record<string, { resolve: (value: unknown) => void; reject: (reason: string) => void }> = {};
   call.mockReset();

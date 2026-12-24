@@ -103,11 +103,12 @@ function RecentItems() {
 }
 
 function Actions() {
+  const hasEnabled = () => state.connections.some((c) => c.enabled !== false);
   return (
     <div class="home-actions">
       <button class="primary" onClick={() => requestAddConnection()}><Plus size={14} /> Add connection</button>
       <Show when={state.connections.length > 0}>
-        <button disabled={isChecking()} onClick={() => void checkConnections(state.connections.map((c) => c.id))}>
+        <button disabled={isChecking() || !hasEnabled()} onClick={() => void checkConnections(state.connections.map((c) => c.id))}>
           <PlugZap size={14} /> Check connections
         </button>
       </Show>

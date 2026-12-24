@@ -702,6 +702,7 @@ table.data th:hover .col-resize::after { background: var(--hairline-strong); }
 .failure-reason pre { max-height: 240px; overflow: auto; margin: var(--s-2) 0 0; color: var(--text); font-size: 12px; user-select: text; }
 .draft-review { flex-wrap: wrap; align-items: baseline; }
 .draft-review summary { cursor: pointer; }
+.draft-review .save-reason { max-height: 120px; overflow: auto; white-space: pre-line; }
 .draft-legend { margin-top: var(--s-2); color: var(--text); }
 .draft-review pre { max-height: 40vh; margin: var(--s-2) 0 0; padding: var(--s-2); overflow: auto; white-space: pre-wrap; color: var(--text); background: var(--content); }
 .text-diff { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

@@ -5,6 +5,7 @@ export type Content = { title: string; text: string };
 type Draft = { base: Content; local: Content; sending?: Content };
 type Review = { remote: Content; recovered: boolean; local: Content; base?: Content };
 const WRITE_DELAY_MS = 150;
+const UNKNOWN_REASON = "Save not confirmed.";
 
 export function content(p: ZeppelinParagraph): Content {
   return { title: p.title ?? "", text: p.text ?? "" };
@@ -25,7 +26,7 @@ export function notebookDrafts(
   const written = new Map<string, string>();
   const failedWrites = new Set<string>();
   const [reviews, setReviews] = createSignal(new Map<string, Review>());
-  const [unconfirmed, setUnconfirmed] = createSignal<ReadonlySet<string>>(new Set());
+  const [unconfirmed, setUnconfirmed] = createSignal<ReadonlyMap<string, string>>(new Map());
   const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
   const prefix = `zeppelin.draft:${JSON.stringify([connection, note]).slice(0, -1)},`;
   let warned = false;
@@ -75,7 +76,7 @@ export function notebookDrafts(
   function confirmed(id: string) {
     setUnconfirmed(previous => {
       if (!previous.has(id)) return previous;
-      const next = new Set(previous);
+      const next = new Map(previous);
       next.delete(id);
       return next;
     });
@@ -199,14 +200,14 @@ export function notebookDrafts(
     return true;
   }
 
-  function settled(id: string, success: boolean) {
+  function settled(id: string, success: boolean, reason = UNKNOWN_REASON) {
     const draft = drafts.get(id);
     if (!draft?.sending) return;
     if (success) {
       draft.base = draft.sending;
       confirmed(id);
     } else {
-      setUnconfirmed(previous => new Set(previous).add(id));
+      setUnconfirmed(previous => new Map(previous).set(id, reason));
     }
     draft.sending = undefined;
     if (success && same(draft.base, draft.local) && !reviews().has(id)) discard(id);

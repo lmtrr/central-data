@@ -577,6 +577,105 @@ it("retries a failed save with the current code without running it", async () =>
   expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
 });
 
+const SAVE_REFUSED = "Insufficient privileges you cannot update this paragraph (HTTP 403)";
+
+async function refusedSave() {
+  const ui = await draftNote();
+  ui.save.mockImplementation(() => { throw new Error(SAVE_REFUSED); });
+  ui.editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await ui.findByText("Retry save");
+  const original = api.getMockImplementation()!;
+  const onRead = (read: () => unknown) => api.mockImplementation(async (method, params) =>
+    method === "zeppelin.paragraph.get" ? read() : original(method, params));
+  return { ...ui, onRead };
+}
+
+async function confirmUseServer(ui: Awaited<ReturnType<typeof refusedSave>>) {
+  fireEvent.click(ui.getByText("Use server"));
+  expect(dialogRequest()).toMatchObject({ title: "Discard the local draft of cell 1?", confirmLabel: "Discard", danger: true });
+  const reads = callsOf("zeppelin.paragraph.get");
+  resolveDialog(true);
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.get")).toBe(reads + 1));
+}
+
+function expectDraftKept(ui: Awaited<ReturnType<typeof refusedSave>>, text = "my original") {
+  expect(ui.editor.state.doc.toString()).toBe(text);
+  expect(ui.getByText("Retry save")).toBeTruthy();
+}
+
+it("shows why the server refused a save", async () => {
+  const ui = await refusedSave();
+  expect(ui.container.querySelector(".draft-review .msg")?.textContent).toBe(`Cell 1 is not saved. ${SAVE_REFUSED}`);
+});
+
+it("replaces a refused draft with the current server copy", async () => {
+  const ui = await refusedSave();
+  ui.onRead(() => ({ id: "a", text: "theirs", title: "Their title" }));
+  await confirmUseServer(ui);
+  await waitFor(() => expect(ui.editor.state.doc.toString()).toBe("theirs"));
+  expect(ui.getByDisplayValue("Their title")).toBeTruthy();
+  expect(ui.container.querySelector(".draft-review")).toBeNull();
+  expect(localStorage.length).toBe(0);
+  expect(ui.save).toHaveBeenCalledOnce();
+});
+
+it("keeps a refused draft when the user does not confirm the discard", async () => {
+  const ui = await refusedSave();
+  const reads = callsOf("zeppelin.paragraph.get");
+  fireEvent.click(ui.getByText("Use server"));
+  resolveDialog(null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expectDraftKept(ui);
+  expect(callsOf("zeppelin.paragraph.get")).toBe(reads);
+});
+
+it("keeps a refused draft when the server copy cannot be read", async () => {
+  const ui = await refusedSave();
+  ui.onRead(() => { throw new Error("read failed"); });
+  await confirmUseServer(ui);
+  await waitFor(() => expect(messages().at(-1)).toMatchObject({ kind: "error", text: "read failed" }));
+  expectDraftKept(ui);
+});
+
+it("keeps the text that the user types while the server copy is read", async () => {
+  const ui = await refusedSave();
+  const read = Promise.withResolvers<unknown>();
+  ui.onRead(() => read.promise);
+  await confirmUseServer(ui);
+  ui.editor.dispatch({ changes: { from: 0, insert: "more " } });
+  read.resolve({ id: "a", text: "original" });
+  await waitFor(() => expect(messages().at(-1)?.text).toBe("The draft changed. Check it before you discard it."));
+  expectDraftKept(ui, "more my original");
+});
+
+it("keeps the draft when a review appears while the server copy is read", async () => {
+  const ui = await refusedSave();
+  const read = Promise.withResolvers<unknown>();
+  ui.onRead(() => read.promise);
+  await confirmUseServer(ui);
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: {
+    sessionId: "live", op: "PARAGRAPH", data: { paragraph: { id: "a", text: "theirs" } },
+  } });
+  read.resolve({ id: "a", text: "theirs" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ui.editor.state.doc.toString()).toBe("my original");
+  expect(ui.getByText("Server text changed", { exact: false })).toBeTruthy();
+});
+
+it("does not discard a draft during a save", async () => {
+  const ui = await refusedSave();
+  const original = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => method === "zeppelin.paragraph.update" ? new Promise(() => {}) : original(method, params));
+  const saves = callsOf("zeppelin.paragraph.update");
+  fireEvent.click(ui.getByText("Retry save"));
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.update")).toBe(saves + 1));
+  fireEvent.click(ui.getByText("Use server"));
+  expect(messages().at(-1)?.text).toBe("Wait for the current save to finish.");
+  expect(dialogRequest()).toBeNull();
+  expectDraftKept(ui);
+});
+
 it.each(["sync", "live connection"])("saves a draft again one time when the %s brings the note after a lost connection", async path => {
   const ui = await draftNote();
   const event = (op: string, data: unknown) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op, data } });

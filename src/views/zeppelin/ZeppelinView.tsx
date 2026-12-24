@@ -59,6 +59,7 @@ import { reportError, reportInfo, reportSuccess, trackTask } from "../../status"
 import { shouldNotify } from "../../notify";
 import { activateTab, setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
+import { errorText } from "../../errorText";
 
 const PERCENT_MAX = 100;
 const RUN_TICK_MS = 1000;
@@ -379,6 +380,7 @@ export default function ZeppelinView(props: Props) {
       patchParagraph({ id: pid, text: local.text });
     }
     pendingSaves.add(pid);
+    let failure: string | undefined;
     try {
       const result = await api<{ saved?: boolean; conflict?: ZeppelinParagraph } | null>("zeppelin.paragraph.update", {
         noteId: props.noteId, paragraphId: pid, ...local, expected,
@@ -395,11 +397,12 @@ export default function ZeppelinView(props: Props) {
         void import("../../zeppelin/history").then(h => h.archiveRevision(props.tabKey, pid, version)).catch(reportError);
       }
     } catch (e) {
+      failure = errorText(e);
       if (handleParagraphError(pid, e)) return;
       reportError(e);
     } finally {
       pendingSaves.delete(pid);
-      drafts.settled(pid, savedRev(pid) === sentRev);
+      drafts.settled(pid, savedRev(pid) === sentRev, failure);
     }
   }
 
@@ -470,17 +473,53 @@ export default function ZeppelinView(props: Props) {
         pendingSaves.delete(pid);
       }
     }
-    const choice = local ? drafts.acceptLocal(pid) : review.remote;
+    if (!local) return replaceDraft(pid, review.remote);
+    const choice = drafts.acceptLocal(pid);
     if (!choice) return;
+    showCopy(pid, choice);
+    void saveParagraph(pid);
+  }
+
+  function showCopy(pid: string, copy: Content) {
     clearTimeout(titleTimers.get(pid));
     titleTimers.delete(pid);
     bumpRev(pid);
-    handles.get(pid)?.replace(choice.text);
-    patchParagraph({ id: pid, ...choice });
-    if (local) void saveParagraph(pid);
-    else {
-      savedRevs.set(pid, rev(pid));
-      drafts.discard(pid);
+    handles.get(pid)?.replace(copy.text);
+    patchParagraph({ id: pid, ...copy });
+  }
+
+  function replaceDraft(pid: string, remote: Content) {
+    showCopy(pid, remote);
+    savedRevs.set(pid, rev(pid));
+    drafts.discard(pid);
+  }
+
+  function canDiscardUnconfirmed(pid: string): boolean {
+    if (disposed || !byId().has(pid) || !drafts.unconfirmed().has(pid) || drafts.reviews().has(pid)) return false;
+    if (!pendingSaves.has(pid)) return true;
+    reportInfo("Wait for the current save to finish.");
+    return false;
+  }
+
+  function editorCopy(pid: string): Content {
+    const cell = byId().get(pid);
+    return { title: cell?.title ?? "", text: handles.get(pid)?.text() ?? cell?.text ?? "" };
+  }
+
+  async function discardUnconfirmed(pid: string) {
+    if (!canDiscardUnconfirmed(pid)) return;
+    const title = `Discard the local draft of cell ${ids().indexOf(pid) + 1}?`;
+    if (!await confirmDialog({ title, confirmLabel: "Discard", danger: true }) || !canDiscardUnconfirmed(pid)) return;
+    const discarded = editorCopy(pid);
+    try {
+      const fresh = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
+      if (!canDiscardUnconfirmed(pid)) return;
+      if (fresh?.id !== pid) return reportInfo("Cannot verify this cell. The draft was not discarded.");
+      if (!same(editorCopy(pid), discarded)) return reportInfo("The draft changed. Check it before you discard it.");
+      replaceDraft(pid, content(fresh));
+    } catch (error) {
+      if (disposed || handleParagraphError(pid, error)) return;
+      reportError(error);
     }
   }
 
@@ -755,7 +794,7 @@ export default function ZeppelinView(props: Props) {
   function snapshotTaken() {
     if (!needsSnapshot) return;
     needsSnapshot = false;
-    for (const pid of drafts.unconfirmed()) if (!pendingSaves.has(pid)) void flushParagraph(pid);
+    for (const pid of drafts.unconfirmed().keys()) if (!pendingSaves.has(pid)) void flushParagraph(pid);
   }
 
   function verifyReviews() {
@@ -2519,11 +2558,12 @@ export default function ZeppelinView(props: Props) {
           }}>Discard draft</button>
         </div>
       }</For>
-      <For each={[...drafts.unconfirmed()].filter(id => ids().includes(id) && !drafts.reviews().has(id))}>
+      <For each={[...drafts.unconfirmed().keys()].filter(id => ids().includes(id) && !drafts.reviews().has(id))}>
         {pid => <div class="error-banner draft-review">
-          <span class="msg">Cell {ids().indexOf(pid) + 1}: Save not confirmed. The local draft is still open.</span>
+          <span class="msg save-reason">Cell {ids().indexOf(pid) + 1} is not saved. {drafts.unconfirmed().get(pid)}</span>
           <button onClick={() => selectParagraph(pid)}>Go to cell</button>
           <button onClick={() => { if (!pendingSaves.has(pid)) void flushParagraph(pid); }}>Retry save</button>
+          <button onClick={() => void discardUnconfirmed(pid)}>Use server</button>
         </div>}
       </For>
       <For each={[...drafts.reviews().keys()].filter(id => ids().includes(id))}>

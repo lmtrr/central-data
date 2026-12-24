@@ -117,6 +117,26 @@ describe("the pointer moves to an open submenu", () => {
     expect(child()).toBe("flink.ssql");
   });
 
+  it.each([
+    ["right", 300, 1],
+    ["left", 100, -1],
+  ])("keeps a submenu on the %s when the pointer moves to it slowly in whole pixels", (_side, submenuLeft, step) => {
+    const { row, enter, child } = openFirstGroup(submenuLeft);
+    vi.advanceTimersByTime(1000);
+    fireEvent.mouseMove(row(0), { clientX: POINTER_X + step });
+    vi.advanceTimersByTime(16);
+    enter(1, POINTER_X + step);
+    expect(child()).toBe("spark.sql");
+  });
+
+  it("changes the submenu at once when the pointer stops and then moves vertically", () => {
+    const { row, enter, child } = openFirstGroup();
+    fireEvent.mouseMove(row(0), { clientX: POINTER_X + 20 });
+    vi.advanceTimersByTime(1000);
+    enter(1, POINTER_X + 20);
+    expect(child()).toBe("flink.ssql");
+  });
+
   it("waits only for the last row that the pointer enters", () => {
     const { enter, child } = openFirstGroup();
     enter(1, POINTER_X + 5);

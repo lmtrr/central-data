@@ -11,6 +11,8 @@ const SUBMENU_OVERLAP = 2;
 const MENU_PADDING = 4;
 // The time to cross other rows on the way to an open submenu.
 const SUBMENU_WAIT_MS = 300;
+// A slow diagonal movement has single steps that are only vertical, so the direction needs an older position.
+const DIRECTION_TIME_MS = 100;
 
 /** The position nearest to [start] at which a menu of this size is in the window. */
 export const inWindow = (start: number, size: number, windowSize: number) =>
@@ -26,6 +28,7 @@ interface Props {
   onBack?: () => void;
 }
 
+interface PointerPosition { x: number; time: number }
 interface OpenSubmenu { index: number; x: number; y: number; parentLeft: number }
 
 export interface MenuItem {
@@ -64,7 +67,7 @@ export default function PopupMenu(props: Props) {
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
   const [hl, setHl] = createSignal(-1);
   const [submenu, setSubmenu] = createSignal<OpenSubmenu | null>(null);
-  let lastPointerX: number | undefined;
+  let pointerPath: PointerPosition[] = [];
   let wait: ReturnType<typeof setTimeout> | undefined;
 
   function outside(e: MouseEvent) {
@@ -114,12 +117,25 @@ export default function PopupMenu(props: Props) {
     else setSubmenu(null);
   }
 
+  /** Keeps the positions of the last moments, and one older position: the place where the pointer was before them. */
+  function removeOldPositions() {
+    const start = performance.now() - DIRECTION_TIME_MS;
+    while (pointerPath.length > 1 && pointerPath[1].time <= start) pointerPath.shift();
+  }
+
+  function trackPointer(x: number) {
+    pointerPath.push({ x, time: performance.now() });
+    removeOldPositions();
+  }
+
   function movesToSubmenu(clientX: number) {
     // The open submenu is the next sibling of this menu.
     const child = el?.nextElementSibling;
-    if (!el || !child || !submenu() || lastPointerX === undefined) return false;
+    removeOldPositions();
+    if (!el || !child || !submenu() || pointerPath.length === 0) return false;
+    const startX = pointerPath[0].x;
     const onRight = child.getBoundingClientRect().left > el.getBoundingClientRect().left;
-    return onRight ? clientX > lastPointerX : clientX < lastPointerX;
+    return onRight ? clientX > startX : clientX < startX;
   }
 
   function enterRow(index: number, clientX: number) {
@@ -134,7 +150,7 @@ export default function PopupMenu(props: Props) {
 
   function leaveMenu() {
     cancelWait();
-    lastPointerX = undefined;
+    pointerPath = [];
   }
 
   function activate(index: number) {
@@ -193,7 +209,7 @@ export default function PopupMenu(props: Props) {
         ref={el}
         tabIndex={-1}
         // mouseenter comes before the mousemove at the same position.
-        onMouseMove={(e) => { lastPointerX = e.clientX; }}
+        onMouseMove={(e) => trackPointer(e.clientX)}
         onMouseLeave={leaveMenu}
         style={{ position: "fixed", left: `${pos().x}px`, top: `${pos().y}px` }}
       >

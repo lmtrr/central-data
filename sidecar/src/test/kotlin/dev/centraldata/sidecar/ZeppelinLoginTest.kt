@@ -74,7 +74,7 @@ class ZeppelinLoginTest {
     }
 
     @Test
-    fun `a new note sends its path in the name field`() {
+    fun `a new note sends its path for all Zeppelin versions and asks for an empty cell`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val bodies = java.util.concurrent.ConcurrentLinkedQueue<JsonNode>()
         server.createContext("/api/notebook") { exchange ->
@@ -88,8 +88,11 @@ class ZeppelinLoginTest {
         val created = call(Methods.ZEPPELIN_NOTE_CREATE, mapOf(
             "url" to "http://127.0.0.1:${server.address.port}", "path" to "/sales/daily"))
         assertEquals("2N9", created["result"].asText())
-        // Zeppelin ignores other fields and gives the name "Untitled Note".
-        assertEquals("/sales/daily", bodies.single()["name"]?.asText())
+        val body = bodies.single()
+        // Without the field that it knows, Zeppelin gives the name "Untitled Note".
+        assertEquals("/sales/daily", body["name"]?.asText(), "up to 0.12.0")
+        assertEquals("/sales/daily", body["notePath"]?.asText(), "from 0.12.1")
+        assertEquals(true, body["addingEmptyParagraph"]?.asBoolean())
     }
 
     @Test

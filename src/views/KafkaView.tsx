@@ -897,6 +897,7 @@ function groupMetrics(group: KafkaGroupDetail, members: number | null | undefine
     { label: "State", value: statusLabel(group.state), tone: groupTone(group.state) },
     ...(members == null ? [] : [{ label: "Members", value: String(members) }]),
     { label: "Total lag", value: lags.length ? lags.reduce((sum, lag) => sum + lag, 0).toLocaleString() : "—" },
+    ...(group.coordinator ? [{ label: "Coordinator", value: group.coordinator }] : []),
   ];
 }
 
@@ -925,7 +926,6 @@ function GroupDetail(props: GroupDetailProps) {
     <div class="pane">
       <div class="detail-header">
         <span class="app-name">{props.groupId}</span>
-        <Show when={detail.data()?.coordinator}>{(address) => <span class="app-id" title="Coordinator">{address()}</span>}</Show>
         <span class="detail-actions">
           {/* A disabled button gets no pointer events, so the hint is on its parent. */}
           <span title={resetBlock()}>

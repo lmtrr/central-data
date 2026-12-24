@@ -274,23 +274,22 @@ it("shows the lag of each partition of a consumer group", async () => {
   fireEvent.click(screen.getByText("Consumer groups"));
   fireEvent.click(await screen.findByText("billing"));
   expect(await screen.findByText("client-a")).toBeTruthy();
-  expect(screen.getByTitle("Coordinator").textContent).toBe("broker:9093");
   expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
 });
 
 const groupSummary = () => [...document.querySelectorAll(".metric")]
   .map((m) => `${m.querySelector(".label")!.textContent}: ${m.querySelector(".value")!.textContent}`);
 
-it("shows the state, the members and the known lag of a consumer group", async () => {
+it("shows the state, the members, the known lag and the coordinator of a consumer group", async () => {
   const offset = { topic: "orders", partition: 0, committed: 1, end: 8, clientId: null };
   overrides["kafka.group"] = {
-    state: "PreparingRebalance", coordinator: null,
+    state: "PreparingRebalance", coordinator: "broker:9093",
     offsets: [{ ...offset, lag: 7 }, { ...offset, partition: 1, lag: null }, { ...offset, partition: 2, lag: 5 }],
   };
   mount();
   fireEvent.click(screen.getByText("Consumer groups"));
   fireEvent.click(await screen.findByText("billing"));
-  await waitFor(() => expect(groupSummary()).toEqual(["State: Preparing rebalance", "Members: 2", "Total lag: 12"]));
+  await waitFor(() => expect(groupSummary()).toEqual(["State: Preparing rebalance", "Members: 2", "Total lag: 12", "Coordinator: broker:9093"]));
 });
 
 it("shows no total lag when no lag of the group is known", async () => {

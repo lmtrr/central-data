@@ -140,7 +140,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
                   />
                 }
                 second={
-                  <Show when={table()} fallback={<div class="nothing">Select a table to see its columns.</div>}>
+                  <Show when={table()} fallback={<div class="nothing">Select a table to see its columns</div>}>
                     {(selected) => <TableDetail conn={conn} database={name} table={selected()} />}
                   </Show>
                 }

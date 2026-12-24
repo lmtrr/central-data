@@ -1,13 +1,17 @@
 package dev.centraldata.sidecar.handlers
 
+import org.apache.commons.io.input.ProxyInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
 internal const val GZIP_SUFFIX = ".gz"
 internal const val MAX_GZIP_TEXT_BYTES = 1024 * 1024
 private const val BUFFER_BYTES = 8192
+private const val FORMAT = "a gzip"
 
 data class GzipChunk(val offset: Long, val bytes: Int, val binary: Boolean, val text: String, val truncated: Boolean)
 
@@ -20,6 +24,13 @@ internal fun gzipChunk(compressed: ByteArray, length: Long): GzipChunk {
     val shown = if (overLimit) content.toByteArray().copyOf(MAX_GZIP_TEXT_BYTES) else content.toByteArray()
     val chunk = textChunk(0, shown, truncated)
     return GzipChunk(chunk.offset, chunk.bytes, chunk.binary, chunk.text, truncated)
+}
+
+/** Decompresses [input]. The parsers of the text do not see the difference between a cut gzip file and a cut text. */
+internal fun gzipContent(input: InputStream): InputStream = GzipContent(refuseDamage(FORMAT) { GZIPInputStream(input) })
+
+private class GzipContent(input: InputStream) : ProxyInputStream(input) {
+    override fun handleIOException(e: IOException): Unit = refuseDamage(FORMAT) { throw e }
 }
 
 /** Writes at most one byte more than the limit to [target]. Returns false when the compressed stream is cut. */

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.commons.csv.CSVException
 import org.apache.commons.csv.CSVFormat
+import org.apache.commons.csv.CSVRecord
 import java.io.BufferedReader
 import java.io.File
 import java.io.FilterReader
@@ -40,6 +41,8 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
             if (!e.isQuoteFailure()) throw e
             return try {
                 read(::BackslashQuotes)
+            } catch (damage: DamagedFileException) {
+                throw damage
             } catch (_: Exception) {
                 throw e
             }
@@ -50,11 +53,14 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
         val parser = CSVFormat.DEFAULT.builder().setDelimiter(delimiter(reader)).setHeader().setSkipHeaderRecord(true)
             .setAllowMissingColumnNames(true).build().parse(reader)
         val headers = parser.headerNames
-        val rows = text.page(parser.asSequence(), offset, limit)
-            .map { rec -> headers.indices.map { i -> if (i < rec.size()) rec.get(i) else null } }
-            .toList()
-        return result(format, headers.map { it to "string" }, rows, mapper)
+        val records = text.page(parser.asSequence(), offset, limit).toList()
+        val columns = maxOf(headers.size, records.maxOfOrNull(::usedColumns) ?: 0)
+        val rows = records.map { rec -> List(columns) { i -> if (i < rec.size()) rec.get(i) else null } }
+        return result(format, List(columns) { headers.getOrElse(it) { "" } to "string" }, rows, mapper)
     }
+
+    /** A separator at the end of a row gives an empty value, which is not a column. */
+    private fun usedColumns(record: CSVRecord): Int = record.indexOfLast { it.isNotEmpty() } + 1
 }
 
 // A quote that the parser reads incorrectly can also join all the next rows to one value that is too large.

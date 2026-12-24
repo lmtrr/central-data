@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.EOFException
 import java.io.File
 import java.io.FileWriter
 import java.sql.Timestamp
@@ -958,5 +959,98 @@ class FilePreviewTest {
     fun `a short answer of the server gives an error and not wrong rows`() {
         assertEquals("The app received 4 bytes and not 4096 bytes. The file possibly changed. Try again.",
             remoteFailure({ _, _ -> "a\n1\n".toByteArray() }))
+    }
+
+    @Test
+    fun `preview csv file reads UTF-16 text, which Excel writes`() {
+        for (charset in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+            val file = File(dir, "${charset.name()}.csv").apply { writeText("\uFEFFid,name\n1,Huế\n", charset) }
+            val result = preview(file)
+            assertEquals(listOf("id", "name"), result["schema"].map { it["name"].asText() }, charset.name())
+            assertEquals("""["1","Huế"]""", result["rows"][0].toString(), charset.name())
+        }
+    }
+
+    @Test
+    fun `preview csv file shows the values after the last column of the header`() {
+        val result = preview(textFile("extra.csv", "id,name\n1,a\n2,b,extra\n"))
+        assertEquals(listOf("id", "name", ""), result["schema"].map { it["name"].asText() })
+        assertEquals("""[["1","a",null],["2","b","extra"]]""", result["rows"].toString())
+    }
+
+    @Test
+    fun `preview csv file ignores a separator at the end of the rows`() {
+        val result = preview(textFile("trailing.csv", "id,name\n1,a,\n2,b,\n"))
+        assertEquals(listOf("id", "name"), result["schema"].map { it["name"].asText() })
+    }
+
+    @Test
+    fun `preview of a damaged file tells that the file is damaged`() {
+        val formats = mapOf("parquet" to "Parquet", "orc" to "ORC", "avro" to "Avro", "csv.gz" to "gzip", "jsonl.gz" to "gzip")
+        val contents = listOf("", "no", "PAR1 not the format of the name", "Obj\u0001x", "ORC is not here").map { it.toByteArray() } +
+            byteArrayOf(0x1f, 0x8b.toByte(), 8, 0, 1)
+        for ((extension, name) in formats) for ((index, content) in contents.withIndex()) {
+            if (content.isEmpty() && name == "gzip") continue
+            val file = File(dir, "damaged$index.$extension").apply { writeBytes(content) }
+            assertEquals("The file is damaged, or it is not ${if (name in listOf("ORC", "Avro")) "an" else "a"} $name file.",
+                previewFailure(file), file.name)
+            assertEquals(previewFailure(file), assertThrows(RuntimeException::class.java) { previewRanges(RangeServer(file), name = file.name) }.message,
+                "remote ${file.name}")
+        }
+    }
+
+    private fun writeGzip(name: String, content: ByteArray): File {
+        val file = File(dir, name)
+        GZIPOutputStream(file.outputStream()).use { it.write(content) }
+        return file
+    }
+
+    @Test
+    fun `UTF-16 text has the same preview in each text format, in a gzip file and from a server`() {
+        val texts = mapOf("t.csv" to "id,name\n1,Huế\n", "t.tsv" to "id\tname\n1\tHuế\n", "t.jsonl" to """{"id":"1","name":"Huế"}""")
+        for (charset in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) for ((name, text) in texts) {
+            val content = "\uFEFF$text".toByteArray(charset)
+            val plain = File(dir, name).apply { writeBytes(content) }
+            for (file in listOf(plain, writeGzip("$name.gz", content))) {
+                val local = preview(file)
+                assertEquals("""[["1","Huế"]]""", local["rows"].toString(), "$charset ${file.name}")
+                assertEquals(local, previewRanges(RangeServer(file), name = file.name), "$charset ${file.name}")
+            }
+        }
+    }
+
+    @Test
+    fun `preview of a gzip file that is cut in the middle tells that the file is damaged`() {
+        val lines = people(5000).joinToString("\n")
+        val spark = "id,text\n1,\"a\\\"b\"\n" + people(5000).joinToString("") { "${it["age"]},${it["name"]}\n" }
+        for ((name, text) in mapOf("cut.jsonl.gz" to lines, "cut.csv.gz" to spark)) {
+            val file = writeGzip(name, text.toByteArray())
+            file.writeBytes(file.readBytes().let { it.copyOf(it.size / 2) })
+            val error = assertThrows(RuntimeException::class.java, { previewFormat(name).preview(file, 5000, mapper) }, name)
+            assertEquals("The file is damaged, or it is not a gzip file.", error.message, name)
+            assertTrue(error.cause is EOFException, name)
+        }
+    }
+
+    @Test
+    fun `a failed read keeps its reason in each format that can be damaged`() {
+        for (name in listOf("t.parquet", "t.orc", "t.avro", "t.csv.gz", "t.jsonl.gz")) {
+            for (failure in listOf(RuntimeException("No read access."), EOFException("The connection ended."))) {
+                val file = RemoteFile(name, 100_000, smallLimits) { _, _ -> throw failure }
+                val error = assertThrows(Exception::class.java, { previewRemoteFile(previewFormat(name), file, 100, mapper) }, name)
+                assertEquals(failure.message, error.message, name)
+            }
+        }
+    }
+
+    @Test
+    fun `an avro file with a codec that the app does not know is not damaged`() {
+        val file = File(dir, "codec.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>()).use { writer ->
+            writer.setCodec(CodecFactory.snappyCodec())
+            writer.create(avroSchema(), file)
+        }
+        file.writeText(file.readText(Charsets.ISO_8859_1).replace("snappy", "newzip"), Charsets.ISO_8859_1)
+        assertEquals("Unrecognized codec: newzip", previewFailure(file))
     }
 }

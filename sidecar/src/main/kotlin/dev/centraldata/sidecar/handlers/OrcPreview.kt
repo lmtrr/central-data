@@ -3,6 +3,7 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.nio.ByteBuffer
 import java.time.Instant
@@ -41,19 +42,22 @@ import org.apache.orc.TypeDescription
 import org.apache.orc.TypeDescription.Category
 
 object OrcPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
+    private const val FORMAT = "an ORC"
+    private const val MISSING_TYPES = "Illegal type id"
+
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = refuseDamage(FORMAT) {
         val conf = Configuration()
-        return open(Path(file.toURI()), rawFileSystem(conf), conf).use { reader ->
+        open(Path(file.toURI()), rawFileSystem(conf), conf).use { reader ->
             table(reader, reader.options(), limit, mapper, offset)
         }
     }
 
-    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode {
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = refuseDamage(FORMAT) {
         val conf = Configuration()
-        return open(Path("/${file.name}"), RemoteFileSystem(file, conf), conf).use { reader ->
-            val stripe = reader.stripes.firstOrNull() ?: return columnsOnly(reader, mapper)
+        open(Path("/${file.name}"), RemoteFileSystem(file, conf), conf).use { reader ->
+            val stripe = reader.stripes.firstOrNull() ?: return@use columnsOnly(reader, mapper)
             if (stripe.length > file.limits.rowGroupBytes) {
-                return columnsOnly(reader, mapper, file.largePartNote("stripe", stripe.length))
+                return@use columnsOnly(reader, mapper, file.largePartNote("stripe", stripe.length))
             }
             val firstStripe = reader.options().range(stripe.offset, stripe.length)
             table(reader, firstStripe, limit, mapper, note = file.firstPartNote("stripe").takeIf { reader.stripes.size > 1 })
@@ -61,8 +65,16 @@ object OrcPreview : PreviewFormat {
     }
 
     // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
-    private fun open(path: Path, fileSystem: FileSystem, conf: Configuration): Reader =
-        OrcFile.createReader(path, OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(fileSystem))
+    private fun open(path: Path, fileSystem: FileSystem, conf: Configuration): Reader {
+        // ORC reads an empty file as a table without columns.
+        if (fileSystem.getFileStatus(path).len == 0L) throw DamagedFileException(FORMAT)
+        try {
+            return OrcFile.createReader(path, OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(fileSystem))
+        } catch (e: IOException) {
+            // ORC can read the end of a cut file as a footer without types. Only the message tells this.
+            throw if (e.message.orEmpty().startsWith(MISSING_TYPES)) DamagedFileException(FORMAT, e) else e
+        }
+    }
 
     // The default local file system reads the checksum file ".name.crc", and it refuses a name with a colon.
     private fun rawFileSystem(conf: Configuration) = RawLocalFileSystem().apply { initialize(uri, conf) }

@@ -166,6 +166,24 @@ it("reads the YARN applications again after a stop until the application ends", 
   expect(calls("yarn.applications")).toHaveLength(reads);
 });
 
+it("reads the cluster numbers one more time when a stopped application ended at once", async () => {
+  answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED")] });
+  render(() => <><YarnView conn={{ ...conn, type: "yarn" }} tabKey="conn:c" /><DialogHost /></>);
+  const row = () => document.querySelector("tr[data-row=run]")!;
+  await waitFor(() => expect(row()).not.toBeNull());
+  fireEvent.click(row());
+  fireEvent.click(await screen.findByText("Stop"));
+  const button = await screen.findByText("Stop application");
+  answer({ "yarn.applications": [app("run", "KILLED", "KILLED")] });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(row().textContent).toContain("Killed");
+  const reads = calls("yarn.metrics").length;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(calls("yarn.metrics")).toHaveLength(reads + 1);
+});
+
 it("reads the logs of a YARN application, also of its running containers", async () => {
   answer({
     "yarn.applications": [app("run", "RUNNING", "UNDEFINED")],

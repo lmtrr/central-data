@@ -19,7 +19,10 @@ export async function followStop({ conn, stoppedOn, isActive, signal }: StopFoll
   const address = serverAddress(stoppedOn);
   for (const wait of WAITS_MS) {
     await delay(wait);
-    if (signal.aborted || serverAddress(conn()) !== address || !isActive()) return;
+    if (signal.aborted || serverAddress(conn()) !== address) return;
+    const hasEnded = !isActive();
+    // The totals of a cluster can change a moment after the end of the item.
     autoRefreshConnection(stoppedOn.id);
+    if (hasEnded) return;
   }
 }

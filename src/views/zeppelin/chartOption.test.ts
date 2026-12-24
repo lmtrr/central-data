@@ -37,3 +37,22 @@ it("keeps the seven largest groups in their order and puts the others in one ser
   expect(series.map((item: any) => item.name)).toEqual(["a", "c", "d", "f", "g", "h", "i", "2 others"]);
   expect(series.at(-1).data).toEqual([3]);
 });
+
+it("removes the space between the parts when the bars are thin", () => {
+  const labels = Array.from({ length: 300 }, (_, i) => `v${i}`);
+  const values = labels.map((_, i) => i);
+  const groups = labels.map((_, i) => `g${i % 2}`);
+  expect(option("bar", ["a", "b"], [1, 2], ["x", "y"]).series[0].itemStyle.borderWidth).toBe(1);
+  expect(option("bar", labels, values, groups).series[0].itemStyle.borderWidth).toBeUndefined();
+});
+
+it("shows the points of a dense line only where the line has no neighbor to connect", () => {
+  const labels = Array.from({ length: 300 }, (_, i) => `v${i}`);
+  const values = labels.map((_, i) => (i === 1 || i === 3 ? null : i));
+  const { data } = option("line", labels, values).series[0];
+  const shown = data.flatMap((point: any, i: number) => (point?.symbol === "none" ? [] : [i]));
+  expect(shown).toEqual([0, 1, 2, 3]);
+  expect(data[2]).toBe(2);
+  expect(data[4]).toEqual({ value: 4, symbol: "none" });
+  expect(option("line", ["a", "b"], [1, 2]).series[0].data).toEqual([1, 2]);
+});

@@ -329,11 +329,11 @@ it("samples the full chart range including its last point on request", async () 
   const ui = mount("x\ty\n" + Array.from({ length: 10001 }, (_, i) => `${i}\t${i}`).join("\n"));
   fireEvent.click(ui.getByText("Line"));
   fireEvent.change(ui.getByLabelText("Chart preview"), { target: { value: "spread" } });
-  await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data.at(-1)).toBe(10000));
+  await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data.at(-1).value).toBe(10000));
   const values = chart.setOption.mock.calls.at(-1)?.[0].series[0].data;
   expect(values).toHaveLength(5000);
-  expect(values[0]).toBe(0);
-  expect(ui.getByText("Sample of 5,000 of 10,001 rows")).toBeTruthy();
+  expect(values[0].value).toBe(0);
+  expect(ui.getByText(`Sample of ${(5000).toLocaleString()} of ${(10001).toLocaleString()} rows`)).toBeTruthy();
 });
 
 it("uses the worker order and labels the chart limit on large tables", async () => {
@@ -352,7 +352,7 @@ it("uses the worker order and labels the chart limit on large tables", async () 
     fireEvent.click(ui.getByText("Bar"));
     await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toHaveLength(5000));
     expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data[0]).toBe(2);
-    expect(ui.getByText(/First 5,000 of 5,001 rows/)).toBeTruthy();
+    expect(ui.getByText(new RegExp(`First ${(5000).toLocaleString()} of ${(5001).toLocaleString()} rows`))).toBeTruthy();
     expect(terminate).not.toHaveBeenCalled();
     ui.unmount();
     expect(terminate).toHaveBeenCalledOnce();
@@ -565,5 +565,5 @@ it("shows the server message about a cut output as a note of the app", () => {
     + "Learn more about <strong>ZEPPELIN_INTERPRETER_OUTPUT_LIMIT</strong></div>";
   const app = render(() => <ResultView results={{ msg: [{ type: "HTML", data }] }} noteKey="n" paragraphId="cut" />);
   expect(app.container.querySelector("iframe")).toBeNull();
-  expect(app.getByText(/Zeppelin cut the output at 102,400 bytes/)).toBeTruthy();
+  expect(app.getByText(new RegExp(`Zeppelin cut the output at ${(102400).toLocaleString()} bytes`))).toBeTruthy();
 });

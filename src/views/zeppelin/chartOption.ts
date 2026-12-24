@@ -22,6 +22,8 @@ const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFra
 const LABEL_FONT_SIZE = 11.5;
 const BAR_MAX_WIDTH = 24;
 const BAR_RADIUS = 3;
+// With more labels, the space between the parts of a bar hides the bar, and points hide the line.
+const MAX_LABELS_WITH_DETAIL = 60;
 
 type Slice = { name: string; value: number };
 
@@ -73,6 +75,13 @@ function splitSeries(rows: { labels: string[]; values: Value[]; groups: string[]
   };
 }
 
+/** A line cannot show a value between two missing values, so only that value keeps its point. */
+function withoutLinePoints(values: Value[]) {
+  const isMissing = (value: Value | undefined) => value === null || value === undefined;
+  return values.map((value, i) =>
+    isMissing(value) || (isMissing(values[i - 1]) && isMissing(values[i + 1])) ? value : { value, symbol: "none" });
+}
+
 function axisFormat(values: Value[]): (value: number) => string {
   const isLarge = values.some((value) => value !== null && Math.abs(value) >= COMPACT_FROM);
   return (value) => (isLarge ? compact.format(value) : value.toLocaleString());
@@ -122,12 +131,15 @@ export function chartOption(data: ChartData, theme: ThemeName, token: (name: str
     return item.isRest ? token("--faint") : colors[index];
   };
   const isRounded = !isSplit && data.values.every((value) => value === null || value >= 0);
+  const hasDetail = labels.length <= MAX_LABELS_WITH_DETAIL;
   // A line in the color of the page separates the parts of one bar.
-  const partGap = isSplit ? { borderColor: token("--content"), borderWidth: 1 } : {};
+  const partGap = isSplit && hasDetail ? { borderColor: token("--content"), borderWidth: 1 } : {};
+  const pointSize = isSplit || !hasDetail ? 6 : 8;
+  const points = (values: Value[]) => data.type === "bar" || hasDetail ? values : withoutLinePoints(values);
   const mark = data.type === "bar"
     ? { barMaxWidth: BAR_MAX_WIDTH, stack: isSplit ? "all" : undefined,
         itemStyle: { ...partGap, borderRadius: isRounded ? [BAR_RADIUS, BAR_RADIUS, 0, 0] : 0 } }
-    : { symbol: "circle", symbolSize: isSplit ? 6 : 8, lineStyle: { width: 2 } };
+    : { symbol: "circle", showAllSymbol: true, symbolSize: pointSize, lineStyle: { width: 2 } };
   return {
     ...base,
     color: series.map(seriesColor),
@@ -135,6 +147,6 @@ export function chartOption(data: ChartData, theme: ThemeName, token: (name: str
     grid: { left: 4, right: 12, top: isSplit ? 36 : 16, bottom: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
     xAxis: { type: "category", data: labels, axisLabel: text, axisLine: { lineStyle: line }, axisTick: { show: false } },
     yAxis: { type: "value", axisLabel: { ...text, formatter: axisFormat(series.flatMap((item) => item.values)) }, splitLine: { lineStyle: line } },
-    series: series.map((item) => ({ type: data.type, name: item.name, data: item.values, ...mark })),
+    series: series.map((item) => ({ type: data.type, name: item.name, data: points(item.values), ...mark })),
   };
 }

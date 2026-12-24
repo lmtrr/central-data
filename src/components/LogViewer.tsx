@@ -67,6 +67,8 @@ export default function LogViewer(props: Props) {
       if (earlier) setMatchIndex((index) => index + matches().length - matchesBefore);
       if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
       else if (stickToBottom) requestAnimationFrame(scrollToEnd);
+      // A busy log grows by more than one chunk between two steps.
+      if (follow() && !earlier && offset !== undefined && chunk.end > offset && chunk.end < chunk.total) await load(byteLength, chunk.end);
     } catch (e) {
       if (requested !== props.target()) return;
       if (isLogsUnavailable(e)) setNotice(errorText(e));

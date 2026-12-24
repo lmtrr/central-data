@@ -122,3 +122,29 @@ it("shows only the last state of a progress bar", async () => {
   await screen.findByText("[Stage 1:> (8 + 1) / 9]");
   expect(screen.queryByText(/\(0 \+ 1\)/)).toBeNull();
 });
+
+it("reads all new text of a busy log in one follow step", async () => {
+  vi.useFakeTimers();
+  let file = "first\n";
+  mount(async ({ byteLength, offset = 0 }) => chunk(offset, file.slice(offset, offset + byteLength), file.length));
+  fireEvent.click(screen.getByText("Follow"));
+  await vi.advanceTimersByTimeAsync(10);
+  file += `${"x".repeat(999)}\n`.repeat(200) + "last";
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("last");
+});
+
+it("reads one part only when the user loads earlier lines during a follow", async () => {
+  vi.useFakeTimers();
+  const file = `${"x".repeat(999)}\n`.repeat(300);
+  const read = vi.fn(async ({ byteLength, offset = file.length - byteLength }: LogRange) =>
+    chunk(offset, file.slice(offset, offset + byteLength), file.length));
+  mount(read);
+  await vi.advanceTimersByTimeAsync(10);
+  fireEvent.click(screen.getByText("Follow"));
+  await vi.advanceTimersByTimeAsync(10);
+  read.mockClear();
+  fireEvent.click(screen.getByText("Load earlier"));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(read).toHaveBeenCalledTimes(1);
+});

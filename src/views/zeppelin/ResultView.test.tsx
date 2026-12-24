@@ -655,3 +655,56 @@ it("opens the chart of the note when the headers of a running cell arrive", () =
   setResults("msg", [{ type: "TABLE", data: "sales\tcity\tstock\n5\tHue\t8" }]);
   expect(app.getByText("Bar").classList).toContain("active");
 });
+
+it("keeps the columns of a chart when the next run sends an empty table before its rows", () => {
+  const config = { results: { "0": { graph: {
+    mode: "multiBarChart", keys: [{ name: "city", index: 1 }], values: [{ name: "stock", index: 2 }], groups: [{ name: "day", index: 3 }],
+  } } } };
+  const data = "sales\tcity\tstock\tday\n4\tHue\t9\tMon";
+  const [results, setResults] = createStore({ msg: [{ type: "TABLE" as const, data }] });
+  const app = render(() => <ResultView results={results} noteKey="n" paragraphId="chart-empty-run" config={config} />);
+  const expectColumns = () => {
+    expect(app.getByText("Line").classList).toContain("active");
+    expect(app.getByDisplayValue("X: city")).toBeTruthy();
+    expect(app.getByDisplayValue("Y: stock")).toBeTruthy();
+    expect(app.getByDisplayValue("Split: day")).toBeTruthy();
+  };
+  fireEvent.click(app.getByText("Line"));
+  setResults("msg", [{ type: "TABLE", data: "" }]);
+  setResults("msg", 0, "data", data);
+  expectColumns();
+  setResults("msg", [{ type: "TABLE", data: "" }]);
+  setResults("msg", [{ type: "TABLE", data }]);
+  expectColumns();
+});
+
+it("opens the table when the Y column of the saved chart has no number, until the user selects a chart", () => {
+  const show = (id: string, stock: string[]) => render(() => <ResultView noteKey="n" paragraphId={id} config={SAVED_BAR}
+    results={{ msg: [{ type: "TABLE", data: ["sales\tcity\tstock", ...stock.map(value => `4\tHue\t${value}`)].join("\n") }] }} />);
+  const usable = show("saved-some-numbers", ["N/A", "9"]);
+  expect(usable.getByText("Bar").classList).toContain("active");
+  usable.unmount();
+  const empty = show("saved-no-numbers", ["N/A", "null", ""]);
+  expect(empty.getByText("Table").classList).toContain("active");
+  fireEvent.click(empty.getByText("Bar"));
+  empty.unmount();
+  expect(show("saved-no-numbers", ["N/A"]).getByText("Bar").classList).toContain("active");
+});
+
+it("keeps the saved chart when the user selects a Y column without numbers", () => {
+  const app = render(() => <ResultView noteKey="n" paragraphId="saved-text-y" config={SAVED_BAR}
+    results={{ msg: [{ type: "TABLE", data: "sales\tcity\tstock\n4\tHue\t9" }] }} />);
+  fireEvent.change(app.getByDisplayValue("Y: stock"), { target: { value: "1" } });
+  expect(app.getByText("Bar").classList).toContain("active");
+  expect(app.getByDisplayValue("Y: city")).toBeTruthy();
+});
+
+it("reads all rows of the chart of a large result to find a number in the Y column", () => {
+  const blank = `${"x".repeat(250)}\tHue\t\n`;
+  const data = `sales\tcity\tstock\n${blank.repeat(1000)}4\tHue\t9\n${blank.repeat(4000)}`;
+  vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+  try {
+    const app = render(() => <ResultView noteKey="n" paragraphId="saved-large" config={SAVED_BAR} results={{ msg: [{ type: "TABLE", data }] }} />);
+    expect(app.getByText("Bar").classList).toContain("active");
+  } finally { vi.unstubAllGlobals(); }
+});

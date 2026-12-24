@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { ThemeName } from "../../appearance";
 
 export type ChartType = "bar" | "line" | "pie";
@@ -25,6 +26,9 @@ const BAR_RADIUS = 3;
 // With more labels, the space between the parts of a bar hides the bar, and points hide the line.
 const MAX_LABELS_WITH_DETAIL = 60;
 
+/** The sum without the noise of binary numbers: 0.1 + 0.2 is 0.3. */
+const add = (a: number, b: number) => new Decimal(a).plus(b).toNumber();
+
 type Slice = { name: string; value: number };
 
 /** The largest parts of the whole. A reader cannot compare more slices, so the rest is one slice. */
@@ -38,40 +42,50 @@ function pieSlices(labels: string[], values: Value[], limit: number): { slices: 
   const others = slices.slice(limit);
   return {
     slices: slices.slice(0, limit),
-    rest: { name: `${others.length} others`, value: others.reduce((sum, slice) => sum + slice.value, 0) },
+    rest: { name: `${others.length} others`, value: others.reduce((sum, slice) => add(sum, slice.value), 0) },
   };
 }
 
 interface Series { name: string; values: Value[]; isRest?: boolean }
 
-const magnitude = (values: Value[]) => values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0);
+/** The sums of one group by the position of their label. */
+type Sums = Map<number, Value>;
+interface Group { name: string; sums: Sums }
+
+const magnitude = (sums: Sums) => [...sums.values()].reduce<number>((total, value) => add(total, Math.abs(value ?? 0)), 0);
 
 function addValues(a: Value, b: Value): Value {
   if (a === null || b === null) return a ?? b;
-  return a + b;
+  return add(a, b);
+}
+
+function addTo(sums: Sums, position: number, value: Value) {
+  sums.set(position, addValues(sums.get(position) ?? null, value));
 }
 
 /** One series for each group in the order of the rows. The smallest groups above the limit are one series. */
 function splitSeries(rows: { labels: string[]; values: Value[]; groups: string[] }, limit: number): { labels: string[]; series: Series[] } {
   const positions = new Map<string, number>();
   for (const label of rows.labels) if (!positions.has(label)) positions.set(label, positions.size);
-  const empty = () => Array<Value>(positions.size).fill(null);
-  const byGroup = new Map<string, Value[]>();
-  rows.groups.forEach((group, row) => {
-    const values = byGroup.get(group) ?? empty();
-    const position = positions.get(rows.labels[row])!;
-    values[position] = addValues(values[position], rows.values[row]);
-    byGroup.set(group, values);
-  });
   const labels = [...positions.keys()];
-  const all = [...byGroup].map(([name, values]) => ({ name, values }));
-  if (all.length <= limit) return { labels, series: all };
-  const largest = new Set(all.toSorted((a, b) => magnitude(b.values) - magnitude(a.values)).slice(0, limit));
-  const others = all.filter((series) => !largest.has(series));
-  const rest = others.reduce((sum, { values }) => sum.map((value, i) => addValues(value, values[i])), empty());
+  const byGroup = new Map<string, Sums>();
+  rows.groups.forEach((group, row) => {
+    const sums: Sums = byGroup.get(group) ?? new Map();
+    addTo(sums, positions.get(rows.labels[row])!, rows.values[row]);
+    byGroup.set(group, sums);
+  });
+  // An array has a place for each label, so many groups with an array each need too much memory.
+  const toValues = (sums: Sums) => labels.map((_, position) => sums.get(position) ?? null);
+  const toSeries = ({ name, sums }: Group): Series => ({ name, values: toValues(sums) });
+  const all = [...byGroup].map(([name, sums]) => ({ name, sums, size: magnitude(sums) }));
+  if (all.length <= limit) return { labels, series: all.map(toSeries) };
+  const largest = new Set(all.toSorted((a, b) => b.size - a.size).slice(0, limit));
+  const others = all.filter((group) => !largest.has(group));
+  const rest: Sums = new Map();
+  for (const { sums } of others) for (const [position, value] of sums) addTo(rest, position, value);
   return {
     labels,
-    series: [...all.filter((series) => largest.has(series)), { name: `${others.length} others`, values: rest, isRest: true }],
+    series: [...all.filter((group) => largest.has(group)).map(toSeries), { name: `${others.length} others`, values: toValues(rest), isRest: true }],
   };
 }
 

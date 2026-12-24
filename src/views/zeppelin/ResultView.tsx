@@ -114,6 +114,18 @@ function sampleRows(data: string): Row[] {
   return parseTsv(sample.slice(0, sample.lastIndexOf("\n") + 1)).rows;
 }
 
+/** The rows that a chart shows first. The table of a large result does not have them. */
+function firstChartRows(data: string): Row[] {
+  let end = data.indexOf("\n");
+  for (let row = 0; row < CHART_ROW_LIMIT && end >= 0; row++) end = data.indexOf("\n", end + 1);
+  return parseTsv(end < 0 ? data : data.slice(0, end)).rows;
+}
+
+function chartValue(cell: string | undefined): number | null {
+  const text = cell?.trim();
+  return text && Number.isFinite(Number(text)) ? Number(text) : null;
+}
+
 const NO_VALUE = /^\s*(?:null|nan)?\s*$/i;
 
 /** A cell without a value does not change the type of a column, but a column needs a number. */
@@ -258,8 +270,6 @@ function Grid(props: TableProps & { snapshot: () => void }) {
   });
   const saved = createMemo(() => choice ? undefined : savedChart(props.config, props.outputIndex, table().headers));
   const [chosenMode, setMode] = createSignal(choice?.mode);
-  // The memos of the chart keep it as it is when another field of the config changes, for example the height.
-  const mode = createMemo<ChartMode>(() => chosenMode() ?? saved()?.mode ?? "Table");
   const sample = createMemo(() => sampleRows(props.data));
   const numericColumns = createMemo(() => table().headers.map((_, i) => isNumeric(sample(), i)));
   // The table of a large result has only the headers.
@@ -267,10 +277,11 @@ function Grid(props: TableProps & { snapshot: () => void }) {
   const column = (index: number): ChartColumn => ({ index, header: table().headers[index] });
   const kept = <T extends ChartColumn>(old: T | undefined) =>
     old && table().headers[old.index] === old.header ? old : undefined;
-  const [chosenX, setXAxis] = createSignal(kept(choice?.x));
-  const [chosenY, setYAxis] = createSignal(kept(choice?.y));
-  const xAxis = () => chosenX() ?? saved()?.x;
-  const yAxis = () => chosenY() ?? saved()?.y;
+  const [chosenX, setXAxis] = createSignal(choice?.x);
+  const [chosenY, setYAxis] = createSignal(choice?.y);
+  // A running cell can send its headers after the grid opens, so the columns are not compared only one time.
+  const xAxis = () => kept(chosenX()) ?? saved()?.x;
+  const yAxis = () => kept(chosenY()) ?? saved()?.y;
   const defaultX = () => numericColumns().length > 1 && numericColumns().indexOf(true) === 0
     && numericColumns().lastIndexOf(true) === 0 ? 1 : 0;
   const xCol = createMemo(() => xAxis()?.index ?? defaultX());
@@ -281,17 +292,33 @@ function Grid(props: TableProps & { snapshot: () => void }) {
     const axis = yAxis();
     return axis && (axis.chosen || axis.index !== xCol()) ? axis.index : defaultY();
   });
-  const [chosenSplit, setSplitCol] = createSignal(kept(choice?.split)?.index);
-  const splitCol = createMemo(() => chosenSplit() ?? saved()?.split?.index ?? NO_SPLIT);
+  const [chosenSplit, setSplit] = createSignal<ChartColumn | typeof NO_SPLIT | undefined>(choice?.split);
+  const splitCol = createMemo(() => {
+    const chosen = chosenSplit();
+    if (chosen === NO_SPLIT) return NO_SPLIT;
+    return (kept(chosen) ?? saved()?.split)?.index ?? NO_SPLIT;
+  });
   const hasChoice = () => choice !== undefined || [chosenMode(), chosenX(), chosenY(), chosenSplit()].some(value => value !== undefined);
+  const hasChartValues = () => {
+    const rows = large() ? firstChartRows(props.data) : table().rows.slice(0, CHART_ROW_LIMIT);
+    return rows.some(row => chartValue(row[yCol()]) !== null);
+  };
+  // The memos of the chart keep it as it is when another field of the config changes, for example the height.
+  const mode = createMemo<ChartMode>(() => {
+    const chosen = chosenMode();
+    if (chosen) return chosen;
+    const chart = saved();
+    // Without a number the chart is empty. A user who selects a column wants to see the chart.
+    return chart && (hasChoice() || hasChartValues()) ? chart.mode : "Table";
+  });
   function storedAxis(axis: AxisColumn | undefined, index: number): AxisColumn | undefined {
     if (axis?.chosen) return { ...column(index), chosen: true };
     if (mode() === "Table" || (!axis && !hasValues())) return undefined;
     return { ...column(index), chosen: false };
   }
   createEffect(() => {
-    // A running cell makes a grid before its headers arrive. That grid must not hide the chart of the note.
-    if (!hasChoice()) return;
+    // A running cell makes a grid before its headers arrive. That grid must not hide the chart of the note or remove the chosen columns.
+    if (!hasChoice() || table().headers.length === 0) return;
     chartChoices.set(props.tableKey, { mode: mode(), x: storedAxis(xAxis(), xCol()), y: storedAxis(yAxis(), yCol()),
       split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
@@ -393,10 +420,7 @@ function Grid(props: TableProps & { snapshot: () => void }) {
     const name = table().headers[yCol()];
     const sample = preview();
     const xs = sample.map((r) => r[xCol()] ?? "");
-    const ys = sample.map(r => {
-      const value = r[yCol()]?.trim();
-      return value && Number.isFinite(Number(value)) ? Number(value) : null;
-    });
+    const ys = sample.map(r => chartValue(r[yCol()]));
     const groups = m === "Pie" || splitCol() === NO_SPLIT ? undefined : sample.map((r) => r[splitCol()] ?? "");
     let cancelled = false;
     let chart: Chart | undefined;
@@ -451,17 +475,21 @@ function Grid(props: TableProps & { snapshot: () => void }) {
             </select>
             <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT.toLocaleString()} of {counted(chartSource().length, "row")}</span>
           </Show>
-          <select value={xCol()} onChange={(e) => setXAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
-            <For each={table().headers}>{(h, i) => <option value={i()}>X: {h}</option>}</For>
+          {/* The options can arrive after the choice, and a select ignores a value that has no option yet. */}
+          <select onChange={(e) => setXAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
+            <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === xCol()}>X: {h}</option>}</For>
           </select>
-          <select value={yCol()} onChange={(e) => setYAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
-            <For each={table().headers}>{(h, i) => <option value={i()}>Y: {h}</option>}</For>
+          <select onChange={(e) => setYAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
+            <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === yCol()}>Y: {h}</option>}</For>
           </select>
           <Show when={mode() !== "Pie" && table().headers.length > 2}>
             <select aria-label="Split by" title="Shows one series for each value of this column. Equal rows are added up."
-              value={splitCol()} onChange={(e) => setSplitCol(Number(e.currentTarget.value))}>
-              <option value={NO_SPLIT}>No split</option>
-              <For each={table().headers}>{(h, i) => <option value={i()}>Split: {h}</option>}</For>
+              onChange={(e) => {
+                const index = Number(e.currentTarget.value);
+                setSplit(index === NO_SPLIT ? NO_SPLIT : column(index));
+              }}>
+              <option value={NO_SPLIT} selected={splitCol() === NO_SPLIT}>No split</option>
+              <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === splitCol()}>Split: {h}</option>}</For>
             </select>
           </Show>
           <button disabled={!drawnChart() || savingImage()} onClick={() => void saveImage()}>Save image</button>

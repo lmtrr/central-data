@@ -72,3 +72,11 @@ it("adds up the rows with the same label before it selects the largest parts of 
   const [series] = option("pie", ["a", "b", "c", "d", "e", "f", "g", "h", "h", "a"], [1, 9, 8, 7, 6, 5, 4, 3, 3, -2]).series;
   expect(series.data.map((slice: any) => [slice.name, slice.value])).toEqual([["b", 9], ["c", 8], ["d", 7], ["e", 6], ["h", 6], ["f", 5], ["g", 4]]);
 });
+
+it("adds up decimal values without floating-point noise", () => {
+  expect(option("bar", ["a", "a"], [0.1, 0.2]).series[0].data).toEqual([0.3]);
+  const names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+  const values = [9, 8, 7, 6, 5, 4, 3, 0.1, 0.2];
+  expect(option("bar", names.map(() => "x"), values, names).series.at(-1).data).toEqual([0.3]);
+  expect(option("pie", names, values).series[0].data.at(-1).value).toBe(0.3);
+});

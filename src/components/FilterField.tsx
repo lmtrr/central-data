@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
+import { isComposingKey } from "../composition";
 
 interface Props {
   label: string;
@@ -13,6 +14,7 @@ export default function FilterField(props: Props) {
   let input!: HTMLInputElement;
 
   function onKeyDown(e: KeyboardEvent) {
+    if (isComposingKey(e)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       props.onArrowDown();

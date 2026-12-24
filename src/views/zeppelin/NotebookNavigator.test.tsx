@@ -146,3 +146,15 @@ it("replaces each match one time when the note has more matches than the list", 
   expect(text()).toBe(Array(count).fill("df2").join("\n"));
   expect(button.disabled).toBe(true);
 }, 20000);
+
+it("closes with Escape, but not while the user composes text", () => {
+  const close = vi.fn();
+  const nav = render(() => <NotebookNavigator mode="Find" handles={new Map()} recent={[]} revision={0}
+    paragraphs={[]} close={close} navigate={vi.fn()} />);
+  const input = nav.getByLabelText("Search notebook");
+  fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+  nav.unmount();
+});

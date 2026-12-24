@@ -23,3 +23,10 @@ it("closes a shown layer with Escape, and leaves the key to the page when the ta
   expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("leaves an Escape that ends a text composition to the input method", () => {
+  const close = vi.fn();
+  render(() => <Layer onClose={close} />);
+  expect(fireEvent.keyDown(document.body, { key: "Escape", isComposing: true })).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+});

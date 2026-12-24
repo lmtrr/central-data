@@ -1,4 +1,5 @@
 import { onCleanup, onMount } from "solid-js";
+import { isComposingKey } from "../composition";
 
 const LAYERS = '.popup, .palette, [role="dialog"], [role="menu"]';
 
@@ -16,7 +17,7 @@ function isShown(element: Element | null | undefined): boolean {
  */
 export function closeOnEscape(layer: () => HTMLElement | undefined, close: () => void): void {
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !isShown(layer())) return;
+    if (e.key !== "Escape" || isComposingKey(e) || !isShown(layer())) return;
     const focused = e.target instanceof Element ? e.target.closest(LAYERS) : null;
     // A different layer with the focus is above this one.
     if (focused && !focused.contains(layer() ?? null)) return;

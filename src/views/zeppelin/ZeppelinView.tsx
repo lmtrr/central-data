@@ -745,9 +745,16 @@ export default function ZeppelinView(props: Props) {
       if (revision !== liveRevision) return;
       setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
       setReadFromServer(true);
-      needsSnapshot = false;
+      snapshotTaken();
     } catch { /* transient; the next sync tick retries */ }
     finally { resyncing = false; }
+  }
+
+  /** A save that failed without a connection gets one new attempt. A save that the server refuses does not loop. */
+  function snapshotTaken() {
+    if (!needsSnapshot) return;
+    needsSnapshot = false;
+    for (const pid of drafts.unconfirmed()) if (!pendingSaves.has(pid)) void flushParagraph(pid);
   }
 
   function verifyReviews() {
@@ -1127,7 +1134,6 @@ export default function ZeppelinView(props: Props) {
         return;
       case "NOTE":
         if (event.data.note) {
-          needsSnapshot = false;
           liveRevision++;
           polled.clear();
           const queued = batch();
@@ -1137,6 +1143,7 @@ export default function ZeppelinView(props: Props) {
             else watcher.cancel();
           }
           applyServerNote(event.data.note, dirtyIds());
+          snapshotTaken();
           setError(null);
           if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
           // The run can end while the live connection opens. Then no status event arrives.

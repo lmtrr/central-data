@@ -577,6 +577,36 @@ it("retries a failed save with the current code without running it", async () =>
   expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
 });
 
+it.each(["sync", "live connection"])("saves a draft again one time when the %s brings the note after a lost connection", async path => {
+  const ui = await draftNote();
+  const event = (op: string, data: unknown) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op, data } });
+  const note = { id: "n", name: "Test", paragraphs: [{ id: "a", text: "original" }] };
+  const original = api.getMockImplementation()!;
+  const back = path === "sync" ? "zeppelin.note.get" : "zeppelin.live.open";
+  api.mockImplementation(async (method, params) => {
+    if (method !== back && method !== "zeppelin.paragraph.update") throw new Error("offline");
+    return original(method, params);
+  });
+  ui.save.mockImplementation(() => { throw new Error("offline"); });
+  ui.editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(ui.editor.contentDOM);
+  await ui.findByText("Retry save");
+  event("CLOSED", {});
+  if (path === "live connection") {
+    const opened = callsOf("zeppelin.live.open");
+    const late = Date.now() + 31_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(late);
+    await waitFor(() => expect(callsOf("zeppelin.live.open")).toBe(opened + 1), { timeout: 4000 });
+    clock.mockRestore();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    event("NOTE", { note });
+  }
+  await waitFor(() => expect(ui.save).toHaveBeenCalledTimes(2));
+  event("NOTE", { note });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(ui.save).toHaveBeenCalledTimes(2);
+});
+
 it("keeps the editor and draft when the connection to port 4040 fails", async () => {
   const { editor, save, container } = await draftNote();
   save.mockImplementation(() => { throw new Error("Cannot reach localhost:4040"); });

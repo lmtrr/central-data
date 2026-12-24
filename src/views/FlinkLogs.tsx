@@ -42,9 +42,11 @@ export default function FlinkLogs(props: { conn: () => Connection; taskManagerId
               <option value={JOB_MANAGER}>JobManager</option>
               <For each={props.taskManagerIds}>{(id) => <option value={id}>{`Task manager ${id}`}</option>}</For>
             </select>
-            <select aria-label="Log file" value={file() ?? ""} onChange={(e) => setChosenFile(e.currentTarget.value)}>
-              <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
-            </select>
+            <Show when={names().length > 0}>
+              <select aria-label="Log file" value={file() ?? ""} onChange={(e) => setChosenFile(e.currentTarget.value)}>
+                <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
+              </select>
+            </Show>
           </>
         }
       />

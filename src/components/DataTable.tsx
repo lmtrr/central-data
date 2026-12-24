@@ -187,7 +187,8 @@ function Cell<T>(props: { col: Col<T>; row: T; offset?: string; marked: boolean;
 function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: T }): JSX.Element {
   switch (kind) {
     case "status":
-      return <StatusLabel status={raw == null ? "—" : String(raw)} tone={props.col.tone?.(props.row)} />;
+      if (raw == null) return <>—</>;
+      return <StatusLabel status={String(raw)} tone={props.col.tone?.(props.row)} />;
     case "progress": {
       if (raw == null) return <>—</>;
       const done = Number(raw);

@@ -116,9 +116,11 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
               <select aria-label="Container" value={container()?.id ?? ""} onChange={(e) => setContainerId(e.currentTarget.value)}>
                 <For each={containers()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
               </select>
-              <select aria-label="Log file" value={currentFile() ?? ""} onChange={(e) => setFile(e.currentTarget.value)}>
-                <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
-              </select>
+              <Show when={names().length > 0}>
+                <select aria-label="Log file" value={currentFile() ?? ""} onChange={(e) => setFile(e.currentTarget.value)}>
+                  <For each={names()}>{(name) => <option value={name}>{name}</option>}</For>
+                </select>
+              </Show>
               <Show when={container()?.link}>
                 {(link) => (
                   <button class="icon-btn" title="Open in Browser" onClick={() => void openLink(link())}><ExternalLink /></button>

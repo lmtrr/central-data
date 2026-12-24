@@ -184,8 +184,8 @@ function appDetails(app: YarnApp): Detail[] {
     ["Running containers", text(count(app.runningContainers))],
     ["Allocated memory", formatBytes(megabytes(count(app.allocatedMB)))],
     ["Allocated VCores", text(count(app.allocatedVCores))],
-    ["Memory seconds", text(app.memorySeconds)],
-    ["VCore seconds", text(app.vcoreSeconds)],
+    ["Memory use (MB-seconds)", text(app.memorySeconds)],
+    ["CPU use (VCore-seconds)", text(app.vcoreSeconds)],
   ];
 }
 

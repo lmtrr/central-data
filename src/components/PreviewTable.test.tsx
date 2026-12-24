@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import PreviewTable, { type PreviewResult } from "./PreviewTable";
 
@@ -41,4 +42,55 @@ it.each([
   expect(sorted(values, "ascending")).toEqual(expected);
   cleanup();
   expect(sorted(values, "descending")).toEqual([...expected].reverse());
+});
+
+const page = (names: string[], rows: unknown[][]): PreviewResult => ({ schema: names.map((name) => ({ name })), rows });
+
+function showPages(first: PreviewResult) {
+  const [preview, setPreview] = createSignal(first);
+  const app = render(() => (
+    <PreviewTable tableKey="pages" preview={preview()} loading={false} error={null} onRetry={() => {}} />
+  ));
+  const firstCells = () => [...app.container.querySelectorAll("tr[data-row]")].map((row) => row.querySelector("td")!.textContent);
+  const header = (name: string) => [...app.container.querySelectorAll("th")].find((th) => th.textContent!.includes(name))!;
+  function sortAscending(name: string) {
+    for (let i = 0; i < 3 && header(name).getAttribute("aria-sort") !== "ascending"; i++) fireEvent.click(header(name));
+  }
+  function hide(name: string) {
+    fireEvent.click(app.getByTitle("Columns"));
+    fireEvent.click(app.getByLabelText(name));
+    fireEvent.click(app.getByTitle("Columns"));
+  }
+  return { app, setPreview, header, firstCells, sortAscending, hide };
+}
+
+it("keeps the sort, the hidden columns and the widest columns when a page has more or fewer columns at the end", () => {
+  const view = showPages(page(["id", "city"], [[2, "x"], [1, "y"]]));
+  const table = view.app.container.querySelector("table");
+  view.sortAscending("id");
+  view.hide("city");
+  view.setPreview(page(["id", "city", "extra"], [[4, "x", "e"], [3, "y", "f"]]));
+  expect(view.header("extra")).toBeTruthy();
+  expect(view.header("city")).toBeUndefined();
+  expect(view.firstCells()).toEqual(["3", "4"]);
+  view.setPreview(page(["id", "city"], [[2, "x"], [1, "y"]]));
+  expect(view.header("extra")).toBeTruthy();
+  expect(view.header("city")).toBeUndefined();
+  expect(view.firstCells()).toEqual(["1", "2"]);
+  expect(view.app.container.querySelector("table")).toBe(table);
+});
+
+it("makes a new table without the old sort for different columns", () => {
+  const view = showPages(page(["id", "city"], [[2, "x"], [1, "y"]]));
+  view.sortAscending("id");
+  view.setPreview(page(["id", "name"], [[2, "x"], [1, "y"]]));
+  expect(view.header("city")).toBeUndefined();
+  expect(view.firstCells()).toEqual(["2", "1"]);
+});
+
+it("does not use the empty table before the first page for the columns of that page", () => {
+  const view = showPages({});
+  const empty = view.app.container.querySelector("table");
+  view.setPreview(page(["id"], [[1]]));
+  expect(view.app.container.querySelector("table")).not.toBe(empty);
 });

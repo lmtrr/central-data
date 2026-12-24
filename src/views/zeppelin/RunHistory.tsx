@@ -6,6 +6,8 @@ import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
 
 const MIN_PRIOR_SUCCESSES = 3;
+// Zeppelin gives whole seconds.
+const NO_CHANGE = "±0 s";
 const RUN_LABELS: Record<string, string> = { FINISHED: "Finished", ERROR: "Failed", ABORT: "Stopped" };
 const HINTS: Record<string, string> = {
   Timeline: "Overlaps count other visible runs",
@@ -100,7 +102,7 @@ export default function RunHistory(props: {
       const last = prior.get(run.id);
       if (last !== undefined) {
         const diff = run.duration - last;
-        delta.set(run, `${diff < 0 ? "-" : "+"}${formatDuration(Math.abs(diff))}`);
+        delta.set(run, diff ? `${diff < 0 ? "-" : "+"}${formatDuration(Math.abs(diff))}` : NO_CHANGE);
       }
       prior.set(run.id, run.duration);
     }

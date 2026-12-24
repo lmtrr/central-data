@@ -16,7 +16,7 @@ export function bindingRows(
     id: s.id,
     name: s.name,
     group: s.group,
-    isDefault: s.group === defaultGroup || s.id === defaultGroup,
+    isDefault: s.name === defaultGroup,
     interpreters: (s.interpreterGroup ?? []).map((i) => `%${i.name}`),
   }));
   return rows.sort((a, b) =>

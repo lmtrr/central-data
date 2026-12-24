@@ -20,6 +20,11 @@ describe("bindingRows", () => {
     expect(rows[0].interpreters).toEqual(["%spark", "%spark.sql"]);
     expect(rows.slice(1).map((r) => r.id)).toEqual(["abc", "zzz"]);
   });
+
+  it("finds the default by the name of the setting, as Zeppelin does", () => {
+    const rows = bindingRows([setting("2ABC", "spark", "spark"), setting("2DEF", "spark-prod", "spark")], "spark-prod");
+    expect(rows.filter((r) => r.isDefault).map((r) => r.name)).toEqual(["spark-prod"]);
+  });
 });
 
 describe("planChanges", () => {

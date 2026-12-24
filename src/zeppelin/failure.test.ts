@@ -69,10 +69,19 @@ it.each([
 /lib/python3.7/json/__init__.py in loads(s)
 --> 348         return _default_decoder.decode(s)`, 5],
   ["a syntax error", "%python\ny = 2\ndef f(:\n  pass", "  File \"/tmp/ipykernel_344/1.py\", line 2\n    def f(:\n          ^\nSyntaxError: invalid syntax", 3],
+  ["a syntax error of a new IPython version", "%python\ny = 2\ndef f(:\n  pass", "  Cell In[1], line 2\n    def f(:\n          ^\nSyntaxError: invalid syntax", 3],
   ["code on the line of the directive", "%python raise KeyError('k')", "----> 1 raise KeyError('k')", 1],
   ["only a line that is not in the cell", "%python.sql\nselect * from", "-> 1901     cursor, statement, parameters, context", undefined],
 ])("maps an IPython error to %s", (_case, source, data, number) => {
   expect(failureLine({ code: "ERROR", msg: [{ data }] }, source)?.number).toBe(number);
+});
+
+it.each([
+  ["Exception: boom", "Exception: boom"],
+  ["ConnectTimeout: 10 s", "ConnectTimeout: 10 s"],
+  ["KeyboardInterrupt", "KeyboardInterrupt"],
+])("names the Python exception %s", (last, cause) => {
+  expect(failure(`-----\n${last.split(":")[0]}      Traceback (most recent call last)\n----> 1 f()\n\n${last}`).cause).toBe(cause);
 });
 
 it("names a Python exception without Error in its name, not the first output line", () => {

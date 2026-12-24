@@ -36,7 +36,7 @@ function sqlLine(text: string, source: string) {
 }
 
 const IPYTHON_FRAME = /^-+> (?<number>\d+) (?<code>.+)$/gm;
-const IPYTHON_SYNTAX_ERROR = /^ *File "[^"\n]*ipy[^"\n]*", line (?<number>\d+)\n(?<code>.+)$/gm;
+const IPYTHON_SYNTAX_ERROR = /^ *(?:File "[^"\n]*ipy[^"\n]*"|Cell In ?\[\d+\]), line (?<number>\d+)\n(?<code>.+)$/gm;
 
 // The frames go from the cell to the libraries. IPython counts from the first line of code after the directive.
 function ipythonLine(text: string, source: string) {
@@ -68,12 +68,21 @@ function shellCause(lines: string[]) {
   return lines[exit - 1];
 }
 
+const ERROR_LINE = /^(?:(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]|Exception:)/;
+
+// A Python exception can have each name. The traceback ends with the name and the message.
+function pythonCause(lines: string[]) {
+  if (!lines.some(line => line.endsWith("Traceback (most recent call last)") || line === "Traceback (most recent call last):")) return;
+  return lines.findLast(line => /^[A-Za-z_][\w.]*(?::|$)/.test(line))?.replace(/:$/, "");
+}
+
 export function failureDetails(results: ZeppelinResults | null | undefined) {
   if (results?.code !== "ERROR") return null;
   const text = errorText(results);
   const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
-    ?? lines.findLast(line => /^(?:[\w.]+(?:Error|Exception)|KeyboardInterrupt|SystemExit|StopIteration|\[[A-Z_][\w.]*\])[:\s]/.test(line))?.replace(/:$/, "")
+    ?? lines.findLast(line => ERROR_LINE.test(line))
+    ?? pythonCause(lines)
     ?? shellCause(lines)
     ?? lines[0];
   if (!cause) return null;

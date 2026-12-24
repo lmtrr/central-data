@@ -15,6 +15,7 @@ private const val OTHER_DELIMITERS = ";|\t"
 private const val HEADER_CHARS = 64 * 1024
 private const val QUOTE = '"'
 private const val BACKSLASH = '\\'
+private val QUOTED_TEXT = Regex("\"[^\"]*\"")
 
 object CsvPreview : DelimitedPreview("csv", ::headerDelimiter)
 
@@ -36,7 +37,7 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
         try {
             return read { it }
         } catch (e: Exception) {
-            if (!e.isSyntaxFailure()) throw e
+            if (!e.isQuoteFailure()) throw e
             return try {
                 read(::BackslashQuotes)
             } catch (_: Exception) {
@@ -56,7 +57,9 @@ sealed class DelimitedPreview(private val format: String, private val delimiter:
     }
 }
 
-private fun Exception.isSyntaxFailure() = generateSequence<Throwable>(this) { it.cause }.any { it is CSVException }
+// A quote that the parser reads incorrectly can also join all the next rows to one value that is too large.
+private fun Exception.isQuoteFailure() =
+    generateSequence<Throwable>(this) { it.cause }.any { it is CSVException || it is TextTooLargeException }
 
 /** Spreadsheets write ";" in many countries, and Hive tables often have "|". */
 private fun headerDelimiter(reader: BufferedReader): Char {
@@ -64,7 +67,7 @@ private fun headerDelimiter(reader: BufferedReader): Char {
     val start = CharArray(HEADER_CHARS)
     val size = reader.read(start).coerceAtLeast(0)
     reader.reset()
-    val header = String(start, 0, size).lineSequence().first()
+    val header = String(start, 0, size).lineSequence().first().replace(QUOTED_TEXT, "")
     if (COMMA in header) return COMMA
     return OTHER_DELIMITERS.filter { it in header }.maxByOrNull { header.count(it::equals) } ?: COMMA
 }

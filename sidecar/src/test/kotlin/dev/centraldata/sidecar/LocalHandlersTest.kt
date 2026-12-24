@@ -174,15 +174,6 @@ class LocalHandlersTest {
     }
 
     @Test
-    fun `preview of an ORC file above the size limit is refused`() {
-        limits = limits.copy(fileBytes = HdfsPreviewHandler.BYTES_PER_MB)
-        val file = write("t.orc", "")
-        RandomAccessFile(file.toFile(), "rw").use { it.setLength(HdfsPreviewHandler.BYTES_PER_MB + 1) }
-        assertEquals("The file is larger than 1 MB. Open it in a different app to see its content.",
-            failure("local.preview", "path" to "$file"))
-    }
-
-    @Test
     fun `an error has the path and the reason`() {
         val secret = write("secret.csv", "x")
         setMode(secret, "---------")

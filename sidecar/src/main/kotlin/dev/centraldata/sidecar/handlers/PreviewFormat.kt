@@ -3,7 +3,6 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import okio.utf8Size
 import org.apache.avro.Conversions
 import org.apache.avro.LogicalTypes
@@ -21,23 +20,6 @@ import org.apache.avro.generic.GenericRecord
 import org.apache.commons.io.input.BOMInputStream
 import org.apache.commons.io.input.ProxyInputStream
 import org.apache.hadoop.conf.Configuration
-import org.apache.hadoop.fs.Path
-import org.apache.hadoop.fs.RawLocalFileSystem
-import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.ColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.MapColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.MultiValuedColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.StructColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
-import org.apache.hadoop.hive.ql.exec.vector.UnionColumnVector
-import org.apache.orc.OrcFile
-import org.apache.orc.Reader
-import org.apache.orc.TypeDescription
-import org.apache.orc.TypeDescription.Category
 import org.apache.parquet.avro.AvroParquetReader
 import org.apache.parquet.avro.AvroReadSupport
 import org.apache.parquet.avro.AvroSchemaConverter
@@ -61,9 +43,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.DateTimeException
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneOffset
 import java.util.Base64
 import java.util.zip.GZIPInputStream
 
@@ -91,6 +71,13 @@ interface PreviewFormat {
     }
 }
 
+internal fun RemoteFile.firstPartNote(part: String): String =
+    "The app shows only the rows of the first $part. ${otherWay("the file")} to see all rows."
+
+internal fun RemoteFile.largePartNote(part: String, bytes: Long): String =
+    "The first $part has ${Math.ceilDiv(bytes, HdfsPreviewHandler.BYTES_PER_MB)} MB. " +
+        "The app shows only the columns. ${otherWay("the file")} to see its rows."
+
 object ParquetPreview : PreviewFormat {
     // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
     private fun configuration() = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
@@ -105,17 +92,12 @@ object ParquetPreview : PreviewFormat {
         val footer = footer(input)
         val group = footer.blocks.firstOrNull() ?: return@withAnyName columnsOnly(footer, mapper)
         if (group.compressedSize > file.limits.rowGroupBytes) {
-            return@withAnyName columnsOnly(footer, mapper, largeGroupNote(group.compressedSize, file))
+            return@withAnyName columnsOnly(footer, mapper, file.largePartNote("row group", group.compressedSize))
         }
         // The reader loads complete row groups. This range keeps it from the second one.
         val builder = readerBuilder(input).withFileRange(group.startingPos, group.startingPos + group.compressedSize)
-        val firstGroupNote = "The app shows only the rows of the first row group. ${file.otherWay("the file")} to see all rows."
-        table(builder, footer, limit, mapper, note = firstGroupNote.takeIf { footer.blocks.size > 1 })
+        table(builder, footer, limit, mapper, note = file.firstPartNote("row group").takeIf { footer.blocks.size > 1 })
     }
-
-    private fun largeGroupNote(bytes: Long, file: RemoteFile): String =
-        "The first row group has ${Math.ceilDiv(bytes, HdfsPreviewHandler.BYTES_PER_MB)} MB. " +
-            "The app shows only the columns. ${file.otherWay("the file")} to see its rows."
 
     @Suppress("DEPRECATION")
     private fun withAnyName(action: () -> JsonNode): JsonNode {
@@ -301,7 +283,7 @@ private const val BYTES_PER_VALUE = 16L
  * The rows of one preview. A small compressed file can hold rows that are larger than the memory,
  * so the rows also stop after the row that uses the size limit.
  */
-private class PreviewRows(private val limit: Int, private val rows: MutableList<List<Any?>> = mutableListOf()) :
+internal class PreviewRows(private val limit: Int, private val rows: MutableList<List<Any?>> = mutableListOf()) :
     List<List<Any?>> by rows {
     private var bytes = 0L
     val isFull get() = size >= limit || bytes >= MAX_BYTES
@@ -331,6 +313,9 @@ internal fun previewText(input: InputStream, name: String): PreviewText {
     return PreviewText(BOMInputStream.builder().setInputStream(content).get())
 }
 
+internal class TextTooLargeException : RuntimeException(
+    "A row or the first rows are larger than ${MAX_BYTES / HdfsPreviewHandler.BYTES_PER_MB} MB. The app cannot show them as a table.")
+
 /**
  * Limits the text that a preview keeps in memory. The parsers read a complete record before the row limit applies,
  * and a small gzip file can hold a record that is larger than the memory.
@@ -341,89 +326,10 @@ internal class PreviewText(input: InputStream) : ProxyInputStream(input) {
     override fun afterRead(count: Int) {
         if (count > 0) bytes += count
         if (bytes <= MAX_BYTES) return
-        throw RuntimeException("A row or the first rows are larger than ${MAX_BYTES / HdfsPreviewHandler.BYTES_PER_MB} MB. " +
-            "The app cannot show them as a table.")
+        throw TextTooLargeException()
     }
 
     /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */
     fun <T> page(records: Sequence<T>, offset: Int, limit: Int): Sequence<T> =
         records.onEachIndexed { index, _ -> if (index < offset) bytes = 0 }.drop(offset).take(limit)
-}
-
-object OrcPreview : PreviewFormat {
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        val conf = Configuration()
-        // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
-        val options = OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(rawFileSystem(conf))
-        return OrcFile.createReader(Path(file.toURI()), options).use { readOrc(it, limit, mapper, offset) }
-    }
-
-    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode {
-        val maxMb = file.limits.fileBytes / HdfsPreviewHandler.BYTES_PER_MB
-        throw RuntimeException("The file is larger than $maxMb MB. ${file.otherWay("it")} to see its content.")
-    }
-
-    // The default local file system reads the checksum file ".name.crc", and it refuses a name with a colon.
-    private fun rawFileSystem(conf: Configuration) = RawLocalFileSystem().apply { initialize(uri, conf) }
-
-    private fun readOrc(reader: Reader, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
-        val typeDescription = reader.schema
-        val rows = PreviewRows(limit)
-        reader.rows().use { records ->
-            if (offset >= reader.numberOfRows) return@use
-            if (offset > 0) records.seekToRow(offset.toLong())
-            // A batch holds the values of all its rows, and the values can be large.
-            val batch = typeDescription.createRowBatch(1)
-            while (!rows.isFull && records.nextBatch(batch)) {
-                rows.add(batch.cols.mapIndexed { index, col ->
-                    orcValue(col, 0, typeDescription.children[index])
-                })
-            }
-        }
-        val schema = typeDescription.children.mapIndexed { i, t -> typeDescription.fieldNames[i] to t.toString() }
-        return result("orc", schema, rows, mapper, rows.sizeNote { offset + rows.size < reader.numberOfRows })
-    }
-
-    private fun orcValue(col: ColumnVector, row: Int, type: TypeDescription): Any? {
-        val category = type.category
-        val index = if (col.isRepeating) 0 else row
-        if (col.noNulls.not() && col.isNull[index]) return null
-        return when (col) {
-            is LongColumnVector -> when (category) {
-                Category.BOOLEAN -> col.vector[index] != 0L
-                Category.DATE -> LocalDate.ofEpochDay(col.vector[index]).toString()
-                else -> jsonLong(col.vector[index])
-            }
-            // The vector of a float column holds doubles, and 19.99 as a float is 19.989999771118164 as a double.
-            is DoubleColumnVector -> if (category == Category.FLOAT) col.vector[index].toFloat() else col.vector[index]
-            is BytesColumnVector -> if (category == Category.BINARY) {
-                val start = col.start[index]
-                Base64.getEncoder().encodeToString(col.vector[index].copyOfRange(start, start + col.length[index]))
-            } else col.toString(index)
-            is DecimalColumnVector -> col.vector[index].toFormatString(type.scale)
-            is TimestampColumnVector -> orcTimestamp(col, index, category)
-            is ListColumnVector -> items(col, index).map { orcValue(col.child, it, type.children[0]) }
-            is MapColumnVector -> items(col, index).associate {
-                orcValue(col.keys, it, type.children[0]).toString() to orcValue(col.values, it, type.children[1])
-            }
-            is StructColumnVector -> type.fieldNames.indices.associate {
-                type.fieldNames[it] to orcValue(col.fields[it], index, type.children[it])
-            }
-            is UnionColumnVector -> col.tags[index].let { orcValue(col.fields[it], index, type.children[it]) }
-            else -> StringBuilder().also { col.stringifyValue(it, index) }.toString()
-        }
-    }
-
-    private fun items(col: MultiValuedColumnVector, index: Int): IntRange {
-        val start = col.offsets[index].toInt()
-        return start until start + col.lengths[index].toInt()
-    }
-
-    private fun orcTimestamp(col: TimestampColumnVector, index: Int, category: Category): String {
-        val instant = Instant.ofEpochSecond(Math.floorDiv(col.time[index], MILLIS_PER_SECOND), col.nanos[index].toLong())
-        if (category == Category.TIMESTAMP_INSTANT) return instant.toString()
-        return instant.atOffset(ZoneOffset.UTC).toLocalDateTime().toString()
-    }
-
-    private const val MILLIS_PER_SECOND = 1000L
 }

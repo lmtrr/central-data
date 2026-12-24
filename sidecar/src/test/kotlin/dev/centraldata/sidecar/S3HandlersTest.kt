@@ -405,13 +405,6 @@ class S3HandlersTest {
     }
 
     @Test
-    fun `preview does not get an ORC object that is larger than 64 MB`() {
-        serve { it.replySize(64 * MB + 1) }
-        assertEquals("The file is larger than 64 MB. Download it to see its content.", failure("s3.preview", "key" to "t.orc"))
-        assertEquals(listOf("HEAD"), requests.map { it.method })
-    }
-
-    @Test
     fun `preview reads only the start of a CSV object that is larger than 64 MB`() {
         val block = "id,name\n".plus("1,a\n".repeat(MB.toInt())).toByteArray().copyOf(MB.toInt())
         serve { if (it.requestMethod == "HEAD") it.replySize(64 * MB + 1) else it.reply(206, block) }

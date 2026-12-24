@@ -48,7 +48,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   If the cluster has two NameNodes, set the second address in **Second NameNode URL**. The app uses the active one.
   A delete asks for confirmation.
   An upload goes to a temporary file in the same folder first. Thus, if you stop an upload that replaces a file, the old file stays.
-  HDFS, S3 and Azure previews of Parquet, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
+  HDFS, S3 and Azure previews of Parquet, ORC, Avro, CSV, TSV and JSON Lines files above 64 MB read only the necessary parts of the file.
   A preview of a Parquet, ORC or Avro file stops when its rows have 32 MB of text and binary values. A note tells you when rows are missing.
 - **SFTP:** Browse, preview and download the files and folders of a server in the same view as HDFS. The view opens in your home folder. Enter an absolute path or a path that starts with `~/` to open a different folder.
   Enter the SSH host. The app uses the `ssh` program with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac. It cannot ask for a password.

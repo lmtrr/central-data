@@ -39,12 +39,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileWriter
+import java.sql.Timestamp
 import java.time.Duration
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.MapColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.StructColumnVector
+import org.apache.hadoop.hive.ql.exec.vector.TimestampColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.UnionColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.VectorizedRowBatch
 import org.apache.parquet.example.data.simple.NanoTime
@@ -60,6 +62,9 @@ private const val LARGE_VALUES = 100
 // 84 rows with 400,000 characters are the first ones that have 32 MB together.
 private const val ROWS_IN_BUDGET = 84
 private const val LARGE_LIST_ITEMS = 2_000_000
+
+private const val ORC_ROWS_PER_STRIPE = 1000
+private const val ORC_STRIPES = 5
 
 class FilePreviewTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -598,6 +603,17 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `preview of a large csv file reads quotes that Spark wrote with a backslash`() {
+        val file = File(dir, "spark.csv")
+        file.bufferedWriter().use { writer ->
+            writer.write("id,size,c\n1,\"5\\\"\",a\n")
+            repeat(LARGE_VALUES) { writer.write("2,${"a".repeat(LARGE_VALUE_CHARS)},b\n") }
+        }
+        val rows = previewFormat(file.name).preview(file, 1, mapper)["rows"]
+        assertEquals(listOf("1", "5\"", "a"), rows.single().map { it.asText() })
+    }
+
+    @Test
     fun `preview csv file finds the delimiter in its header`() {
         for (delimiter in listOf(";", "|", "\t")) {
             val result = preview(textFile("data.csv", "id${delimiter}name\n1${delimiter}a,b\n"))
@@ -606,6 +622,13 @@ class FilePreviewTest {
         }
         val comma = preview(textFile("data.csv", "id,a;b;c\n1,x\n"))
         assertEquals(listOf("id", "a;b;c"), comma["schema"].map { it["name"].asText() })
+    }
+
+    @Test
+    fun `preview csv file ignores the separators in the quoted names of its header`() {
+        val result = preview(textFile("data.csv", "\"Name\";\"Amount, EUR\"\na;1,5\n"))
+        assertEquals(listOf("Name", "Amount, EUR"), result["schema"].map { it["name"].asText() })
+        assertEquals("""[["a","1,5"]]""", result["rows"].toString())
     }
 
     @Test
@@ -665,8 +688,7 @@ class FilePreviewTest {
             val local = preview(file)
             assertEquals(ROWS_IN_BUDGET, local["rows"].size(), file.name)
             assertEquals(note, local["note"]?.asText(), file.name)
-            if (file.extension == "orc") continue
-            assertEquals(local, previewRanges(RangeServer(file), name = file.name), file.name)
+            assertEquals(local.toString(), previewRanges(RangeServer(file), name = file.name).toString(), file.name)
         }
     }
 
@@ -803,6 +825,88 @@ class FilePreviewTest {
             result["note"].asText())
         val dataEnd = rowGroups(file).single().let { it.startingPos + it.compressedSize }
         assertTrue(server.ranges.all { it.first >= dataEnd }, server.ranges.toString())
+    }
+
+    private fun writeOrcStripes(): File {
+        val file = File(dir, "large.orc")
+        val schema = TypeDescription.fromString("struct<id:int,name:string,price:decimal(10,2),at:timestamp>")
+        val conf = Configuration().apply { setInt("orc.stripe.row.count", ORC_ROWS_PER_STRIPE) }
+        OrcFile.createWriter(Path(file.toURI()), OrcFile.writerOptions(conf).setSchema(schema)).use { writer ->
+            val batch = schema.createRowBatch(ORC_ROWS_PER_STRIPE)
+            people(ORC_STRIPES * ORC_ROWS_PER_STRIPE).chunked(ORC_ROWS_PER_STRIPE).forEach { rows ->
+                batch.reset()
+                for (person in rows) {
+                    val id = person["age"] as Int
+                    val row = batch.size++
+                    (batch.cols[0] as LongColumnVector).vector[row] = id.toLong()
+                    (batch.cols[1] as BytesColumnVector).setVal(row, person["name"].toString().toByteArray())
+                    (batch.cols[2] as DecimalColumnVector).set(row, HiveDecimal.create("$id.50"))
+                    (batch.cols[3] as TimestampColumnVector).set(row, Timestamp.valueOf("2024-01-02 03:04:05").apply { nanos = id * 1000 })
+                }
+                writer.addRowBatch(batch)
+            }
+        }
+        assertEquals(ORC_STRIPES, stripes(file).size)
+        return file
+    }
+
+    private fun stripes(file: File) =
+        OrcFile.createReader(Path(file.toURI()), OrcFile.readerOptions(Configuration())).use { it.stripes }
+
+    @Test
+    fun `a remote orc preview reads only the first stripe with few requests`() {
+        val file = writeOrcStripes()
+        assertRemotePreviewIsEqual(file)
+        val server = RangeServer(file)
+        previewRanges(server, name = file.name)
+        val (_, second) = stripes(file)
+        // The first request reads the end of the file. In this small file it also has a part of the last stripe.
+        assertTrue(server.ranges.drop(1).all { it.first < second.offset }, server.ranges.toString())
+        // The end of the file, the footer of the stripe, and its data.
+        assertEquals(3, server.ranges.size, server.ranges.toString())
+    }
+
+    @Test
+    fun `a remote orc preview tells that the rows after the first stripe are missing`() {
+        val file = writeOrcStripes()
+        val result = previewRanges(RangeServer(file), name = file.name, limit = ORC_ROWS_PER_STRIPE + 1)
+        assertEquals(ORC_ROWS_PER_STRIPE, result["rows"].size())
+        assertEquals("The app shows only the rows of the first stripe. Download the file to see all rows.",
+            result["note"].asText())
+    }
+
+    @Test
+    fun `a remote orc preview with a large first stripe gives only the schema and a note`() {
+        val file = writeOrcStripes()
+        val server = RangeServer(file)
+        val result = previewRanges(server, smallLimits.copy(rowGroupBytes = 1000), file.name)
+        assertEquals(preview(file)["schema"], result["schema"])
+        assertEquals(0, result["rows"].size())
+        assertEquals("The first stripe has 1 MB. The app shows only the columns. Download the file to see its rows.",
+            result["note"].asText())
+        assertEquals(1, server.ranges.size, server.ranges.toString())
+    }
+
+    @Test
+    fun `a remote orc preview of a file without rows gives the schema`() {
+        val file = writeOrc("empty.orc", "struct<id:int>") {}
+        assertEquals(preview(file), previewRanges(RangeServer(file), name = file.name))
+    }
+
+    @Test
+    fun `a failed read of a remote orc preview keeps its reason`() {
+        val file = writeOrcStripes()
+        val reads = RangeServer(file).also { previewRanges(it, name = file.name) }.ranges.size
+        for (failedRead in 1..reads) {
+            var count = 0
+            val source = RangeServer(file).open(smallLimits)
+            val broken = RemoteFile(file.name, file.length(), smallLimits) { offset, length ->
+                if (++count == failedRead) throw RuntimeException("No read access.")
+                source.read(offset, length)
+            }
+            val error = assertThrows(RuntimeException::class.java) { previewRemoteFile(previewFormat(file.name), broken, 100, mapper) }
+            assertEquals("No read access.", error.message, "read $failedRead")
+        }
     }
 
     @Test

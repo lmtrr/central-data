@@ -190,13 +190,4 @@ class HdfsTransferTest {
         assertEquals("""[["1","a"],["1","a"]]""", response.at("/result/rows").toString(), response.toString())
         assertTrue(queries.single().contains("offset=0&length=$MB"), queries.toString())
     }
-
-    @Test
-    fun `preview does not read an ORC file that is larger than 64 MB`() {
-        var reads = 0
-        val base = largeWebHdfs { reads++; it.reply(200, ByteArray(0)) }
-        val response = call("hdfs.preview", mapOf("baseUrl" to base, "path" to "/t.orc"))
-        assertEquals("The file is larger than 64 MB. Download it to see its content.", response.at("/error/message").asText())
-        assertEquals(0, reads)
-    }
 }

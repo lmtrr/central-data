@@ -13,7 +13,7 @@ export interface SavedChart {
 const MODES = new Map<unknown, SavedChart["mode"]>([
   ["multiBarChart", "Bar"], ["lineChart", "Line"], ["stackedAreaChart", "Line"], ["pieChart", "Pie"],
 ]);
-// The app adds up the rows of a split chart. It has no other aggregation.
+// The app adds up the rows with the same X value. It has no other aggregation.
 const AGGREGATION = "sum";
 
 type SavedColumn = { name?: unknown; index?: unknown; aggr?: unknown } | null | undefined;

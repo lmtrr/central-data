@@ -351,8 +351,7 @@ it("uses the worker order and labels the chart limit on large tables", async () 
   try {
     const ui = mount("x\ty\na\t1\nb\t2\n" + "z\t9\n".repeat(250000));
     fireEvent.click(ui.getByText("Bar"));
-    await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toHaveLength(5000));
-    expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data[0]).toBe(2);
+    await waitFor(() => expect(chart.setOption.mock.calls.at(-1)?.[0].series[0].data).toEqual([5000 * 2]));
     expect(ui.getByText(new RegExp(`First ${(5000).toLocaleString()} of ${(5001).toLocaleString()} rows`))).toBeTruthy();
     expect(terminate).not.toHaveBeenCalled();
     ui.unmount();

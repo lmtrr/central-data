@@ -8,7 +8,7 @@ export interface ChartData {
   name: string;
   labels: string[];
   values: Value[];
-  /** The series of each row. Rows with the same label and the same series are added up. */
+  /** The series of each row. A pie has no groups. Rows with the same label and the same series are added up. */
   groups?: string[];
 }
 
@@ -75,6 +75,12 @@ function splitSeries(rows: { labels: string[]; values: Value[]; groups: string[]
   };
 }
 
+/** Without groups, all rows are in one series. */
+function chartSeries(data: ChartData, limit: number): { labels: string[]; series: Series[] } {
+  const { labels, series } = splitSeries({ ...data, groups: data.groups ?? data.labels.map(() => data.name) }, limit);
+  return { labels, series: series.length > 0 || data.groups ? series : [{ name: data.name, values: [] }] };
+}
+
 /** A line cannot show a value between two missing values, so only that value keeps its point. */
 function withoutLinePoints(values: Value[]) {
   const isMissing = (value: Value | undefined) => value === null || value === undefined;
@@ -105,9 +111,10 @@ export function chartOption(data: ChartData, theme: ThemeName, token: (name: str
     },
   };
 
+  const colors = CATEGORY_COLORS[theme];
+  const { labels, series } = chartSeries(data, colors.length);
   if (data.type === "pie") {
-    const colors = CATEGORY_COLORS[theme];
-    const { slices, rest } = pieSlices(data.labels, data.values, colors.length);
+    const { slices, rest } = pieSlices(labels, series[0].values, colors.length);
     return {
       ...base,
       series: [{
@@ -121,16 +128,12 @@ export function chartOption(data: ChartData, theme: ThemeName, token: (name: str
     };
   }
 
-  const colors = CATEGORY_COLORS[theme];
-  const { labels, series } = data.groups
-    ? splitSeries({ ...data, groups: data.groups }, colors.length)
-    : { labels: data.labels, series: [{ name: data.name, values: data.values } as Series] };
   const isSplit = !!data.groups;
   const seriesColor = (item: Series, index: number) => {
     if (!isSplit) return token("--accent");
     return item.isRest ? token("--faint") : colors[index];
   };
-  const isRounded = !isSplit && data.values.every((value) => value === null || value >= 0);
+  const isRounded = !isSplit && series[0].values.every((value) => value === null || value >= 0);
   const hasDetail = labels.length <= MAX_LABELS_WITH_DETAIL;
   // A line in the color of the page separates the parts of one bar.
   const partGap = isSplit && hasDetail ? { borderColor: token("--content"), borderWidth: 1 } : {};

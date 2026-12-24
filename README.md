@@ -361,7 +361,8 @@ A result opens with the bar, line, area or pie chart that the note has saved, if
 Charts show the first 5,000 matching rows by default. For larger results, select **Evenly spaced rows**
 to sample the full range in display order. Neither preview aggregates the omitted rows.
 Blank and invalid chart values do not count as zero.
-For a bar or a line chart, **Split** draws one series for each value of a column, and adds up equal rows.
+For a bar or a line chart, **Split** draws one series for each value of a column.
+A chart adds up the rows with the same X value in each series.
 A chart shows the seven largest series or slices, and one more for the others.
 This limit does not change the grid or the export.
 **Save image** saves the chart as a PNG file.

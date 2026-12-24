@@ -56,3 +56,19 @@ it("shows the points of a dense line only where the line has no neighbor to conn
   expect(data[4]).toEqual({ value: 4, symbol: "none" });
   expect(option("line", ["a", "b"], [1, 2]).series[0].data).toEqual([1, 2]);
 });
+
+it.each(["bar", "line"] as const)("adds up the rows with the same label in a %s chart without a split", (type) => {
+  const { xAxis, series, legend } = option(type, ["tue", "mon", "tue", "wed", "mon"], [1, 2, 3, null, null]);
+  expect(xAxis.data).toEqual(["tue", "mon", "wed"]);
+  expect(series.map((item: any) => [item.name, item.data, item.stack])).toEqual([["n", [4, 2, null], undefined]]);
+  expect(legend).toBeUndefined();
+});
+
+it("keeps one empty series when a chart without a split has no rows", () => {
+  expect(option("bar", [], []).series.map((item: any) => item.data)).toEqual([[]]);
+});
+
+it("adds up the rows with the same label before it selects the largest parts of a pie", () => {
+  const [series] = option("pie", ["a", "b", "c", "d", "e", "f", "g", "h", "h", "a"], [1, 9, 8, 7, 6, 5, 4, 3, 3, -2]).series;
+  expect(series.data.map((slice: any) => [slice.name, slice.value])).toEqual([["b", 9], ["c", 8], ["d", 7], ["e", 6], ["h", 6], ["f", 5], ["g", 4]]);
+});

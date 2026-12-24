@@ -140,6 +140,9 @@ it("selects all text of a text field or of the text view with the cursor, but no
   getSelection()!.collapse(screen.getByText("line 1").firstChild, 2);
   expect(selectAll(document.body)).toBe(false);
   expect(getSelection()!.toString()).toBe("line 1line 2");
+  document.querySelector(".console-text")!.append("line 3");
+  selectAll(document.body);
+  expect(getSelection()!.toString()).toBe("line 1line 2line 3");
   getSelection()!.removeAllRanges();
 });
 

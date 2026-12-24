@@ -270,7 +270,8 @@ export default function App() {
     if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
     e.preventDefault();
     const selection = getSelection();
-    const textView = selection?.anchorNode?.parentElement?.closest(READ_ONLY_TEXT);
+    const anchor = selection?.anchorNode;
+    const textView = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest(READ_ONLY_TEXT);
     if (textView) selection!.selectAllChildren(textView);
   }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { groupsFromSettings } from "./interpreters";
 import { applyToBaseline, bindingRows, planChanges, type SettingsDraft } from "./settings";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
 
@@ -14,7 +15,7 @@ const setting = (id: string, name = id, group = id, extra = {}): ZeppelinInterpr
 describe("bindingRows", () => {
   it("puts the default group first, then alphabetical, with % tags", () => {
     const rows = bindingRows(
-      [setting("zzz"), setting("spark"), setting("abc")], "spark");
+      groupsFromSettings([setting("zzz"), setting("spark"), setting("abc")]), "spark");
     expect(rows[0].id).toBe("spark");
     expect(rows[0].isDefault).toBe(true);
     expect(rows[0].interpreters).toEqual(["%spark", "%spark.sql"]);
@@ -22,7 +23,7 @@ describe("bindingRows", () => {
   });
 
   it("finds the default by the name of the setting, as Zeppelin does", () => {
-    const rows = bindingRows([setting("2ABC", "spark", "spark"), setting("2DEF", "spark-prod", "spark")], "spark-prod");
+    const rows = bindingRows(groupsFromSettings([setting("2ABC", "spark"), setting("2DEF", "spark-prod")]), "spark-prod");
     expect(rows.filter((r) => r.isDefault).map((r) => r.name)).toEqual(["spark-prod"]);
   });
 });

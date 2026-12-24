@@ -1,24 +1,23 @@
 import { compareNames } from "../sortOrder";
+import type { InterpreterGroup } from "./interpreters";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
 
 export interface BindingRow {
   id: string;
   name: string;
-  group: string;
   isDefault: boolean;
   interpreters: string[];
 }
 
 export function bindingRows(
-  settings: ZeppelinInterpreterSetting[],
+  groups: InterpreterGroup[],
   defaultGroup: string | null,
 ): BindingRow[] {
-  const rows = settings.map((s) => ({
-    id: s.id,
-    name: s.name,
-    group: s.group,
-    isDefault: s.name === defaultGroup,
-    interpreters: (s.interpreterGroup ?? []).map((i) => `%${i.name}`),
+  const rows = groups.map(({ id, name, interpreters }) => ({
+    id,
+    name,
+    isDefault: name === defaultGroup,
+    interpreters: interpreters.map((i) => `%${i}`),
   }));
   return rows.sort((a, b) =>
     Number(b.isDefault) - Number(a.isDefault) || compareNames(a.name, b.name));

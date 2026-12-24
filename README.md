@@ -315,6 +315,7 @@ or unconfirmed execution. **Stop queue** cancels the current cell and drops the 
 Closing the tab drops the queue but does not cancel a job already on the server.
 
 Select the interpreter name in a cell header to run the cell with a different interpreter or to change the default of the note.
+Use **Cell actions > Restart Interpreter** to restart the interpreter of a cell.
 
 Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move Up**, **Move Down**,
 **Duplicate Cell**, and **Split at Cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.

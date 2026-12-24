@@ -35,6 +35,7 @@ import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, serverValue, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
+import { restartInterpreter } from "../../zeppelin/restart";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
   changesWithDefault, codeStart, fullInterpreterName, groupsFromSettings, hasInterpreter, interpreterChange, interpreterResolver,
@@ -2033,6 +2034,7 @@ export default function ZeppelinView(props: Props) {
       { label: "Run Above", disabled: isFirst, onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
       { label: "Run Through This Cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
       { label: "Run Below", disabled: isLast, onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
+      { label: "Restart Interpreter…", onClick: () => void restartCellInterpreter(p.id) },
       { label: "", separator: true },
       { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
       { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
@@ -2055,6 +2057,27 @@ export default function ZeppelinView(props: Props) {
       { label: "", separator: true },
       { label: "Delete…", danger: true, onClick: () => void deleteParagraph(p.id) },
     ];
+  }
+
+  async function restartCellInterpreter(pid: string) {
+    try {
+      const available = await knownGroups();
+      const p = byId().get(pid);
+      if (disposed || !p) return;
+      const interpreter = resolveInterpreter(copyCell(p).text, defaultGroup(), available);
+      if (!interpreter) return reportError("Zeppelin did not give the default interpreter of the note.");
+      const setting = available.find(({ name }) => name === interpreter.split(".")[0]);
+      if (!setting) return reportError(`Zeppelin does not have the interpreter "${interpreter}".`);
+      const confirmed = await confirmDialog({
+        title: `Restart the interpreter "${setting.name}"?`,
+        message: "Its running cells stop, and its variables are lost. Other notes can use the same interpreter.",
+        confirmLabel: "Restart", danger: true,
+      });
+      if (!confirmed || disposed) return;
+      await restartInterpreter(api, setting.id, props.noteId);
+    } catch (e) {
+      if (!disposed) reportError(e);
+    }
   }
 
   const interpreterLocked = (p: ZeppelinParagraph) => isExecuting(p.status) || !!batch()?.planned.has(p.id) || runAllCells().has(p.id);
@@ -2827,6 +2850,7 @@ export default function ZeppelinView(props: Props) {
           conn={props.conn}
           note={note()}
           noteId={props.noteId}
+          groups={groups()}
           onClose={() => { setSettingsOpen(false); refreshGroups(); }}
         />
       </Show>

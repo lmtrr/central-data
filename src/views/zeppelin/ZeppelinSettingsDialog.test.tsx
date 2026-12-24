@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
 import { resolveDialog } from "../../dialogs";
 import type { Connection } from "../../connections/types";
+import type { InterpreterGroup } from "../../zeppelin/interpreters";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "../../zeppelin/types";
 import { clearMessages, messages } from "../../status";
 import ZeppelinSettingsDialog from "./ZeppelinSettingsDialog";
@@ -39,9 +40,9 @@ afterEach(() => { cleanup(); resolveDialog(null); });
 
 const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
 
-async function open(tab: string) {
+async function open(tab: string, groups: InterpreterGroup[] | null = null) {
   const close = vi.fn();
-  render(() => <><ZeppelinSettingsDialog conn={conn} note={null} noteId="n" onClose={close} /><DialogHost /></>);
+  render(() => <><ZeppelinSettingsDialog conn={conn} note={null} noteId="n" groups={groups} onClose={close} /><DialogHost /></>);
   fireEvent.click(screen.getByText(tab));
   await waitFor(() => expect(call).toHaveBeenCalledTimes(4));
   return close;
@@ -248,6 +249,33 @@ it("shows the loading, and an error with a retry, in the dialog", async () => {
   expect(document.activeElement?.className).toBe("modal-title");
   await screen.findByDisplayValue("local");
   expect(screen.queryByText(/refused/)).toBeNull();
+});
+
+it("shows and restarts the live interpreters when the server refuses the settings", async () => {
+  failing = "zeppelin.interpreters";
+  await open("Interpreter bindings", [{ id: "2ABC", name: "hive", interpreters: ["sql"] }]);
+  fireEvent.click(screen.getByRole("tab", { name: "Interpreter settings" }));
+  await screen.findByText(/refused/);
+  fireEvent.click(screen.getByRole("tab", { name: "Interpreter bindings" }));
+  expect(screen.queryByText(/refused/)).toBeNull();
+  screen.getByText("%sql");
+  fireEvent.click(screen.getByTitle("Restart hive for this note"));
+  await waitFor(() => expect(calls("zeppelin.interpreter.restart")).toMatchObject([{ settingId: "2ABC", noteId: "n" }]));
+});
+
+it("shows the live interpreters while the settings load", async () => {
+  call.mockImplementation(() => new Promise(() => {}));
+  await open("Interpreter bindings", [{ id: "2ABC", name: "hive", interpreters: ["sql"] }]);
+  screen.getByText("%sql");
+  expect(screen.queryByText("Loading…")).toBeNull();
+});
+
+it("does not repeat the load error in the status bar", async () => {
+  clearMessages();
+  failing = "zeppelin.interpreters";
+  await open("Interpreter settings");
+  await screen.findByText(/refused/);
+  expect(messages()).toEqual([]);
 });
 
 it("shows a text in the empty tables and lists", async () => {

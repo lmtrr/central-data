@@ -17,14 +17,18 @@ import type {
   ZeppelinDependency, ZeppelinInterpreterProperty, ZeppelinInterpreterSetting,
   ZeppelinNote, ZeppelinPropertyValue, ZeppelinRepository,
 } from "../../zeppelin/types";
+import { groupsFromSettings, type InterpreterGroup } from "../../zeppelin/interpreters";
+import { restartInterpreter } from "../../zeppelin/restart";
 import { applyToBaseline, bindingRows, isNewId, planChanges, type PlanOp } from "../../zeppelin/settings";
-import { reportError, reportSuccess } from "../../status";
+import { reportError } from "../../status";
 import { confirmDialog, confirmDiscard, promptDialog } from "../../dialogs";
 
 interface Props {
   conn: Connection;
   note: ZeppelinNote | null;
   noteId: string;
+  /** The live connection gives these to each user. Only an administrator can load the settings. */
+  groups: InterpreterGroup[] | null;
   onClose: () => void;
 }
 
@@ -173,13 +177,18 @@ export default function ZeppelinSettingsDialog(props: Props) {
       setLoaded(true);
     } catch (e) {
       setLoadError(String(e));
-      reportError(e);
     } finally {
       setLoading(false);
     }
   }
 
   onMount(() => void loadAll());
+
+  const bindings = () => bindingRows(
+    loaded() ? groupsFromSettings(settings()) : props.groups ?? [],
+    props.note?.defaultInterpreterGroup ?? null,
+  );
+  const showsLiveBindings = () => tab() === "Interpreter bindings" && !loaded() && !!props.groups?.length;
 
   const current = () => draftSettings().find((s) => s.id === selectedId()) ?? null;
   const isUnsaved = () => isNewId(current()?.id ?? "");
@@ -279,14 +288,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
     setAdding(false);
   }
 
-  async function restartSetting(id: string) {
-    try {
-      await api("zeppelin.interpreter.restart", { settingId: id, noteId: props.noteId });
-      reportSuccess("Interpreter restarted");
-    } catch (e) {
-      reportError(e);
-    }
-  }
+  const restartSetting = (id: string) => restartInterpreter(api, id, props.noteId);
 
   function describe(op: PlanOp): string {
     switch (op.kind) {
@@ -426,12 +428,12 @@ export default function ZeppelinSettingsDialog(props: Props) {
         <TypeIcon type={props.conn.type} /> Zeppelin settings <span class="zs-conn">{props.conn.name}</span>
       </div>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
-      <Show when={loadError()}>
+      <Show when={loadError() && !showsLiveBindings()}>
         <div class="error-banner"><span class="msg">{loadError()}</span><button onClick={retry}>Retry</button></div>
       </Show>
       <div class="zs-body">
-        <Show when={!loaded() && loading()}><div class="nothing">Loading…</div></Show>
-        <Show when={loaded() && tab() === "Interpreter bindings"}>
+        <Show when={!loaded() && loading() && !showsLiveBindings()}><div class="nothing">Loading…</div></Show>
+        <Show when={showsLiveBindings() || (loaded() && tab() === "Interpreter bindings")}>
           <p class="zs-info">
             Every interpreter of the server is available to every note.
             The default interpreter runs the cells that do not name an interpreter.
@@ -441,24 +443,25 @@ export default function ZeppelinSettingsDialog(props: Props) {
             <colgroup><col style={{ width: "64px" }} /><col style={{ width: "64px" }} /><col /></colgroup>
             <thead><tr><th>Restart</th><th>Default</th><th>Name</th></tr></thead>
             <tbody>
-              <For each={bindingRows(settings(), props.note?.defaultInterpreterGroup ?? null)}
+              {/* A row keeps its element and its focus when the loaded settings replace the live interpreters. */}
+              <Index each={bindings()}
                 fallback={<EmptyTableRow columns={3} text="No interpreters" />}>
                 {(r) => (
                   <tr>
                     <td>
-                      <button class="icon-btn" title={`Restart ${r.name} for this note`}
-                        onClick={() => void restartSetting(r.id)}>
+                      <button class="icon-btn" title={`Restart ${r().name} for this note`}
+                        onClick={() => void restartSetting(r().id)}>
                         <Power size={13} />
                       </button>
                     </td>
-                    <td><Show when={r.isDefault}><Check size={13} role="img" aria-label="Default" /></Show></td>
+                    <td><Show when={r().isDefault}><Check size={13} role="img" aria-label="Default" /></Show></td>
                     <td>
-                      {r.name}
-                      <span class="zs-tags"> {r.interpreters.join(", ")}</span>
+                      {r().name}
+                      <span class="zs-tags"> {r().interpreters.join(", ")}</span>
                     </td>
                   </tr>
                 )}
-              </For>
+              </Index>
             </tbody>
           </table>
         </Show>

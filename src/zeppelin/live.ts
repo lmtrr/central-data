@@ -38,7 +38,7 @@ export interface LiveSession {
   saveNoteParams(params: Record<string, unknown>): Promise<void>;
 }
 
-type SidecarApi = <T>(method: string, extra?: Record<string, unknown>) => Promise<T>;
+export type SidecarApi = <T>(method: string, extra?: Record<string, unknown>) => Promise<T>;
 
 function withOutput(p: ZeppelinParagraph, index: number, change: (old: ZeppelinMsg | undefined) => ZeppelinMsg): ZeppelinParagraph {
   const msg = [...(p.results?.msg ?? [])];

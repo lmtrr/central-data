@@ -264,7 +264,10 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const firstValues = () => numericColumns().findIndex((numeric, i) => numeric && i !== xCol());
   const hasValues = () => firstValues() >= 0;
   const defaultY = () => hasValues() ? firstValues() : Math.min(1, table().headers.length - 1);
-  const yCol = () => yAxis()?.index ?? defaultY();
+  const yCol = () => {
+    const axis = yAxis();
+    return axis && (axis.chosen || axis.index !== xCol()) ? axis.index : defaultY();
+  };
   const [splitCol, setSplitCol] = createSignal(kept(choice?.split)?.index ?? NO_SPLIT);
   function storedAxis(axis: AxisColumn | undefined, index: number): AxisColumn | undefined {
     if (axis?.chosen) return { ...column(index), chosen: true };

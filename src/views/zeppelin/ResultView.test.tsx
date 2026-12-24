@@ -595,3 +595,14 @@ it("shows the row limit of the server and the name of its setting", () => {
   expect(app.container.querySelector(".result-cut")!.textContent).toContain(`${(1000).toLocaleString()} rows`);
   expect(app.getByText("zeppelin.spark.maxResult")).toBeTruthy();
 });
+
+it("moves the default Y column after a new run when the user selects it as X", () => {
+  const table = (data: string) => ({ msg: [{ type: "TABLE", data }] });
+  const [results, setResults] = createSignal(table("day\tsales\tstock\nMon\t4\t9"));
+  const app = render(() => <ResultView results={results()} noteKey="n" paragraphId="same-axis" />);
+  fireEvent.click(app.getByText("Bar"));
+  setResults(table("day\tsales\tstock\nTue\t5\t7"));
+  fireEvent.change(app.getByDisplayValue("X: day"), { target: { value: "1" } });
+  expect(app.getByDisplayValue("X: sales")).toBeTruthy();
+  expect(app.getByDisplayValue("Y: stock")).toBeTruthy();
+});

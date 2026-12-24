@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
+import { resolveDialog } from "../../dialogs";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "../../zeppelin/types";
 import { clearMessages, messages } from "../../status";
@@ -34,7 +35,7 @@ beforeEach(() => {
     return null;
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); resolveDialog(null); });
 
 const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
 
@@ -132,13 +133,14 @@ it("shows the values of the setting that the user selects", async () => {
   expect(screen.getByDisplayValue("x")).toBeTruthy();
 });
 
-it("reports a property name that exists already and keeps its value", async () => {
-  clearMessages();
+it("refuses an empty property name and one that exists already, and keeps the value", async () => {
   await open("Interpreter settings");
   await screen.findByDisplayValue("local");
   fireEvent.click(screen.getByTitle("Add property"));
+  await answer("");
+  expect(screen.getByRole("alert").textContent).toBe("Enter a name.");
   await answer(" spark.master ");
-  await waitFor(() => expect(messages().some((m) => m.text.includes("spark.master"))).toBe(true));
+  expect(screen.getByRole("alert").textContent).toBe('The name "spark.master" exists already');
   expect(screen.getByDisplayValue("local")).toBeTruthy();
 });
 

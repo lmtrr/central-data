@@ -39,16 +39,17 @@ let draftCounter = 0;
 
 const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
 
-const reportUsedName = (name: string) => reportError(`The name "${name}" exists already`);
+const usedNameError = (name: string) => `The name "${name}" exists already`;
 
 async function askNewName(title: string, isUsed: (name: string) => boolean): Promise<string | null> {
-  const name = (await promptDialog({ title, placeholder: "Name", confirmLabel: "Add" }))?.trim();
-  if (!name) return null;
-  if (isUsed(name)) {
-    reportUsedName(name);
-    return null;
-  }
-  return name;
+  const answer = await promptDialog({
+    title, placeholder: "Name", confirmLabel: "Add",
+    problem: (name) => {
+      if (!name) return "Enter a name.";
+      return isUsed(name) ? usedNameError(name) : null;
+    },
+  });
+  return answer?.trim() ?? null;
 }
 
 function CommaListInput(props: {
@@ -229,7 +230,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
     const g = groups()[addGroup()];
     const name = addName().trim();
     if (!g || !name) return;
-    if (draftSettings().some((s) => s.name === name)) return reportUsedName(name);
+    if (draftSettings().some((s) => s.name === name)) return reportError(usedNameError(name));
     const props: Record<string, ZeppelinInterpreterProperty> = {};
     for (const [k, v] of Object.entries(g.properties ?? {})) {
       props[k] = { name: v.name ?? k, value: v.value ?? v.defaultValue ?? "", type: v.type ?? "string", description: v.description ?? "" };

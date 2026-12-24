@@ -240,7 +240,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
                 { label: "Copy Paths", onClick: () => copyOrReport(rows.map((e) => e.path).join("\n")) },
                 ...(changes ? [
                   { label: "", separator: true },
-                  { label: `Delete ${rows.length} Items…`, onClick: () => void changes.removeSeveral(rows) },
+                  { label: `Delete ${rows.length} Items…`, danger: true, onClick: () => void changes.removeSeveral(rows) },
                 ] : []),
               ]}
             />

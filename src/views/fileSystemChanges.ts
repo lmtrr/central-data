@@ -58,12 +58,13 @@ export function fileSystemChanges(
 
   const withHiddenNote = (done: string, name: string) => (name.startsWith(".") && hidesDotFiles() ? `${done}. ${HIDDEN_NAME_NOTE}` : done);
 
-  async function askName(title: string, confirmLabel: string, initialValue = ""): Promise<string | null> {
-    const name = (await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name" }))?.trim();
-    if (name === undefined || name === initialValue) return null;
-    if (rules.name.pattern.test(name) && name !== "." && name !== "..") return name;
-    reportError(rules.name.error);
-    return null;
+  async function askName(title: string, confirmLabel: string, initialValue?: string): Promise<string | null> {
+    const isValid = (name: string) => rules.name.pattern.test(name) && name !== "." && name !== "..";
+    const name = (await promptDialog({
+      title, confirmLabel, initialValue, placeholder: "Name",
+      problem: (value) => (value === initialValue || isValid(value) ? null : rules.name.error),
+    }))?.trim();
+    return name === undefined || name === initialValue ? null : name;
   }
 
   function uploadTarget(): DropTarget | null {
@@ -94,10 +95,10 @@ export function fileSystemChanges(
       confirmLabel: "Change",
       initialValue: entry.permission,
       placeholder: "Permission",
+      problem: (value) => (value === entry.permission || rules.permission.pattern.test(value) ? null : rules.permission.error),
     });
     const permission = answer?.trim();
     if (permission === undefined || permission === entry.permission) return;
-    if (!rules.permission.pattern.test(permission)) { reportError(rules.permission.error); return; }
     await change("setPermission", { path: entry.path, permission },
       `Changing the permission of "${entry.pathSuffix}"…`, `The permission of "${entry.pathSuffix}" is now ${permission}`);
   }
@@ -155,7 +156,7 @@ export function fileSystemChanges(
     { label: "Rename…", onClick: () => void rename(entry) },
     // The server would change the target of a link, and the list shows the permission of the link itself.
     ...(entry.link ? [] : [{ label: "Change Permission…", onClick: () => void changePermission(entry) }]),
-    { label: "Delete…", onClick: () => void remove(entry) },
+    { label: "Delete…", danger: true, onClick: () => void remove(entry) },
   ];
 
   const downloadSeveral = (entries: FileEntry[]) => downloadFileSystemItems(service, conn(), entries);

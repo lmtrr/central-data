@@ -141,9 +141,13 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const open = (note: ZeppelinNoteInfo) => openNote(props.conn, note);
 
   async function create() {
-    const answer = await promptDialog({ title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create" });
-    const path = answer?.trim().replace(/^\/+|\/+$/g, "");
-    if (!path) return;
+    const cleanPath = (text: string) => text.trim().replace(/^\/+|\/+$/g, "");
+    const answer = await promptDialog({
+      title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create",
+      problem: (text) => (cleanPath(text) ? null : "Enter a name for the note."),
+    });
+    if (answer === null) return;
+    const path = cleanPath(answer);
     try {
       const id = await callSidecar<string>("zeppelin.note.create",
         { url: props.conn.url, ...connExtras(props.conn), path: `/${path}` }, props.conn.id);

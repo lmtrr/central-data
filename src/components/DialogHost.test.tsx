@@ -45,6 +45,26 @@ describe("in-app dialogs", () => {
     expect(await answer).toBe("/new");
   });
 
+  it("a prompt stays open with the typed text and an error until the value has no problem", async () => {
+    const answer = promptDialog({
+      title: "New folder", confirmLabel: "Create",
+      problem: (name) => (name === "a/b" ? "A name cannot contain /" : null),
+    });
+    const input = (await screen.findByRole("alertdialog")).querySelector("input")!;
+    fireEvent.input(input, { target: { value: " a/b " } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByText("Create"));
+    expect(screen.getByRole("alert").textContent).toBe("A name cannot contain /");
+    expect(input.value).toBe(" a/b ");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(input);
+    fireEvent.input(input, { target: { value: "ab" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await answer).toBe("ab");
+  });
+
   it("a cancelled prompt returns null", async () => {
     const answer = promptDialog({ title: "New note" });
     fireEvent.click(await screen.findByText("Cancel"));

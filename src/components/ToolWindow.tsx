@@ -569,15 +569,19 @@ export default function ToolWindow() {
   }
 
   async function newNoteHere(conn: Connection, node: NoteNode) {
-    const name = await promptDialog({ title: "New note", placeholder: "Note name", confirmLabel: "Create" });
-    const cleanName = name?.trim().replace(/^\/+|\/+$/g, "");
-    if (!cleanName) return;
-    const path = `${node.path}/${cleanName}`;
+    const cleanName = (text: string) => text.trim().replace(/^\/+|\/+$/g, "");
+    const answer = await promptDialog({
+      title: "New note", placeholder: "Note name", confirmLabel: "Create",
+      problem: (text) => (cleanName(text) ? null : "Enter a name for the note."),
+    });
+    if (answer === null) return;
+    const name = cleanName(answer);
+    const path = `${node.path}/${name}`;
     try {
       const id = await callSidecar<string>("zeppelin.note.create",
         { url: conn.url, ...connExtras(conn), path }, conn.id);
       void refreshNotes(conn);
-      openNote(conn, { id, name: cleanName, path });
+      openNote(conn, { id, name, path });
     } catch (e) {
       reportError(e);
     }
@@ -589,8 +593,9 @@ export default function ToolWindow() {
       message: "Enter the new path of the note.",
       initialValue: `/${node.path}`,
       confirmLabel: "Rename",
+      problem: (path) => (path ? null : "Enter a path for the note."),
     });
-    if (!name?.trim()) return;
+    if (name === null) return;
     try {
       await callSidecar("zeppelin.note.rename",
         { url: conn.url, ...connExtras(conn), noteId: node.note!.id, path: name.trim() }, conn.id);

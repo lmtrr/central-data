@@ -58,22 +58,45 @@ it("deletes an HDFS folder with its content only after a confirmation", async ()
 
 it("creates an HDFS folder in the open folder and refuses a path as its name", async () => {
   openHdfs(folder);
-  for (const name of ["a/b", "new"]) {
-    fireEvent.click(await screen.findByText("New folder"));
-    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+  fireEvent.click(await screen.findByText("New folder"));
+  const input = await screen.findByPlaceholderText("Name");
+  for (const name of ["", ".", "a/b"]) {
+    fireEvent.input(input, { target: { value: name } });
     fireEvent.click(screen.getByText("Create"));
+    expect(screen.getByRole("alert").textContent).toBe("A name cannot be empty and cannot contain / or :");
   }
+  fireEvent.input(input, { target: { value: "new" } });
+  fireEvent.click(screen.getByText("Create"));
   await waitFor(() => expect(calls("hdfs.mkdir")).toEqual([expect.objectContaining({ path: "/new" })]));
+});
+
+it("closes the rename dialog and does nothing when the name of an HDFS item does not change", async () => {
+  openHdfs(folder);
+  fireEvent.contextMenu(await screen.findByText("old"));
+  fireEvent.click(await screen.findByText("Rename…"));
+  await screen.findByPlaceholderText("Name");
+  fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(calls("hdfs.rename")).toEqual([]);
 });
 
 it("changes the permission of an HDFS item and refuses a value that is not octal", async () => {
   openHdfs({ ...folder, permission: "755" });
-  for (const permission of ["rwx", "755", "750"]) {
-    fireEvent.contextMenu(await screen.findByText("old", { selector: "td" }));
-    fireEvent.click(await screen.findByText("Change Permission…"));
+  const enter = async (permission: string) => {
     fireEvent.input(await screen.findByPlaceholderText("Permission"), { target: { value: permission } });
     fireEvent.click(screen.getByText("Change"));
-  }
+  };
+  const openDialog = async () => {
+    fireEvent.contextMenu(await screen.findByText("old", { selector: "td" }));
+    fireEvent.click(await screen.findByText("Change Permission…"));
+  };
+  await openDialog();
+  await enter("rwx");
+  expect(screen.getByRole("alert").textContent).toMatch(/^A permission has three octal digits/);
+  await enter("755");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await openDialog();
+  await enter("750");
   await waitFor(() => expect(calls("hdfs.setPermission")).toEqual([expect.objectContaining({ path: "/old", permission: "750" })]));
 });
 

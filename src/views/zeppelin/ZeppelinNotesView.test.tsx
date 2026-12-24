@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
+import { resolveDialog } from "../../dialogs";
 import { headerActions } from "../../breadcrumb";
 import type { Connection } from "../../connections/types";
 import { setState, state } from "../../store";
@@ -16,6 +17,7 @@ const conn: Connection = { id: "z", name: "Zeppelin", type: "zeppelin", url: "ht
 
 beforeEach(() => {
   cleanup();
+  resolveDialog(null);
   queryClient.clear();
   setState({ tabs: [], activeTab: null });
   call.mockReset().mockImplementation(async (method: string) => (method === "zeppelin.note.create" ? "new-id"
@@ -55,4 +57,12 @@ it("creates a note in a folder and opens it", async () => {
   fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Create")!);
   await waitFor(() => expect(state.tabs.map((tab) => [tab.noteId, tab.title])).toEqual([["new-id", "weekly"]]));
   expect(call).toHaveBeenCalledWith("zeppelin.note.create", expect.objectContaining({ path: "/sales/weekly" }), "z");
+});
+
+it("asks for a name when the name of a new note is empty", async () => {
+  fireEvent.click(await screen.findByText("New note"));
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.input(dialog.querySelector("input")!, { target: { value: " / " } });
+  fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Create")!);
+  expect(screen.getByRole("alert").textContent).toBe("Enter a name for the note.");
 });

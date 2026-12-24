@@ -316,11 +316,15 @@ it("creates a folder in the open folder and refuses a name that is not valid", a
   showWithMenus();
   fireEvent.dblClick(await screen.findByText("data"));
   await screen.findByText("inner.txt");
-  for (const name of ["", "..", "a/b", "new"]) {
-    fireEvent.click(screen.getByText("New folder"));
-    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+  fireEvent.click(screen.getByText("New folder"));
+  const input = await screen.findByPlaceholderText("Name");
+  for (const name of ["", "..", "a/b"]) {
+    fireEvent.input(input, { target: { value: name } });
     fireEvent.click(screen.getByText("Create"));
+    expect(screen.getByRole("alert").textContent).toMatch(/^A name cannot be empty/);
   }
+  fireEvent.input(input, { target: { value: "new" } });
+  fireEvent.click(screen.getByText("Create"));
   await waitFor(() => expect(callsOf("s3.mkdir").map((p) => p.key)).toEqual(["data/new/"]));
 });
 
@@ -400,12 +404,16 @@ it("renames an object in its folder and has no rename for a folder", async () =>
   await screen.findByText("Delete…");
   expect(screen.queryByText("Rename…")).toBeNull();
   fireEvent.dblClick(screen.getByText("data", { selector: "td" }));
-  for (const name of ["a/b", "outer.txt"]) {
-    fireEvent.contextMenu(await screen.findByText("inner.txt", { selector: "td" }));
-    fireEvent.click(await screen.findByText("Rename…"));
-    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+  fireEvent.contextMenu(await screen.findByText("inner.txt", { selector: "td" }));
+  fireEvent.click(await screen.findByText("Rename…"));
+  const input = await screen.findByPlaceholderText("Name");
+  const enter = (name: string) => {
+    fireEvent.input(input, { target: { value: name } });
     fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
-  }
+  };
+  enter("a/b");
+  expect(screen.getByRole("alert").textContent).toMatch(/^A name cannot be empty/);
+  enter("outer.txt");
   await waitFor(() => expect(callsOf("s3.rename")).toEqual([expect.objectContaining({ key: "data/inner.txt", destination: "data/outer.txt" })]));
 });
 

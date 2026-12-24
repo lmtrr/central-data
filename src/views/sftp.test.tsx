@@ -165,22 +165,25 @@ it("shows the progress of a folder delete, and a stop gives the number of delete
 it("accepts a colon in a name and refuses a slash", async () => {
   show();
   await cell("data");
-  for (const name of ["a/b", "10:30"]) {
-    fireEvent.click(await screen.findByText("New folder"));
-    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
-    fireEvent.click(screen.getByText("Create"));
-  }
+  fireEvent.click(screen.getByText("New folder"));
+  const input = await screen.findByPlaceholderText("Name");
+  fireEvent.input(input, { target: { value: "a/b" } });
+  fireEvent.click(screen.getByText("Create"));
+  expect(screen.getByRole("alert").textContent).toBe("A name cannot be empty and cannot contain /");
+  fireEvent.input(input, { target: { value: "10:30" } });
+  fireEvent.click(screen.getByText("Create"));
   await waitFor(() => expect(callsOf("sftp.mkdir")).toEqual([expect.objectContaining({ path: `${HOME}/10:30` })]));
-  expect(messages().map((m) => m.text)).toContain("A name cannot be empty and cannot contain /");
 });
 
 it("accepts a permission of three or four octal digits", async () => {
   show();
-  for (const permission of ["77", "4755"]) {
-    await choose("data", "Change Permission…");
-    fireEvent.input(await screen.findByPlaceholderText("Permission"), { target: { value: permission } });
-    fireEvent.click(screen.getByText("Change"));
-  }
+  await choose("data", "Change Permission…");
+  const input = await screen.findByPlaceholderText("Permission");
+  fireEvent.input(input, { target: { value: "77" } });
+  fireEvent.click(screen.getByText("Change"));
+  expect(screen.getByRole("alert").textContent).toBe("A permission has three or four octal digits, for example 644.");
+  fireEvent.input(input, { target: { value: "4755" } });
+  fireEvent.click(screen.getByText("Change"));
   await waitFor(() => expect(callsOf("sftp.setPermission")).toEqual([expect.objectContaining({ permission: "4755" })]));
 });
 

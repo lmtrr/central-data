@@ -11,6 +11,8 @@ interface DialogOptions {
 export interface PromptOptions extends DialogOptions {
   initialValue?: string;
   placeholder?: string;
+  /** Gets the trimmed value. The dialog stays open and shows the returned text as an error. */
+  problem?: (value: string) => string | null;
 }
 
 export type DialogRequest =

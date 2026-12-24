@@ -5,12 +5,17 @@ import { dialogRequest, resolveDialog, type DialogRequest } from "../dialogs";
 function DialogView(props: { request: DialogRequest }) {
   const request = props.request;
   const [value, setValue] = createSignal(request.kind === "prompt" ? request.initialValue ?? "" : "");
+  const [error, setError] = createSignal<string | null>(null);
   let input: HTMLInputElement | undefined;
 
   onMount(() => input?.select());
 
   function accept() {
-    resolveDialog(request.kind === "prompt" ? value() : true);
+    if (request.kind !== "prompt") { resolveDialog(true); return; }
+    const problem = request.problem?.(value().trim()) ?? null;
+    if (problem === null) { resolveDialog(value()); return; }
+    setError(problem);
+    input?.focus();
   }
 
   return (
@@ -30,8 +35,10 @@ function DialogView(props: { request: DialogRequest }) {
             autofocus
             value={value()}
             placeholder={request.kind === "prompt" ? request.placeholder : undefined}
-            onInput={(e) => setValue(e.currentTarget.value)}
+            aria-invalid={error() !== null}
+            onInput={(e) => { setValue(e.currentTarget.value); setError(null); }}
           />
+          <Show when={error()}><div class="test-result err" role="alert">{error()}</div></Show>
         </Show>
       </div>
       <div class="modal-footer">

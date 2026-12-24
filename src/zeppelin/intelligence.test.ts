@@ -4,7 +4,7 @@ import { acceptCompletion, CompletionContext, type CompletionSource, currentComp
 import { EditorView } from "@codemirror/view";
 import { createRoot } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
-import { resolveDialog } from "../dialogs";
+import { dialogRequest, resolveDialog, type PromptOptions } from "../dialogs";
 import { stopServer } from "../lsp/service";
 import { notebookIntelligence } from "./intelligence";
 import { baseExtensions, languageExtension } from "../editor/kit";
@@ -199,6 +199,19 @@ it("restarts the shared server and reconnects the current notebook", async () =>
     await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
     expect(ipc.mock.calls.filter(([cmd]) => cmd === "lsp_stop")).toHaveLength(1);
   } finally {
+    dispose();
+  }
+});
+
+it("refuses a text that is not a Spark 3 or 4 release", () => {
+  const { menu, dispose } = mount();
+  try {
+    menu().find(item => item.label.startsWith("Spark Version"))!.onClick();
+    const { problem, initialValue } = dialogRequest() as PromptOptions;
+    for (const value of ["", "3.5", "2.4.8"]) expect(problem!(value)).toBe("Enter a Spark release such as 3.5.5.");
+    for (const value of ["4.0.1", initialValue!]) expect(problem!(value)).toBeNull();
+  } finally {
+    resolveDialog(null);
     dispose();
   }
 });

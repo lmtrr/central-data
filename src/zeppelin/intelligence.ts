@@ -13,6 +13,8 @@ import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
 import { sparkWorkspace } from "./workspace";
 
+const SPARK_RELEASE = /^[34]\.\d+\.\d+$/;
+
 const labels = { python: "Python / PySpark", scala: "Scala / Spark" };
 const [installing, setInstalling] = createSignal<ServerKind | null>(null);
 const [switching, setSwitching] = createSignal(false);
@@ -24,9 +26,9 @@ async function chooseVersion() {
     title: "Spark version for all notebooks", initialValue: sparkVersion(),
     message: "Use a Spark 3 or 4 release, such as 3.5.5. Local servers restart. Set up Python once per release.",
     confirmLabel: "Apply",
+    problem: version => version === sparkVersion() || SPARK_RELEASE.test(version) ? null : "Enter a Spark release such as 3.5.5.",
   }))?.trim();
   if (!value || value === sparkVersion() || busy()) return;
-  if (!/^[34]\.\d+\.\d+$/.test(value)) return reportError("Enter a Spark release such as 3.5.5.");
   const active = SERVER_KINDS.filter(kind => serverState(kind)?.server);
   setSwitching(true);
   try {

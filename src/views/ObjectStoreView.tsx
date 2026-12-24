@@ -73,8 +73,8 @@ export function parentPrefix(prefix: string): string {
 
 const INVALID_NAME = 'A name cannot be empty, "." or "..", and cannot contain /';
 
-function isValidName(name: string): boolean {
-  return name !== "" && name !== "." && name !== ".." && !name.includes("/");
+function nameProblem(name: string): string | null {
+  return ["", ".", ".."].includes(name) || name.includes("/") ? INVALID_NAME : null;
 }
 
 function toEntries(page: ObjectPage): ObjectEntry[] {
@@ -205,18 +205,19 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       confirmLabel: "Rename",
       initialValue: entry.name,
       placeholder: "Name",
+      problem: (value) => (value === entry.name ? null : nameProblem(value)),
     }))?.trim();
     if (name === undefined || name === entry.name) return;
-    if (!isValidName(name)) { reportError(INVALID_NAME); return; }
     await change(`${service}.rename`, { key: entry.key, destination: `${parentPrefix(entry.key)}${name}` },
       `Renaming "${entry.name}"…`, `Renamed "${entry.name}" to "${name}"`);
   }
 
   async function createFolder() {
     const parent = prefix();
-    const name = (await promptDialog({ title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name" }))?.trim();
+    const name = (await promptDialog({
+      title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name", problem: nameProblem,
+    }))?.trim();
     if (name === undefined) return;
-    if (!isValidName(name)) { reportError(INVALID_NAME); return; }
     await change(`${service}.mkdir`, { key: `${parent}${name}/` }, `Creating "${name}"…`, `Created "${name}"`);
   }
 
@@ -332,14 +333,14 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
                 ...(e.folder ? [] : [{ label: "Copy Temporary Link", onClick: () => void copyLink(e) }]),
                 { label: "", separator: true },
                 ...(e.folder ? [] : [{ label: "Rename…", onClick: () => void rename(e) }]),
-                { label: "Delete…", onClick: () => void remove(e) },
+                { label: "Delete…", danger: true, onClick: () => void remove(e) },
               ]}
               rowsMenu={(rows) => [
                 { label: `Download ${rows.length} Items…`, onClick: () => void downloadSeveral(rows) },
                 { label: store.uriLabel, onClick: () => copyOrReport(rows.map((e) => uri(e.key)).join("\n")) },
                 { label: "Copy Key", onClick: () => copyOrReport(rows.map((e) => e.key).join("\n")) },
                 { label: "", separator: true },
-                { label: `Delete ${rows.length} Items…`, onClick: () => void removeSeveral(rows) },
+                { label: `Delete ${rows.length} Items…`, danger: true, onClick: () => void removeSeveral(rows) },
               ]}
             />
           </div>

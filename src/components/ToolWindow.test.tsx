@@ -6,6 +6,7 @@ import type { Connection } from "../connections/types";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { addImported, closeTab, onFolderRequest, pendingAppSelection, renameConnection, removeConnection, reopenTab, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
+import { resolveDialog } from "../dialogs";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
@@ -30,6 +31,7 @@ const zeppelin = (id: string): Connection =>
 
 beforeEach(() => {
   cleanup();
+  resolveDialog(null);
   clearMessages();
   queryClient.clear();
   invoke.mockReset().mockResolvedValue(null);
@@ -101,6 +103,20 @@ it("copies the brokers as the address of a Kafka connection", async () => {
   const copy = menus.items.find((item) => item.label === "Copy")!;
   copy.submenu!.find((item) => item.label === "Address")!.onClick!();
   expect(copyText).toHaveBeenLastCalledWith("b1:9092,b2:9092");
+});
+
+it.each([
+  ["lab", "New Note…", "Create", "Enter a name for the note."],
+  ["first", "Rename or Move…", "Rename", "Enter a path for the note."],
+])("refuses an empty text in the note dialog of %s", async (name, action, button, error) => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await row("first");
+  await choose(name, action);
+  await answer(" ", button);
+  expect(screen.getByRole("alert").textContent).toBe(error);
 });
 
 it("shows a note change at once after create, rename and delete", async () => {

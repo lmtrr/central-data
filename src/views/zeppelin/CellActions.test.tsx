@@ -125,6 +125,7 @@ it("shows the clock of the server in the title row when the setting is UTC", asy
   vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
   const { ui } = await open([{ id: "a", text: "a", status: "FINISHED", dateStarted: "Dec 23, 2026, 2:03:50 PM", dateFinished: "Dec 23, 2026, 2:03:54 PM" }]);
   expect(ui.container.querySelector(".ptitle-row .run-info")?.textContent).toContain("2026-12-23 14:03:54");
+  expect(ui.getByTitle("The clock of the Zeppelin server shows this time.", { exact: false }).textContent).toContain("14:03:54");
 });
 
 it("keeps the keyboard in the replacement field after a replacement", async () => {

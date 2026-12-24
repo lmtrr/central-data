@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
 import StatusIcon from "../../components/StatusIcon";
-import { counted, formatDuration, formatServerClock, statusLabel } from "../../format";
+import { counted, formatDuration, formatServerClock, SERVER_CLOCK_HINT, statusLabel } from "../../format";
 import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
 
@@ -47,7 +47,7 @@ function RunStatus(props: { status: string }) {
 }
 
 function RunTime(props: { value: string }) {
-  return <span class="run-time" title={props.value}>{formatServerClock(serverTime(props.value))}</span>;
+  return <span class="run-time" title={SERVER_CLOCK_HINT}>{formatServerClock(serverTime(props.value))}</span>;
 }
 
 export default function RunHistory(props: {

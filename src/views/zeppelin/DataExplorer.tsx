@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import { copyOrReport } from "../../clipboard";
-import { counted, formatDuration, formatServerClock, formatTime } from "../../format";
+import { counted, formatDuration, formatServerClock, formatTime, SERVER_CLOCK_HINT } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseTsv } from "../../zeppelin/helpers";
 import { interpreterResolver, type InterpreterResolver, type ResultInterpreter } from "../../zeppelin/interpreters";
@@ -161,7 +161,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
           <summary>
-            <span class="query-time">{formatServerClock(q.finished)}</span>
+            <span class="query-time" title={SERVER_CLOCK_HINT}>{formatServerClock(q.finished)}</span>
             <span class="query-duration">{changes().get(q.id)}</span>
             <span class="query-sql">{q.sql.trim().slice(0, 80)}</span>
           </summary>

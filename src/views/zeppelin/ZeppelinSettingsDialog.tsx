@@ -1,4 +1,5 @@
 import { batch, createEffect, createSignal, For, Index, Match, onMount, Show, Switch } from "solid-js";
+import Check from "lucide-solid/icons/check";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Minus from "lucide-solid/icons/minus";
 import Plus from "lucide-solid/icons/plus";
@@ -364,7 +365,8 @@ export default function ZeppelinSettingsDialog(props: Props) {
         <Show when={loaded() && tab() === "Interpreter bindings"}>
           <p class="zs-info">
             Every interpreter of the server is available to every note.
-            The note's default interpreter is shown first.
+            The default interpreter runs the cells that do not name an interpreter.
+            To change it, select the interpreter name in the header of a cell.
           </p>
           <table class="zs-table">
             <colgroup><col style={{ width: "64px" }} /><col style={{ width: "64px" }} /><col /></colgroup>
@@ -380,7 +382,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         <Power size={13} />
                       </button>
                     </td>
-                    <td><input type="checkbox" checked={r.isDefault} disabled readOnly /></td>
+                    <td><Show when={r.isDefault}><Check size={13} /></Show></td>
                     <td>
                       {r.isDefault ? "(default) " : ""}{r.name}
                       <span class="zs-tags"> {r.interpreters.join(", ")}</span>

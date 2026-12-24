@@ -314,6 +314,8 @@ in the cell menu exclude the current cell. Queues skip disabled cells and stop o
 or unconfirmed execution. **Stop queue** cancels the current cell and drops the remaining work.
 Closing the tab drops the queue but does not cancel a job already on the server.
 
+Select the interpreter name in a cell header to run the cell with a different interpreter or to change the default of the note.
+
 Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move Up**, **Move Down**,
 **Duplicate Cell**, and **Split at Cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
 Drag the right edge of a cell, or use **Cell actions > Width**, to put cells next to each other.
@@ -413,6 +415,8 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `system.ping` | Sidecar and Java versions |
 | `zeppelin.live.open`, `zeppelin.live.close` | Start or stop a notebook WebSocket session |
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
+| `zeppelin.live.interpreters` | List the interpreter names in each group of the server |
+| `zeppelin.live.defaultInterpreter` | Change the default interpreter group of the note |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `transfer.cancel` | Stop the download, upload or folder delete with the given `id`. The result tells if the sidecar stopped it |
 | `transfer.createFolder` | Create the local `folder`, or all local `folders`, for the download of remote folders. It fails and creates nothing when one of them exists |

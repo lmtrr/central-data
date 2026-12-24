@@ -24,6 +24,7 @@ import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -49,6 +50,7 @@ class ZeppelinLiveTest {
     @Volatile private var loginRequired = false
     @Volatile private var refusesOrigin = false
     @Volatile private var answersPings = true
+    @Volatile private var answersSettings = true
     private val handledPongs = LinkedBlockingQueue<ByteBuffer>()
     @Volatile private var upgradeHeaders = emptyList<String>()
 
@@ -62,6 +64,15 @@ class ZeppelinLiveTest {
         override fun onWebSocketText(message: String) {
             val node = mapper.readTree(message)
             received.add(node)
+            if (node["op"].asText() == "GET_INTERPRETER_SETTINGS") {
+                if (!answersSettings) return
+                return push("""{"op":"INTERPRETER_SETTINGS","data":{"interpreterSettings":[{"id":"2ABC","name":"spark","group":"spark",
+                    "interpreterGroup":[{"name":"spark","class":"x"},{"name":"sql","class":"y"}],
+                    "properties":{"password":{"name":"password","value":"secret","type":"password"}}}]}}""")
+            }
+            if (node["op"].asText() == "SAVE_INTERPRETER_BINDINGS") {
+                return push("""{"op":"INTERPRETER_BINDINGS","data":{"interpreterBindings":[]}}""")
+            }
             if (node.get("op").asText() != "COMPLETION") return
             if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
@@ -256,6 +267,35 @@ class ZeppelinLiveTest {
         val request = nextRequest("COMPLETION")
         assertEquals("spark.cre", request.get("data").get("buf").asText())
         assertEquals(9, request.get("data").get("cursor").asInt())
+    }
+
+    @Test
+    fun `interpreters gives only the names in each group of the server`() {
+        val response = call("zeppelin.live.interpreters", mapOf("sessionId" to open()))
+        assertEquals(mapper.readTree("""[{"id":"2ABC","name":"spark","interpreters":["spark","sql"]}]"""), response["result"])
+        assertEquals(mapper.createObjectNode(), nextRequest("GET_INTERPRETER_SETTINGS")["data"])
+    }
+
+    @Test
+    fun `closing a tab fails an unanswered request for the interpreters immediately`() {
+        answersSettings = false
+        val sessionId = open()
+        val response = CompletableFuture.supplyAsync {
+            call("zeppelin.live.interpreters", mapOf("sessionId" to sessionId))
+        }
+        nextRequest("GET_INTERPRETER_SETTINGS")
+        call("zeppelin.live.close", mapOf("sessionId" to sessionId))
+        assertEquals("The live connection to Zeppelin is closed",
+            response.get(1, TimeUnit.SECONDS)["error"]["message"].asText())
+    }
+
+    @Test
+    fun `defaultInterpreter saves the group and waits for the server`() {
+        val response = call("zeppelin.live.defaultInterpreter", mapOf("sessionId" to open(), "group" to "hive"))
+        assertNull(response["error"])
+        val data = nextRequest("SAVE_INTERPRETER_BINDINGS")["data"]
+        assertEquals("2N9M2K968", data["noteId"].asText())
+        assertEquals(mapper.readTree("""["hive"]"""), data["selectedSettingIds"])
     }
 
     @Test

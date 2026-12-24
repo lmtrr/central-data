@@ -1974,10 +1974,16 @@ img.menu-icon { object-fit: contain; }
   color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .run-interpreter {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  margin-right: var(--s-2); padding: 0 var(--s-1h); border-radius: var(--radius-xs);
-  background: var(--fill); line-height: 16px;
+  min-width: 0; height: 16px;
+  margin-right: var(--s-2); padding: 0 var(--s-1h); border: none; border-radius: var(--radius-xs);
+  color: inherit; font: inherit; line-height: 16px;
 }
+.run-interpreter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.run-interpreter:hover { color: var(--text); }
+/* .run-info cuts off an outline that is outside the button. */
+.run-interpreter:focus-visible { outline-offset: -2px; }
+/* A cell that runs shows its interpreter with the normal contrast. */
+.run-interpreter:disabled { opacity: 1; }
 /* The parts are items of .run-info, so the last part can shrink before the interpreter. */
 .run-state { display: contents; }
 .run-state > span { flex: none; white-space: pre; }

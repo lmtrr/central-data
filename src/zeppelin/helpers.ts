@@ -120,7 +120,7 @@ export function parseZeppelinDate(value: string | null | undefined): number | nu
 
 // The groups are the interpreter, the options, and the end of the line if no code follows.
 // A quoted option value can contain a parenthesis.
-const DIRECTIVE = /^\s*%([\w.-]+)(\((?:"(?:\\.|[^"\\\n])*"|[^")\n])*\))?[ \t]*(\n|$)?/;
+export const DIRECTIVE = /^\s*%([\w.-]+)(\((?:"(?:\\.|[^"\\\n])*"|[^")\n])*\))?[ \t]*(\n|$)?/;
 
 const NO_OPTIONS = /^\(\s*\)$/;
 

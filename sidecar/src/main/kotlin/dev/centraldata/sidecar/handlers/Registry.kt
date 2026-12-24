@@ -77,6 +77,8 @@ object Methods {
     const val ZEPPELIN_LIVE_OPEN = "zeppelin.live.open"
     const val ZEPPELIN_LIVE_CLOSE = "zeppelin.live.close"
     const val ZEPPELIN_LIVE_COMPLETE = "zeppelin.live.complete"
+    const val ZEPPELIN_LIVE_INTERPRETERS = "zeppelin.live.interpreters"
+    const val ZEPPELIN_LIVE_DEFAULT_INTERPRETER = "zeppelin.live.defaultInterpreter"
     val CLOUD_METHODS = listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue")
 }
 
@@ -162,6 +164,8 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.ZEPPELIN_LIVE_OPEN, ZeppelinLiveOpenHandler(mapper, notifier))
     dispatcher.register(Methods.ZEPPELIN_LIVE_CLOSE, ZeppelinLiveCloseHandler())
     dispatcher.register(Methods.ZEPPELIN_LIVE_COMPLETE, ZeppelinLiveCompleteHandler())
+    dispatcher.register(Methods.ZEPPELIN_LIVE_INTERPRETERS, ZeppelinLiveInterpretersHandler())
+    dispatcher.register(Methods.ZEPPELIN_LIVE_DEFAULT_INTERPRETER, ZeppelinLiveDefaultInterpreterHandler())
     Methods.CLOUD_METHODS.forEach { name ->
         dispatcher.register(name, RpcHandler { throw NotImplementedException("Method $name is not implemented yet") })
     }

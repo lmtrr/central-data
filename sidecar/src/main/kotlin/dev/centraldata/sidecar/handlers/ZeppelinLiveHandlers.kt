@@ -34,7 +34,12 @@ private const val SEND_TIMEOUT_SECONDS = 10L
 // Zeppelin handles one message at a time, so a slow completion delays the answers to the pings.
 internal const val MAX_UNANSWERED_PINGS = 5
 private const val DEFAULT_COMPLETION_TIMEOUT_MS = 4000L
-private val MAX_COMPLETION_AGE_NANOS = TimeUnit.SECONDS.toNanos(30)
+private const val REPLY_TIMEOUT_SECONDS = 10L
+private const val CLOSED_CONNECTION = "The live connection to Zeppelin is closed"
+private const val COMPLETION_REPLY = "COMPLETION_LIST"
+private const val SETTINGS_REPLY = "INTERPRETER_SETTINGS"
+private const val BINDINGS_REPLY = "INTERPRETER_BINDINGS"
+private val MAX_REQUEST_AGE_NANOS = TimeUnit.SECONDS.toNanos(30)
 
 private val FORWARDED_OPS = setOf(
     "NOTE", "PARAGRAPH", "PARAGRAPH_ADDED", "PARAGRAPH_REMOVED", "PARAGRAPH_MOVED",
@@ -44,11 +49,12 @@ private val FORWARDED_OPS = setOf(
 
 private val log = LoggerFactory.getLogger("ZeppelinLive")
 
-private class CompletionRequest(val paragraphId: String) {
+/** Only a completion has a paragraph id. */
+private class PendingRequest(val replyOp: String, val paragraphId: String? = null) {
     val answer = CompletableFuture<JsonNode>()
     private val createdAt = System.nanoTime()
 
-    fun isExpired() = System.nanoTime() - createdAt > MAX_COMPLETION_AGE_NANOS
+    fun isExpired() = System.nanoTime() - createdAt > MAX_REQUEST_AGE_NANOS
 }
 
 class ZeppelinLiveSession(
@@ -58,10 +64,11 @@ class ZeppelinLiveSession(
     private val modelMapper: ObjectMapper,
     private val notifier: Notifier,
     private val origin: String,
+    private val noteId: String,
 ) : WebSocket.Listener {
     private val frames = StringBuilder()
-    /** The requests without a reply, oldest first. Use it only in synchronized(completions). */
-    private val completions = mutableListOf<CompletionRequest>()
+    /** The requests without a reply, oldest first. Use it only in synchronized(pending). */
+    private val pending = mutableListOf<PendingRequest>()
     private val unansweredPings = AtomicInteger()
     private val ended = AtomicBoolean(false)
     @Volatile private var socket: WebSocket? = null
@@ -85,38 +92,70 @@ class ZeppelinLiveSession(
 
     // The JDK WebSocket accepts one send at a time.
     private fun sendFrame(start: (WebSocket) -> CompletableFuture<WebSocket>) {
-        val webSocket = socket?.takeIf { !isEnded } ?: throw RuntimeException("The live connection to Zeppelin is closed")
+        val webSocket = socket?.takeIf { !isEnded } ?: throw RuntimeException(CLOSED_CONNECTION)
         synchronized(this) { start(webSocket).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
     }
 
     fun complete(paragraphId: String, buffer: String, cursor: Int, timeoutMs: Long): JsonNode {
         val data = mapper.createObjectNode().put("id", paragraphId).put("buf", buffer).put("cursor", cursor)
         return try {
-            requestCompletion(paragraphId, data).get(timeoutMs, TimeUnit.MILLISECONDS)
+            request("COMPLETION", data, PendingRequest(COMPLETION_REPLY, paragraphId)).get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             mapper.createArrayNode()
         }
     }
 
-    // A reply has only the paragraph id, and Zeppelin replies in the order of the requests.
+    /** The settings also contain properties with passwords. Only the names leave this method. */
+    fun interpreters(): JsonNode {
+        val reply = ask("GET_INTERPRETER_SETTINGS", mapper.createObjectNode(), SETTINGS_REPLY)
+        val groups = mapper.createArrayNode()
+        reply.path("interpreterSettings").forEach { setting ->
+            val names = groups.addObject()
+                .put("id", setting.path("id").asText())
+                .put("name", setting.path("name").asText())
+                .putArray("interpreters")
+            setting.path("interpreterGroup").forEach { names.add(it.path("name").asText()) }
+        }
+        return groups
+    }
+
+    fun saveDefaultInterpreter(group: String) {
+        val data = mapper.createObjectNode().put("noteId", noteId)
+        data.putArray("selectedSettingIds").add(group)
+        ask("SAVE_INTERPRETER_BINDINGS", data, BINDINGS_REPLY)
+    }
+
+    private fun ask(op: String, data: ObjectNode, replyOp: String): JsonNode = try {
+        request(op, data, PendingRequest(replyOp)).get(REPLY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    } catch (e: TimeoutException) {
+        throw RuntimeException("Zeppelin did not answer $op in $REPLY_TIMEOUT_SECONDS s")
+    } catch (e: ExecutionException) {
+        throw e.cause ?: e
+    }
+
+    // A reply has no request id, and Zeppelin replies in the order of the requests.
     // Thus one lock keeps the queue and the sends in the same order.
-    private fun requestCompletion(paragraphId: String, data: ObjectNode): CompletableFuture<JsonNode> = synchronized(this) {
-        val request = CompletionRequest(paragraphId)
+    private fun request(op: String, data: ObjectNode, request: PendingRequest): CompletableFuture<JsonNode> = synchronized(this) {
         enqueue(request)
         try {
-            send("COMPLETION", data)
+            send(op, data)
         } catch (e: Exception) {
-            synchronized(completions) { completions.remove(request) }
+            synchronized(pending) { pending.remove(request) }
             throw e
         }
         request.answer
     }
 
-    private fun enqueue(request: CompletionRequest) = synchronized(completions) {
-        completions.filter { it.paragraphId == request.paragraphId }.forEach { it.answer.complete(mapper.createArrayNode()) }
+    private fun enqueue(request: PendingRequest) = synchronized(pending) {
+        if (request.paragraphId != null) pending.filter { it.paragraphId == request.paragraphId }.forEach(::release)
         // Zeppelin can skip a reply. An old request must not take the replies of the next ones.
-        completions.removeIf { it.isExpired() }
-        completions.add(request)
+        pending.removeIf { it.isExpired() }
+        pending.add(request)
+    }
+
+    private fun release(request: PendingRequest) {
+        if (request.paragraphId != null) request.answer.complete(mapper.createArrayNode())
+        else request.answer.completeExceptionally(RuntimeException(CLOSED_CONNECTION))
     }
 
     fun ping() {
@@ -173,9 +212,9 @@ class ZeppelinLiveSession(
     private fun finish(): Boolean {
         if (!ended.compareAndSet(false, true)) return false
         ZeppelinLiveSessions.remove(id)
-        synchronized(completions) {
-            completions.forEach { it.answer.complete(mapper.createArrayNode()) }
-            completions.clear()
+        synchronized(pending) {
+            pending.forEach(::release)
+            pending.clear()
         }
         return true
     }
@@ -191,17 +230,21 @@ class ZeppelinLiveSession(
     private fun receive(message: JsonNode) {
         val op = message.get("op")?.asText() ?: return
         val data = message.get("data") ?: mapper.createObjectNode()
-        if (op == "COMPLETION_LIST") {
+        if (op == COMPLETION_REPLY) {
             val paragraphId = data.get("id")?.asText() ?: return
             val candidates = data.get("completions")?.takeIf { it.isArray } ?: mapper.createArrayNode()
-            takeOldest(paragraphId)?.answer?.complete(candidates)
+            takeOldest(op, paragraphId)?.answer?.complete(candidates)
+            return
+        }
+        if (op == SETTINGS_REPLY || op == BINDINGS_REPLY) {
+            takeOldest(op)?.answer?.complete(data)
             return
         }
         if (op in FORWARDED_OPS) emit(op, normalize(op, data))
     }
 
-    private fun takeOldest(paragraphId: String): CompletionRequest? = synchronized(completions) {
-        completions.firstOrNull { it.paragraphId == paragraphId }?.also { completions.remove(it) }
+    private fun takeOldest(replyOp: String, paragraphId: String? = null): PendingRequest? = synchronized(pending) {
+        pending.firstOrNull { it.replyOp == replyOp && it.paragraphId == paragraphId }?.also { pending.remove(it) }
     }
 
     // The note and the paragraph get the same shape as the answers of zeppelin.note.get and zeppelin.paragraph.get.
@@ -258,7 +301,7 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         val noteId = params.requireText("noteId")
         val origin = origin(params)
         val session = ZeppelinLiveSession(
-            UUID.randomUUID().toString(), ticket(params), mapper, modelMapper, notifier, origin)
+            UUID.randomUUID().toString(), ticket(params), mapper, modelMapper, notifier, origin, noteId)
         session.attach(connect(params, session, origin))
         try {
             session.send("GET_NOTE", mapper.createObjectNode().put("id", noteId))
@@ -319,5 +362,16 @@ class ZeppelinLiveCompleteHandler : RpcHandler {
             ?: throw InvalidParamsException("Missing or invalid param: cursor")
         val timeoutMs = params.get("timeoutMs")?.takeIf { it.isNumber }?.asLong() ?: DEFAULT_COMPLETION_TIMEOUT_MS
         return session.complete(params.requireText("paragraphId"), params.requireText("buf"), cursor, timeoutMs)
+    }
+}
+
+class ZeppelinLiveInterpretersHandler : RpcHandler {
+    override fun handle(params: JsonNode?): JsonNode = ZeppelinLiveSessions.get(params).interpreters()
+}
+
+class ZeppelinLiveDefaultInterpreterHandler : RpcHandler {
+    override fun handle(params: JsonNode?): JsonNode {
+        ZeppelinLiveSessions.get(params).saveDefaultInterpreter(params.requireText("group"))
+        return NullNode.instance
     }
 }

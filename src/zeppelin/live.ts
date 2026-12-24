@@ -1,4 +1,5 @@
 import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
+import type { InterpreterGroup } from "./interpreters";
 import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph } from "./types";
 
 const EVENT_METHOD = "zeppelin.live.event";
@@ -29,6 +30,8 @@ export interface ZeppelinCompletion {
 export interface LiveSession {
   close(): void;
   complete(paragraphId: string, buffer: string, cursor: number): Promise<ZeppelinCompletion[]>;
+  interpreters(): Promise<InterpreterGroup[]>;
+  setDefaultInterpreter(group: string): Promise<void>;
 }
 
 type SidecarApi = <T>(method: string, extra?: Record<string, unknown>) => Promise<T>;
@@ -191,6 +194,8 @@ export async function openLiveSession(
       const answers = await api<ZeppelinCompletion[]>("zeppelin.live.complete", { sessionId, paragraphId, buf: buffer, cursor });
       return closed ? [] : answers;
     },
+    interpreters: () => api("zeppelin.live.interpreters", { sessionId }),
+    setDefaultInterpreter: group => api("zeppelin.live.defaultInterpreter", { sessionId, group }),
   };
   // A successful WebSocket handshake does not confirm that GET_NOTE succeeded.
   firstNoteTimer = setTimeout(() => {

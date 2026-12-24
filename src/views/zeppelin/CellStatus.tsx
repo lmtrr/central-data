@@ -43,9 +43,16 @@ function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
   ].filter(part => part.text);
 }
 
-export function RunInfo(props: { cell: ZeppelinParagraph; interpreter: string | null; elapsed: number | null }) {
+export function RunInfo(props: {
+  cell: ZeppelinParagraph; interpreter: string | null; elapsed: number | null;
+  locked: boolean; chooseInterpreter: (button: HTMLElement) => void;
+}) {
+  const hint = () => props.interpreter ? `Interpreter: ${props.interpreter}. Click to change.` : "Interpreter. Click to choose.";
   return <span class="run-info">
-    <Show when={props.interpreter}>{name => <span class="run-interpreter" title={name()}>{name()}</span>}</Show>
+    <button class="run-interpreter" title={hint()} aria-label={hint()} aria-haspopup="menu" disabled={props.locked}
+      onClick={e => { e.stopPropagation(); props.chooseInterpreter(e.currentTarget); }}>
+      <span>{props.interpreter ?? "Interpreter"}</span>
+    </button>
     <span class="run-state">
       <Index each={runParts(props.cell, props.elapsed)}>{(part, i) =>
         <span class={part().class} title={part().text}>{i > 0 ? " · " : ""}{part().text}</span>

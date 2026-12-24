@@ -24,7 +24,7 @@ import { connExtras } from "../../connections/params";
 import { cachedQuery, queryClient } from "../spark/query";
 import type { Connection } from "../../connections/types";
 import type {
-  ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
+  ZeppelinInterpreterSetting, ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
@@ -34,6 +34,10 @@ import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, typ
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
+import {
+  codeStart, fullInterpreterName, groupsFromSettings, hasInterpreter, interpreterChange, resolveInterpreter, withInterpreter,
+  type InterpreterGroup,
+} from "../../zeppelin/interpreters";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
@@ -56,7 +60,7 @@ const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
 const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
-const NOTE_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete|config)$/;
+const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.defaultInterpreter)$/;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
@@ -96,6 +100,9 @@ export default function ZeppelinView(props: Props) {
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
+  const [interpreterMenu, setInterpreterMenu] = createSignal<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [groups, setGroups] = createSignal<InterpreterGroup[] | null>(null);
+  let groupsRequest: Promise<void> | undefined;
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [activity, setActivity] = createSignal(false);
   const [explorer, setExplorer] = createSignal(false);
@@ -179,7 +186,7 @@ export default function ZeppelinView(props: Props) {
   const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
   let inserting = false;
-  const [batch, setBatch] = createSignal<{ index: number; total: number; id: string }>();
+  const [batch, setBatch] = createSignal<{ index: number; total: number; id: string; planned: ReadonlySet<string> }>();
   let watcher: ReturnType<typeof watchRun> | undefined;
   let submission: Promise<unknown> | undefined;
   let stopping = false;
@@ -814,10 +821,29 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       live = session;
-      if (!session) liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
+      if (session) groupsRequest = loadGroups(session);
+      else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
     } finally {
       liveConnecting = false;
     }
+  }
+
+  async function loadGroups(session: LiveSession) {
+    try {
+      const loadedGroups = await session.interpreters();
+      if (!disposed) setGroups(loadedGroups);
+    } catch (e) {
+      if (!disposed) console.warn("Zeppelin did not give its interpreters", e);
+    }
+  }
+
+  async function knownGroups(): Promise<InterpreterGroup[]> {
+    await groupsRequest;
+    const known = groups();
+    if (known) return known;
+    const read = groupsFromSettings(await api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters"));
+    setGroups(read);
+    return read;
   }
 
   function tellRefusedOrigin(origin: string) {
@@ -1440,6 +1466,7 @@ export default function ZeppelinView(props: Props) {
     if (!plan.length) return reportInfo("No enabled cells with code to run.");
     if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
     const layout = ids();
+    const planned = new Set(plan.map(p => p.id));
     const started = Date.now();
     const notifyEnd = (status: string) => void notifyRun(noteTitle(), status, Date.now() - started);
     stopping = false;
@@ -1449,7 +1476,7 @@ export default function ZeppelinView(props: Props) {
           notifyEnd("ABORT");
           return reportInfo("Queue stopped. The notebook order changed.");
         }
-        setBatch({ index, total: plan.length, id });
+        setBatch({ index, total: plan.length, id, planned });
         await configSaves.get(id);
         const saved = await flushParagraph(id);
         if (stopping || disposed) return;
@@ -1572,6 +1599,74 @@ export default function ZeppelinView(props: Props) {
       { label: "", separator: true },
       { label: "Delete", danger: true, onClick: () => void deleteParagraph(p.id) },
     ];
+  }
+
+  const interpreterLocked = (p: ZeppelinParagraph) => isExecuting(p.status) || !!batch()?.planned.has(p.id);
+
+  async function openInterpreterMenu(pid: string, button: HTMLElement) {
+    setSelected(pid);
+    const { left, bottom } = button.getBoundingClientRect();
+    try {
+      const available = await knownGroups();
+      const p = byId().get(pid);
+      if (disposed || !p || interpreterLocked(p)) return;
+      setInterpreterMenu({ x: left, y: bottom + 2, items: interpreterItems(p, available) });
+    } catch (e) {
+      if (!disposed) reportError(e);
+    }
+  }
+
+  function interpreterItems(p: ZeppelinParagraph, available: InterpreterGroup[]): MenuItem[] {
+    const { text } = copyCell(p);
+    const defaultGroup = note()?.defaultInterpreterGroup;
+    const current = fullInterpreterName(resolveInterpreter(text, defaultGroup, available), available);
+    const choices = available.map((group): MenuItem => {
+      const items = group.interpreters.map(name => `${group.name}.${name}`).map(name => ({
+        label: name, checked: name === current, onClick: () => void switchInterpreter(p.id, name),
+      }));
+      return items.length === 1 ? items[0] : { label: group.name, submenu: items };
+    });
+    // Zeppelin 0.8 has no default group. There, a save of the default removes the other bindings of the note.
+    if (!defaultGroup) return choices;
+    return [
+      { label: `Note Default (${defaultGroup})`, checked: !hasInterpreter(text), onClick: () => void switchInterpreter(p.id, null) },
+      { label: "", separator: true },
+      ...choices,
+      { label: "", separator: true },
+      { label: "Change Note Default", disabled: !live, submenu: available.map(({ name }) => ({
+        label: name, checked: name === defaultGroup, onClick: () => void changeDefaultInterpreter(name),
+      })) },
+    ];
+  }
+
+  async function switchInterpreter(pid: string, name: string | null) {
+    const p = byId().get(pid);
+    if (!p) return;
+    if (interpreterLocked(p)) return reportInfo("Wait for the cell to finish before you change its interpreter.");
+    const { text } = copyCell(p);
+    const next = withInterpreter(text, name);
+    if (next === text) return;
+    const editor = handles.get(pid);
+    if (!editor) return editText(pid, next);
+    const { to, insert } = interpreterChange(text, name);
+    const cursor = Math.max(codeStart(next), (editor.cursor() ?? 0) - to + insert.length);
+    if (!await editor.select(0, to, text, insert)) return reportInfo("The cell changed. Choose the interpreter again.");
+    await editor.select(cursor, cursor, next);
+    await editor.flush();
+  }
+
+  async function changeDefaultInterpreter(group: string) {
+    if (!live) return reportInfo("The live connection to Zeppelin is closed. Try again later.");
+    try {
+      await live.setDefaultInterpreter(group);
+      if (disposed) return;
+      // The app ignores a read that started before a live event, so the confirmed value must not wait for the read.
+      liveRevision++;
+      setNote(n => n && { ...n, defaultInterpreterGroup: group });
+      load();
+    } catch (e) {
+      if (!disposed) reportError(e);
+    }
   }
 
   function markDeleting(pid: string, pending: boolean) {
@@ -1963,7 +2058,9 @@ export default function ZeppelinView(props: Props) {
                     setSelected(pid);
                     openContextMenu(e, paragraphItems(p()));
                   };
-                  const runInfo = () => <RunInfo cell={p()} interpreter={editor.interpreter()} elapsed={elapsedTime(pid)} />;
+                  const runInfo = () => <RunInfo cell={p()} elapsed={elapsedTime(pid)}
+                    interpreter={resolveInterpreter(p().text ?? "", note()?.defaultInterpreterGroup, groups())}
+                    locked={interpreterLocked(p())} chooseInterpreter={button => void openInterpreterMenu(pid, button)} />;
                   return (
                   <>
                     <div class={`pg-gap ${gapVisible(i()) ? "visible" : ""}`}
@@ -2190,6 +2287,9 @@ export default function ZeppelinView(props: Props) {
             />
           );
         }}
+      </Show>
+      <Show when={interpreterMenu()}>
+        {(m) => <PopupMenu x={m().x} y={m().y} items={m().items} onClose={() => setInterpreterMenu(null)} />}
       </Show>
       <Show when={settingsOpen()}>
         <ZeppelinSettingsDialog

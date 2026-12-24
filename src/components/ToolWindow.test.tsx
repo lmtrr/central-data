@@ -107,7 +107,7 @@ it("copies the brokers as the address of a Kafka connection", async () => {
 
 it.each([
   ["lab", "New Note…", "Create", "Enter a name for the note."],
-  ["first", "Rename or Move…", "Rename", "Enter a path for the note."],
+  ["first", "Rename or Move…", "Rename", "Enter a path that ends with the name of the note."],
 ])("refuses an empty text in the note dialog of %s", async (name, action, button, error) => {
   zeppelinServer();
   setState("connections", [zeppelin("lab")]);

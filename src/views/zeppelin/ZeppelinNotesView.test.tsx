@@ -169,3 +169,11 @@ it.each([["list", inList], ["tree", inTree]])("shows and copies a path with one 
     await answer("Cancel");
   }
 });
+
+it.each(["/", "/reports/"])("does not rename a note to a path without a name: %s", async (path) => {
+  renderList(false);
+  choose(await screen.findByText("daily"), "Rename or Move…");
+  await answer("Rename", path);
+  expect((await screen.findByRole("alert")).textContent).toBe("Enter a path that ends with the name of the note.");
+  await answer("Cancel");
+});

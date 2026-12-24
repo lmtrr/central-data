@@ -59,7 +59,7 @@ async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
     message: "Enter the new path of the note.",
     initialValue: oldPath,
     confirmLabel: "Rename",
-    problem: (path) => (path ? null : "Enter a path for the note."),
+    problem: (path) => (!path || path.endsWith("/") ? "Enter a path that ends with the name of the note." : null),
   });
   const path = answer?.trim();
   if (path === undefined || path === oldPath) return;

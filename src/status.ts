@@ -45,6 +45,10 @@ export function acknowledgeMessage(id: number): void {
   setMessageList((list) => list.map((m) => (m.id === id && m.live ? { ...m, live: false } : m)));
 }
 
+export function acknowledgeError(text: string): void {
+  setMessageList((list) => list.map((m) => (m.live && m.kind === "error" && m.text === text ? { ...m, live: false } : m)));
+}
+
 export function acknowledgeAllMessages(): void {
   setMessageList((list) => list.map((m) => (m.live ? { ...m, live: false } : m)));
 }

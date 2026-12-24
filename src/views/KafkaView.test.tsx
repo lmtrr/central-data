@@ -1254,3 +1254,8 @@ it("shows the topics, the groups and the subjects in natural order", async () =>
   };
   for (const tab of ["Topics", "Consumer groups", "Schemas"]) await visible(tab);
 });
+
+it("gives the first focus of the send dialog to the key, not to the partition list", async () => {
+  await openSendDialog();
+  expect(document.activeElement).toBe(screen.getByLabelText("Key", { selector: ".modal input" }));
+});

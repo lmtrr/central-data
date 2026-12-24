@@ -71,7 +71,7 @@ export default function KafkaSendDialog(props: Props) {
         <label class="cf-row">
           <span class="cf-label">Key</span>
           <span class="cf-field">
-            <input value={key()} placeholder="Empty for no key" onInput={(e) => setKey(e.currentTarget.value)} />
+            <input autofocus value={key()} placeholder="Empty for no key" onInput={(e) => setKey(e.currentTarget.value)} />
           </span>
         </label>
         <label class="cf-row">

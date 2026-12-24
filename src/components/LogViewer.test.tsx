@@ -110,3 +110,9 @@ it("shows a note without the code, and no error, when YARN does not give the log
   await screen.findByText("ok");
   expect(container.querySelector(".console-note")).toBeNull();
 });
+
+it("shows a line without its color codes and finds its level", async () => {
+  mount(async () => chunk(0, "\x1b[1;31mERROR\x1b[0m bad\x1b[K"));
+  const line = await screen.findByText("ERROR bad");
+  expect(line.classList).toContain("error");
+});

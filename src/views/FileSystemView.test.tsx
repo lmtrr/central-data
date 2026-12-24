@@ -179,3 +179,11 @@ it("pins and unpins a folder from its menu, and has no pin item for a file", asy
   expect(pinnedFolders("h")).toEqual([]);
   expect(await menuItem("a.json", "Pin Folder")).toBeUndefined();
 });
+
+it("shows the text of a log file without its color codes", async () => {
+  call.mockImplementation(async (method: string) =>
+    method === "hdfs.read" ? { bytes: 5, binary: false, text: "\x1b[31mERROR\x1b[0m bad" } : answers[method]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("c.log"));
+  await screen.findByText("ERROR bad");
+});

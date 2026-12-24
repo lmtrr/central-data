@@ -1,3 +1,4 @@
+import { withoutColorCodes } from "../colorCodes";
 import { DIRECTIVE } from "./helpers";
 import type { ZeppelinResults } from "./types";
 
@@ -10,8 +11,8 @@ const checks: Record<string, string> = {
 };
 
 function errorText(results: ZeppelinResults) {
-  return (results.msg ?? []).filter(m => !m.type || m.type === "TEXT")
-    .map(m => m.data ?? "").join("\n").replace(/\x1b\[[\d;]*m/g, "").replace(/\r\n/g, "\n");
+  const text = (results.msg ?? []).filter(m => !m.type || m.type === "TEXT").map(m => m.data ?? "").join("\n");
+  return withoutColorCodes(text).replace(/\r\n/g, "\n");
 }
 
 function scalaLine(text: string, source: string) {

@@ -1,4 +1,5 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
+import { withoutColorCodes } from "../colorCodes";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { isGzipName } from "../fileNames";
@@ -73,7 +74,7 @@ export default function RemoteTextPreview(props: Props) {
                 <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>
               </div>
             </Show>
-            <div class="console-text nowrap"><pre class="hdfs-text">{parts().map((part) => part.text).join("")}</pre></div>
+            <div class="console-text nowrap"><pre class="hdfs-text">{withoutColorCodes(parts().map((part) => part.text).join(""))}</pre></div>
           </Show>
         )}
       </Show>

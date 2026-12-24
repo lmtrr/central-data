@@ -3,6 +3,7 @@ import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import FilterInput from "./FilterInput";
+import { withoutColorCodes } from "../colorCodes";
 import { copyText } from "../contextmenu";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
@@ -104,7 +105,8 @@ export default function LogViewer(props: Props) {
     stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 30;
   }
 
-  const lines = createMemo(() => log().text.split("\n"));
+  const text = createMemo(() => withoutColorCodes(log().text));
+  const lines = createMemo(() => text().split("\n"));
   const matches = createMemo(() => {
     const q = search().toLowerCase();
     if (q === "") return [] as number[];
@@ -130,7 +132,7 @@ export default function LogViewer(props: Props) {
   }
 
   function copyAll() {
-    void copyText(log().text).then(() => reportSuccess("Log copied")).catch(reportError);
+    void copyText(text()).then(() => reportSuccess("Log copied")).catch(reportError);
   }
 
   createEffect(on(props.target, (current) => {
@@ -150,7 +152,7 @@ export default function LogViewer(props: Props) {
         <FilterInput
           placeholder="Search"
           value={search()}
-          onChange={(text) => { setSearch(text); show(0); }}
+          onChange={(value) => { setSearch(value); show(0); }}
           onEnter={(e) => jump(e.shiftKey ? -1 : 1)}
         />
         <Show when={search() !== "" && matches().length === 0}><span class="muted">No matches</span></Show>
@@ -166,7 +168,7 @@ export default function LogViewer(props: Props) {
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
       <Show when={notice()}>
-        {(text) => <RetryNote text={text()} onRetry={() => void load()} />}
+        {(reason) => <RetryNote text={reason()} onRetry={() => void load()} />}
       </Show>
       <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
         <div

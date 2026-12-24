@@ -17,6 +17,7 @@ const invoke = vi.hoisted(() => vi.fn());
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
 const menus = vi.hoisted(() => ({ items: [] as MenuItem[] }));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: async () => "/tmp/first.zpln" }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../contextmenu", () => ({
   copyText,
@@ -121,6 +122,20 @@ it("shows a note change at once after create, rename and delete", async () => {
   await choose("third", "Delete…");
   await answer("", "Delete");
   await waitFor(() => expect(screen.queryByText("third", { selector: ".name" })).toBeNull());
+});
+
+it.each([
+  [0, "Saved the note to /tmp/first.zpln"],
+  [1, "Saved the note to /tmp/first.zpln. The file does not have 1 form value, because it can be a password."],
+  [2, "Saved the note to /tmp/first.zpln. The file does not have 2 form values, because they can be passwords."],
+])("tells the user when a saved note does not have %i form values", async (removedValues, message) => {
+  call.mockImplementation(async (method: string) =>
+    (method === "zeppelin.notes" ? [{ id: "1", path: "/first" }] : { bytes: 1, removedValues }));
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <ToolWindow />);
+  await choose("first", "Save to Disk…");
+  await waitFor(() => expect(messages().map((m) => m.text)).toEqual([message]));
 });
 
 it("opens a note folder only for its own connection", async () => {

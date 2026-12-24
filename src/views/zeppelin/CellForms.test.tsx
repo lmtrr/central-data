@@ -277,7 +277,11 @@ it.each([
   ["z . password ( 'pw' )", "password"],
   ['z.password(name = "pw")', "password"],
   ['z.password("other")', "text"],
-  ["z.password(pw)", "text"],
+  ["z.password(pw)", "password"],
+  ['z.password(pw) + z.input("pw")', "text"],
+  ["${pw=x} z.password(other)", "text"],
+  ['spark.table("t").select("id")', "password"],
+  ['tokenize("pw_x")', "password"],
 ])("shows the form of the code %s as a %s field", async (text, type) => {
   const { field } = await openNote([formCell({ text, settings: { params: {}, forms: { pw } } })]);
   expect(field("pw").type).toBe(type);
@@ -339,12 +343,12 @@ it("hides the value of a form that the code cannot make, because it can be an ol
   await waitFor(() => expect(field("pw").type).toBe("text"));
 });
 
-it("does not send the saved value of a form that is gone and that the code cannot make", async () => {
+it("sends each saved value with a changed one, because a run replaces all values and a helper function can use them", async () => {
   const { type, getByLabelText } = await openNote([
-    formCell({ text: "%md ${who=world} ${later=1}", settings: { params: { pw: "secret", later: "2" }, forms: { who } } }),
+    formCell({ text: "%md ${who=world}", settings: { params: { city: "Hue" }, forms: { who } } }),
   ]);
   type("who", "Tri");
   fireEvent.click(getByLabelText("Run cell 1"));
   await waitFor(() => expect(runs()).toHaveLength(1));
-  expect(runs()[0].params).toEqual({ who: "Tri", later: "2" });
+  expect(runs()[0].params).toEqual({ who: "Tri", city: "Hue" });
 });

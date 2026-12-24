@@ -83,10 +83,14 @@ class ZeppelinFormsTest {
         assertTrue(runBodies.isEmpty())
     }
 
+    private var removedValues = 0
+
     private fun export(note: String): String {
         exportedNote = note
         val dest = directory.resolve("note.json")
-        assertFalse(call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to dest.toString())).has("error"))
+        val reply = call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to dest.toString()))
+        assertFalse(reply.has("error"))
+        removedValues = reply.at("/result/removedValues").asInt(-1)
         return Files.readString(dest)
     }
 
@@ -115,8 +119,20 @@ class ZeppelinFormsTest {
     }
 
     @Test
+    fun `an exported note has no value of a password with a computed name, and the reply counts the removed names`() {
+        fun note(secret: (String) -> String) = """{"name":"N","noteParams":{${secret("all")}"city":"Hue"},
+            "noteForms":{"all":{${secret("defaultValue")}"name":"all"},"city":{"name":"city","defaultValue":"x"}},"paragraphs":[
+            {"id":"computed","text":"n = 'db_pw'; z.password(n); z.input('who'); z.password('all'); ${'$'}{day=1}",
+                "settings":{"params":{${secret("db_pw")}"who":"Tri","day":"2"},"forms":{"db_pw":{${secret("defaultValue")}"name":"db_pw"}}}},
+            {"id":"part","text":"tokenizer","settings":{"params":{${secret("token")}${secret("k(")}"kept":1},"forms":{"kept":{"type":"TextBox"}}}}]}"""
+        assertEquals(exact.readTree(note { "" }), exact.readTree(export(note { """"$it":"secret",""" })))
+        assertEquals(4, removedValues)
+    }
+
+    @Test
     fun `an exported note without password forms keeps its original text`() {
         val note = """{ "name" : "N",  "paragraphs" : [ {"text":"${'$'}{who=x}","settings":{"params":{"who":"password"},"forms":{}}} ] }"""
         assertEquals(note, export(note))
+        assertEquals(0, removedValues)
     }
 }

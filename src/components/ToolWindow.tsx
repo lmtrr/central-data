@@ -89,6 +89,15 @@ const publicUrl = (url: string) => url.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/]*@/
 const connectionTooltip = (conn: Connection) =>
   [conn.name, CONNECTION_TYPE_LABELS[conn.type], publicUrl(conn.url ?? "")].filter(Boolean).join("\n");
 
+function savedNoteMessage(dest: string, removedValues: number): string {
+  const message = `Saved the note to ${dest}`;
+  if (removedValues === 0) return message;
+  const reason = removedValues === 1
+    ? "1 form value, because it can be a password."
+    : `${removedValues} form values, because they can be passwords.`;
+  return `${message}. The file does not have ${reason}`;
+}
+
 const ROOT_FOLDER: NoteNode = { name: "", path: "", children: [] };
 
 type NoteLoad = "loading" | "failed" | "loaded";
@@ -171,9 +180,9 @@ export default function ToolWindow() {
       const { save } = await import("@tauri-apps/plugin-dialog");
       const dest = await save({ defaultPath: `${node.name}.zpln` });
       if (!dest) return;
-      await runTask(`Exporting "${node.name}"…`, () => callSidecar("zeppelin.note.export",
-        { url: conn.url, ...connExtras(conn), noteId: node.note!.id, dest }, conn.id));
-      reportSuccess(`Saved the note to ${dest}`);
+      const { removedValues } = await runTask(`Exporting "${node.name}"…`, () => callSidecar<{ removedValues: number }>(
+        "zeppelin.note.export", { url: conn.url, ...connExtras(conn), noteId: node.note!.id, dest }, conn.id));
+      reportSuccess(savedNoteMessage(dest, removedValues));
     } catch (e) {
       reportError(e);
     }

@@ -1,5 +1,6 @@
 import { createComputed, createEffect, createMemo, For, Index, Match, on, Show, Switch } from "solid-js";
-import { canBeOldPassword, formKind, sameValue, visibleForms } from "../../zeppelin/forms";
+import { isComposingKey } from "../../composition";
+import { canBePassword, formKind, sameValue, visibleForms } from "../../zeppelin/forms";
 import type { ZeppelinForm, ZeppelinFormOption, ZeppelinParagraph } from "../../zeppelin/types";
 
 interface FieldProps {
@@ -42,7 +43,7 @@ function TextField(props: FieldProps & { password: boolean; run: () => void }) {
         onInput={(e) => props.change(e.currentTarget.value)}
         onKeyDown={(e) => {
           // The notebook handles Shift+Enter.
-          if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+          if (e.key !== "Enter" || e.shiftKey || isComposingKey(e)) return;
           e.preventDefault();
           if (!props.disabled) props.run();
         }} />
@@ -99,7 +100,7 @@ export default function CellForms(props: Props) {
     const text = () => props.cell.text ?? "";
     const kind = createMemo(() => formKind(name, form(), text()));
     const isPassword = () =>
-      kind() === "password" || !!props.passwords?.has(name) || canBeOldPassword(name, form(), text());
+      kind() === "password" || !!props.passwords?.has(name) || canBePassword(name, form(), text());
     const options = () => form().options ?? [];
     const shared = {
       get label() { return form().displayName || name; },

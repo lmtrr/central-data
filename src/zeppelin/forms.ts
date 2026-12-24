@@ -5,9 +5,13 @@ export type FormKind = "text" | "password" | "select" | "checkbox";
 export type FormValues = Record<string, unknown>;
 
 const KINDS: Record<string, FormKind> = { TextBox: "text", Password: "password", Select: "select", CheckBox: "checkbox" };
+const LITERAL_NAME = String.raw`(?:name\s*=\s*)?(?<quote>["'])(?<name>(?:(?!\k<quote>)[^\\\n])*)\k<quote>\s*[,)]`;
 const PASSWORD_TEMPLATE = /\$\{\s*password\s*:(?<name>[^=}(]+)/g;
-const PASSWORD_CALL = /\.\s*password\s*\(\s*(?:name\s*=\s*)?(["'])(?<name>.*?)\1/g;
-const FORM_CALL = /\.\s*(?:input|textbox|select|checkbox|password)\s*\(/;
+const PASSWORD_CALL = new RegExp(String.raw`\.\s*password\s*\(\s*${LITERAL_NAME}`, "g");
+const COMPUTED_PASSWORD_CALL = new RegExp(String.raw`\.\s*password\s*\(\s*(?!${LITERAL_NAME}|[\s)])`);
+const TEXT_TEMPLATE = /\$\{(?<name>[^=}(]+)/g;
+const TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:input|textbox)\s*\(\s*${LITERAL_NAME}`, "g");
+const FORM_CALL = /\bz\s*\.\s*(?:input|textbox|select|checkbox|password)\s*\(/;
 
 const cellForms = (cell: ZeppelinParagraph) => cell.settings?.forms ?? {};
 
@@ -18,22 +22,29 @@ export function visibleForms(cell: ZeppelinParagraph): string[] {
   return Object.entries(cellForms(cell)).filter(([, form]) => form.hidden !== true).map(([name]) => name);
 }
 
+const hasLiteralName = (name: string, text: string, patterns: RegExp[]) =>
+  patterns.some(pattern => [...text.matchAll(pattern)].some(match => match.groups?.name.trim() === name));
+
+function hasWord(word: string, text: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(String.raw`(?<![\p{L}\p{N}_])${escaped}(?![\p{L}\p{N}_])`, "u").test(text);
+}
+
 /** Zeppelin 0.12.1 sends no type. There, only the code shows that a form is a password. */
 export function formKind(name: string, form: ZeppelinForm, text: string): FormKind {
   const kind = KINDS[form.type ?? ""];
   if (kind) return kind;
   if (form.options) return Array.isArray(form.defaultValue) ? "checkbox" : "select";
-  const isPassword = [PASSWORD_TEMPLATE, PASSWORD_CALL]
-    .some(pattern => [...text.matchAll(pattern)].some(match => match.groups?.name.trim() === name));
-  return isPassword ? "password" : "text";
+  return hasLiteralName(name, text, [PASSWORD_TEMPLATE, PASSWORD_CALL]) ? "password" : "text";
 }
 
-/** The code can compute the name of a form when it runs, so each form call can make each name. */
-const codeCanMake = (name: string, text: string) => text.includes(name) || FORM_CALL.test(text);
-
-/** The result is only for the current text. A new template can show later that the form is not a password. */
-export function canBeOldPassword(name: string, form: ZeppelinForm, text: string): boolean {
-  return !form.type && !form.options && !codeCanMake(name, text);
+/**
+ * A guess for a form that has no type: a computed password, or an old password that the code does not make now.
+ * The result is only for the current text. A new template can show later that the form is not a password.
+ */
+export function canBePassword(name: string, form: ZeppelinForm, text: string): boolean {
+  if (form.type || form.options || hasLiteralName(name, text, [TEXT_TEMPLATE, TEXT_CALL])) return false;
+  return COMPUTED_PASSWORD_CALL.test(text) || !(hasWord(name, text) || FORM_CALL.test(text));
 }
 
 /** An edit can remove the template of a password, but its value is still saved. So a known password stays one. */
@@ -52,12 +63,6 @@ function isServerValue(cell: ZeppelinParagraph, name: string, value: unknown): b
   const saved = serverValue(cell, name);
   if (sameValue(value, saved)) return true;
   return !cellForms(cell)[name]?.options && value === String(saved ?? "");
-}
-
-/** A failed run does not list the forms that it did not reach, but their values must stay. */
-function savedParams(cell: ZeppelinParagraph): FormValues {
-  return Object.fromEntries(Object.entries(cell.settings?.params ?? {})
-    .filter(([name]) => name in cellForms(cell) || codeCanMake(name, cell.text ?? "")));
 }
 
 /** Keeps the form values that the user changed and that did not run yet. */
@@ -82,11 +87,14 @@ export function formEdits() {
       replace(cell.id, isServerValue(cell, name, value) ? others : { ...others, [name]: value });
     },
     isChanged: (cell: ZeppelinParagraph) => changes(cell).length > 0,
-    /** Zeppelin replaces all saved values, so the result also has the values that did not change. */
+    /**
+     * Zeppelin replaces all saved values, so the result also has the values that did not change.
+     * A helper function or a failed run can hide a form from the app, but its value must stay.
+     */
     params(cell: ZeppelinParagraph): FormValues | undefined {
       const changed = changes(cell);
       if (!changed.length) return undefined;
-      return { ...savedParams(cell), ...Object.fromEntries(changed) };
+      return { ...cell.settings?.params, ...Object.fromEntries(changed) };
     },
     /** Keeps a value that the user changed after the app sent the run. */
     accepted(cell: ZeppelinParagraph, sent: FormValues) {

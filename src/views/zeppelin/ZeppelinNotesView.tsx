@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { watchIndex } from "../../zeppelin/indexEvents";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
-import { noteListQuery, noteTitle, openNote } from "../../zeppelin/noteList";
+import { noteCommands } from "../../zeppelin/noteCommands";
+import { noteListQuery, noteTitle, openNote, updateNoteTabs } from "../../zeppelin/noteList";
 import DataTable, { type Col } from "../../components/DataTable";
 import RefreshButton from "../../components/RefreshButton";
 import type { Connection } from "../../connections/types";
@@ -125,6 +126,13 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   const [codeSearch, setCodeSearch] = createSignal(false);
   const notes = queryFrom(() => noteListQuery(props.conn));
   onCleanup(onRefreshRequest(props.tabKey, notes.reload));
+  // The tree does the same, but it does not exist while the sidebar is hidden or shows the databases.
+  const onNotesChanged = (e: Event) => {
+    if ((e as CustomEvent<string>).detail === props.conn.id) notes.reload();
+  };
+  onMount(() => window.addEventListener(NOTES_CHANGED_EVENT, onNotesChanged));
+  onCleanup(() => window.removeEventListener(NOTES_CHANGED_EVENT, onNotesChanged));
+  createEffect(on(notes.data, (list) => { if (list) updateNoteTabs(props.conn.id, list); }));
   createEffect(() => registerHeaderActions(props.tabKey,
     <RefreshButton connId={props.conn.id} onClick={notes.reload} />));
   onCleanup(() => unregisterHeaderChrome(props.tabKey));
@@ -151,7 +159,6 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
     try {
       const id = await callSidecar<string>("zeppelin.note.create",
         { url: props.conn.url, ...connExtras(props.conn), path: `/${path}` }, props.conn.id);
-      notes.reload();
       window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: props.conn.id }));
       open({ id, name: path, path: `/${path}` });
     } catch (e) {
@@ -181,7 +188,11 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           selectedKey={selected()}
           onSelect={(n) => setSelected(n.id)}
           onOpen={open}
-          rowMenu={note => [{ label: "Inspect Saved Tables on Disk", onClick: () => setInspect(note) }]}
+          rowMenu={note => [
+            ...noteCommands(props.conn, note),
+            { label: "", separator: true },
+            { label: "Inspect Saved Tables on Disk", onClick: () => setInspect(note) },
+          ]}
           loading={notes.loading()}
           error={notes.error()}
           onRetry={notes.reload}

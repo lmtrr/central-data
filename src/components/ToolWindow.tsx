@@ -20,7 +20,6 @@ import FilePlus from "lucide-solid/icons/file-plus";
 import PinOff from "lucide-solid/icons/pin-off";
 import Hash from "lucide-solid/icons/hash";
 import Upload from "lucide-solid/icons/upload";
-import Download from "lucide-solid/icons/download";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderInput from "lucide-solid/icons/folder-input";
 import CopyPlus from "lucide-solid/icons/copy-plus";
@@ -29,7 +28,7 @@ import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import ArrowUpDown from "lucide-solid/icons/arrow-up-down";
 import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
-import { fullAddress } from "../connections/address";
+import { fullAddress, trimmedUrl } from "../connections/address";
 import { s3Defaults } from "../connections/s3Providers";
 import { accountsToDelete, allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
@@ -40,7 +39,7 @@ import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { checkConnection, checkConnections, connectionCheck, forgetCheck, markReachable } from "../connections/status";
 import {
-  addGroup, connectionById, connectionLoads, connectionTabKey, discardTab, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
+  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
 } from "../store";
 import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../pinnedFolders";
@@ -57,6 +56,7 @@ import { connExtras, tunnelTarget } from "../connections/params";
 import { serverAddress } from "../views/serverSignal";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
 import { filterNotesTree, notesTree, type NoteNode } from "../zeppelin/helpers";
+import { noteCommands } from "../zeppelin/noteCommands";
 import { noteListQuery, noteTabKey, openNote, updateNoteTabs } from "../zeppelin/noteList";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../format";
 import { treeIndent } from "../tree";
@@ -66,7 +66,7 @@ import AddConnectionMenu from "./AddConnectionMenu";
 import { type MenuItem } from "./PopupMenu";
 import { copyOrReport } from "../clipboard";
 import { openContextMenu, openMenuBelow } from "../contextmenu";
-import { reportError, reportSuccess, runTask } from "../status";
+import { reportError } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { isDropKind } from "../dragdrop";
 
@@ -88,15 +88,6 @@ const hasChildren = (conn: Connection) =>
 const publicUrl = (url: string) => url.replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/]*@/i, "$1").replace(/[?#].*$/, "");
 const connectionTooltip = (conn: Connection) =>
   [conn.name, CONNECTION_TYPE_LABELS[conn.type], publicUrl(conn.url ?? "")].filter(Boolean).join("\n");
-
-function savedNoteMessage(dest: string, removedValues: number): string {
-  const message = `Saved the note to ${dest}`;
-  if (removedValues === 0) return message;
-  const reason = removedValues === 1
-    ? "1 form value, because it can be a password."
-    : `${removedValues} form values, because they can be passwords.`;
-  return `${message}. The file does not have ${reason}`;
-}
 
 const ROOT_FOLDER: NoteNode = { name: "", path: "", children: [] };
 
@@ -175,19 +166,6 @@ export default function ToolWindow() {
     });
   }
 
-  async function saveNote(conn: Connection, node: NoteNode) {
-    try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const dest = await save({ defaultPath: `${node.name}.zpln` });
-      if (!dest) return;
-      const { removedValues } = await runTask(`Exporting "${node.name}"…`, () => callSidecar<{ removedValues: number }>(
-        "zeppelin.note.export", { url: conn.url, ...connExtras(conn), noteId: node.note!.id, dest }, conn.id));
-      reportSuccess(savedNoteMessage(dest, removedValues));
-    } catch (e) {
-      reportError(e);
-    }
-  }
-
   function openDialogFor(menuId: string) {
     const defaults = s3Defaults(menuId);
     setDialogIsNew(true);
@@ -244,7 +222,6 @@ export default function ToolWindow() {
   }
 
   const SEPARATOR: MenuItem = { label: "", separator: true };
-  const trimmedUrl = (conn: Connection) => (conn.url ?? "").replace(/\/+$/, "");
   const commonItems = (conn: Connection): MenuItem[] => [
     { label: "Refresh", icon: RefreshCw, onClick: () => refreshConnection(conn) },
     SEPARATOR,
@@ -587,42 +564,6 @@ export default function ToolWindow() {
     }
   }
 
-  async function renameNote(conn: Connection, node: NoteNode) {
-    const name = await promptDialog({
-      title: "Rename note",
-      message: "Enter the new path of the note.",
-      initialValue: `/${node.path}`,
-      confirmLabel: "Rename",
-      problem: (path) => (path ? null : "Enter a path for the note."),
-    });
-    if (name === null) return;
-    try {
-      await callSidecar("zeppelin.note.rename",
-        { url: conn.url, ...connExtras(conn), noteId: node.note!.id, path: name.trim() }, conn.id);
-      void refreshNotes(conn);
-    } catch (e) {
-      reportError(e);
-    }
-  }
-
-  async function deleteNote(conn: Connection, node: NoteNode) {
-    const confirmed = await confirmDialog({
-      title: `Delete "${node.name}"?`,
-      message: "The note is deleted on the Zeppelin server.",
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (!confirmed) return;
-    try {
-      await callSidecar("zeppelin.note.delete",
-        { url: conn.url, ...connExtras(conn), noteId: node.note!.id }, conn.id);
-      discardTab(noteTabKey(conn.id, node.note!.id));
-      void refreshNotes(conn);
-    } catch (e) {
-      reportError(e);
-    }
-  }
-
   function noteMenuItems(conn: Connection, node: NoteNode): MenuItem[] {
     const note = node.note;
     if (!note) {
@@ -635,15 +576,7 @@ export default function ToolWindow() {
       ];
     }
     return [
-      { label: "Open", icon: FolderOpen, onClick: () => openNote(conn, note) },
-      { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
-      SEPARATOR,
-      { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, node) },
-      { label: "Copy Note Path", icon: CopyIcon, onClick: () => copyOrReport(`/${node.path}`) },
-      { label: "Copy Note ID", icon: Hash, onClick: () => copyOrReport(note.id) },
-      SEPARATOR,
-      { label: "Save to Disk…", icon: Download, onClick: () => void saveNote(conn, node) },
-      { label: "Delete…", icon: Trash, danger: true, onClick: () => void deleteNote(conn, node) },
+      ...noteCommands(conn, note),
       SEPARATOR,
       ...commonItems(conn),
     ];

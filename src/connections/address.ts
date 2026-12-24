@@ -45,3 +45,5 @@ export function fullAddress(conn: Connection): string {
     default: return withoutLogin(conn.url ?? "");
   }
 }
+
+export const trimmedUrl = (conn: Connection): string => (conn.url ?? "").replace(/\/+$/, "");

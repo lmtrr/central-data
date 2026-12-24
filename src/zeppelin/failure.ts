@@ -62,9 +62,11 @@ export function failureLine(results: ZeppelinResults | null | undefined, source:
   return { number, from, to: from + lines[number - 1].length };
 }
 
+const EXIT_VALUE = /^ExitValue: \d+$/;
+
 // The shell interpreter adds the exit value after the output. The last output line has the error of the command.
 function shellCause(lines: string[]) {
-  const exit = lines.findLastIndex((line) => /^ExitValue: \d+$/.test(line));
+  const exit = lines.findLastIndex((line) => EXIT_VALUE.test(line));
   return lines[exit - 1];
 }
 
@@ -78,7 +80,8 @@ function pythonCause(lines: string[]) {
   const traceback = lines.findLastIndex(line => TRACEBACK.test(line));
   if (traceback < 0) return;
   const exception = lines.findIndex((line, i) => i > traceback && PYTHON_EXCEPTION.test(line));
-  // A program can print a traceback, continue, and then fail with a different error.
+  if (!lines.some(line => EXIT_VALUE.test(line))) return lines[exception];
+  // A program in a shell cell can print a traceback, continue, and then fail with a different error.
   return lines.slice(exception + 1).findLast(line => ERROR_LINE.test(line)) ?? lines[exception];
 }
 

@@ -112,6 +112,13 @@ it.each([
   expect(failure(data).cause).toBe(cause);
 });
 
+it.each([
+  ["RuntimeError: 2 rows failed", "ValueError: bad date in row 1\nTypeError: bad type in row 7"],
+  ["ZeroDivisionError: division by zero", "\nJVM stacktrace:\norg.apache.spark.SparkException: Job aborted"],
+])("names the exception %s and not an error in its message", (cause, rest) => {
+  expect(failure(`${FRAME}${cause}\n${rest}`).cause).toBe(cause);
+});
+
 it("shows the first line of a Python message with more than one line", () => {
   expect(failure(`${FRAME}requests.exceptions.ConnectTimeout: 10 s\nhost: db1`).cause)
     .toBe("requests.exceptions.ConnectTimeout: 10 s");

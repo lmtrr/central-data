@@ -45,14 +45,14 @@ object OrcPreview : PreviewFormat {
     private const val FORMAT = "an ORC"
     private const val MISSING_TYPES = "Illegal type id"
 
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = refuseDamage(FORMAT) {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = decodeFile(FORMAT, file.length()) {
         val conf = Configuration()
         open(Path(file.toURI()), rawFileSystem(conf), conf).use { reader ->
             table(reader, reader.options(), limit, mapper, offset)
         }
     }
 
-    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = refuseDamage(FORMAT) {
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = decodeFile(FORMAT, file.size) {
         val conf = Configuration()
         open(Path("/${file.name}"), RemoteFileSystem(file, conf), conf).use { reader ->
             val stripe = reader.stripes.firstOrNull() ?: return@use columnsOnly(reader, mapper)
@@ -66,8 +66,6 @@ object OrcPreview : PreviewFormat {
 
     // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
     private fun open(path: Path, fileSystem: FileSystem, conf: Configuration): Reader {
-        // ORC reads an empty file as a table without columns.
-        if (fileSystem.getFileStatus(path).len == 0L) throw DamagedFileException(FORMAT)
         try {
             return OrcFile.createReader(path, OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(fileSystem))
         } catch (e: IOException) {

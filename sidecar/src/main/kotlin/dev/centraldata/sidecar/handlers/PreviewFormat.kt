@@ -87,7 +87,7 @@ internal fun RemoteFile.largePartNote(part: String, bytes: Long): String =
     "The first $part has ${Math.ceilDiv(bytes, HdfsPreviewHandler.BYTES_PER_MB)} MB. " +
         "The app shows only the columns. ${otherWay("the file")} to see its rows."
 
-internal class DamagedFileException(format: String, cause: Exception? = null) :
+internal class DamagedFileException(format: String, cause: Exception) :
     RuntimeException("The file is damaged, or it is not $format file.", cause)
 
 /** Gives a clear text when the content is not of [format]. Other errors, for example a failed read, keep their own text. */
@@ -95,6 +95,12 @@ internal fun <T> refuseDamage(format: String, decode: () -> T): T = try {
     decode()
 } catch (e: Exception) {
     throw if (e.isDamage()) DamagedFileException(format, e) else e
+}
+
+/** Decodes a file of [size] bytes. An empty file is not damaged. For example, Hive writes one for a bucket without rows. */
+internal fun <T> decodeFile(format: String, size: Long, decode: () -> T): T {
+    if (size == 0L) throw RuntimeException("The file is empty.")
+    return refuseDamage(format, decode)
 }
 
 // The decoders often put a general exception around the one that tells the reason.
@@ -109,12 +115,12 @@ object ParquetPreview : PreviewFormat {
     // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
     private fun configuration() = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
 
-    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = decode {
+    override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = decode(file.length()) {
         val input = LocalInputFile(file.toPath())
         table(readerBuilder(input), footer(input), limit, mapper, offset)
     }
 
-    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = decode {
+    override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode = decode(file.size) {
         val input = RemoteParquetInput(file)
         val footer = footer(input)
         val group = footer.blocks.firstOrNull() ?: return@decode columnsOnly(footer, mapper)
@@ -126,7 +132,8 @@ object ParquetPreview : PreviewFormat {
         table(builder, footer, limit, mapper, note = file.firstPartNote("row group").takeIf { footer.blocks.size > 1 })
     }
 
-    private fun decode(action: () -> JsonNode): JsonNode = refuseDamage(FORMAT) { withAnyName(action) }
+    private fun decode(size: Long, action: () -> JsonNode): JsonNode =
+        decodeFile(FORMAT, size) { withAnyName(action) }
 
     @Suppress("DEPRECATION")
     private fun withAnyName(action: () -> JsonNode): JsonNode {
@@ -179,10 +186,10 @@ object AvroPreview : PreviewFormat {
     private const val FORMAT = "an Avro"
 
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode =
-        refuseDamage(FORMAT) { readAvro(SeekableFileInput(file), limit, mapper, offset) }
+        decodeFile(FORMAT, file.length()) { readAvro(SeekableFileInput(file), limit, mapper, offset) }
 
     override fun previewRemote(file: RemoteFile, limit: Int, mapper: ObjectMapper): JsonNode =
-        refuseDamage(FORMAT) { readAvro(RemoteAvroInput(file), limit, mapper, offset = 0) }
+        decodeFile(FORMAT, file.size) { readAvro(RemoteAvroInput(file), limit, mapper, offset = 0) }
 
     // DataFileReader does not close its input when the header is not valid.
     private fun readAvro(input: SeekableInput, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = input.use {

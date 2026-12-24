@@ -987,10 +987,9 @@ class FilePreviewTest {
     @Test
     fun `preview of a damaged file tells that the file is damaged`() {
         val formats = mapOf("parquet" to "Parquet", "orc" to "ORC", "avro" to "Avro", "csv.gz" to "gzip", "jsonl.gz" to "gzip")
-        val contents = listOf("", "no", "PAR1 not the format of the name", "Obj\u0001x", "ORC is not here").map { it.toByteArray() } +
+        val contents = listOf("no", "PAR1 not the format of the name", "Obj\u0001x", "ORC is not here").map { it.toByteArray() } +
             byteArrayOf(0x1f, 0x8b.toByte(), 8, 0, 1)
         for ((extension, name) in formats) for ((index, content) in contents.withIndex()) {
-            if (content.isEmpty() && name == "gzip") continue
             val file = File(dir, "damaged$index.$extension").apply { writeBytes(content) }
             assertEquals("The file is damaged, or it is not ${if (name in listOf("ORC", "Avro")) "an" else "a"} $name file.",
                 previewFailure(file), file.name)
@@ -1052,5 +1051,16 @@ class FilePreviewTest {
         }
         file.writeText(file.readText(Charsets.ISO_8859_1).replace("snappy", "newzip"), Charsets.ISO_8859_1)
         assertEquals("Unrecognized codec: newzip", previewFailure(file))
+    }
+
+    // Hive can write an empty ORC file for a bucket without rows.
+    @Test
+    fun `an empty parquet, orc or avro file is empty and not damaged`() {
+        for (extension in listOf("parquet", "orc", "avro")) {
+            val file = File(dir, "empty.$extension").apply { createNewFile() }
+            assertEquals("The file is empty.", previewFailure(file), extension)
+            val remote = assertThrows(RuntimeException::class.java, { previewRanges(RangeServer(file), name = file.name) }, extension)
+            assertEquals("The file is empty.", remote.message, "remote $extension")
+        }
     }
 }

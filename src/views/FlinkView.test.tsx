@@ -47,6 +47,22 @@ it("shows the vertices, the exceptions and the missing checkpoints of a job", as
   expect(calls("flink.job.exceptions")[0]).toMatchObject({ jobId: failed.id });
 });
 
+it("shows the last cause of an exception above its stack trace", async () => {
+  results["flink.job.exceptions"] = [{ name: "JobException", time: 1, task: null,
+    stackTrace: "JobException: Recovery is suppressed\n\tat A.b\nCaused by: E: first\n\tat C.d\nCaused by: java.net.UnknownHostException: nohost\n\t... 3 more\n" }];
+  open();
+  await click("Payments");
+  await click("Exceptions");
+  await screen.findByText("java.net.UnknownHostException: nohost");
+});
+
+it("shows no number of running tasks for a job that ended", async () => {
+  open();
+  await screen.findByText("Payments");
+  screen.getByText("2/2");
+  expect(screen.queryByText("0/2")).toBeNull();
+});
+
 it("filters the jobs by state", async () => {
   open();
   await screen.findByText("Orders");

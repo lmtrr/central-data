@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
@@ -127,6 +127,17 @@ it("loads messages only when the user clicks Load, also after a refresh", async 
     username: "app", bootstrapServers: "broker:9093", tls: true, saslMechanism: "PLAIN",
     topic: "orders", from: "latest", limit: 50,
   }]);
+});
+
+it("keeps the topic and its messages when the user looks at the consumer groups", async () => {
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  await screen.findByText("key-41");
+  fireEvent.click(screen.getByText("Consumer groups", { selector: ".subtab-label" }));
+  await screen.findByText("billing");
+  fireEvent.click(screen.getByText("Topics", { selector: ".subtab-label" }));
+  screen.getByText("key-41");
+  expect(callsOf("kafka.messages")).toHaveLength(1);
 });
 
 it("sends the selected partition, start offset and limit", async () => {
@@ -763,8 +774,8 @@ it.each<[string, (cell: HTMLElement) => void]>([
   await openTopic("Consumers");
   open(await screen.findByText("billing"));
   expect(await screen.findByText("broker:9093")).toBeTruthy();
-  expect(screen.getByPlaceholderText("Filter groups")).toBeTruthy();
-  expect((await screen.findByText("billing", { selector: "td" })).closest("tr")!.getAttribute("aria-selected")).toBe("true");
+  const groups = screen.getByPlaceholderText("Filter groups").closest(".toolbar")!.nextElementSibling as HTMLElement;
+  expect((await within(groups).findByText("billing", { selector: "td" })).closest("tr")!.getAttribute("aria-selected")).toBe("true");
 });
 
 // The computer that runs the tests can be in UTC, so the tests set another zone.

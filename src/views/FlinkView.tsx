@@ -70,7 +70,7 @@ function inState(job: FlinkJob, filter: JobStateFilter): boolean {
 const JOB_COLUMNS: Col<FlinkJob>[] = [
   { id: "name", header: "Name", accessor: (j) => j.name, width: 260 },
   { id: "state", header: "State", kind: "status", accessor: (j) => j.state, width: 120 },
-  { id: "tasks", header: "Running tasks", kind: "progress", accessor: (j) => j.runningTasks, progressTotal: (j) => j.totalTasks, width: 130 },
+  { id: "tasks", header: "Running tasks", kind: "progress", accessor: (j) => (isActive(j) ? j.runningTasks : null), progressTotal: (j) => j.totalTasks, width: 130 },
   { id: "startTime", header: "Start time", kind: "date", accessor: (j) => j.startTime, width: 155 },
   { id: "endTime", header: "End time", kind: "date", accessor: (j) => j.endTime, width: 155 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (j) => j.duration, width: 100 },
@@ -130,6 +130,11 @@ function Vertices(props: JobPaneProps) {
   );
 }
 
+/** The first line often tells only that the job does not restart. The reason is the last cause. */
+function lastCause(stackTrace: string | null): string | undefined {
+  return [...(stackTrace ?? "").matchAll(/^Caused by: (.+)$/gm)].at(-1)?.[1];
+}
+
 function Exceptions(props: JobPaneProps) {
   const exceptions = sparkQuery<FlinkException[]>(props.conn, "flink.job.exceptions", () => ({ jobId: props.job.id }), APPS_STALE_MS);
   return (
@@ -145,6 +150,9 @@ function Exceptions(props: JobPaneProps) {
                 {(e) => (
                   <>
                     <div class="console-note">{[formatTime(e.time), e.task].filter(Boolean).join(" · ")}</div>
+                    <Show when={lastCause(e.stackTrace)}>
+                      {(cause) => <aside class="note-failure"><strong>Cause</strong> <span>{cause()}</span></aside>}
+                    </Show>
                     <pre class="hdfs-text">{e.stackTrace ?? e.name}</pre>
                   </>
                 )}

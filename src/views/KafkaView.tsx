@@ -219,20 +219,22 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
     setSelectedGroup(groupId);
     setTab("Consumer groups");
   }
-  // The topics tab selects the requested topic when it mounts.
   createEffect(() => { if (pendingAppSelection(conn().id)) setTab("Topics"); });
 
   return (
     <div class="editor">
       <Tabs tabs={tabs()} active={active()} onSelect={setTab} />
-      <Show when={active() === "Topics"}><TopicsTab conn={conn} appTabActive={state.activeTab === props.tabKey} onOpenGroup={openGroup} /></Show>
+      {/* The topics stay in the DOM, so the loaded messages and the filters are not lost. */}
+      <div class="pane" style={{ display: active() === "Topics" ? undefined : "none" }}>
+        <TopicsTab conn={conn} visible={state.activeTab === props.tabKey && active() === "Topics"} onOpenGroup={openGroup} />
+      </div>
       <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} /></Show>
     </div>
   );
 }
 
-function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpenGroup: (groupId: string) => void }) {
+function TopicsTab(props: { conn: () => Connection; visible: boolean; onOpenGroup: (groupId: string) => void }) {
   const [filter, setFilter] = createSignal("");
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -322,7 +324,7 @@ function TopicsTab(props: { conn: () => Connection; appTabActive: boolean; onOpe
         }
         second={
           <Show when={selected()} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
-            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} appTabActive={props.appTabActive} onOpenGroup={props.onOpenGroup} />}
+            {(topic) => <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} visible={props.visible} onOpenGroup={props.onOpenGroup} />}
           </Show>
         }
       />
@@ -334,7 +336,7 @@ interface TopicDetailProps {
   conn: () => Connection;
   topic: string;
   internal: boolean;
-  appTabActive: boolean;
+  visible: boolean;
   onOpenGroup: (groupId: string) => void;
 }
 
@@ -377,7 +379,7 @@ function TopicDetail(props: TopicDetailProps) {
           conn={props.conn}
           topic={props.topic}
           partitions={partitionIds()}
-          visible={props.appTabActive && tab() === "Messages"}
+          visible={props.visible && tab() === "Messages"}
         />
       </div>
       <Show when={tab() === "Consumers"}>

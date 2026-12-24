@@ -1636,6 +1636,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   border: 1px solid color-mix(in srgb, var(--error) 22%, transparent);
   line-height: 1.6; overflow-wrap: anywhere; user-select: text;
 }
+.console-text > .note-failure { margin: var(--s-2) var(--page-inset); font-family: var(--ui-font); white-space: normal; }
 .note-failure strong { color: var(--error-text); margin-right: var(--s-2); }
 .note-failure button { height: auto; margin-left: var(--s-2); padding: 0; background: none; border: none; color: var(--accent); }
 .result-text {

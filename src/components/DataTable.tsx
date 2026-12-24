@@ -177,7 +177,8 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
     case "status":
       return <StatusLabel status={raw == null ? "—" : String(raw)} tone={props.col.tone?.(props.row)} />;
     case "progress": {
-      const done = Number(raw ?? 0);
+      if (raw == null) return <>—</>;
+      const done = Number(raw);
       const total = props.col.progressTotal?.(props.row) ?? PERCENT_TOTAL;
       const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
       return (

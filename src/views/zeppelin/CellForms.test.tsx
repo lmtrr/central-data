@@ -185,7 +185,7 @@ it("uses the values of an accepted run as the saved values", async () => {
   await settle();
   expect(field("who").value).toBe("Tri");
   emit(formCell({ settings: { params: { who: "Tri" }, forms } }));
-  await waitFor(() => expect(field("who").disabled).toBe(false));
+  await waitFor(() => expect(field("who").readOnly).toBe(false));
   emit(formCell({ settings: { params: { who: "other" }, forms } }));
   await waitFor(() => expect(field("who").value).toBe("other"));
 });
@@ -196,7 +196,7 @@ it("keeps the changed values when the run does not start", async () => {
   type("who", "Tri");
   fireEvent.click(getByLabelText("Run cell 1"));
   await waitFor(() => expect(runs()).toHaveLength(1));
-  await waitFor(() => expect(field("who").disabled).toBe(false));
+  await waitFor(() => expect(field("who").readOnly).toBe(false));
   expect(field("who").value).toBe("Tri");
   answer = () => null;
   fireEvent.click(getByLabelText("Run cell 1"));
@@ -217,7 +217,7 @@ it("keeps the field and its text when a server event arrives while the user type
   expect(input.value).toBe("Tr");
 });
 
-it("does not send the value of a form that disappeared", async () => {
+it("sends the saved value but not the unsaved edit of a form that disappeared", async () => {
   const { type, queryByLabelText, getByLabelText } = await openNote();
   type("who", "Tri");
   type("pw", "secret");
@@ -225,14 +225,15 @@ it("does not send the value of a form that disappeared", async () => {
   await waitFor(() => expect(queryByLabelText("who")).toBeNull());
   fireEvent.click(getByLabelText("Run cell 1"));
   await waitFor(() => expect(runs()).toHaveLength(1));
-  expect(runs()[0].params).toEqual({ pw: "secret" });
+  expect(runs()[0].params).toEqual({ who: "x", pw: "secret" });
 });
 
-it.each(["PENDING", "RUNNING"])("disables the fields of a cell with the status %s", async status => {
+it.each(["PENDING", "RUNNING"])("locks the fields of a cell with the status %s", async status => {
   const { field, getByLabelText } = await openNote();
   emit(formCell({ status }));
   await waitFor(() => expect(getByLabelText("Cancel cell 1")).toBeTruthy());
-  for (const label of ["who", "Day", "a", "pw"]) expect(field(label).disabled).toBe(true);
+  for (const label of ["who", "pw"]) expect(field(label)).toMatchObject({ readOnly: true, disabled: false });
+  for (const label of ["Day", "a"]) expect(field(label).disabled).toBe(true);
 });
 
 it("does not start Run all with the old values of a cell with changed values", async () => {
@@ -260,4 +261,68 @@ it("shows the forms that a run in a queue makes when no live event arrives", asy
   fireEvent.click(getByLabelText("Select cell 1 for execution"));
   fireEvent.click(getByText("Run selected (1)"));
   expect(await findByLabelText("who", undefined, { timeout: QUEUE_READ_TIMEOUT_MS })).toBeTruthy();
+});
+
+it("sends no values when the user typed the text of a saved number", async () => {
+  const { type, getByLabelText } = await openNote([formCell({ settings: { params: { who: 5 }, forms } })]);
+  type("who", "6");
+  type("who", "5");
+  fireEvent.click(getByLabelText("Run cell 1"));
+  await waitFor(() => expect(runs()).toHaveLength(1));
+  expect(runs()[0]).not.toHaveProperty("params");
+});
+
+it.each([
+  ['z.password("pw")', "password"],
+  ["z . password ( 'pw' )", "password"],
+  ['z.password("other")', "text"],
+  ["z.password(pw)", "text"],
+])("shows the form of the code %s as a %s field", async (text, type) => {
+  const { field } = await openNote([formCell({ text, settings: { params: {}, forms: { pw } } })]);
+  expect(field("pw").type).toBe(type);
+});
+
+const saved = { params: { pw: "secret" }, forms: { pw } };
+
+it("keeps a password field when its template leaves the text, also after the cell was collapsed", async () => {
+  const { field, getByTitle, getByLabelText, queryByLabelText } = await openNote([formCell({ settings: saved })]);
+  expect(field("pw").type).toBe("password");
+  emit(formCell({ text: "%md nothing", settings: saved }));
+  await settle();
+  expect(field("pw").type).toBe("password");
+  fireEvent.click(getByTitle("Collapse"));
+  await waitFor(() => expect(queryByLabelText("pw")).toBeNull());
+  fireEvent.click(getByLabelText("Expand cell 1"));
+  await waitFor(() => expect(field("pw").type).toBe("password"));
+});
+
+it("shows a password field when only the text of the server has its template", async () => {
+  const draft = { title: "", text: "%md nothing", base: { title: "", text: TEXT } };
+  localStorage.setItem(`zeppelin.draft:${JSON.stringify(["local", "n", "a"])}`, JSON.stringify(draft));
+  const { field } = await openNote([formCell({ settings: saved })]);
+  expect(field("pw").type).toBe("password");
+});
+
+it.each(["Day", "a"])("gives the focus back to the field %s after a run, but does not take it from another field", async label => {
+  const { field, getByLabelText } = await openNote([formCell(), { id: "b", text: "b" }]);
+  const other = getByLabelText("Run cell 2");
+  const lock = async () => {
+    emit(formCell({ status: "RUNNING" }));
+    await waitFor(() => expect(field(label).disabled).toBe(true));
+    // A browser drops the focus of a disabled field, but jsdom keeps it.
+    other.focus();
+    other.blur();
+  };
+  const unlock = async () => {
+    emit(formCell());
+    await waitFor(() => expect(field(label).disabled).toBe(false));
+  };
+  field(label).focus();
+  await lock();
+  await unlock();
+  expect(document.activeElement).toBe(field(label));
+  await lock();
+  other.focus();
+  await unlock();
+  expect(document.activeElement).toBe(other);
 });

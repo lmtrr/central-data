@@ -1,8 +1,11 @@
 package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.JsonNodeFactory
+import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.model.ZeppelinNote
 import dev.centraldata.sidecar.model.ZeppelinNoteInfo
@@ -422,8 +425,41 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
         // Zeppelin returns the note as a JSON string inside the envelope.
         val note = if (body.isTextual) body.asText() else mapper.writeValueAsString(body)
         val dest = java.nio.file.Path.of(params.requireText("dest"))
-        java.nio.file.Files.writeString(dest, note)
+        java.nio.file.Files.writeString(dest, withoutPasswords(note))
         return mapper.createObjectNode().put("bytes", java.nio.file.Files.size(dest))
+    }
+
+    private fun withoutPasswords(note: String): String {
+        val root = exactNumbers.readTree(note)
+        val removed = root.path("paragraphs").filter(::removePasswords)
+        return if (removed.isEmpty()) note else exactNumbers.writerWithDefaultPrettyPrinter().writeValueAsString(root)
+    }
+
+    private fun removePasswords(paragraph: JsonNode): Boolean {
+        val params = paragraph.at("/settings/params") as? ObjectNode
+        val forms = paragraph.at("/settings/forms") as? ObjectNode
+        val removed = passwordNames(paragraph.path("text").asText(), forms).flatMap { name ->
+            listOfNotNull(params?.remove(name), (forms?.get(name) as? ObjectNode)?.remove("defaultValue"))
+        }
+        return removed.isNotEmpty()
+    }
+
+    /** Zeppelin 0.12.1 sends no type. There, only the code shows that a form is a password. */
+    private fun passwordNames(text: String, forms: ObjectNode?): Set<String> {
+        val inText = PASSWORD_TEMPLATE.findAll(text).map { it.groupValues[1] } +
+            PASSWORD_CALL.findAll(text).map { it.groupValues[2] }
+        val typed = forms?.fieldNames()?.asSequence().orEmpty()
+            .filter { forms?.path(it)?.path("type")?.asText() == PASSWORD_TYPE }
+        return inText.map { it.trim() }.toSet() + typed
+    }
+
+    private companion object {
+        const val PASSWORD_TYPE = "Password"
+        val PASSWORD_TEMPLATE = Regex("""\$\{\s*password\s*:([^=}(]+)""")
+        val PASSWORD_CALL = Regex("""\.\s*password\s*\(\s*(["'])(.*?)\1""")
+        // A double would change the digits of a long number of the note.
+        val exactNumbers: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
     }
 }
 

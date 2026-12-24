@@ -553,3 +553,56 @@ it.each(["Run cell 1", "Run all", "Run selected (1)"])("does not read the defaul
   }
   expect(calls("zeppelin.note.get")).toHaveLength(reads + 1);
 });
+
+const TRAILING_READ_MS = 4500;
+
+it("reads the default after the last run of another client, and not from a read that started before it", async () => {
+  const { server, handlers, note, label, update, getByTitle, findByText, getByRole, queryByRole } =
+    await openNote([{ text: "select 1", ...OLD_RUN }, { text: "%sql\nSHOW CATALOGS", ...OLD_RUN }]);
+  await waitFor(() => expect(label().textContent).toBe("spark"));
+  fireEvent.click(getByTitle("More"));
+  fireEvent.click(await findByText("Data Explorer"));
+  await settle();
+  const old = note();
+  const read = deferred<unknown>();
+  handlers["zeppelin.note.get"] = () => read.promise;
+  update("a", { status: "RUNNING" });
+  await settle();
+  handlers["zeppelin.note.get"] = note;
+  server.group = "hive";
+  update("b", { status: "RUNNING" });
+  read.resolve(old);
+  await settle();
+  update("b", { ...NEW_RUN, results: { code: "SUCCESS", msg: [{ type: "TABLE", data: "catalog\nlake\n" }] } });
+  await waitFor(() => expect(getByRole("option", { name: "lake" })).toBeTruthy());
+  await waitFor(() => expect(label().textContent).toBe("hive"), { timeout: TRAILING_READ_MS });
+  expect(queryByRole("option", { name: "lake" })).toBeNull();
+});
+
+it("reads the note at most two times for many runs of another client in a short time", async () => {
+  const { update, calls } = await openNote([1, 2, 3].map(n => ({ text: `select ${n}`, ...OLD_RUN })));
+  await settle();
+  const reads = calls("zeppelin.note.get").length;
+  for (const id of ["a", "b", "c"]) {
+    update(id, { status: "RUNNING" });
+    await settle();
+  }
+  expect(calls("zeppelin.note.get")).toHaveLength(reads + 1);
+  await waitFor(() => expect(calls("zeppelin.note.get")).toHaveLength(reads + 2), { timeout: TRAILING_READ_MS });
+});
+
+it("does not read the note for a run of another client after the view closed", async () => {
+  const { update, calls, unmount } = await openNote([{ text: "select 1", ...OLD_RUN }, { text: "select 2", ...OLD_RUN }]);
+  await settle();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    update("a", { status: "RUNNING" });
+    update("b", { status: "RUNNING" });
+    const reads = calls("zeppelin.note.get").length;
+    unmount();
+    await vi.advanceTimersByTimeAsync(TRAILING_READ_MS);
+    expect(calls("zeppelin.note.get")).toHaveLength(reads);
+  } finally {
+    vi.useRealTimers();
+  }
+});

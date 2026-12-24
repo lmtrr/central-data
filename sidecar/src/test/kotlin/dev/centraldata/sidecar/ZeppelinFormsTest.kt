@@ -1,24 +1,36 @@
 package dev.centraldata.sidecar
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.JsonNodeFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.Methods
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class ZeppelinFormsTest {
+    @TempDir
+    lateinit var directory: Path
+
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private val runBodies = ConcurrentLinkedQueue<String>()
     private val settings = """{"params":{"n":2},"forms":{"n":{"name":"n","defaultValue":1,"hidden":false,
         "options":[{"value":1},{"value":2,"displayName":"Two"}]}}}"""
+    private var exportedNote = ""
+    private val exact = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/api/notebook/n/paragraph/a") { exchange ->
             val reply = """{"status":"OK","body":{"id":"a","settings":$settings}}""".toByteArray()
@@ -28,6 +40,11 @@ class ZeppelinFormsTest {
         createContext("/api/notebook/job/n/a") { exchange ->
             runBodies.add(exchange.requestBody.readBytes().decodeToString())
             val reply = """{"status":"OK"}""".toByteArray()
+            exchange.sendResponseHeaders(200, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        createContext("/api/notebook/export/n") { exchange ->
+            val reply = mapper.writeValueAsBytes(mapOf("status" to "OK", "body" to exportedNote))
             exchange.sendResponseHeaders(200, reply.size.toLong())
             exchange.responseBody.use { it.write(reply) }
         }
@@ -64,5 +81,31 @@ class ZeppelinFormsTest {
     fun `a run with invalid form values does not start`() {
         assertTrue(call(Methods.ZEPPELIN_PARAGRAPH_RUN, mapOf("params" to "n=2")).has("error"))
         assertTrue(runBodies.isEmpty())
+    }
+
+    private fun export(note: String): String {
+        exportedNote = note
+        val dest = directory.resolve("note.json")
+        assertFalse(call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to dest.toString())).has("error"))
+        return Files.readString(dest)
+    }
+
+    @Test
+    fun `an exported note has no saved values of password forms`() {
+        fun note(secret: (String) -> String) = """{"name":"N","version":1.10,"big":12345678901234567890.123456789,"paragraphs":[
+            {"id":"t","text":"${'$'}{ password : a (A)=} ${'$'}{who=x}","settings":{"params":{${secret("a")}"who":"Tri"},
+                "forms":{"a":{${secret("defaultValue")}"name":"a"},"who":{"name":"who","defaultValue":"x"}}}},
+            {"id":"c","text":"z.password(\"b\") + z . password ( 'c' )","settings":{"params":{${secret("b")}${secret("c")}"n":2.50},"forms":{}}},
+            {"id":"d","text":null,"settings":{"params":{${secret("d")}"n":1},"forms":{"d":{${secret("defaultValue")}"type":"Password"}}}},
+            {"id":"e","text":"no settings"}]}"""
+        val exported = export(note { """"$it":"secret",""" })
+        // The numbers must keep all their digits.
+        assertEquals(exact.readTree(note { "" }), exact.readTree(exported))
+    }
+
+    @Test
+    fun `an exported note without password forms keeps its original text`() {
+        val note = """{ "name" : "N",  "paragraphs" : [ {"text":"${'$'}{who=x}","settings":{"params":{"who":"password"},"forms":{}}} ] }"""
+        assertEquals(note, export(note))
     }
 }

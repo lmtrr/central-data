@@ -32,7 +32,7 @@ import { content, notebookDrafts, same, type Content } from "../../zeppelin/draf
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, type FormValues } from "../../zeppelin/forms";
+import { formEdits, passwordNames, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
@@ -68,6 +68,7 @@ const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code a
 const NOTE_CHANGED_DURING_SAVE = "The notebook changed during save. Check the cells before running again.";
 const QUEUE_CELL_CHANGED = "Queue stopped. A cell changed or could not be saved.";
 const LIVE_GROUPS_TIMEOUT_MS = 3000;
+const OTHER_RUNS_READ_MS = 3000;
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.defaultInterpreter)$/;
@@ -132,9 +133,11 @@ export default function ZeppelinView(props: Props) {
   let defaultReads = 0;
   let defaultApplied = 0;
   let defaultRead: { request: number; answer: Promise<DefaultGroup> } | undefined;
-  // The number of the last check of a run. A run that ends during its check can have used a default that the app does not know yet.
-  const [runCheck, setRunCheck] = createSignal<number>();
+  // The open checks of runs. A run that ends during its check can have used a default that the app does not know yet.
+  const [openRunChecks, setOpenRunChecks] = createSignal<ReadonlySet<number>>(new Set());
   let runChecks = 0;
+  let otherRunsTimer: ReturnType<typeof setTimeout> | undefined;
+  let otherRunsReadAt = -Infinity;
   let defaultChange: Promise<boolean> | undefined;
   // The cells of Run all that did not finish yet, as they were before the run.
   const [runAllCells, setRunAllCells] = createSignal<ReadonlyMap<string, ZeppelinParagraph>>(new Map());
@@ -300,7 +303,7 @@ export default function ZeppelinView(props: Props) {
   const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
     reveal(id);
     await handles.get(id)?.focus("start");
-  }, resolver, () => runCheck() !== undefined || !readFromServer() ? undefined : defaultGroup());
+  }, resolver, () => openRunChecks().size > 0 || !readFromServer() ? undefined : defaultGroup());
   let pendingFocus: string | null = null;
 
   function editTitle(pid: string, title: string) {
@@ -574,6 +577,7 @@ export default function ZeppelinView(props: Props) {
   onCleanup(() => {
     disposed = true;
     clearTimeout(runningRetry);
+    clearTimeout(otherRunsTimer);
     observer?.disconnect();
     widthObserver?.disconnect();
     stopping = true;
@@ -636,6 +640,9 @@ export default function ZeppelinView(props: Props) {
     },
   });
   const byId = createMemo(() => new Map(paragraphs().map(p => [p.id, p])));
+  const passwords = createMemo<ReadonlyMap<string, ReadonlySet<string>>>(known => new Map(paragraphs()
+    .filter(p => p.settings?.forms)
+    .map(p => [p.id, passwordNames(p, known.get(p.id), drafts.reviews().get(p.id)?.remote.text)])), new Map());
   const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
@@ -934,6 +941,10 @@ export default function ZeppelinView(props: Props) {
   function readDefaultGroup(): Promise<DefaultGroup> {
     // A read that started before this app changed the default can have the old default.
     if (defaultRead && defaultRead.request > defaultApplied) return defaultRead.answer;
+    return startDefaultRead();
+  }
+
+  function startDefaultRead(): Promise<DefaultGroup> {
     const answer = readNote().then(({ group }) => group);
     const read = { request: defaultReads, answer };
     defaultRead = read;
@@ -955,13 +966,13 @@ export default function ZeppelinView(props: Props) {
 
   async function duringRunCheck(read: () => Promise<unknown>) {
     const check = ++runChecks;
-    setRunCheck(check);
+    setOpenRunChecks(open => new Set(open).add(check));
     try {
       await read();
     } catch (e) {
       if (!disposed) console.warn("Cannot check the default interpreter of the note", e);
     } finally {
-      setRunCheck(current => current === check ? undefined : current);
+      setOpenRunChecks(open => new Set([...open].filter(other => other !== check)));
     }
   }
 
@@ -972,7 +983,19 @@ export default function ZeppelinView(props: Props) {
     const isOwn = ownRuns.has(id) || runAllCells().has(id);
     if (isTerminal(status)) ownRuns.delete(id);
     if (!starts || isOwn || !defaultGroup() || !usesNoteDefault(text ?? "")) return;
-    void duringRunCheck(readDefaultGroup);
+    // The read that waits starts after this run too.
+    if (otherRunsTimer !== undefined) return;
+    void duringRunCheck(readAfterOtherRuns);
+  }
+
+  /** Run all of another client starts many cells, and each read gets the full note. */
+  async function readAfterOtherRuns() {
+    const wait = otherRunsReadAt + OTHER_RUNS_READ_MS - performance.now();
+    if (wait > 0) await new Promise<void>(resolve => { otherRunsTimer = setTimeout(resolve, wait); });
+    otherRunsTimer = undefined;
+    otherRunsReadAt = performance.now();
+    // A read that is open now can have started before the run.
+    await startDefaultRead();
   }
 
   function tellChangedDefault(texts: string[], before: DefaultGroup, after: DefaultGroup, known: InterpreterGroup[] | null) {
@@ -1956,7 +1979,9 @@ export default function ZeppelinView(props: Props) {
     const blocked = defaultChangeBlock();
     if (!live || blocked) return reportInfo(blocked ?? LIVE_CLOSED);
     // The runs that ended before this change used the old default.
-    setRunCheck(undefined);
+    setOpenRunChecks(new Set<number>());
+    clearTimeout(otherRunsTimer);
+    otherRunsTimer = undefined;
     defaultChange = saveDefaultGroup(live, group).finally(() => { defaultChange = undefined; });
   }
 
@@ -2526,7 +2551,7 @@ export default function ZeppelinView(props: Props) {
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
-                              <CellForms cell={p()} value={name => forms.value(p(), name)}
+                              <CellForms cell={p()} passwords={passwords().get(pid)} value={name => forms.value(p(), name)}
                                 edit={(name, value) => forms.edit(p(), name, value)}
                                 disabled={interpreterLocked(p())} run={() => void runParagraph(pid)}
                                 onFocus={() => setSelected(pid)} />

@@ -5,7 +5,8 @@ export type FormKind = "text" | "password" | "select" | "checkbox";
 export type FormValues = Record<string, unknown>;
 
 const KINDS: Record<string, FormKind> = { TextBox: "text", Password: "password", Select: "select", CheckBox: "checkbox" };
-const PASSWORD_NAMES = /\$\{\s*password\s*:([^=}(]+)/g;
+const PASSWORD_TEMPLATE = /\$\{\s*password\s*:(?<name>[^=}(]+)/g;
+const PASSWORD_CALL = /\.\s*password\s*\(\s*(["'])(?<name>.*?)\1/g;
 
 const cellForms = (cell: ZeppelinParagraph) => cell.settings?.forms ?? {};
 
@@ -21,12 +22,27 @@ export function formKind(name: string, form: ZeppelinForm, text: string): FormKi
   const kind = KINDS[form.type ?? ""];
   if (kind) return kind;
   if (form.options) return Array.isArray(form.defaultValue) ? "checkbox" : "select";
-  const isPassword = [...text.matchAll(PASSWORD_NAMES)].some(match => match[1].trim() === name);
+  const isPassword = [PASSWORD_TEMPLATE, PASSWORD_CALL]
+    .some(pattern => [...text.matchAll(pattern)].some(match => match.groups?.name.trim() === name));
   return isPassword ? "password" : "text";
+}
+
+/** An edit can remove the template of a password, but its value is still saved. So a known password stays one. */
+export function passwordNames(cell: ZeppelinParagraph, known?: ReadonlySet<string>, serverText = ""): ReadonlySet<string> {
+  const isPassword = (name: string, form: ZeppelinForm) => known?.has(name) ||
+    [cell.text ?? "", serverText].some(text => formKind(name, form, text) === "password");
+  return new Set(Object.entries(cellForms(cell)).filter(([name, form]) => isPassword(name, form)).map(([name]) => name));
 }
 
 function serverValue(cell: ZeppelinParagraph, name: string): unknown {
   return cell.settings?.params?.[name] ?? cellForms(cell)[name]?.defaultValue;
+}
+
+/** A text field gives a string, also when the saved value is a number. */
+function isServerValue(cell: ZeppelinParagraph, name: string, value: unknown): boolean {
+  const saved = serverValue(cell, name);
+  if (sameValue(value, saved)) return true;
+  return !cellForms(cell)[name]?.options && value === String(saved ?? "");
 }
 
 /** Keeps the form values that the user changed and that did not run yet. */
@@ -38,7 +54,7 @@ export function formEdits() {
   /** A form can disappear after a change of the code. Then its value must not go to the server. */
   function changes(cell: ZeppelinParagraph): [string, unknown][] {
     return Object.entries(editsOf(cell.id))
-      .filter(([name, value]) => name in cellForms(cell) && !sameValue(value, serverValue(cell, name)));
+      .filter(([name, value]) => name in cellForms(cell) && !isServerValue(cell, name, value));
   }
 
   return {
@@ -48,15 +64,17 @@ export function formEdits() {
     },
     edit(cell: ZeppelinParagraph, name: string, value: unknown) {
       const { [name]: _replaced, ...others } = editsOf(cell.id);
-      replace(cell.id, sameValue(value, serverValue(cell, name)) ? others : { ...others, [name]: value });
+      replace(cell.id, isServerValue(cell, name, value) ? others : { ...others, [name]: value });
     },
     isChanged: (cell: ZeppelinParagraph) => changes(cell).length > 0,
-    /** Zeppelin replaces all saved values, so the result also has the values that did not change. */
+    /**
+     * Zeppelin replaces all saved values, so the result also has the values that did not change.
+     * The server does not list the forms that a failed run did not reach, but their values must stay.
+     */
     params(cell: ZeppelinParagraph): FormValues | undefined {
       const changed = changes(cell);
       if (!changed.length) return undefined;
-      const saved = Object.entries(cell.settings?.params ?? {}).filter(([name]) => name in cellForms(cell));
-      return Object.fromEntries([...saved, ...changed]);
+      return { ...cell.settings?.params, ...Object.fromEntries(changed) };
     },
     /** Keeps a value that the user changed after the app sent the run. */
     accepted(cell: ZeppelinParagraph, sent: FormValues) {

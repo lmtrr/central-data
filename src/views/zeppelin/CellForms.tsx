@@ -1,4 +1,4 @@
-import { createMemo, For, Index, Match, Show, Switch } from "solid-js";
+import { createComputed, createEffect, createMemo, For, Index, Match, on, Show, Switch } from "solid-js";
 import { formKind, sameValue, visibleForms } from "../../zeppelin/forms";
 import type { ZeppelinForm, ZeppelinFormOption, ZeppelinParagraph } from "../../zeppelin/types";
 
@@ -11,6 +11,7 @@ interface FieldProps {
 
 interface Props {
   cell: ZeppelinParagraph;
+  passwords: ReadonlySet<string> | undefined;
   value: (name: string) => unknown;
   edit: (name: string, value: unknown) => void;
   disabled: boolean;
@@ -20,18 +21,30 @@ interface Props {
 
 const optionLabel = (option: ZeppelinFormOption) => option.displayName || String(option.value);
 
+/** A browser drops the focus of a field when the field gets disabled. */
+function keepFocus(field: HTMLElement, disabled: () => boolean) {
+  const locked = createMemo(disabled);
+  let hadFocus = false;
+  // An effect would run after the page disabled the field.
+  createComputed(on(locked, isLocked => { if (isLocked) hadFocus = document.activeElement === field; }));
+  createEffect(on(locked, isLocked => {
+    const isFree = !document.activeElement || document.activeElement === document.body;
+    if (!isLocked && hadFocus && isFree) field.focus({ preventScroll: true });
+  }));
+}
+
 function TextField(props: FieldProps & { password: boolean; run: () => void }) {
   return (
     <label class="cell-form">
       <span>{props.label}</span>
       <input type={props.password ? "password" : "text"} autocomplete="off" spellcheck={false}
-        value={String(props.value ?? "")} disabled={props.disabled}
+        value={String(props.value ?? "")} readOnly={props.disabled}
         onInput={(e) => props.change(e.currentTarget.value)}
         onKeyDown={(e) => {
           // The notebook handles Shift+Enter.
           if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
           e.preventDefault();
-          props.run();
+          if (!props.disabled) props.run();
         }} />
     </label>
   );
@@ -43,7 +56,8 @@ function SelectField(props: FieldProps & { options: ZeppelinFormOption[] }) {
     <label class="cell-form">
       <span>{props.label}</span>
       {/* An option of the page has only a text value. The index keeps the type of the real value. */}
-      <select disabled={props.disabled} onChange={(e) => props.change(props.options[Number(e.currentTarget.value)].value)}>
+      <select ref={el => keepFocus(el, () => props.disabled)} disabled={props.disabled}
+        onChange={(e) => props.change(props.options[Number(e.currentTarget.value)].value)}>
         <Show when={selected() < 0}><option value="" disabled selected /></Show>
         <Index each={props.options}>
           {(option, i) => <option value={i} selected={i === selected()}>{optionLabel(option())}</option>}
@@ -64,7 +78,8 @@ function CheckboxField(props: FieldProps & { options: ZeppelinFormOption[] }) {
       <Index each={props.options}>
         {(option, i) => (
           <label>
-            <input type="checkbox" checked={isChecked(option())} disabled={props.disabled}
+            <input type="checkbox" ref={el => keepFocus(el, () => props.disabled)}
+              checked={isChecked(option())} disabled={props.disabled}
               onChange={(e) => toggle(i, e.currentTarget.checked)} />
             {optionLabel(option())}
           </label>
@@ -82,6 +97,7 @@ export default function CellForms(props: Props) {
   function field(name: string) {
     const form = createMemo<ZeppelinForm>(last => props.cell.settings?.forms?.[name] ?? last, {});
     const kind = createMemo(() => formKind(name, form(), props.cell.text ?? ""));
+    const isPassword = () => kind() === "password" || !!props.passwords?.has(name);
     const options = () => form().options ?? [];
     const shared = {
       get label() { return form().displayName || name; },
@@ -94,7 +110,7 @@ export default function CellForms(props: Props) {
       if (props.cell.config?.runOnSelectionChange !== false) props.run();
     };
     return (
-      <Switch fallback={<TextField {...shared} password={kind() === "password"} run={props.run} />}>
+      <Switch fallback={<TextField {...shared} password={isPassword()} run={props.run} />}>
         <Match when={kind() === "select"}><SelectField {...shared} change={choose} options={options()} /></Match>
         <Match when={kind() === "checkbox"}><CheckboxField {...shared} change={choose} options={options()} /></Match>
       </Switch>

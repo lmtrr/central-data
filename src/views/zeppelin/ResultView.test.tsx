@@ -362,15 +362,16 @@ it("uses the worker order and labels the chart limit on large tables", async () 
 it("jumps to page 1000 and sorts and filters across the complete result", () => {
   const rows = Array.from({ length: 100000 }, (_, i) => `${99999 - i}\trow_${i}`);
   const { container, getByLabelText, getByText } = mount("id\tname\n" + rows.join("\n"));
-  const page = getByLabelText("Go to page");
+  const page = getByLabelText<HTMLInputElement>("Go to page");
+  expect(getByText(`of ${(1000).toLocaleString()}`)).toBeTruthy();
   fireEvent.change(page, { target: { value: "1000" } });
   expect(container.querySelectorAll("tbody tr")).toHaveLength(100);
   expect(container.querySelector("tbody tr:last-child td")?.textContent).toBe("0");
   fireEvent.click(container.querySelector("th")!);
-  expect(getByText("1 / 1000")).toBeTruthy();
+  expect(page.value).toBe("1");
   expect(container.querySelector("tbody tr:last-child td")?.textContent).toBe("99");
   fireEvent.change(page, { target: { value: "1001" } });
-  expect(getByText("1 / 1000")).toBeTruthy();
+  expect(page.value).toBe("1");
   fireEvent.input(getByLabelText("Filter results"), { target: { value: "row_54321" } });
   expect(container.querySelector("td")?.textContent).toBe("45678");
 });

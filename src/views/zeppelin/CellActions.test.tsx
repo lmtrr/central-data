@@ -112,8 +112,8 @@ it.each(["Stop queue", "Stop all"])("does not warn about a lost queue after %s, 
 it.each(["Run Below", "Run Above"])("%s runs nothing when the cell of the open menu is gone", async label => {
   const { ui, calls, event } = await open(abc());
   await sleep(50);
-  fireEvent.click(ui.container.querySelectorAll(".para-menu-btn")[2]);
-  event("PARAGRAPH_REMOVED", { id: "c" });
+  fireEvent.click(ui.container.querySelectorAll(".para-menu-btn")[1]);
+  event("PARAGRAPH_REMOVED", { id: "b" });
   await waitFor(() => expect(ui.container.querySelectorAll(".pblock")).toHaveLength(2));
   fireEvent.click(ui.getByText(label));
   await sleep(100);
@@ -179,4 +179,13 @@ it("opens the cell menu on a collapsed cell", async () => {
   fireEvent.contextMenu(ui.getByLabelText(/^Collapsed cell 2/));
   fallbackMenu()?.items.find(item => item.label === "Move Up")?.onClick?.();
   await waitFor(() => expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]));
+});
+
+it("disables the menu items that need a cell above or below", async () => {
+  const { ui } = await open(abc());
+  const disabled = (cell: number) => {
+    fireEvent.contextMenu(ui.container.querySelectorAll(".para-menu-btn")[cell]);
+    return fallbackMenu()?.items.filter(item => item.disabled && /^(Run|Move)/.test(item.label)).map(item => item.label);
+  };
+  expect([0, 1, 2].map(disabled)).toEqual([["Run Above", "Move Up"], [], ["Run Below", "Move Down"]]);
 });

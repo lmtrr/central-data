@@ -2020,18 +2020,20 @@ export default function ZeppelinView(props: Props) {
       const index = ids().indexOf(p.id);
       if (index >= 0) void action(index);
     };
+    const isFirst = ids()[0] === p.id;
+    const isLast = ids().at(-1) === p.id;
     return [
-      { label: "Run Above", onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
+      { label: "Run Above", disabled: isFirst, onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
       { label: "Run Through This Cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
-      { label: "Run Below", onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
+      { label: "Run Below", disabled: isLast, onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
       { label: "", separator: true },
       { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
       { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
         onClick: () => void splitCell(p.id) },
       { label: copies().length ? `Paste Below (${copies().length})` : "Paste Below", disabled: !copies().length,
         onClick: atCell(index => insertCells(copies(), index + 1)) },
-      { label: "Move Up", onClick: () => void moveParagraph(p.id, -1) },
-      { label: "Move Down", onClick: () => void moveParagraph(p.id, 1) },
+      { label: "Move Up", disabled: isFirst, onClick: () => void moveParagraph(p.id, -1) },
+      { label: "Move Down", disabled: isLast, onClick: () => void moveParagraph(p.id, 1) },
       { label: "", separator: true },
       { label: hidden()[p.id]?.code ? "Show Code" : "Hide Code",
         onClick: () => toggleHiddenOne(p.id, "code") },

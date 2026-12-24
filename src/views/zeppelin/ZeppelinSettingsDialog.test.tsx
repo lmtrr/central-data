@@ -140,7 +140,7 @@ it("refuses an empty property name and one that exists already, and keeps the va
   await answer("");
   expect(screen.getByRole("alert").textContent).toBe("Enter a name.");
   await answer(" spark.master ");
-  expect(screen.getByRole("alert").textContent).toBe('The name "spark.master" exists already');
+  expect(screen.getByRole("alert").textContent).toBe('"spark.master" already exists.');
   expect(screen.getByDisplayValue("local")).toBeTruthy();
 });
 
@@ -297,7 +297,7 @@ it("adds a setting with Enter, and refuses an empty name and a used name", async
   expect(screen.getByText("Add")).toHaveProperty("disabled", true);
   fireEvent.input(name, { target: { value: "spark" } });
   fireEvent.submit(name.closest("form")!);
-  expect(messages().some((m) => m.text.includes('"spark" exists already'))).toBe(true);
+  expect(messages().some((m) => m.text.includes('"spark" already exists.'))).toBe(true);
   expect(document.querySelectorAll(".zs-item")).toHaveLength(1);
   fireEvent.input(name, { target: { value: "extra" } });
   fireEvent.submit(name.closest("form")!);

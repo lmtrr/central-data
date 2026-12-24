@@ -40,7 +40,7 @@ let draftCounter = 0;
 
 const parseList = (text: string) => text.split(",").map((x) => x.trim()).filter(Boolean);
 
-const usedNameError = (name: string) => `The name "${name}" exists already`;
+const usedNameError = (name: string) => `"${name}" already exists.`;
 
 async function askNewName(title: string, isUsed: (name: string) => boolean): Promise<string | null> {
   const answer = await promptDialog({
@@ -384,9 +384,9 @@ export default function ZeppelinSettingsDialog(props: Props) {
                         <Power size={13} />
                       </button>
                     </td>
-                    <td><Show when={r.isDefault}><Check size={13} /></Show></td>
+                    <td><Show when={r.isDefault}><Check size={13} role="img" aria-label="Default" /></Show></td>
                     <td>
-                      {r.isDefault ? "(default) " : ""}{r.name}
+                      {r.name}
                       <span class="zs-tags"> {r.interpreters.join(", ")}</span>
                     </td>
                   </tr>

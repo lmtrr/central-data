@@ -754,13 +754,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           <span>{props.loading ? "Preparing rows…" : counted(ordered().length, "row")}</span>
           <Show when={pages() > 1}>
             <button disabled={!page()} onClick={() => setPage(page() - 1)}>Previous</button>
-            <span>{page() + 1} / {pages()}</span>
+            <span>Page</span>
             <input class="result-page" aria-label="Go to page" type="number" min="1" max={pages()} value={page() + 1}
               onChange={e => {
                 const value = e.currentTarget.valueAsNumber;
                 if (Number.isInteger(value) && value >= 1 && value <= pages()) setPage(value - 1);
                 e.currentTarget.value = String(page() + 1);
               }} />
+            <span>of {pages().toLocaleString()}</span>
             <button disabled={page() + 1 >= pages()} onClick={() => setPage(page() + 1)}>Next</button>
           </Show>
           <Show when={props.onExport}>

@@ -158,7 +158,7 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
                 const next = e.currentTarget.valueAsNumber - 1;
                 e.currentTarget.value = String(page() + 1);
                 if (Number.isInteger(next) && next >= 0 && next < table().pages && next !== page()) void load(table(), next);
-              }} /> / {table().pages}</label>
+              }} /> of {table().pages.toLocaleString()}</label>
           </Show>
           <PageButton label="Next page" disabled={busy() || page() + 1 >= table().pages} go={() => void load(table(), page() + 1)}><ChevronRight /></PageButton>
           <PageButton label="Last page" disabled={busy() || page() + 1 >= table().pages} go={() => void load(table(), table().pages - 1)}><ChevronLast /></PageButton>

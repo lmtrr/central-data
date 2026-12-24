@@ -113,7 +113,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
   The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
 
-Use Command+K to find connections, tabs and commands, and the notes, Spark applications, YARN applications, EMR clusters,
+Use Command+K to find connections, tabs, commands, recent notes and files, and the notes, Spark applications, YARN applications, EMR clusters,
 Kafka topics, Hive and Glue tables, and Flink jobs that the app loaded before.
 Use Shift+Command+T to open the last closed tab again.
 Drag a tab to move it, or press Option+Shift+Left or Option+Shift+Right on a focused tab.

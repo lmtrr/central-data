@@ -99,10 +99,14 @@ it("goes to the end when the follow starts, also after the user scrolled up", as
   await waitFor(() => expect(scroller.scrollTop).toBe(1000));
 });
 
-it("shows a note without the code, and no error, when YARN does not give the logs", async () => {
-  invoke.mockRejectedValue("-32010: The node did not give the logs. Reason: HTTP 404");
-  const { container } = mount((range) => callSidecar("yarn.log", { ...range }));
-  const note = await screen.findByText("The node did not give the logs. Reason: HTTP 404");
+it("shows a note without the code, and no error, when YARN does not give the logs, and reads the log again with Retry", async () => {
+  invoke.mockRejectedValueOnce("-32010: YARN did not give the log. Connection refused");
+  invoke.mockResolvedValue(chunk(0, "ok"));
+  const { container } = mount((range) => callSidecar("spark.logs", { ...range }));
+  const note = await screen.findByText("YARN did not give the log. Connection refused");
   expect(note.closest(".console-note.info")).not.toBeNull();
   expect(container.querySelector(".error-banner")).toBeNull();
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByText("ok");
+  expect(container.querySelector(".console-note")).toBeNull();
 });

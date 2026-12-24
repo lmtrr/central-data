@@ -4,10 +4,10 @@ import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import { copyText } from "../contextmenu";
 import { errorText, isLogsUnavailable } from "../errorText";
-import Info from "lucide-solid/icons/info";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
 import { reportError, reportSuccess, trackLoading } from "../status";
+import RetryNote from "./RetryNote";
 
 const DEFAULT_BYTE_LENGTH = 65536;
 const FOLLOW_INTERVAL_MS = 2000;
@@ -163,7 +163,7 @@ export default function LogViewer(props: Props) {
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
       <Show when={notice()}>
-        <div class="console-note info"><Info size={14} /><span>{notice()}</span></div>
+        {(text) => <RetryNote text={text()} onRetry={() => void load()} />}
       </Show>
       <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
         <div

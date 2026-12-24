@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import ExternalLink from "lucide-solid/icons/external-link";
 import LogViewer from "../components/LogViewer";
+import RetryNote from "../components/RetryNote";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
+import { isLogsUnavailable } from "../errorText";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
@@ -66,7 +68,9 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
     const name = currentFile();
     return name === null ? null : `${container()?.id}|${files.data()?.source}|${name}`;
   });
-  const error = () => attempts.error() ?? (readsContainers() ? running.error() : null) ?? files.error();
+  const filesUnavailable = () => isLogsUnavailable(files.reason());
+  const error = () =>
+    attempts.error() ?? (readsContainers() ? running.error() : null) ?? (filesUnavailable() ? null : files.error());
 
   function retry() {
     attempts.reload();
@@ -81,6 +85,9 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
           <span class="msg">{error()}</span>
           <button onClick={retry}>Retry</button>
         </div>
+      </Show>
+      <Show when={filesUnavailable()}>
+        <RetryNote text={files.error() ?? ""} onRetry={retry} />
       </Show>
       <LogViewer
         target={target}

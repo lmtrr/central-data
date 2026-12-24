@@ -31,6 +31,8 @@ export interface Query<T> {
   data: () => T | null;
   loading: () => boolean;
   error: () => string | null;
+  /** The error as the sidecar gave it. It can have a code that the text does not have. */
+  reason: () => unknown;
   reload: () => void;
   poll: () => void;
 }
@@ -59,6 +61,7 @@ export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> 
     data: () => (q.data ?? null),
     loading: () => q.isLoading,
     error: () => (q.error ? errorText(q.error) : null),
+    reason: () => q.error,
     reload: () => void q.refetch(),
     poll: () => void q.refetch({ cancelRefetch: false }),
   };

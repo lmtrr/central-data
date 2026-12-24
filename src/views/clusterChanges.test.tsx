@@ -168,6 +168,25 @@ it("reads the containers of a YARN application again with Retry", async () => {
   await waitFor(() => expect(screen.queryByText("HTTP 500")).toBeNull());
 });
 
+it("shows a note, and no error, when YARN does not give the log files, and reads them again with Retry", async () => {
+  let fail = true;
+  call.mockImplementation(async (method: string) => {
+    if (method === "yarn.application.attempts") return [{ id: 1, containerId: "c_1", logsLink: "http://n:8042/x" }];
+    if (method === "yarn.log") return { start: 0, end: 5, total: 5, text: "hello" };
+    if (fail) throw "-32010: The node did not give the logs. Reason: HTTP 401";
+    return { source: "NODE", files: [{ name: "stderr", size: 5 }] };
+  });
+  queryClient.setQueryDefaults(["y"], { retry: false });
+  const { container } = render(() => <YarnLogs conn={() => ({ ...conn, id: "y", type: "yarn" })} appId="run" active={false} />);
+  const note = await screen.findByText("The node did not give the logs. Reason: HTTP 401");
+  expect(note.closest(".console-note.info")).not.toBeNull();
+  expect(container.querySelector(".error-banner")).toBeNull();
+  fail = false;
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByText("hello");
+  expect(container.querySelector(".console-note")).toBeNull();
+});
+
 it("does not read the containers of a finished YARN application with Retry", async () => {
   let fail = true;
   call.mockImplementation(async (method: string) => {

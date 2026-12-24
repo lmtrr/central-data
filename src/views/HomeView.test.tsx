@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import type { Connection } from "../connections/types";
+import { fallbackMenu } from "../contextmenu";
 import { setState, state, type OpenTab } from "../store";
 import HomeView from "./HomeView";
 
@@ -144,6 +145,14 @@ it.each([note, file])("opens a recent $kind with a click", (item) => {
   fireEvent.click(within(screen.getByRole("region", { name: RECENT_ITEMS })).getByText(item.title));
   expect(state.activeTab).toBe(item.key);
   expect(state.tabs).toEqual([item]);
+});
+
+it("removes one recent item with its menu", () => {
+  setState({ connections: [zeppelin], settings: { recentItems: [note, file] } });
+  render(() => <HomeView />);
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: RECENT_ITEMS })).getByText("Revenue"));
+  fallbackMenu()!.items.find((item) => item.label === "Remove from Recent")!.onClick!();
+  expect(names(RECENT_ITEMS)).toEqual(["a.csv"]);
 });
 
 it("removes the section of the recent notes and files with 'Clear'", () => {

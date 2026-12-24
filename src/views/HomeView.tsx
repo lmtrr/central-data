@@ -4,6 +4,7 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
 import PlugZap from "lucide-solid/icons/plug-zap";
 import Plus from "lucide-solid/icons/plus";
+import X from "lucide-solid/icons/x";
 import { requestAddConnection } from "../addConnection";
 import { MenuIcon } from "../components/AddConnectionMenu";
 import StatusIcon from "../components/StatusIcon";
@@ -14,10 +15,11 @@ import { flatMenu } from "../connections/menu";
 import { checkConnections, connectionCheck, isChecking } from "../connections/status";
 import { runImport } from "../connections/transferActions";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
+import { openContextMenu } from "../contextmenu";
 import { itemIcon } from "../fileIcons";
 import { openLocalFile } from "../openFile";
 import {
-  clearRecentItems, connectionById, openConnectionTab, openTab, recentConnections, recentItems, setting, state, type OpenTab,
+  clearRecentItems, connectionById, openConnectionTab, openTab, recentConnections, recentItems, removeRecentItem, setting, state, type OpenTab,
 } from "../store";
 import { parentPath } from "./fileSystemChanges";
 
@@ -73,7 +75,13 @@ function RecentItemRow(props: { item: OpenTab }) {
   const location = () =>
     isNote() ? connectionById(props.item.connectionId!)?.name : parentPath(props.item.filePath!);
   return (
-    <button class="conn-row" onClick={() => openTab(props.item)}>
+    <button
+      class="conn-row"
+      onClick={() => openTab(props.item)}
+      onContextMenu={(e) => openContextMenu(e, [
+        { label: "Remove from Recent", icon: X, onClick: () => removeRecentItem(props.item.key) },
+      ])}
+    >
       <span class="conn-name">
         <span class="conn-icon" aria-hidden="true">
           <Show when={isNote()} fallback={<Dynamic component={itemIcon(props.item.title, false)} size={14} />}>

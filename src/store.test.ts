@@ -224,6 +224,17 @@ it("removes the notes of a removed connection from the saved recent items", () =
   expect(setting<OpenTab[]>("recentItems", []).map((item) => item.title)).toEqual(["a", "n2"]);
 });
 
+it.each<[string, Partial<Connection>, string[]]>([
+  ["another server", { url: "http://new" }, ["a", "n2"]],
+  ["another SSH host", { tunnel: { sshHost: "new" } }, ["a", "n2"]],
+  ["another name", { name: "new" }, ["a", "n2", "n1"]],
+])("keeps the recent notes of a connection only for the same server: %s", (_case, change, titles) => {
+  setState("connections", [zeppelin("z"), zeppelin("y")]);
+  for (const tab of [noteTab("z", "n1"), noteTab("y", "n2"), fileTab("a")]) openTab(tab);
+  upsertConnection({ ...zeppelin("z"), ...change });
+  expect(recentTitles()).toEqual(titles);
+});
+
 it("hides the recent notes of a disabled connection until the connection is enabled again", () => {
   setState("connections", [{ ...zeppelin("z"), enabled: false }]);
   setSetting("recentItems", [noteTab("z", "n1"), fileTab("a")]);

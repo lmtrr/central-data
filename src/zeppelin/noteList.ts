@@ -1,7 +1,7 @@
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
-import { openTab, setTabTitle } from "../store";
+import { keepRecentNotes, openTab, setTabTitle } from "../store";
 import { NOTES_STALE_MS, queryFrom } from "../views/spark/query";
 import type { ZeppelinNoteInfo } from "./types";
 
@@ -31,9 +31,15 @@ export function loadedNoteTitle(conn: () => Connection, noteId: () => string): (
 
 export const noteTabKey = (connId: string, noteId: string) => `note:${connId}:${noteId}`;
 
-/** A rename, also one in the browser, changes the title of the open tab. */
+/**
+ * Applies the full note list of the server. A rename, also one in the browser, changes the title of the open tab.
+ * A note that the server does not have now is no longer a recent item.
+ */
 export function updateNoteTabs(connId: string, notes: ZeppelinNoteInfo[]): void {
+  // A server that starts can give an empty list before it reads its notes.
+  if (notes.length === 0) return;
   for (const note of notes) setTabTitle(noteTabKey(connId, note.id), noteTitle(note));
+  keepRecentNotes(connId, new Set(notes.map(({ id }) => id)));
 }
 
 export function openNote(conn: Connection, note: ZeppelinNoteInfo): void {

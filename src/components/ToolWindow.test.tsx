@@ -4,7 +4,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
-import { addImported, closeTab, onFolderRequest, pendingAppSelection, renameConnection, reopenTab, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
+import { addImported, closeTab, onFolderRequest, pendingAppSelection, renameConnection, removeConnection, reopenTab, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
 import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
@@ -149,6 +149,34 @@ it("reads the data of a connection again after its URL changes", async () => {
   fireEvent.click(dialogButton("Save"));
   await waitFor(() => expect(state.connections[0].url).toBe("http://new"));
   await waitFor(() => expect(queryClient.getQueryData(key)).toBeUndefined());
+});
+
+it("does not show the notes of the old server after the URL of a connection changes", async () => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <ToolWindow />);
+  await row("first");
+  call.mockImplementation(() => new Promise(() => {}));
+  await choose("lab", "Edit Connection…");
+  fireEvent.input(field("URL"), { target: { value: "http://new" } });
+  fireEvent.click(dialogButton("Save"));
+  await waitFor(() => expect(state.connections[0].url).toBe("http://new"));
+  expect(screen.queryByText("first", { selector: ".name" })).toBeNull();
+  await screen.findByText("Loading…");
+});
+
+it("does not show the notes of a removed connection for an import with the same ID", async () => {
+  zeppelinServer();
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <ToolWindow />);
+  await row("first");
+  removeConnection("lab");
+  call.mockResolvedValue([{ id: "9", path: "/other" }]);
+  addImported({ connections: [zeppelin("lab")], groups: [] });
+  expect(screen.queryByText("first", { selector: ".name" })).toBeNull();
+  await row("other");
 });
 
 it("reports a password that the keychain does not save", async () => {

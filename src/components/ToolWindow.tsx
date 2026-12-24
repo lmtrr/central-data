@@ -54,6 +54,7 @@ import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
 import { connExtras, tunnelTarget } from "../connections/params";
+import { serverAddress } from "../views/serverSignal";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
 import { filterNotesTree, notesTree, type NoteNode } from "../zeppelin/helpers";
 import { noteListQuery, noteTabKey, openNote, updateNoteTabs } from "../zeppelin/noteList";
@@ -524,6 +525,11 @@ export default function ToolWindow() {
     setTunnelInfo((t) => { const n = { ...t }; delete n[id]; return n; });
   }
 
+  function forgetNotes(connId: string) {
+    setNotes(({ [connId]: _forgotten, ...others }) => others);
+    setNoteLoads(({ [connId]: _forgotten, ...others }) => others);
+  }
+
   async function refreshNotes(conn: Connection) {
     const { queryKey } = noteListQuery(conn);
     // A request that runs already can give the list from before a change.
@@ -863,6 +869,13 @@ export default function ToolWindow() {
     if (conns.length === 1) { newNoteAtRoot(conns[0]); return; }
     openMenuBelow(button, conns.map((conn) => ({ label: conn.name, onClick: () => newNoteAtRoot(conn) })));
   }
+
+  const noteServers = createMemo(() => new Map(
+    state.connections.filter((c) => c.type === "zeppelin").map((c) => [c.id, serverAddress(c)])));
+  // The notes of a removed connection, or of the old server of an edited one, must not stay in the tree.
+  createEffect(on(noteServers, (servers, before) => {
+    for (const [id, server] of before ?? []) if (servers.get(id) !== server) forgetNotes(id);
+  }));
 
   const showsNotes = (c: Connection) => sidebarMode() === "notebooks" || expanded()[c.id] === true;
   // The saved connections come after the first mount. A new or copied connection does not start this, because its password can come later.

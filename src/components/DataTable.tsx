@@ -113,6 +113,18 @@ interface DataTableProps<T> extends RowSelectionProps {
   initialSorting?: SortingState;
 }
 
+/** A delete command comes last, so it is never the first item under the pointer. */
+function withRowCommands(copyItems: MenuItem[], commands: MenuItem[]): MenuItem[] {
+  const groups: MenuItem[][] = [[]];
+  for (const item of commands) {
+    if (item.separator) groups.push([]);
+    else if (!item.danger) groups.at(-1)!.push(item);
+  }
+  return [...groups, copyItems, commands.filter((item) => item.danger)]
+    .filter((group) => group.length)
+    .flatMap((group, i) => (i > 0 ? [{ label: "", separator: true }, ...group] : group));
+}
+
 export function columnWidth<T>(c: Col<T>): number {
   return c.kind === "status" ? Math.max(c.width ?? 140, 120) : c.width ?? 140;
 }
@@ -595,9 +607,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       },
       { label: "Export All Rows as CSV…", onClick: () => exportAll(cols) },
     );
-    const extra = props.rowMenu?.(row);
-    if (extra?.length) items.push({ label: "", separator: true }, ...extra);
-    openContextMenu(e, items);
+    openContextMenu(e, withRowCommands(items, props.rowMenu?.(row) ?? []));
   }
 
   return (

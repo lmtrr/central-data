@@ -515,3 +515,14 @@ it.each([
   fireEvent.contextMenu(document.querySelector("tr[data-row] td")!);
   expect(fallbackMenu()!.items.find((item) => item.label === "Copy Row")!.accelerator).toBe(key);
 });
+
+it("shows the commands of a row before the copy commands, and the delete commands last", () => {
+  const separator = { label: "", separator: true };
+  const rowMenu = () => [{ label: "Open" }, separator, { label: "Rename…" }, { label: "Delete…", danger: true }, separator, { label: "Inspect" }];
+  render(() => <DataTable tableKey="menu-order" data={ROWS.slice(0, 1)} columns={COLUMNS} rowKey={(r) => r.id} rowMenu={rowMenu} />);
+  fireEvent.contextMenu(document.querySelector("tr[data-row] td")!);
+  expect(fallbackMenu()!.items.map((item) => (item.separator ? "-" : item.label))).toEqual([
+    "Open", "-", "Rename…", "-", "Inspect", "-",
+    'Copy "ID"', "Copy Row", "Copy All Rows", "Export All Rows as CSV…", "-", "Delete…",
+  ]);
+});

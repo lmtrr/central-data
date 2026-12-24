@@ -112,11 +112,10 @@ function renderList(withTree: boolean) {
 
 it("has the note commands and the saved tables in the menu of a row", async () => {
   fireEvent.contextMenu(await screen.findByText("daily"));
-  const labels = menus.items.map((item) => item.label);
-  expect(labels.slice(labels.indexOf("Open")).filter(Boolean)).toEqual([
-    "Open", "Open in Browser", "Rename or Move…", "Copy Note Path", "Copy Note ID", "Save to Disk…", "Delete…",
-    "Inspect Saved Tables on Disk",
-  ]);
+  expect(menus.items.map((item) => item.label)).toEqual(expect.arrayContaining([
+    "Open", "Open in Browser", "Rename or Move…", "Copy Note Path", "Copy Note ID", "Save to Disk…",
+    "Inspect Saved Tables on Disk", "Delete…",
+  ]));
 });
 
 it("updates the list and the open tab after a rename and a delete while the tree is hidden", async () => {

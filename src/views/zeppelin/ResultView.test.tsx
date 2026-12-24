@@ -421,11 +421,26 @@ it("exports one header and preserves the rows across a CSV batch boundary", asyn
   expect(lines.slice(-2)).toEqual(["001,-2", "002,\"'=1+1\""]);
 });
 
+it("fits the column widths to the content, also when a row is short", () => {
+  const { container } = mount(`n\tcity\tend\n10\n42\t${"x".repeat(20)}\tz`);
+  const widths = [...container.querySelectorAll("th")].slice(0, 2).map((th) => th.style.width);
+  expect(widths).toEqual(["80px", "168px"]);
+});
+
+it("fits the column widths of a large result to its first rows", () => {
+  vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+  try {
+    const { container } = mount(`n\tcity\tend\n${`10\t${"x".repeat(20)}\tz\n`.repeat(50_000)}`);
+    const widths = [...container.querySelectorAll("th")].slice(0, 2).map((th) => th.style.width);
+    expect(widths).toEqual(["80px", "168px"]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("freezes leading columns and releases them without changing the data", () => {
   const { container, getByLabelText } = mount("a\tb\tc\n1\t2\t3");
   fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "2" } });
   expect(container.querySelectorAll("th.frozen")).toHaveLength(2);
-  expect(container.querySelectorAll<HTMLElement>("td.frozen")[1].style.left).toBe("160px");
+  expect(container.querySelectorAll<HTMLElement>("td.frozen")[1].style.left).toBe("80px");
   fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "0" } });
   expect(container.querySelector(".frozen")).toBeNull();
 });
@@ -440,9 +455,9 @@ it("keeps a column width free for scrolling when the grid narrows", () => {
   try {
     const { container, getByLabelText } = mount("a\tb\tc\td\n1\t2\t3\t4");
     fireEvent.change(getByLabelText("Freeze columns"), { target: { value: "3" } });
-    resize?.([{ contentRect: { width: 350 } }]);
+    resize?.([{ contentRect: { width: 250 } }]);
     expect(container.querySelectorAll("td.frozen")).toHaveLength(1);
-    resize([{ contentRect: { width: 240 } }]);
+    resize([{ contentRect: { width: 200 } }]);
     expect(container.querySelector(".frozen")).toBeNull();
   } finally { vi.unstubAllGlobals(); }
 });

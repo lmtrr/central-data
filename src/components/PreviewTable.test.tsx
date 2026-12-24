@@ -94,3 +94,11 @@ it("does not use the empty table before the first page for the columns of that p
   view.setPreview(page(["id"], [[1]]));
   expect(view.app.container.querySelector("table")).not.toBe(empty);
 });
+
+it("keeps the column widths on the next page and sizes only the new columns from it", () => {
+  const view = showPages(page(["id", "city", "end"], [[1, "x".repeat(20), ""]]));
+  const width = (name: string) => view.header(name).style.width;
+  expect([width("id"), width("city")]).toEqual(["80px", "168px"]);
+  view.setPreview(page(["id", "city", "end", "extra", "last"], [["9".repeat(30), "y", "", { a: "z".repeat(12) }, ""]]));
+  expect([width("id"), width("city"), width("extra")]).toEqual(["80px", "168px", "168px"]);
+});

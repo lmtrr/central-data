@@ -14,6 +14,7 @@ import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import FilterInput from "../../components/FilterInput";
+import { columnValues, contentWidth } from "../../components/contentWidth";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
 import ResizeHandle from "./ResizeHandle";
@@ -250,10 +251,10 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
     const end = data.indexOf("\n");
     return parseTsv(end < 0 ? data : data.slice(0, end + 1));
   });
-  const numericColumns = createMemo(() => {
-    const sample = sampleRows(props.data);
-    return table().headers.map((_, i) => isNumeric(sample, i));
-  });
+  const sample = createMemo(() => sampleRows(props.data));
+  const numericColumns = createMemo(() => table().headers.map((_, i) => isNumeric(sample(), i)));
+  // The table of a large result has only the headers.
+  const widthRows = () => large() ? sample() : table().rows;
   const column = (index: number): ChartColumn => ({ index, header: table().headers[index] });
   const kept = <T extends ChartColumn>(old: T | undefined) =>
     old && table().headers[old.index] === old.header ? old : undefined;
@@ -331,7 +332,8 @@ function Grid(props: { data: string; tableKey: string; snapshot: () => void }) {
   const indexed = createMemo(() => indexedRows(props.data, index() ?? new Uint32Array()));
 
   const columns = createMemo<Col<Row>[]>(() => table().headers.map((h, i) => ({
-    id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", width: 160, kind: numericColumns()[i] ? "number" : "text",
+    id: `c${i}`, header: h, accessor: (r: Row) => r[i] ?? "", kind: numericColumns()[i] ? "number" : "text",
+    width: contentWidth(h, columnValues(widthRows(), row => row[i])),
   })));
   const rows = createMemo(() => {
     const value = query().trim().toLowerCase();

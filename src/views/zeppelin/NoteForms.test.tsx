@@ -206,6 +206,33 @@ it("saves an earlier value again when the run ends during the save of another va
   await waitFor(() => expect(savedParams().slice(2)).toEqual([{ city: "Hanoi", other: 1, c: ["a", "b"] }]));
 });
 
+it.each(["Saigon", "Hue"])("saves the value %s of a later cell again when the end of that cell puts the value of its start back", async (later) => {
+  const sendCell = (id: string, status: string) => send("PARAGRAPH", { paragraph: { id, text: CODE, status } });
+  const paragraphs = ["a", "b"].map((id) => ({ id, text: CODE, status: "FINISHED" }));
+  const { field, type } = await openNote({ noteParams: { city: "Hue" }, paragraphs });
+  const save = async (value: string) => {
+    type("city", value);
+    fireEvent.focusOut(field("city"));
+    await waitFor(() => expect(savedParams().at(-1)).toEqual({ city: value }));
+    sendForms({ city: value });
+    await settle();
+  };
+  sendCell("a", "RUNNING");
+  sendCell("b", "PENDING");
+  await save("Hanoi");
+  sendForms({ city: "Hue" });
+  sendCell("a", "FINISHED");
+  await waitFor(() => expect(savedParams()).toEqual([{ city: "Hanoi" }, { city: "Hanoi" }]));
+  sendForms({ city: "Hanoi" });
+  sendCell("b", "RUNNING");
+  await save(later);
+  sendForms({ city: "Hanoi" });
+  sendCell("b", "FINISHED");
+  await waitFor(() => expect(savedParams().slice(3)).toEqual([{ city: later }]));
+  await settle();
+  expect(field("city").value).toBe(later);
+});
+
 it("takes a third value of another client during a run", async () => {
   const { field } = await saveDuringRun();
   sendForms({ city: "Saigon", other: 1 });

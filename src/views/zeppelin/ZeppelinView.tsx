@@ -99,8 +99,15 @@ interface ConfigChange {
   apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
 }
 
-interface SavedValue {
+interface ChangedValue {
+  name: string;
   before: unknown;
+  saved: unknown;
+}
+
+interface SavedValue {
+  /** All the values that the app replaced during the run. */
+  replaced: unknown[];
   saved: unknown;
 }
 
@@ -687,7 +694,7 @@ export default function ZeppelinView(props: Props) {
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
-  // At the end of a run, Zeppelin puts back the values of the note from the start of the run.
+  // At the end of a cell, Zeppelin puts back the values of the note from the start of that cell.
   const savedDuringRun = new Map<string, SavedValue>();
   createEffect(on(runningCount, (count, previous = 0) => {
     if (count < previous) repairAfterRun();
@@ -1399,25 +1406,28 @@ export default function ZeppelinView(props: Props) {
     });
   }
 
-  function changedValues(params: FormValues): [string, SavedValue][] {
+  function changedValues(params: FormValues): ChangedValue[] {
     const cell = noteCell();
     return Object.entries(params)
-      .map(([name, saved]): [string, SavedValue] => [name, { before: serverValue(cell, name), saved }])
-      .filter(([, { before, saved }]) => !sameValue(before, saved));
+      .map(([name, saved]) => ({ name, before: serverValue(cell, name), saved }))
+      .filter(({ before, saved }) => !sameValue(before, saved));
   }
 
-  function rememberSavedValues(changed: [string, SavedValue][]) {
-    for (const [name, value] of changed) {
-      const { before } = savedDuringRun.get(name) ?? value;
-      savedDuringRun.set(name, { before, saved: value.saved });
+  const isReplaced = ({ replaced }: SavedValue, value: unknown) => replaced.some(old => sameValue(old, value));
+
+  function rememberSavedValues(changed: ChangedValue[]) {
+    for (const { name, before, saved } of changed) {
+      const known = savedDuringRun.get(name) ?? { replaced: [], saved };
+      const replaced = isReplaced(known, before) ? known.replaced : [...known.replaced, before];
+      savedDuringRun.set(name, { replaced, saved });
     }
   }
 
-  /** A value that is not from the app and not from the start of the run is the change of another client. */
+  /** A value that the app did not save and did not replace is the change of another client. */
   function forgetReplacedValues(cell: ZeppelinParagraph) {
-    for (const [name, { before, saved }] of savedDuringRun) {
-      const value = serverValue(cell, name);
-      if (!sameValue(value, before) && !sameValue(value, saved)) savedDuringRun.delete(name);
+    for (const [name, value] of savedDuringRun) {
+      const current = serverValue(cell, name);
+      if (!isReplaced(value, current) && !sameValue(current, value.saved)) savedDuringRun.delete(name);
     }
   }
 
@@ -1437,8 +1447,9 @@ export default function ZeppelinView(props: Props) {
 
   async function repairSavedValues(atEnd: ZeppelinParagraph): Promise<boolean> {
     const cell = noteCell();
-    const isReverted = (name: string, { before, saved }: SavedValue) => !sameValue(before, saved) &&
-      [atEnd, cell].every(state => sameValue(serverValue(state, name), before));
+    const isReverted = (name: string, value: SavedValue) => [atEnd, cell]
+      .map(state => serverValue(state, name))
+      .every(current => isReplaced(value, current) && !sameValue(current, value.saved));
     const reverted = [...savedDuringRun].filter(([name, value]) => isReverted(name, value) && !forms.isEdited(cell, name));
     // If the save fails, the value stays in the field.
     reverted.forEach(([name, { saved }]) => forms.edit(cell, name, saved));

@@ -70,46 +70,62 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
   const activeMode = (mode: Sort["mode"]) => sorted() && (primary().mode === mode ||
     (secondary().column !== ORIGINAL_ORDER && secondary().mode === mode));
 
-  async function exportCsv(table: Table) {
+  let closed = false;
+  let clearedWhileBusy = false;
+  /** Runs one piece of work at a time. Only this function changes `busy`. */
+  async function run(work: () => Promise<void>): Promise<void> {
+    clearedWhileBusy = false;
     setBusy(true);
     try {
-      await invoke("export_saved_csv", { id: table.id, headers: table.headers });
+      await work();
     } catch (error) { if (!closed) reportError(error); }
-    finally { setBusy(false); }
+    if (closed) return;
+    const table = current();
+    if (table && clearedWhileBusy && appliedFilter) return query(table);
+    setBusy(false);
   }
 
-  async function query(table: Table, reset = false) {
+  const exportCsv = (table: Table) => run(async () => {
+    await invoke("export_saved_csv", { id: table.id, headers: table.headers });
+  });
+
+  function query(table: Table, reset = false) {
     if (reset) {
       setFilter("");
       setFilterColumn(ALL_COLUMNS);
       setPrimary(NO_SORT);
       setSecondary(NO_SORT);
     }
-    setBusy(true);
+    return run(() => readQuery(table));
+  }
+  async function readQuery(table: Table) {
     const sentFilter = filter();
-    try {
-      const result = await invoke<{ pages: number; matches: number }>("query_result", {
-        id: table.id, filter: sentFilter, column: sorted() ? primary().column : null,
-        descending: primary().descending, options: {
-          mode: primary().mode,
-          secondary: sorted() && secondary().column !== ORIGINAL_ORDER ? secondary() : null,
-          filterColumn: filterColumn() === ALL_COLUMNS ? null : filterColumn(),
-        },
-      });
-      if (closed) return;
-      appliedFilter = sentFilter;
-      if (result.pages) return await load({ ...table, ...result }, 0);
+    const result = await invoke<{ pages: number; matches: number }>("query_result", {
+      id: table.id, filter: sentFilter, column: sorted() ? primary().column : null,
+      descending: primary().descending, options: {
+        mode: primary().mode,
+        secondary: sorted() && secondary().column !== ORIGINAL_ORDER ? secondary() : null,
+        filterColumn: filterColumn() === ALL_COLUMNS ? null : filterColumn(),
+      },
+    });
+    if (closed) return;
+    appliedFilter = sentFilter;
+    if (!result.pages) {
       setCurrent({ ...table, ...result });
       setRows([]);
       setPage(0);
-    } catch (error) { if (!closed) reportError(error); }
-    finally { setBusy(false); }
+      return;
+    }
+    await readPage({ ...table, ...result }, 0);
   }
   function changeFilter(table: Table, value: string) {
     setFilter(value);
-    if (!value && appliedFilter && !busy()) void query(table);
+    if (busy()) {
+      clearedWhileBusy = !value;
+      return;
+    }
+    if (!value && appliedFilter) void query(table);
   }
-  let closed = false;
   function release(items: Table[]) {
     for (const { id } of items) void invoke("close_result", { id }).catch(reportError);
   }
@@ -119,8 +135,8 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
     release(tables());
   }
   onCleanup(dispose);
-  async function load(table: Table, next: number) {
-    setBusy(true);
+  const load = (table: Table, next: number) => run(() => readPage(table, next));
+  async function readPage(table: Table, next: number) {
     try {
       const data = await invoke<string>("result_page", { id: table.id, page: next });
       if (closed) return;
@@ -128,8 +144,11 @@ export default function SavedTables(props: { conn: Connection; note: ZeppelinNot
       setCurrent(table);
       setPage(next);
     } catch (error) {
-      if (!closed) { reportError(error); props.close(); }
-    } finally { setBusy(false); }
+      if (closed) return;
+      reportError(error);
+      dispose();
+      props.close();
+    }
   }
   void invoke<Table[]>("inspect_tables", { connectionId: props.conn.id,
     params: { url: props.conn.url, ...connExtras(props.conn), noteId: props.note.id },

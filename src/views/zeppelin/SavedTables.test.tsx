@@ -136,6 +136,7 @@ it("shows the selected column match count and clears the column on reset", async
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
     filter: "b", options: { mode: "text", secondary: null, filterColumn: 0 },
   }));
+  await waitFor(() => expect(app.getByText<HTMLButtonElement>("Reset").disabled).toBe(false));
   fireEvent.click(app.getByText("Reset"));
   await app.findByText("201 of 201 rows");
   expect(invoke).toHaveBeenCalledWith("query_result", expect.objectContaining({
@@ -210,5 +211,109 @@ it("lets the user type a new filter while the cleared filter loads", async () =>
   fireEvent.input(filter, { target: { value: "" } });
   expect(app.getByText<HTMLButtonElement>("Apply").disabled).toBe(true);
   expect(filter.disabled).toBe(false);
+  app.unmount();
+});
+
+function deferred() {
+  let resolve!: (value?: unknown) => void;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+const filtered = { pages: 2, matches: 101 };
+const sentFilters = () => invoke.mock.calls.filter(([method]) => method === "query_result").map(([, args]) => args.filter);
+const settle = () => new Promise(resolve => setTimeout(resolve));
+
+async function mountTable() {
+  invoke.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce([table]).mockResolvedValueOnce("a\t10");
+  const app = mount();
+  await app.findByText("10");
+  const field = app.getByLabelText<HTMLInputElement>("Filter all pages");
+  const type = (value: string) => fireEvent.input(field, { target: { value } });
+  const apply = app.getByText<HTMLButtonElement>("Apply");
+  return { app, type, apply };
+}
+
+async function mountFiltered() {
+  const view = await mountTable();
+  invoke.mockResolvedValueOnce(filtered).mockResolvedValueOnce("b\t2");
+  view.type("b");
+  fireEvent.click(view.apply);
+  await view.app.findByText("101 of 201 rows");
+  await waitFor(() => expect(view.apply.disabled).toBe(false));
+  return view;
+}
+
+it("reads all rows after a query when the user cleared its filter during the request", async () => {
+  const { app, type, apply } = await mountTable();
+  const answer = deferred();
+  const secondAnswer = deferred();
+  invoke.mockReturnValueOnce(answer.promise).mockResolvedValueOnce("b\t2").mockReturnValueOnce(secondAnswer.promise)
+    .mockResolvedValueOnce("a\t10");
+  type("b");
+  fireEvent.click(apply);
+  type("");
+  answer.resolve(filtered);
+  await settle();
+  expect(sentFilters()).toEqual(["b", ""]);
+  expect(apply.disabled).toBe(true);
+  secondAnswer.resolve({ pages: 3, matches: 201 });
+  await app.findByText("201 of 201 rows");
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  expect(sentFilters()).toEqual(["b", ""]);
+  app.unmount();
+});
+
+it.each([["page change", "Next page", "c\t3"], ["CSV export", "Export CSV", undefined]])(
+  "reads all rows after a %s when the user cleared the applied filter during it", async (_name, button, result) => {
+    const { app, type } = await mountFiltered();
+    const answer = deferred();
+    invoke.mockReturnValueOnce(answer.promise).mockResolvedValueOnce({ pages: 3, matches: 201 }).mockResolvedValueOnce("a\t10");
+    fireEvent.click(app.getByRole("button", { name: button }));
+    type("");
+    answer.resolve(result);
+    await app.findByText("201 of 201 rows");
+    expect(sentFilters()).toEqual(["b", ""]);
+    app.unmount();
+  });
+
+it("does not repeat a failed query for a cleared filter", async () => {
+  const { app, type, apply } = await mountFiltered();
+  const answer = deferred();
+  invoke.mockReturnValueOnce(answer.promise).mockRejectedValue(new Error("no answer"));
+  fireEvent.click(app.getByLabelText("Next page"));
+  type("");
+  answer.resolve("c\t3");
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  await settle();
+  expect(sentFilters()).toEqual(["b", ""]);
+  invoke.mockReset().mockResolvedValue(undefined);
+  app.unmount();
+});
+
+it("starts no query when the user types a new filter before the request ends", async () => {
+  const { app, type, apply } = await mountFiltered();
+  const answer = deferred();
+  invoke.mockReturnValueOnce(answer.promise);
+  fireEvent.click(app.getByLabelText("Next page"));
+  type("");
+  type("c");
+  answer.resolve("c\t3");
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  await settle();
+  expect(sentFilters()).toEqual(["b"]);
+  app.unmount();
+});
+
+it("starts no query for a cleared filter after the panel is closed", async () => {
+  const { app, type } = await mountFiltered();
+  const answer = deferred();
+  invoke.mockReturnValueOnce(answer.promise);
+  fireEvent.click(app.getByLabelText("Next page"));
+  type("");
+  fireEvent.click(app.getByLabelText("Close"));
+  answer.resolve("c\t3");
+  await settle();
+  expect(sentFilters()).toEqual(["b"]);
   app.unmount();
 });

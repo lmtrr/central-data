@@ -30,3 +30,10 @@ it("counts only the first 100 values", () => {
 it("counts a missing value as empty text", () => {
   expect(contentWidth("", [null, undefined])).toBe(MIN);
 });
+
+it.each([
+  ["Chinese", "数据工程师名字表"], ["Japanese", "ひらがなカタカナ"], ["Korean", "데이터엔지니어링"],
+  ["Hangul Jamo", "\u1100".repeat(8)], ["full-width", "ＡＢＣ１２３！？"], ["emoji", "😀".repeat(8)],
+])("counts a wide character as two: %s", (_, text) => {
+  expect(contentWidth("n", [text])).toBe(16 * 7 + 28);
+});

@@ -572,8 +572,8 @@ it("shows the type and the URL of a connection in its tooltip, without a login o
   expect((await row("lab")).getAttribute("title")).toBe("lab\nZeppelin\nhttps://lab.example:8080/z");
 });
 
-const requestConnection = (detail?: string) =>
-  window.dispatchEvent(new CustomEvent(OPEN_CONNECTION_MENU_EVENT, { detail }));
+const requestConnection = (menuId?: string) =>
+  window.dispatchEvent(new CustomEvent(OPEN_CONNECTION_MENU_EVENT, { detail: { menuId } }));
 
 it("opens the dialog of the requested type at the top level, or the menu without a type", async () => {
   setState("groups", [{ id: "g", name: "team" }]);

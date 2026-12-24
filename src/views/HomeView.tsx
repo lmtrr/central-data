@@ -114,7 +114,7 @@ function Actions() {
   const hasEnabled = () => state.connections.some((c) => c.enabled !== false);
   return (
     <div class="home-actions">
-      <button class="primary" onClick={() => requestAddConnection()}><Plus size={14} /> Add connection</button>
+      <button class="primary" onClick={(e) => requestAddConnection({ anchor: e.currentTarget })}><Plus size={14} /> Add connection</button>
       <Show when={state.connections.length > 0}>
         <button disabled={isChecking() || !hasEnabled()} onClick={() => void checkConnections(state.connections.map((c) => c.id))}>
           <PlugZap size={14} /> Check connections
@@ -141,7 +141,7 @@ function Welcome() {
         <div class="service-list">
           <For each={services}>
             {(item) => (
-              <button onClick={() => requestAddConnection(item.id)}>
+              <button onClick={() => requestAddConnection({ menuId: item.id })}>
                 <span class="conn-icon" aria-hidden="true"><MenuIcon icon={item.icon} /></span>
                 {item.label}
               </button>

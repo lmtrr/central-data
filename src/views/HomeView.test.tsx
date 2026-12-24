@@ -23,14 +23,14 @@ const names = (region: string) =>
   [...screen.getByRole("region", { name: region }).querySelectorAll(".conn-name-text")].map((e) => e.textContent);
 
 it.each([
-  ["Add connection", null],
+  ["Add connection", undefined],
   ["Kafka", "kafka"],
   ["AWS S3", "s3"],
 ])("asks for the connection dialog from '%s' when there are no connections", async (name, menuId) => {
   render(() => <HomeView />);
   const request = new Promise<Event>((resolve) => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, resolve, { once: true }));
   fireEvent.click(screen.getByRole("button", { name }));
-  expect((await request as CustomEvent).detail).toBe(menuId);
+  expect((await request as CustomEvent).detail.menuId).toBe(menuId);
 });
 
 it("offers eight services and the import only without connections", () => {

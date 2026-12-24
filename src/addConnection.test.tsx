@@ -28,7 +28,17 @@ it.each([
 it.each([undefined, "kafka"])("sends the menu id %s with the request", async (menuId) => {
   setState("sidebarVisible", true);
   const request = new Promise<Event>((resolve) => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, resolve, { once: true }));
-  requestAddConnection(menuId);
-  // A CustomEvent changes undefined to null.
-  expect((await request as CustomEvent).detail ?? undefined).toBe(menuId);
+  requestAddConnection({ menuId });
+  expect((await request as CustomEvent).detail.menuId).toBe(menuId);
+});
+
+it("opens the menu below the button on the start page", async () => {
+  setState({ connections: [], tabs: [], activeTab: null, sidebarVisible: true });
+  render(() => <App />);
+  const button = document.querySelector<HTMLElement>(".home-actions button.primary")!;
+  button.getBoundingClientRect = () => ({ left: 600, right: 740, top: 54, bottom: 80 }) as DOMRect;
+  fireEvent.click(button);
+  await screen.findByLabelText("Search services");
+  const menu = document.querySelector<HTMLElement>(".add-conn-menu")!;
+  expect([menu.style.left, menu.style.top]).toEqual(["600px", "86px"]);
 });

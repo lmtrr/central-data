@@ -34,7 +34,7 @@ import { s3Defaults } from "../connections/s3Providers";
 import { accountsToDelete, allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
-import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
+import { OPEN_CONNECTION_MENU_EVENT, type AddConnectionRequest } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
 import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
@@ -128,8 +128,8 @@ export default function ToolWindow() {
   }
   const openDialog = () => openAddMenuBelow(addBtn);
   const onAddConnection = (e: Event) => {
-    const menuId = (e as CustomEvent<string | undefined>).detail;
-    if (!menuId) { openDialog(); return; }
+    const { menuId, anchor } = (e as CustomEvent<AddConnectionRequest>).detail;
+    if (!menuId) { openAddMenuBelow(anchor ?? addBtn); return; }
     // The palette also opens above the dialog. A new connection would mix with the text in the open form.
     if (dialog() !== "closed") return;
     addIntoGroup = undefined;

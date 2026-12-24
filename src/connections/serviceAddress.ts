@@ -24,12 +24,12 @@ const WEBHDFS = { schemes: { webhdfs: "http", swebhdfs: "https" }, rpcScheme: "h
 const SERVICES = {
   nameNode: { label: "NameNode", example: "namenode:9870", port: 9870, tlsPorts: [9871, 50470], page: /\/(dfshealth|explorer|index)\.html(\?.*)?$/, ...WEBHDFS },
   dataNode: { label: "DataNode", example: "datanode:9864", port: 9864, tlsPorts: [9865, 50475], page: /\/(datanode|index)\.html(\?.*)?$/, ...WEBHDFS },
-  sparkHistory: { label: "Spark History server", example: "spark:18080", port: 18080, page: /\/history\/(application_|app-|local-|spark-).*$/ },
+  sparkHistory: { label: "Spark History server", example: "spark:18080", port: 18080, page: /\/history\/(application_\d+_\d+|app-\d{14}-\d+|local-\d+|spark-[0-9a-f]{32}|spark-application-\d+)([/?].*)?$/ },
   sparkMaster: { label: "Spark master", example: "master:8080", port: 8080, rpcScheme: "spark", page: /\/app\/?\?(.*&)?appId=.*$/ },
   zeppelin: { label: "Zeppelin server", example: "zeppelin:8080", port: 8080 },
   resourceManager: {
     label: "ResourceManager", example: "resourcemanager:8088", port: 8088, tlsPorts: [8090],
-    page: /(^\/cluster\/?(\?.*)?|\/cluster\/(about|app|appattempt|apps|cluster|container|nodelabels|nodes|scheduler)([/?].*)?|\/ui2([/?].*)?)$/,
+    page: /(^\/cluster\/?(\?.*)?|\/cluster\/(about|app|appattempt|apps|cluster|container|nodelabels|nodes|scheduler)([/?].*)?|\/ui2\/?(\?.*)?)$/,
   },
   nodeManager: {
     label: "NodeManager", example: "nodemanager:8042", port: 8042, tlsPorts: [8044],
@@ -63,7 +63,7 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
 const SCHEME_AND_HOST = /^(?:[a-z][a-z0-9+.-]*:\/\/)?[^/?]*/i;
 const HOST_PORT_PATH = /^(\[[^\]\s]+\]|[^\s:/?#@[\]]+)(?::(\d+))?(\/\S*)?$/;
 
-// URL.canParse needs Safari 17, and the web view of macOS 12 can be older.
+// URL.canParse needs Safari 17, and the web view of macOS 13 can be older.
 export function isUrl(text: string): boolean {
   // The URL class encodes a space in the path, but the sidecar refuses it.
   if (/\s/.test(text)) return false;

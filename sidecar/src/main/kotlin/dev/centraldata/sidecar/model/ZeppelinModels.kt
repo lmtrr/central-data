@@ -1,5 +1,12 @@
 package dev.centraldata.sidecar.model
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
+import com.fasterxml.jackson.databind.util.StdConverter
+import java.time.DateTimeException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 data class ZeppelinNoteInfo(
     val id: String = "",
     val name: String = "",
@@ -10,15 +17,30 @@ data class ZeppelinMsg(val type: String? = null, val data: String? = null)
 
 data class ZeppelinResults(val code: String? = null, val msg: List<ZeppelinMsg>? = null)
 
+// WebSocket events write "2026-12-24T14:25:19+0000". REST answers write "Dec 24, 2026, 2:25:19 PM", and JDK 8 has no comma after the year.
+private val ZEPPELIN_DATE = DateTimeFormatter.ofPattern("[uuuu-MM-dd'T'HH:mm:ssZ][MMM d, uuuu[,] h:mm:ss a]", Locale.ENGLISH)
+private const val NARROW_NO_BREAK_SPACE = '\u202f'
+
+/** Gives the clock of the server without a zone, because REST answers have no zone. */
+private class ServerClock : StdConverter<String, String>() {
+    override fun convert(value: String): String = try {
+        // New JDKs write this space before AM and PM.
+        val date = LocalDateTime.parse(value.replace(NARROW_NO_BREAK_SPACE, ' '), ZEPPELIN_DATE)
+        DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(date)
+    } catch (_: DateTimeException) {
+        value
+    }
+}
+
 data class ZeppelinParagraph(
     val id: String = "",
     val title: String? = null,
     val text: String? = null,
     val status: String? = null,
     val user: String? = null,
-    val dateUpdated: String? = null,
-    val dateStarted: String? = null,
-    val dateFinished: String? = null,
+    @param:JsonDeserialize(converter = ServerClock::class) val dateUpdated: String? = null,
+    @param:JsonDeserialize(converter = ServerClock::class) val dateStarted: String? = null,
+    @param:JsonDeserialize(converter = ServerClock::class) val dateFinished: String? = null,
     val config: com.fasterxml.jackson.databind.JsonNode? = null,
     val settings: com.fasterxml.jackson.databind.JsonNode? = null,
     val progressUpdateIntervalMs: Long? = null,

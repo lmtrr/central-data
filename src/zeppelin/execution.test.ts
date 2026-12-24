@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { formatRunTime, executionTime, watchRun } from "./execution";
+import { formatRunTime, executionTime, recordRuns, watchRun } from "./execution";
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -112,4 +112,10 @@ it("shows elapsed time only for finished attempts with valid dates", () => {
 
 it("does not show zero for a run that is shorter than the clock of Zeppelin", () => {
   expect([formatRunTime(0), formatRunTime(2000)]).toEqual(["< 1 s", "2.0 s"]);
+});
+
+it("records a run one time when the saved history has another date format", () => {
+  const saved = recordRuns([], [{ id: "a", status: "FINISHED", dateStarted: "Dec 24, 2026, 2:25:16 PM", dateFinished: "Dec 24, 2026, 2:25:19 PM" }]);
+  const same = { id: "a", status: "FINISHED", dateStarted: "2026-12-24T14:25:16", dateFinished: "2026-12-24T14:25:19" };
+  expect(recordRuns(saved, [same])).toEqual(saved);
 });

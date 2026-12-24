@@ -31,23 +31,28 @@ export function readRunHistory(key: string): RunRecord[] | undefined {
   });
 }
 
+function timestamp(value?: string | null) {
+  return value ? parseZeppelinDate(value) ?? Date.parse(value) : NaN;
+}
+
+// A saved history can have another date format than the cells.
+const runKey = (id: string, started: string, finished: string) => JSON.stringify([id, timestamp(started), timestamp(finished)]);
+
 export function recordRuns(previous: RunRecord[], cells: ZeppelinParagraph[]) {
-  const attempts = new Set(previous.map(run => JSON.stringify([run.id, run.started, run.finished])));
+  const attempts = new Set(previous.map(run => runKey(run.id, run.started, run.finished)));
   const records: RunRecord[] = [];
   const ids = new Set<string>();
   for (const cell of cells) {
     ids.add(cell.id);
     // Polling can report a new status before Zeppelin sends the new timestamps.
-    if (!cell.dateFinished || !cell.dateStarted || attempts.has(JSON.stringify([cell.id, cell.dateStarted, cell.dateFinished]))) continue;
+    if (!cell.dateFinished || !cell.dateStarted || attempts.has(runKey(cell.id, cell.dateStarted, cell.dateFinished))) continue;
     const duration = executionTime(cell);
     if (duration == null) continue;
     records.push({ id: cell.id, status: cell.status!, started: cell.dateStarted, finished: cell.dateFinished, duration });
   }
   if (!records.length && previous.every(run => ids.has(run.id))) return previous;
   const kept = previous.filter(run => ids.has(run.id));
-  return [...records, ...kept].sort((a, b) =>
-    (parseZeppelinDate(b.finished) ?? Date.parse(b.finished)) - (parseZeppelinDate(a.finished) ?? Date.parse(a.finished))
-  ).slice(0, RUN_LIMIT);
+  return [...records, ...kept].sort((a, b) => timestamp(b.finished) - timestamp(a.finished)).slice(0, RUN_LIMIT);
 }
 
 /** Zeppelin gives the times of a run in whole seconds. */
@@ -70,8 +75,8 @@ export function nextRunStart(last: RunStart | undefined, status: string | null |
 
 export function executionTime(cell: ZeppelinParagraph) {
   if (!isTerminal(cell.status) || !cell.dateStarted || !cell.dateFinished) return null;
-  const start = parseZeppelinDate(cell.dateStarted) ?? Date.parse(cell.dateStarted);
-  const end = parseZeppelinDate(cell.dateFinished) ?? Date.parse(cell.dateFinished);
+  const start = timestamp(cell.dateStarted);
+  const end = timestamp(cell.dateFinished);
   return end >= start ? end - start : null;
 }
 
@@ -81,9 +86,6 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   const promise = new Promise<string>(done => { resolve = done; });
   let active = false;
   let latestStart = timestamp(before.dateStarted);
-  function timestamp(value?: string | null) {
-    return value ? parseZeppelinDate(value) ?? Date.parse(value) : NaN;
-  }
   let newerStart = false;
   let failedChecks = 0;
   let revision = 0;

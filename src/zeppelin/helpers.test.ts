@@ -165,6 +165,11 @@ describe("parseZeppelinDate", () => {
     for (const zone of ["ICT", "UTC", "GMT+07:00"]) expect(parseZeppelinDate(`Wed Dec 23 14:03:54 ${zone} 2026`)).toBe(note);
   });
 
+  it("gives the clock of the server for the live format and the sidecar format", () => {
+    const clock = new Date(2026, 11, 23, 14, 3, 54).getTime();
+    for (const zone of ["", "Z", "+0000", "+0900"]) expect(parseZeppelinDate(`2026-12-23T14:03:54${zone}`)).toBe(clock);
+  });
+
   it("returns null for junk", () => {
     expect(parseZeppelinDate("not a date")).toBeNull();
     expect(parseZeppelinDate(null)).toBeNull();

@@ -1060,7 +1060,7 @@ it("runs the selected block with Command+Enter", async () => {
 it("selects the next cell after a delete", async () => {
   const { container, getByText } = await queueNote();
   fireEvent.click(container.querySelectorAll(".para-menu-btn")[0]);
-  fireEvent.click(getByText("Delete"));
+  fireEvent.click(getByText("Delete…"));
   api.mockImplementation(async method => method === "zeppelin.note.get"
     ? { id: "n", name: "Test", paragraphs: ["b", "c", "d"].map(id => ({ id, text: id })) } : null);
   resolveDialog(true);
@@ -1080,7 +1080,7 @@ it.each([true, false])("discards the draft of a deleted cell only after the serv
   editor.dispatch({ changes: { from: 0, insert: "new " } });
   await waitFor(() => expect(drafts()).toHaveLength(1));
   fireEvent.click(container.querySelector(".para-menu-btn")!);
-  fireEvent.click(getByText("Delete"));
+  fireEvent.click(getByText("Delete…"));
   resolveDialog(true);
   if (success) {
     await waitFor(() => expect(drafts()).toEqual([]));

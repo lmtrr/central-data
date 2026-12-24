@@ -433,37 +433,36 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     }
 
     private fun removePasswords(note: JsonNode): Int {
-        val paragraphs = note.path("paragraphs").toList()
-        val texts = paragraphs.map { it.path("text").textValue().orEmpty() }
-        val fromParagraphs = paragraphs.zip(texts).sumOf { (paragraph, text) ->
+        val texts = note.path("paragraphs").map { it.path("text").textValue().orEmpty() }
+        val fromParagraphs = note.path("paragraphs").zip(texts).sumOf { (paragraph, text) ->
             val code = ZeppelinFormCode(text, ZeppelinFormCode.COMPUTED_PASSWORD_CALL)
-            // The value of a name that the text does not contain can be an old password.
-            removeValues(paragraph.at("/settings/params"), paragraph.at("/settings/forms")) {
-                code.makesPassword(it) || !code.contains(it)
-            }
+            removeValues(paragraph.at("/settings/params"), paragraph.at("/settings/forms"), code)
         }
         // A password call of a paragraph cannot make a form of the note.
         val noteCode = ZeppelinFormCode(texts.joinToString("\n"), ZeppelinFormCode.COMPUTED_NOTE_PASSWORD_CALL)
-        return fromParagraphs + removeValues(note.path("noteParams"), note.path("noteForms"), noteCode::makesPassword)
+        // After a Python run, Zeppelin gives the type of a text field to a password of the note.
+        return fromParagraphs + removeValues(note.path("noteParams"), note.path("noteForms"), noteCode, trustsTextType = false)
     }
 
     /** Returns the number of names that lost a value. Zeppelin 0.12.1 sends no type, so there the code must show the passwords. */
-    private fun removeValues(params: JsonNode, forms: JsonNode, isUntypedPassword: (String) -> Boolean): Int {
+    private fun removeValues(params: JsonNode, forms: JsonNode, code: ZeppelinFormCode, trustsTextType: Boolean = true): Int {
         fun isPassword(name: String): Boolean {
             val form = forms.path(name)
-            if (form.hasNonNull("type")) return form.path("type").asText() == PASSWORD_TYPE
-            return !form.hasNonNull("options") && isUntypedPassword(name)
+            val type = form.path("type").textValue()
+            if (type != null && (trustsTextType || type != TEXT_TYPE)) return type == PASSWORD_TYPE
+            return !form.hasNonNull("options") && code.canMakePassword(name)
         }
         val names = listOf(params, forms).flatMap { it.fieldNames().asSequence() }.toSet()
         return names.filter(::isPassword).count { name ->
             val saved = (params as? ObjectNode)?.remove(name)
             val default = (forms.path(name) as? ObjectNode)?.remove("defaultValue")
-            saved != null || default != null
+            listOfNotNull(saved, default).any { it.asText().isNotEmpty() }
         }
     }
 
     private companion object {
         const val PASSWORD_TYPE = "Password"
+        const val TEXT_TYPE = "TextBox"
         // A double would change the digits of a long number of the note.
         val exactNumbers: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
@@ -476,9 +475,11 @@ private class ZeppelinFormCode(private val text: String, computedPasswordCall: R
     private val textForms = literalNames(TEXT_TEMPLATE, TEXT_CALL)
     private val hasComputedPassword = computedPasswordCall.containsMatchIn(text)
 
-    fun makesPassword(name: String): Boolean = name in passwords || (hasComputedPassword && name !in textForms)
+    /** The value of a name that the text does not contain can be an old password. */
+    fun canMakePassword(name: String): Boolean =
+        name in passwords || (hasComputedPassword && name !in textForms) || !contains(name)
 
-    fun contains(name: String): Boolean =
+    private fun contains(name: String): Boolean =
         Regex("""(?<![\p{L}\p{N}_])${Regex.escape(name)}(?![\p{L}\p{N}_])""").containsMatchIn(text)
 
     private fun literalNames(vararg patterns: Regex): Set<String> =

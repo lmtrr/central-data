@@ -53,6 +53,9 @@ export interface ZeppelinNote {
   name: string;
   path?: string | null;
   defaultInterpreterGroup?: string | null;
+  /** All cells share these values. */
+  noteParams?: ZeppelinParagraphSettings["params"];
+  noteForms?: ZeppelinParagraphSettings["forms"];
   paragraphs: ZeppelinParagraph[];
 }
 

@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { ZeppelinForm, ZeppelinParagraph } from "./types";
+import type { ZeppelinForm, ZeppelinParagraph, ZeppelinParagraphSettings } from "./types";
 
 export type FormKind = "text" | "password" | "select" | "checkbox";
 export type FormValues = Record<string, unknown>;
@@ -12,6 +12,14 @@ const COMPUTED_PASSWORD_CALL = new RegExp(String.raw`\.\s*password\s*\(\s*(?!${L
 const TEXT_TEMPLATE = /\$\{(?<name>[^=}(]+)/g;
 const TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:input|textbox)\s*\(\s*${LITERAL_NAME}`, "g");
 const FORM_CALL = /\bz\s*\.\s*(?:input|textbox|select|checkbox|password)\s*\(/;
+
+// The note rules agree with the export rules in ZeppelinHandlers.kt.
+const NOTE_PASSWORD_CALL = new RegExp(String.raw`\.\s*(?:password|notePassword)\s*\(\s*${LITERAL_NAME}`, "g");
+const COMPUTED_NOTE_PASSWORD_CALL = new RegExp(String.raw`\.\s*notePassword\s*\(\s*(?!${LITERAL_NAME}|[\s)])`);
+const NOTE_TEXT_CALL = new RegExp(String.raw`\bz\s*\.\s*(?:input|textbox|noteInput|noteTextbox)\s*\(\s*${LITERAL_NAME}`, "g");
+const NOTE_FORM_CALL = /\bz\s*\.\s*note(?:Input|Textbox|Select|Checkbox|Password)\s*\(/;
+const TEXT_TYPE = "TextBox";
+const PASSWORD_TYPE = "Password";
 
 const cellForms = (cell: ZeppelinParagraph) => cell.settings?.forms ?? {};
 
@@ -52,6 +60,30 @@ export function passwordNames(cell: ZeppelinParagraph, known?: ReadonlySet<strin
   const isPassword = (name: string, form: ZeppelinForm) => known?.has(name) ||
     [cell.text ?? "", serverText].some(text => formKind(name, form, text) === "password");
   return new Set(Object.entries(cellForms(cell)).filter(([name, form]) => isPassword(name, form)).map(([name]) => name));
+}
+
+/** The known names stay, for the same reason as in passwordNames. */
+export function notePasswordNames(forms: ZeppelinParagraphSettings["forms"], code: string, known: ReadonlySet<string>): ReadonlySet<string> {
+  const found = Object.entries(forms ?? {}).filter(([name, form]) => !form.options &&
+    (form.type === PASSWORD_TYPE || hasLiteralName(name, code, [PASSWORD_TEMPLATE, NOTE_PASSWORD_CALL])));
+  return new Set([...known, ...found.map(([name]) => name)]);
+}
+
+function canBeNotePassword(name: string, code: string): boolean {
+  if (hasLiteralName(name, code, [TEXT_TEMPLATE, NOTE_TEXT_CALL])) return false;
+  return COMPUTED_NOTE_PASSWORD_CALL.test(code) || !(hasWord(name, code) || NOTE_FORM_CALL.test(code));
+}
+
+/** Zeppelin can give the type TextBox to each form of a note, so this type tells nothing. */
+function noteFormType(name: string, form: ZeppelinForm, code: string, passwords: ReadonlySet<string>) {
+  if (form.options) return form.type === TEXT_TYPE ? null : form.type;
+  return passwords.has(name) || canBeNotePassword(name, code) ? PASSWORD_TYPE : TEXT_TYPE;
+}
+
+/** Gives the forms of a note as a cell, with a correct type for each form. */
+export function noteFormCell(id: string, { params, forms }: ZeppelinParagraphSettings, code: string, passwords: ReadonlySet<string>): ZeppelinParagraph {
+  const typed = Object.entries(forms ?? {}).map(([name, form]) => [name, { ...form, type: noteFormType(name, form, code, passwords) }]);
+  return { id, settings: { params, forms: Object.fromEntries(typed) } };
 }
 
 function serverValue(cell: ZeppelinParagraph, name: string): unknown {

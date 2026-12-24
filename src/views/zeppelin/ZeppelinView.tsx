@@ -32,7 +32,7 @@ import { content, notebookDrafts, same, type Content } from "../../zeppelin/draf
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, passwordNames, type FormValues } from "../../zeppelin/forms";
+import { formEdits, noteFormCell, notePasswordNames, passwordNames, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
@@ -64,6 +64,7 @@ const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
 const LIVE_CLOSED = "The live connection to Zeppelin is closed. Try again later.";
+const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
 const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
 const NOTE_CHANGED_DURING_SAVE = "The notebook changed during save. Check the cells before running again.";
 const QUEUE_CELL_CHANGED = "Queue stopped. A cell changed or could not be saved.";
@@ -71,7 +72,7 @@ const LIVE_GROUPS_TIMEOUT_MS = 3000;
 const OTHER_RUNS_READ_MS = 3000;
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
-const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.defaultInterpreter)$/;
+const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
 const INITIAL_CELLS = 12;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
@@ -244,6 +245,12 @@ export default function ZeppelinView(props: Props) {
   const SYNC_MS = 3000;
   const LIVE_RETRY_MS = 30000;
   let live: LiveSession | null = null;
+  // Undefined until the first attempt to connect ends.
+  const [hasLive, setHasLive] = createSignal<boolean>();
+  function setLive(session: LiveSession | null) {
+    live = session;
+    setHasLive(session !== null);
+  }
   let liveRevision = 0;
   let liveConnecting = false;
   let liveRetryAt = 0;
@@ -590,7 +597,7 @@ export default function ZeppelinView(props: Props) {
     titleTimers.clear();
     drafts.flush();
     live?.close();
-    live = null;
+    setLive(null);
     offRefresh();
     clearInterval(syncTimer);
     unregisterHeaderChrome(props.tabKey);
@@ -644,6 +651,15 @@ export default function ZeppelinView(props: Props) {
   const passwords = createMemo<ReadonlyMap<string, ReadonlySet<string>>>(known => new Map(paragraphs()
     .filter(p => p.settings?.forms)
     .map(p => [p.id, passwordNames(p, known.get(p.id), drafts.reviews().get(p.id)?.remote.text)])), new Map());
+  const noteForms = createMemo(() => note()?.noteForms);
+  const noteParams = createMemo(() => note()?.noteParams);
+  const noteCode = createMemo(() => paragraphs()
+    .flatMap(p => [p.text ?? "", drafts.reviews().get(p.id)?.remote.text ?? ""]).join("\n"));
+  const notePasswords = createMemo<ReadonlySet<string>>(known => notePasswordNames(noteForms(), noteCode(), known), new Set());
+  // During a save, an edit is compared with the sent values. Thus the user can go back to the old value.
+  const [sentNoteParams, setSentNoteParams] = createSignal<FormValues>();
+  const noteCell = createMemo(() =>
+    noteFormCell(props.noteId, { params: sentNoteParams() ?? noteParams(), forms: noteForms() }, noteCode(), notePasswords()));
   const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
@@ -867,7 +883,7 @@ export default function ZeppelinView(props: Props) {
         session?.close();
         return;
       }
-      live = session;
+      setLive(session);
       // A run can end while there is no live connection.
       ownRuns.clear();
       if (session) groupsRequest = loadGroups(() => session.interpreters());
@@ -1073,7 +1089,7 @@ export default function ZeppelinView(props: Props) {
         liveRevision++;
         needsSnapshot = true;
         live?.close();
-        live = null;
+        setLive(null);
         liveRetryAt = Date.now() + LIVE_RETRY_MS;
         if (event.data?.refusedOrigin) {
           // The answer stays the same until an administrator changes the server.
@@ -1115,12 +1131,16 @@ export default function ZeppelinView(props: Props) {
       case "SESSION_LOGOUT":
         if (event.data.info) reportError(event.data.info);
         live?.close();
-        live = null;
+        setLive(null);
         liveRetryAt = Date.now() + LIVE_RETRY_MS;
         return;
     }
     const n = note();
     if (!n) return;
+    if (event.op === "SAVE_NOTE_FORMS") {
+      const { params, forms: changed } = event.data.formsData;
+      return takeNoteForms({ noteParams: params, noteForms: changed });
+    }
     liveRevision++;
     if (event.op === "PARAGRAPH") {
       const paragraph = receiveLiveCell(event.data.paragraph);
@@ -1344,6 +1364,42 @@ export default function ZeppelinView(props: Props) {
     });
   }
 
+  function takeNoteForms(change: Pick<ZeppelinNote, "noteParams" | "noteForms">) {
+    // A read that started before the change can have the old values.
+    liveRevision++;
+    inOneUpdate(() => {
+      setNote(n => n && { ...n, ...change });
+      forms.accepted(noteCell(), change.noteParams ?? {});
+    });
+  }
+
+  let noteFormsSave = Promise.resolve(true);
+  /** Each request replaces all values, so the requests must arrive in order. */
+  function saveNoteForms(): Promise<boolean> {
+    noteFormsSave = noteFormsSave.then(sendNoteForms);
+    return noteFormsSave;
+  }
+
+  async function sendNoteForms(): Promise<boolean> {
+    const params = forms.params(noteCell());
+    if (!params) return true;
+    if (!live) {
+      if (!disposed) reportError(`The values for all cells were not saved. ${LIVE_CLOSED}`);
+      return false;
+    }
+    setSentNoteParams(params);
+    try {
+      await live.saveNoteParams(params);
+      takeNoteForms({ noteParams: params });
+      return true;
+    } catch (e) {
+      if (!disposed) reportError(`The values for all cells were not saved. ${e}`);
+      return false;
+    } finally {
+      setSentNoteParams(undefined);
+    }
+  }
+
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
@@ -1357,7 +1413,7 @@ export default function ZeppelinView(props: Props) {
     try {
       // Zeppelin refuses the run if it gets the run before the change that enables the cell.
       await configSaves.get(pid);
-      if (!await defaultIsSettled([requested])) return;
+      if (!await defaultIsSettled([requested]) || !await saveNoteForms()) return;
       if (!await flushParagraph(pid) || !await showsServerText(() => readCell(pid), CELL_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
       if (!current || isExecuting(current.status)) return;
@@ -1713,7 +1769,7 @@ export default function ZeppelinView(props: Props) {
     stopping = false;
     try {
       setBatch({ index: 0, total: plan.length, id: plan[0].id, planned });
-      if (!await defaultIsSettled(plan.map(p => p.text))) return;
+      if (!await defaultIsSettled(plan.map(p => p.text)) || !await saveNoteForms()) return;
       const startDefault = defaultGroup();
       for (const [index, { id, text }] of plan.entries()) {
         if (ids() !== layout) {
@@ -1784,7 +1840,7 @@ export default function ZeppelinView(props: Props) {
       setRunAllCells(new Map(paragraphs().filter((p, i) => !isDisabled(p) && hasCode(plan[i].text, p.config)).map(p => [p.id, p])));
       await Promise.all(configSaves.values());
       const texts = plan.filter(p => !p.disabled).map(p => p.text);
-      if (!await defaultIsSettled(texts)) return;
+      if (!await defaultIsSettled(texts) || !await saveNoteForms()) return;
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
       if (disposed || beforeStop !== stopRevision) return;
       if (running()) return reportInfo("Wait for the current run to finish.");
@@ -1885,7 +1941,7 @@ export default function ZeppelinView(props: Props) {
       })) },
       { label: "Local History", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
-      { label: "Delete", danger: true, onClick: () => void deleteParagraph(p.id) },
+      { label: "Delete…", danger: true, onClick: () => void deleteParagraph(p.id) },
     ];
   }
 
@@ -2020,7 +2076,7 @@ export default function ZeppelinView(props: Props) {
 
   async function deleteParagraph(pid: string) {
     if (deleting().has(pid)) return;
-    const confirmed = await confirmDialog({ title: "Delete this cell?", confirmLabel: "Delete", danger: true });
+    const confirmed = await confirmDialog({ title: `Delete cell ${ids().indexOf(pid) + 1}?`, confirmLabel: "Delete", danger: true });
     if (!confirmed || disposed || deleting().has(pid) || !byId().has(pid)) return;
     // The live event can remove the cell before the response, so keep the order from before.
     const order = ids();
@@ -2355,6 +2411,15 @@ export default function ZeppelinView(props: Props) {
         {(n) => (
           <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
             <div class="pblocks">
+              <Show when={visibleForms(noteCell()).length}>
+                <div class="note-forms" role="group" aria-label="Values for all cells" onFocusOut={() => void saveNoteForms()}>
+                  <span>Values for all cells</span>
+                  <CellForms cell={noteCell()} passwords={notePasswords()} value={name => forms.value(noteCell(), name)}
+                    edit={(name, value) => forms.edit(noteCell(), name, value)}
+                    disabled={!hasLive()} run={() => void saveNoteForms()} />
+                  <Show when={hasLive() === false}><span>{NOTE_FORMS_NEED_LIVE}</span></Show>
+                </div>
+              </Show>
               <For each={ids()}>
                 {(pid, i) => {
                   const initial = ids().length >= RECYCLE_THRESHOLD ? 1 : INITIAL_CELLS;

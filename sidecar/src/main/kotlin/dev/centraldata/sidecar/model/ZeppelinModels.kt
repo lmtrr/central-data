@@ -52,6 +52,8 @@ data class ZeppelinNote(
     val name: String = "",
     val path: String? = null,
     val defaultInterpreterGroup: String? = null,
+    val noteParams: com.fasterxml.jackson.databind.JsonNode? = null,
+    val noteForms: com.fasterxml.jackson.databind.JsonNode? = null,
     val paragraphs: List<ZeppelinParagraph> = emptyList(),
 )
 

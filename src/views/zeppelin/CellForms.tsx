@@ -17,7 +17,7 @@ interface Props {
   edit: (name: string, value: unknown) => void;
   disabled: boolean;
   run: () => void;
-  onFocus: () => void;
+  onFocus?: () => void;
 }
 
 const optionLabel = (option: ZeppelinFormOption) => option.displayName || String(option.value);
@@ -90,7 +90,7 @@ function CheckboxField(props: FieldProps & { options: ZeppelinFormOption[] }) {
   );
 }
 
-/** The fields of the dynamic forms of a cell. */
+/** The fields of the dynamic forms of a cell or of a note. For a note, `run` saves the values. */
 export default function CellForms(props: Props) {
   // A server event brings new form objects. The names stay equal, so a field keeps its focus.
   const names = createMemo(() => visibleForms(props.cell));
@@ -122,7 +122,7 @@ export default function CellForms(props: Props) {
 
   return (
     <Show when={names().length}>
-      <div class="cell-forms" onFocusIn={() => props.onFocus()}>
+      <div class="cell-forms" onFocusIn={() => props.onFocus?.()}>
         <For each={names()}>{field}</For>
       </div>
     </Show>

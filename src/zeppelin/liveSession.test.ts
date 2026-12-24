@@ -141,3 +141,11 @@ it("ignores output and progress tagged with a different notebook", async () => {
   session?.close();
   expect(event).not.toHaveBeenCalled();
 });
+
+it("saves the values of the note forms in its own session", async () => {
+  const api = vi.fn(async () => ({ sessionId: "s" }));
+  const session = await openLiveSession(api as <T>() => Promise<T>, "n", vi.fn());
+  await session!.saveNoteParams({ city: "Hue" });
+  expect(api).toHaveBeenLastCalledWith("zeppelin.live.noteParams", { sessionId: "s", params: { city: "Hue" } });
+  session!.close();
+});

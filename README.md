@@ -417,6 +417,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.live.complete` | Request suggestions for a paragraph buffer and cursor |
 | `zeppelin.live.interpreters` | List the interpreter names in each group of the server |
 | `zeppelin.live.defaultInterpreter` | Change the default interpreter group of the note |
+| `zeppelin.live.noteParams` | Save the form values that all cells of the note share |
 | `zeppelin.live.event` | Notification with the session id, event type, and data |
 | `transfer.cancel` | Stop the download, upload or folder delete with the given `id`. The result tells if the sidecar stopped it |
 | `transfer.createFolder` | Create the local `folder`, or all local `folders`, for the download of remote folders. It fails and creates nothing when one of them exists |

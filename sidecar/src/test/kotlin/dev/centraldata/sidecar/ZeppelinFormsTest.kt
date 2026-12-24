@@ -122,11 +122,20 @@ class ZeppelinFormsTest {
     fun `an exported note has no value of a password with a computed name, and the reply counts the removed names`() {
         fun note(secret: (String) -> String) = """{"name":"N","noteParams":{${secret("all")}"city":"Hue"},
             "noteForms":{"all":{${secret("defaultValue")}"name":"all"},"city":{"name":"city","defaultValue":"x"}},"paragraphs":[
-            {"id":"computed","text":"n = 'db_pw'; z.password(n); z.input('who'); z.password('all'); ${'$'}{day=1}",
+            {"id":"computed","text":"n = 'db_pw'; z.password(n); z.input('who'); z.password('all'); ${'$'}{day=1} ${'$'}${'$'}{city=x}",
                 "settings":{"params":{${secret("db_pw")}"who":"Tri","day":"2"},"forms":{"db_pw":{${secret("defaultValue")}"name":"db_pw"}}}},
             {"id":"part","text":"tokenizer","settings":{"params":{${secret("token")}${secret("k(")}"kept":1},"forms":{"kept":{"type":"TextBox"}}}}]}"""
         assertEquals(exact.readTree(note { "" }), exact.readTree(export(note { """"$it":"secret",""" })))
         assertEquals(4, removedValues)
+    }
+
+    // Zeppelin gives the type TextBox to a password of the note after a Python run.
+    @Test
+    fun `an exported note has no note password that has the type of a text field`() {
+        fun note(secret: (String) -> String) = """{"name":"N","noteParams":{${secret("pw")}${secret("old")}"city":"Hue"},"noteForms":{
+            "pw":{${secret("defaultValue")}"type":"TextBox"},"old":{"type":"TextBox"},"city":{"type":"TextBox","defaultValue":"x"}},
+            "paragraphs":[{"id":"a","text":"${'$'}${'$'}{password:pw} ${'$'}${'$'}{city=x}"}]}"""
+        assertEquals(exact.readTree(note { "" }), exact.readTree(export(note { """"$it":"secret",""" })))
     }
 
     @Test
@@ -134,5 +143,11 @@ class ZeppelinFormsTest {
         val note = """{ "name" : "N",  "paragraphs" : [ {"text":"${'$'}{who=x}","settings":{"params":{"who":"password"},"forms":{}}} ] }"""
         assertEquals(note, export(note))
         assertEquals(0, removedValues)
+    }
+
+    @Test
+    fun `the reply does not count a password without a value`() {
+        export("""{"paragraphs":[{"text":"z.password('a') z.password('b')","settings":{"params":{"a":"","b":"secret"},"forms":{"a":{"defaultValue":""}}}}]}""")
+        assertEquals(1, removedValues)
     }
 }

@@ -39,18 +39,28 @@ private const val CLOSED_CONNECTION = "The live connection to Zeppelin is closed
 private const val COMPLETION_REPLY = "COMPLETION_LIST"
 private const val SETTINGS_REPLY = "INTERPRETER_SETTINGS"
 private const val BINDINGS_REPLY = "INTERPRETER_BINDINGS"
+private const val NOTE_FORMS_OP = "SAVE_NOTE_FORMS"
 private val MAX_REQUEST_AGE_NANOS = TimeUnit.SECONDS.toNanos(30)
 
 private val FORWARDED_OPS = setOf(
     "NOTE", "PARAGRAPH", "PARAGRAPH_ADDED", "PARAGRAPH_REMOVED", "PARAGRAPH_MOVED",
     "PARAGRAPH_APPEND_OUTPUT", "PARAGRAPH_UPDATE_OUTPUT", "PROGRESS", "NOTE_RUNNING_STATUS",
-    "ERROR_INFO", "AUTH_INFO", "SESSION_LOGOUT",
+    "ERROR_INFO", "AUTH_INFO", "SESSION_LOGOUT", NOTE_FORMS_OP,
 )
+
+// Zeppelin reads each number as a double, so it returns 2 as 2.0.
+private val SAME_VALUE = Comparator<JsonNode> { a, b ->
+    when {
+        a.isNumber && b.isNumber -> a.doubleValue().compareTo(b.doubleValue())
+        a == b -> 0
+        else -> 1
+    }
+}
 
 private val log = LoggerFactory.getLogger("ZeppelinLive")
 
-/** Only a completion has a paragraph id. */
-private class PendingRequest(val replyOp: String, val paragraphId: String? = null) {
+/** Only a completion has a paragraph id. Only a change of the note forms has params. */
+private class PendingRequest(val replyOp: String, val paragraphId: String? = null, val noteParams: ObjectNode? = null) {
     val answer = CompletableFuture<JsonNode>()
     private val createdAt = System.nanoTime()
 
@@ -107,7 +117,7 @@ class ZeppelinLiveSession(
 
     /** The settings also contain properties with passwords. Only the names leave this method. */
     fun interpreters(): JsonNode {
-        val reply = ask("GET_INTERPRETER_SETTINGS", mapper.createObjectNode(), SETTINGS_REPLY)
+        val reply = ask("GET_INTERPRETER_SETTINGS", mapper.createObjectNode(), PendingRequest(SETTINGS_REPLY))
         val groups = mapper.createArrayNode()
         reply.path("interpreterSettings").forEach { setting ->
             val names = groups.addObject()
@@ -122,11 +132,17 @@ class ZeppelinLiveSession(
     fun saveDefaultInterpreter(group: String) {
         val data = mapper.createObjectNode().put("noteId", noteId)
         data.putArray("selectedSettingIds").add(group)
-        ask("SAVE_INTERPRETER_BINDINGS", data, BINDINGS_REPLY)
+        ask("SAVE_INTERPRETER_BINDINGS", data, PendingRequest(BINDINGS_REPLY))
     }
 
-    private fun ask(op: String, data: ObjectNode, replyOp: String): JsonNode = try {
-        request(op, data, PendingRequest(replyOp)).get(REPLY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    fun saveNoteParams(params: ObjectNode) {
+        val data = mapper.createObjectNode().put("noteId", noteId)
+        data.set<ObjectNode>("noteParams", params)
+        ask(NOTE_FORMS_OP, data, PendingRequest(NOTE_FORMS_OP, noteParams = params))
+    }
+
+    private fun ask(op: String, data: ObjectNode, request: PendingRequest): JsonNode = try {
+        request(op, data, request).get(REPLY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     } catch (e: TimeoutException) {
         throw RuntimeException("Zeppelin did not answer $op in $REPLY_TIMEOUT_SECONDS s")
     } catch (e: ExecutionException) {
@@ -241,6 +257,15 @@ class ZeppelinLiveSession(
             return
         }
         if (op in FORWARDED_OPS) emit(op, normalize(op, data))
+        if (op == NOTE_FORMS_OP) confirmNoteParams(data.at("/formsData/params"))
+    }
+
+    /** Zeppelin sends the same event during a run and after a change by another client. Only the params show whose event it is. */
+    private fun confirmNoteParams(saved: JsonNode) {
+        val confirmed = synchronized(pending) {
+            pending.filter { it.noteParams?.equals(SAME_VALUE, saved) == true }.also { pending.removeAll(it) }
+        }
+        confirmed.forEach { it.answer.complete(saved) }
     }
 
     private fun takeOldest(replyOp: String, paragraphId: String? = null): PendingRequest? = synchronized(pending) {
@@ -372,6 +397,14 @@ class ZeppelinLiveInterpretersHandler : RpcHandler {
 class ZeppelinLiveDefaultInterpreterHandler : RpcHandler {
     override fun handle(params: JsonNode?): JsonNode {
         ZeppelinLiveSessions.get(params).saveDefaultInterpreter(params.requireText("group"))
+        return NullNode.instance
+    }
+}
+
+class ZeppelinLiveNoteParamsHandler : RpcHandler {
+    override fun handle(params: JsonNode?): JsonNode {
+        val noteParams = params?.get("params") as? ObjectNode ?: throw InvalidParamsException("Missing or invalid param: params")
+        ZeppelinLiveSessions.get(params).saveNoteParams(noteParams)
         return NullNode.instance
     }
 }

@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.eclipse.jetty.server.Handler
 import org.eclipse.jetty.server.Request
 import org.eclipse.jetty.server.Response
@@ -25,10 +26,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 private const val WAIT_SECONDS = 5L
+private const val QUIET_MS = 300L
 private const val REFUSAL_ATTEMPTS = 30
 private const val PINGS = MAX_UNANSWERED_PINGS + 1
 private const val TICKET = """{"status":"OK","body":{"principal":"dev","ticket":"t-123","roles":"[\"admin\"]"}}"""
@@ -152,6 +155,9 @@ class ZeppelinLiveTest {
 
     private fun answerPending(name: String) =
         push("""{"op":"COMPLETION_LIST","data":{"id":"pending","completions":[{"name":"$name"}]}}""")
+
+    private fun noteForms(params: String) =
+        """{"op":"SAVE_NOTE_FORMS","data":{"formsData":{"params":$params,"forms":{"city":{"name":"city"}}}}}"""
 
     private fun nextEvent(op: String): JsonNode {
         while (true) {
@@ -296,6 +302,39 @@ class ZeppelinLiveTest {
         val data = nextRequest("SAVE_INTERPRETER_BINDINGS")["data"]
         assertEquals("2N9M2K968", data["noteId"].asText())
         assertEquals(mapper.readTree("""["hive"]"""), data["selectedSettingIds"])
+    }
+
+    @Test
+    fun `noteParams sends all values and waits for the event with the same values`() {
+        val sessionId = open()
+        val params = mapOf("city" to "Hue", "day" to 2, "tags" to listOf("a"))
+        val response = CompletableFuture.supplyAsync {
+            call("zeppelin.live.noteParams", mapOf("sessionId" to sessionId, "params" to params))
+        }
+        val data = nextRequest("SAVE_NOTE_FORMS")["data"]
+        assertEquals("2N9M2K968", data["noteId"].asText())
+        assertEquals(mapper.valueToTree<JsonNode>(params), data["noteParams"])
+        push(noteForms("""{"city":"Hanoi","day":2.0,"tags":["a"]}"""))
+        nextEvent("SAVE_NOTE_FORMS")
+        assertThrows(TimeoutException::class.java) { response.get(QUIET_MS, TimeUnit.MILLISECONDS) }
+        push(noteForms("""{"city":"Hue","day":2.0,"tags":["a"]}"""))
+        assertNull(response.get(WAIT_SECONDS, TimeUnit.SECONDS)["error"])
+    }
+
+    @Test
+    fun `a change of the note forms becomes a notification`() {
+        open()
+        push(noteForms("""{"city":"Hue"}"""))
+        assertEquals("Hue", nextEvent("SAVE_NOTE_FORMS").at("/data/formsData/params/city").asText())
+    }
+
+    @Test
+    fun `a note message has the values and the forms of the note`() {
+        open()
+        push("""{"op":"NOTE","data":{"note":{"id":"2N9M2K968","noteParams":{"city":"Hue"},"noteForms":{"city":{"name":"city"}}}}}""")
+        val note = nextEvent("NOTE")["data"]["note"]
+        assertEquals("Hue", note["noteParams"]["city"].asText())
+        assertEquals("city", note["noteForms"]["city"]["name"].asText())
     }
 
     @Test

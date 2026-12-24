@@ -1833,6 +1833,13 @@ img.menu-icon { object-fit: contain; }
 .para-head-row input[type=checkbox] { cursor: pointer; accent-color: var(--accent); }
 .pblocks { display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0 calc(var(--page-inset) + var(--s-1)) var(--s-8) var(--page-inset); }
 .pblocks > .pg-gap { flex: 0 0 100%; }
+/* The border and the gutter are the same as in a cell, so the text starts at the edge of the code. */
+.note-forms {
+  flex: 0 0 100%; box-sizing: border-box; min-width: 0;
+  border-left: 2px solid transparent; padding: var(--s-2) var(--s-2) 0 var(--gutter-w);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); font-size: 12px;
+}
+.note-forms > span { color: var(--muted); }
 /* No position here: a cell needs .pg-scroll as its offset parent for the scroll to a cell. */
 .pcell { flex: none; min-width: 0; padding-right: var(--s-2); }
 .cell-placeholder { flex: none; height: 140px; }

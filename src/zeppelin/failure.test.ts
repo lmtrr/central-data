@@ -102,6 +102,16 @@ it.each([
   expect(failure(data).cause).toBe("KeyboardInterrupt");
 });
 
+it.each([
+  ["a later error after a handled exception",
+    `${FRAME}KeyError: 'a'\norg.apache.kafka.common.errors.TimeoutException: no broker\nExitValue: 1`,
+    "org.apache.kafka.common.errors.TimeoutException: no broker"],
+  ["the exception and not a log line before it", `${FRAME}WARNING: from a thread\nKeyboardInterrupt: stop`, "KeyboardInterrupt: stop"],
+  ["the exception after a progress bar", `  0%|   | 0/10 [00:00<?, ?it/s]${FRAME}KeyboardInterrupt`, "KeyboardInterrupt"],
+])("names %s", (_case, data, cause) => {
+  expect(failure(data).cause).toBe(cause);
+});
+
 it("shows the first line of a Python message with more than one line", () => {
   expect(failure(`${FRAME}requests.exceptions.ConnectTimeout: 10 s\nhost: db1`).cause)
     .toBe("requests.exceptions.ConnectTimeout: 10 s");

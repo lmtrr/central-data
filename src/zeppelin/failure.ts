@@ -69,15 +69,17 @@ function shellCause(lines: string[]) {
 }
 
 const ERROR_LINE = /^(?:(?:[\w.]+(?:Error|Exception)|\[[A-Z_][\w.]*\])[:\s]|Exception:|SystemExit(?::|$))/;
-const TRACEBACK = /^(?:\S.*)?Traceback \(most recent call last\):?$/;
-const PYTHON_EXCEPTION = /^[A-Za-z_][\w.]*(?::\s|:?$)/;
+const TRACEBACK = /^(?:\S.*|.*\S)?Traceback \(most recent call last\):?$/;
+const PYTHON_EXCEPTION = /^(?!(?:DEBUG|INFO|WARN(?:ING)?|ERROR|CRITICAL|FATAL)\b)[A-Za-z_][\w.]*(?::\s|:?$)/;
 
 // A Python exception can have each name, and its message can have more than one line.
 // The exception is the first line after the frames that has no indentation and starts with a name.
 function pythonCause(lines: string[]) {
   const traceback = lines.findLastIndex(line => TRACEBACK.test(line));
   if (traceback < 0) return;
-  return lines.slice(traceback + 1).find(line => PYTHON_EXCEPTION.test(line));
+  const exception = lines.findIndex((line, i) => i > traceback && PYTHON_EXCEPTION.test(line));
+  // A program can print a traceback, continue, and then fail with a different error.
+  return lines.slice(exception + 1).findLast(line => ERROR_LINE.test(line)) ?? lines[exception];
 }
 
 // A carriage return starts the line again, so a terminal shows only the last state.

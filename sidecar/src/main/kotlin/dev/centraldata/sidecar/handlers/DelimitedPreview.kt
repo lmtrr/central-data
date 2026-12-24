@@ -44,16 +44,17 @@ sealed class DelimitedPreview(
         }
         val failure = try {
             return read()
-        } catch (e: Exception) {
-            if (!e.isQuoteFailure()) throw e
+        } catch (e: QuoteFailure) {
             e
         }
+        // The first page was read with quotes, so the next pages must have the same rows and columns.
+        if (canIgnoreQuotes && failure.row >= limit) throw failure
         try {
             return read(quotes = ::BackslashQuotes)
-        } catch (e: Exception) {
-            if (!e.isQuoteFailure()) throw e
+        } catch (e: QuoteFailure) {
+            if (!canIgnoreQuotes) throw failure
+            if (e.row >= limit) throw e
         }
-        if (!canIgnoreQuotes) throw failure
         return read(quote = null)
     }
 
@@ -73,13 +74,22 @@ sealed class DelimitedPreview(
     private fun readRecords(csv: CSVFormat, text: PreviewText, reader: Reader, limit: Int, offset: Int): Pair<List<String>, List<CSVRecord>> {
         // The line in the message of a CSVException is the line of the value, which can be after the start of the row.
         var line = 1L
+        var row = 0
         try {
             val parser = csv.parse(reader)
             line = parser.currentLineNumber + 1
-            val records = parser.asSequence().onEach { line = parser.currentLineNumber + 1 }
+            val records = parser.asSequence().onEach {
+                line = parser.currentLineNumber + 1
+                row++
+            }
             return parser.headerNames to text.page(records, offset, limit).toList()
         } catch (e: Exception) {
-            throw if (e.hasCause<CSVException>()) InvalidQuotesException(line, e) else e
+            if (e.hasCause<CSVException>()) {
+                throw QuoteFailure(row, "The quotes are not valid in the row that starts in line $line. Open the file as text.", e)
+            }
+            // A quote that the parser reads incorrectly can also join all the next rows to one value that is too large.
+            if (e.hasCause<RecordTooLargeException>()) throw QuoteFailure(row, e.message, e)
+            throw e
         }
     }
 
@@ -90,13 +100,10 @@ sealed class DelimitedPreview(
     private fun usedColumns(record: CSVRecord): Int = record.indexOfLast { it.isNotEmpty() } + 1
 }
 
-// A quote that the parser reads incorrectly can also join all the next rows to one value that is too large.
-private fun Exception.isQuoteFailure() = this is InvalidQuotesException || hasCause<TextTooLargeException>()
-
 private inline fun <reified T : Throwable> Exception.hasCause() = generateSequence<Throwable>(this) { it.cause }.any { it is T }
 
-private class InvalidQuotesException(line: Long, cause: Exception) :
-    RuntimeException("The quotes are not valid in the row that starts in line $line. Open the file as text.", cause)
+/** [row] is the index of the row in the file, without the header. */
+private class QuoteFailure(val row: Int, message: String?, cause: Exception) : RuntimeException(message, cause)
 
 /** Spreadsheets write ";" in many countries, and Hive tables often have "|". */
 private fun headerDelimiter(reader: BufferedReader): Char {

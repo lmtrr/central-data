@@ -376,25 +376,34 @@ internal fun previewText(input: InputStream, name: String): PreviewText {
     return PreviewText(unmarked, unmarked.bomCharsetName?.let(::charset) ?: Charsets.UTF_8)
 }
 
-internal class TextTooLargeException : RuntimeException(
+internal open class TextTooLargeException : RuntimeException(
     "A row or the first rows are larger than ${MAX_BYTES / HdfsPreviewHandler.BYTES_PER_MB} MB. The app cannot show them as a table.")
+
+/** One record alone is larger than the limit. */
+internal class RecordTooLargeException : TextTooLargeException()
 
 /**
  * Limits the text that a preview keeps in memory. The parsers read a complete record before the row limit applies,
  * and a small gzip file can hold a record that is larger than the memory.
  */
 internal class PreviewText(input: InputStream, private val charset: Charset) : ProxyInputStream(input) {
-    private var bytes = 0L
+    private var pageBytes = 0L
+    private var recordBytes = 0L
 
     fun reader(): Reader = InputStreamReader(this, charset)
 
     override fun afterRead(count: Int) {
-        if (count > 0) bytes += count
-        if (bytes <= MAX_BYTES) return
-        throw TextTooLargeException()
+        if (count > 0) recordBytes += count
+        if (recordBytes > MAX_BYTES) throw RecordTooLargeException()
     }
 
     /** Gives one page of [records], which come from this text. The records before the page do not count for the limit. */
     fun <T> page(records: Sequence<T>, offset: Int, limit: Int): Sequence<T> =
-        records.onEachIndexed { index, _ -> if (index < offset) bytes = 0 }.drop(offset).take(limit)
+        records.onEachIndexed { index, _ -> endRecord(isInPage = index >= offset) }.drop(offset).take(limit)
+
+    private fun endRecord(isInPage: Boolean) {
+        if (isInPage) pageBytes += recordBytes
+        recordBytes = 0
+        if (pageBytes > MAX_BYTES) throw TextTooLargeException()
+    }
 }

@@ -673,6 +673,35 @@ class FilePreviewTest {
         assertEquals(listOf("1", "\"x"), rows.single().map { it.asText() })
     }
 
+    private fun page(file: File, offset: Int, limit: Int): JsonNode = mapper.valueToTree(dispatcher.dispatch(
+        """{"jsonrpc":"2.0","id":1,"method":"file.preview","params":{"path":"${file.absolutePath}","offset":$offset,"limit":$limit}}"""))
+
+    @Test
+    fun `a tsv page does not ignore the quotes when the first page has valid quotes`() {
+        val file = textFile("late.tsv", "\"id\"\t\"note\"\n1\t\"x\ny\"\n2\tb\n3\tc\n4\t\"d\"e\n5\tf\n")
+        assertEquals("""[["1","x\ny"],["2","b"]]""", page(file, offset = 0, limit = 2).at("/result/rows").toString())
+        assertEquals("The quotes are not valid in the row that starts in line 6. Open the file as text.",
+            page(file, offset = 2, limit = 2).at("/error/message").asText())
+    }
+
+    @Test
+    fun `all tsv pages ignore the quotes when the first page has a quote that is not valid`() {
+        val file = textFile("early.tsv", "\"id\"\tnote\n1\t\"d\"e\n2\tb\n3\t\"c\"\n")
+        val pages = listOf(0, 1, 2).map { page(file, offset = it, limit = 1)["result"] }
+        assertEquals(listOf("\"d\"e", "b", "\"c\""), pages.map { it["rows"].single()[1].asText() })
+        assertEquals(setOf("\"id\""), pages.map { it["schema"][0]["name"].asText() }.toSet())
+    }
+
+    @Test
+    fun `a tsv file with valid quotes and large first rows is too large`() {
+        val file = File(dir, "large.tsv")
+        file.bufferedWriter().use { writer ->
+            writer.write("id\tnote\n")
+            repeat(LARGE_VALUES) { writer.write("$it\t\"x\n${"a".repeat(LARGE_VALUE_CHARS)}\"\n") }
+        }
+        assertEquals(TOO_LARGE, previewFailure(file))
+    }
+
     @Test
     fun `preview of a large csv file with a quote without an end tells that the text is too large`() {
         assertEquals(TOO_LARGE, previewFailure(largeFileWithStrayQuote("quote.csv", ',')))

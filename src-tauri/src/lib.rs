@@ -15,6 +15,7 @@ mod typed_text;
 mod saved_state;
 mod secrets;
 mod sidecar;
+mod ssh_hosts;
 mod tunnel;
 
 use serde_json::Value;
@@ -440,7 +441,7 @@ fn tunnel_info(state: tauri::State<'_, SidecarState>, connection_id: String) -> 
 
 #[tauri::command]
 fn ssh_hosts() -> Vec<String> {
-    tunnel::ssh_hosts()
+    ssh_hosts::ssh_hosts()
 }
 
 #[tauri::command]

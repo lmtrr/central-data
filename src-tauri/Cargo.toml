@@ -15,6 +15,7 @@ tauri-build = { version = "2.5.1", features = [] }
 [dependencies]
 base64 = "0.23.1"
 tempfile = "3"
+glob = "0.3"
 tauri = { version = "2.9.3", features = ["macos-private-api"] }
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-dialog = "2.4.2"

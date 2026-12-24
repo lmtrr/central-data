@@ -409,37 +409,6 @@ fn wait_for_port(port: u16, child: &mut Child, still_wanted: impl Fn() -> bool) 
     false
 }
 
-pub fn ssh_hosts() -> Vec<String> {
-    let Some(home) = std::env::var_os("HOME") else {
-        return Vec::new();
-    };
-    let path = std::path::Path::new(&home).join(".ssh/config");
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    parse_ssh_hosts(&text)
-}
-
-fn parse_ssh_hosts(text: &str) -> Vec<String> {
-    let mut hosts = Vec::new();
-    for line in text.lines() {
-        let is_separator = |c: char| c.is_whitespace() || c == '=';
-        let Some((keyword, rest)) = line.trim().split_once(is_separator) else {
-            continue;
-        };
-        if !keyword.eq_ignore_ascii_case("host") {
-            continue;
-        }
-        let names = rest.split('#').next().unwrap_or_default();
-        for name in names.split(is_separator).filter(|n| !n.is_empty()) {
-            if !name.contains('*') && !name.contains('?') && !name.contains('!') {
-                hosts.push(name.to_string());
-            }
-        }
-    }
-    hosts
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,17 +527,6 @@ mod tests {
         }
         state.close_all();
         assert!(marker.exists(), "ssh is blocked on its error output");
-    }
-
-    #[test]
-    fn ssh_hosts_accepts_any_keyword_case_and_the_equals_form() {
-        let config = "host alpha\nHost=beta\n  HOST gamma delta*\nHostName ignored.example\n";
-        assert_eq!(parse_ssh_hosts(config), vec!["alpha", "beta", "gamma"]);
-    }
-
-    #[test]
-    fn ssh_hosts_ignores_a_comment_after_the_names() {
-        assert_eq!(parse_ssh_hosts("Host prod # main box\n"), vec!["prod"]);
     }
 
     #[derive(Default)]

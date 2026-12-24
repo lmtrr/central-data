@@ -196,7 +196,7 @@ class ZeppelinLoginTest {
             read("zeppelin.notes", "new")
             assertEquals(listOf("old", "new"), passwords.toList())
             // A connection test sends this method. The user asks for a new try there.
-            read("zeppelin.version", "new")
+            read("zeppelin.check", "new")
             assertEquals(listOf("old", "new", "new"), passwords.toList())
         } finally {
             pool.shutdown()
@@ -240,7 +240,7 @@ class ZeppelinLoginTest {
         val notebook = tunnelTo("unlocked.test:8080", passwords, isUnlocked::get)
         assertTrue(call("zeppelin.notes", notebook).has("error"))
         isUnlocked.set(true)
-        val test = call("zeppelin.version", tunnelTo("unlocked.test:8080", passwords, isUnlocked::get))
+        val test = call("zeppelin.check", tunnelTo("unlocked.test:8080", passwords, isUnlocked::get))
         assertTrue(test.has("result"), test.toString())
         val notes = call("zeppelin.notes", notebook)
         assertTrue(notes.has("result"), notes.toString())
@@ -294,10 +294,12 @@ class ZeppelinLoginTest {
     }
 
     /** Starts a server that accepts each login and refuses each other request with [status]. */
-    private fun refusingServer(status: Int): Map<String, Any> {
+    private fun refusingServer(status: Int, passwords: MutableCollection<String> = mutableListOf()): Map<String, Any> {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/") { exchange ->
-            exchange.sendResponseHeaders(if (exchange.requestURI.path == "/api/login") 200 else status, -1)
+            val isLogin = exchange.requestURI.path == "/api/login"
+            if (isLogin) passwords.add(exchange.requestBody.readBytes().decodeToString().substringAfter("password="))
+            exchange.sendResponseHeaders(if (isLogin) 200 else status, -1)
             exchange.close()
         }
         server.start()
@@ -410,5 +412,98 @@ class ZeppelinLoginTest {
         assertEquals("alice", sessionOf("alice"))
         assertEquals("bob", sessionOf("bob"))
         assertEquals("alice", sessionOf("alice"))
+    }
+
+    /** A server with the Shiro template of Zeppelin: all users can read the version, and each other path needs a session. */
+    private inner class ShiroTemplateServer(@Volatile var password: String) {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        private val url = "http://127.0.0.1:${server.address.port}"
+
+        init {
+            server.createContext("/api/") { exchange ->
+                val path = exchange.requestURI.path
+                val hasSession = exchange.requestHeaders.getFirst("Cookie").orEmpty().contains("JSESSIONID=abc")
+                val status = when {
+                    path == "/api/login" -> logIn(exchange)
+                    path == "/api/version" || hasSession -> 200
+                    else -> 302
+                }
+                val body = when (path) {
+                    "/api/version" -> """{"version":"0.10.1"}"""
+                    "/api/security/ticket" -> """{"principal":"dev","ticket":"t","roles":"[]"}"""
+                    else -> "[]"
+                }
+                val reply = """{"status":"OK","body":$body}""".toByteArray()
+                exchange.sendResponseHeaders(status, reply.size.toLong())
+                exchange.responseBody.use { it.write(reply) }
+            }
+            server.start()
+            servers.add(server)
+        }
+
+        private fun logIn(exchange: com.sun.net.httpserver.HttpExchange): Int {
+            val sent = exchange.requestBody.readBytes().decodeToString().substringAfter("password=")
+            passwords.add(sent)
+            if (sent != password) return 403
+            exchange.responseHeaders.add("Set-Cookie", "JSESSIONID=abc; Path=/")
+            return 200
+        }
+
+        fun callAs(method: String, password: String) =
+            call(method, mapOf("url" to url, "zeppelinUser" to "dev", "zeppelinPassword" to password))
+
+        fun callAnonymous(method: String) = call(method, mapOf("url" to url, "zeppelinAnonymous" to true))
+
+        fun callWithoutUser(method: String) = call(method, mapOf("url" to url))
+    }
+
+    @Test
+    fun `a check refuses a wrong password while an old session is open`() {
+        val server = ShiroTemplateServer("right")
+        assertTrue(server.callAs("zeppelin.notes", "right").has("result"))
+        val check = server.callAs("zeppelin.check", "wrong")
+        assertTrue(check.at("/error/message").asText().startsWith("Zeppelin refused the login of dev."), check.toString())
+        assertEquals(listOf("right", "wrong"), server.passwords.toList())
+    }
+
+    @Test
+    fun `a check without a user fails when the server needs a login`() {
+        val server = ShiroTemplateServer("right")
+        val anonymous = server.callAnonymous("zeppelin.check")
+        assertTrue(anonymous.at("/error/message").asText().startsWith("Zeppelin requires a login."), anonymous.toString())
+        val withoutUser = server.callWithoutUser("zeppelin.check")
+        assertEquals("Zeppelin login failed: no user name configured",
+            withoutUser.at("/error/message").asText(), withoutUser.toString())
+        assertTrue(server.passwords.isEmpty())
+    }
+
+    @Test
+    fun `a check sends a refused password again and the notebook then works`() {
+        val server = ShiroTemplateServer("locked")
+        assertTrue(server.callAs("zeppelin.notes", "right").has("error"))
+        server.password = "right"
+        val check = server.callAs("zeppelin.check", "right")
+        assertEquals("0.10.1", check.at("/result/version").asText(), check.toString())
+        val notes = server.callAs("zeppelin.notes", "right")
+        assertTrue(notes.has("result"), notes.toString())
+        assertEquals(listOf("right", "right"), server.passwords.toList())
+    }
+
+    @Test
+    fun `a check sends a correct password one time`() {
+        val server = ShiroTemplateServer("right")
+        val check = server.callAs("zeppelin.check", "right")
+        assertEquals("0.10.1", check.at("/result/version").asText(), check.toString())
+        assertEquals(listOf("right"), server.passwords.toList())
+    }
+
+    @Test
+    fun `a check sends a correct password one time when the user has no permission`() {
+        val passwords = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val check = call("zeppelin.check", refusingServer(403, passwords))
+        assertTrue(check.at("/error/message").asText().startsWith("The Zeppelin user \"user1\" does not have permission"),
+            check.toString())
+        assertEquals(listOf("secret"), passwords.toList())
     }
 }

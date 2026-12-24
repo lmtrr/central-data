@@ -48,6 +48,7 @@ object Methods {
     const val ZEPPELIN_NOTE_EXPORT = "zeppelin.note.export"
     const val ZEPPELIN_NOTE_IMPORT = "zeppelin.note.import"
     const val ZEPPELIN_VERSION = "zeppelin.version"
+    const val ZEPPELIN_CHECK = "zeppelin.check"
     const val ZEPPELIN_NOTES = "zeppelin.notes"
     const val ZEPPELIN_NOTE_GET = "zeppelin.note.get"
     const val ZEPPELIN_NOTE_CREATE = "zeppelin.note.create"
@@ -136,6 +137,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     registerFlink(dispatcher, mapper)
     registerSparkMaster(dispatcher, mapper)
     dispatcher.register(Methods.ZEPPELIN_VERSION, ZeppelinVersionHandler(mapper))
+    dispatcher.register(Methods.ZEPPELIN_CHECK, ZeppelinCheckHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTES, ZeppelinNotesHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_GET, ZeppelinNoteGetHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_CREATE, ZeppelinNoteCreateHandler(mapper))

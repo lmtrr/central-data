@@ -79,7 +79,7 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     }
     case "zeppelin": {
       const v = await callSidecar<{ version: string }>(
-        "zeppelin.version",
+        "zeppelin.check",
         { url: conn.url, ...extras },
         conn.id,
       );

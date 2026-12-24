@@ -51,6 +51,7 @@ class ZeppelinLiveTest {
     // The client can finish its handshake before the server opens its session.
     private val openedSession = CompletableFuture<Session>()
     @Volatile private var loginRequired = false
+    @Volatile private var loginStatus = 200
     @Volatile private var refusesOrigin = false
     @Volatile private var answersPings = true
     @Volatile private var answersSettings = true
@@ -108,7 +109,10 @@ class ZeppelinLiveTest {
             override fun handle(request: Request, response: Response, callback: Callback): Boolean {
                 val body = when (request.httpURI.path) {
                     "/api/security/ticket" -> if (loginRequired) ANONYMOUS_TICKET else TICKET
-                    "/api/login" -> """{"status":"OK"}""".also { loginRequired = false }
+                    "/api/login" -> """{"status":"OK"}""".also {
+                        response.status = loginStatus
+                        if (loginStatus == 200) loginRequired = false
+                    }
                     else -> return false
                 }
                 response.write(true, ByteBuffer.wrap(body.toByteArray()), callback)
@@ -190,6 +194,23 @@ class ZeppelinLiveTest {
         open(mapOf("zeppelinUser" to "dev", "zeppelinPassword" to "secret"))
         val message = received.poll(WAIT_SECONDS, TimeUnit.SECONDS)
         assertEquals("dev", message?.get("principal")?.asText())
+    }
+
+    @Test
+    fun `open uses the anonymous ticket when the server without a login answers a login with 500`() {
+        loginRequired = true
+        loginStatus = 500
+        open(mapOf("zeppelinUser" to "dev", "zeppelinPassword" to "secret"))
+        assertEquals("anonymous", nextRequest("GET_NOTE")["principal"].asText())
+    }
+
+    @Test
+    fun `open fails when the server refuses the login`() {
+        loginRequired = true
+        loginStatus = 403
+        val response = call("zeppelin.live.open", mapOf("url" to "http://127.0.0.1:${connector.localPort}",
+            "noteId" to "2N9M2K968", "zeppelinUser" to "dev", "zeppelinPassword" to "secret"))
+        assertEquals(true, response.at("/error/message").asText().startsWith("Zeppelin refused the login of dev."), "$response")
     }
 
     @Test

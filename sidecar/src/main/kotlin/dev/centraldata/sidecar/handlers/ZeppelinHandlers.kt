@@ -44,8 +44,10 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return body.get("body") ?: mapper.nullNode()
     }
 
-    protected fun unwrap(method: String, params: JsonNode, path: String, body: JsonNode? = null): JsonNode {
+    protected fun unwrap(method: String, params: JsonNode, path: String, body: JsonNode? = null,
+                         isLoggedIn: Boolean = false): JsonNode {
         val request = { envelope(sendJson(method, api(params), path, basicCredentials(params), body, params, sessionKey(params))) }
+        if (isLoggedIn) return withPermissionMessage(params.requireText("zeppelinUser"), request)
         return try {
             request()
         } catch (e: HttpStatusException) {
@@ -76,16 +78,39 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     // A WebSocket message must carry the ticket of the session. Zeppelin gives the anonymous ticket to a client that is not logged in.
     protected fun ticket(params: JsonNode): ZeppelinTicket {
         val anonymous = fetchTicket(params)
-        val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().orEmpty()
-        val mustLogIn = anonymous.principal == ZeppelinTicket.ANONYMOUS && user.isNotEmpty() &&
-            params.get("zeppelinAnonymous")?.asBoolean() != true
-        if (!mustLogIn) return anonymous
-        login(params)
+        if (anonymous.principal != ZeppelinTicket.ANONYMOUS || !hasLoginUser(params)) return anonymous
+        try {
+            login(params)
+        } catch (e: HttpStatusException) {
+            // Zeppelin without Shiro answers each login with this status.
+            if (e.status == HttpURLConnection.HTTP_INTERNAL_ERROR) return anonymous
+            throw e
+        }
         return fetchTicket(params)
     }
 
+    private fun hasLoginUser(params: JsonNode): Boolean =
+        !params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().isNullOrEmpty() &&
+            params.get("zeppelinAnonymous")?.asBoolean() != true
+
+    /** Logs in when the server needs it, also when a session is open. Returns true after a login. */
+    protected fun logInAgain(params: JsonNode): Boolean {
+        if (!hasLoginUser(params) || !needsLogin(params)) return false
+        login(params)
+        return true
+    }
+
+    // The session can come from an old password, so this request has no cookies.
+    private fun needsLogin(params: JsonNode): Boolean = try {
+        sendJson("GET", api(params), TICKET_PATH, basicCredentials(params), params = params, cookieKey = null)
+        false
+    } catch (e: HttpStatusException) {
+        if (e.status !in LOGIN_REQUIRED_STATUSES) throw e
+        true
+    }
+
     private fun fetchTicket(params: JsonNode): ZeppelinTicket =
-        modelMapper.treeToValue(unwrap("GET", params, "/security/ticket"), ZeppelinTicket::class.java)
+        modelMapper.treeToValue(unwrap("GET", params, TICKET_PATH), ZeppelinTicket::class.java)
 
     private fun login(params: JsonNode) {
         val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
@@ -125,26 +150,38 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         }
     }
 
-    private companion object {
-        val logins = ZeppelinLogins()
+    protected companion object {
+        const val TICKET_PATH = "/security/ticket"
+        private val logins = ZeppelinLogins()
 
         // Zeppelin with Shiro form authentication answers a request without a session
         // with a redirect to the login page, not with 401.
-        val REDIRECTS = 300..399
-        val PERMISSION_STATUSES = listOf(HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN)
-        val LOGIN_REQUIRED_STATUSES = REDIRECTS + PERMISSION_STATUSES
-        const val LOGIN_REQUIRED_MESSAGE = "Zeppelin requires a login. " +
+        private val REDIRECTS = 300..399
+        private val PERMISSION_STATUSES = listOf(HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN)
+        private val LOGIN_REQUIRED_STATUSES = REDIRECTS + PERMISSION_STATUSES
+        private const val LOGIN_REQUIRED_MESSAGE = "Zeppelin requires a login. " +
             "Clear \"Log in as anonymous\" in the connection settings and set the user name and the password."
     }
 }
 
 class ZeppelinVersionHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
-    // The connection test and the settings window send this method.
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        return unwrap("GET", params, "/version")
+    }
+}
+
+/** Reads the version for the connection test. With Shiro, the version is open to all, so the ticket proves the access. */
+class ZeppelinCheckHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    // The user asks for a new try with the same password.
     override val sendsRefusedPasswordAgain = true
 
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return unwrap("GET", params, "/version")
+        val isLoggedIn = logInAgain(params)
+        val version = unwrap("GET", params, "/version", isLoggedIn = isLoggedIn)
+        unwrap("GET", params, TICKET_PATH, isLoggedIn = isLoggedIn)
+        return version
     }
 }
 

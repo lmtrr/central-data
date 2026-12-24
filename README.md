@@ -434,6 +434,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `spark.dag.job`, `spark.dag.stage` | Read the graph of a job or stage |
 | `spark.logs` | Read driver and executor logs |
 | `zeppelin.version`, `zeppelin.notes` | Server version and the list of notes |
+| `zeppelin.check` | Check the login of a connection, and read the server version |
 | `zeppelin.note.*` | Read, create, rename, delete, import, export, clear, run and stop a note |
 | `zeppelin.paragraph.*` | Read, add, change, move, delete, run and cancel a cell |
 | `zeppelin.interpreters`, `zeppelin.interpreter.*` | Read, change and restart interpreter settings |

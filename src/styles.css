@@ -323,19 +323,18 @@ html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transpa
   padding: 0 var(--s-2) 0 var(--traffic-inset);
 }
 .titlebar.fullscreen .titlebar-left { padding-left: var(--s-2); }
-.titlebar-right { display: flex; align-items: center; flex: none; }
+.titlebar-right { display: flex; align-items: center; flex: none; margin-left: auto; }
 .titlebar-tabs {
   display: flex;
   align-items: center;
   align-self: stretch;
-  flex: 1;
   min-width: 0;
   margin-left: var(--s-2-neg);
   overflow-x: auto;
   scrollbar-width: none;
 }
 .titlebar-tabs::-webkit-scrollbar { display: none; }
-.titlebar-tabs > .icon-btn { margin-left: var(--s-1); }
+.titlebar > .new-tab { flex: none; margin-left: calc(-1 * var(--s-1)); }
 .tab-pill {
   position: relative;
   display: inline-flex;
@@ -1703,7 +1702,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .brand-icon svg * { fill: currentColor; }
 
 /* ---------- add connection menu ---------- */
-.add-conn-menu { min-width: 260px; max-height: 440px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.add-conn-menu { min-width: 260px; max-height: min(440px, calc(100vh - 2 * var(--s-1))); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .add-conn-filter, .add-conn-filter:hover, .add-conn-filter:focus {
   height: 36px;
   background: transparent;

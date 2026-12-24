@@ -76,3 +76,14 @@ it("scrolls to the item that an arrow key selects", () => {
   expect(scrolled).toEqual([document.querySelector(".add-conn-item.active")]);
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
+
+it("moves into the window when it opens near the right and bottom edges", () => {
+  const size = { offsetWidth: 260, offsetHeight: 440 };
+  const spies = (["offsetWidth", "offsetHeight"] as const)
+    .map((name) => vi.spyOn(HTMLElement.prototype, name, "get").mockReturnValue(size[name]));
+  render(() => <AddConnectionMenu x={window.innerWidth - 50} y={window.innerHeight - 50} onPick={() => {}} onClose={() => {}} />);
+  spies.forEach((spy) => spy.mockRestore());
+  const { left, top } = document.querySelector<HTMLElement>(".add-conn-menu")!.style;
+  expect(parseFloat(left) + size.offsetWidth).toBeLessThan(window.innerWidth);
+  expect(parseFloat(top) + size.offsetHeight).toBeLessThan(window.innerHeight);
+});

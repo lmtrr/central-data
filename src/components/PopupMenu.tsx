@@ -10,6 +10,10 @@ const WINDOW_MARGIN = 4;
 const SUBMENU_OVERLAP = 2;
 const MENU_PADDING = 4;
 
+/** The position nearest to [start] at which a menu of this size is in the window. */
+export const inWindow = (start: number, size: number, windowSize: number) =>
+  Math.max(WINDOW_MARGIN, Math.min(start, windowSize - size - WINDOW_MARGIN));
+
 interface Props {
   items: MenuItem[];
   onClose: () => void;
@@ -71,8 +75,8 @@ export default function PopupMenu(props: Props) {
     // A submenu that does not fit on the right opens on the left of its parent.
     const x = overflowsRight && props.parentLeft !== undefined ? props.parentLeft - w + SUBMENU_OVERLAP : props.x;
     setPos({
-      x: Math.max(WINDOW_MARGIN, Math.min(x, window.innerWidth - w - WINDOW_MARGIN)),
-      y: Math.max(WINDOW_MARGIN, Math.min(props.y, window.innerHeight - h - WINDOW_MARGIN)),
+      x: inWindow(x, w, window.innerWidth),
+      y: inWindow(props.y, h, window.innerHeight),
     });
   }
 

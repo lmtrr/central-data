@@ -3,6 +3,7 @@ import { isComposingKey } from "../composition";
 import { connectionMenu, flatMenu, firstEnabledIndex, nextEnabledIndex, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
 import { pointerMoved } from "./pointer";
+import { inWindow } from "./PopupMenu";
 import { themeName } from "../appearance";
 import Home from "lucide-solid/icons/house";
 import Cloud from "lucide-solid/icons/cloud";
@@ -78,6 +79,8 @@ interface Props {
 export default function AddConnectionMenu(props: Props) {
   const [filter, setFilter] = createSignal("");
   const [index, setIndex] = createSignal(firstEnabledIndex(flatMenu("")));
+  const [position, setPosition] = createSignal({ x: props.x, y: props.y });
+  let menu!: HTMLDivElement;
   let inputEl: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
 
@@ -125,14 +128,19 @@ export default function AddConnectionMenu(props: Props) {
   }
   onMount(() => {
     window.addEventListener("mousedown", outside);
+    setPosition({
+      x: inWindow(props.x, menu.offsetWidth, window.innerWidth),
+      y: inWindow(props.y, menu.offsetHeight, window.innerHeight),
+    });
     inputEl?.focus();
   });
   onCleanup(() => window.removeEventListener("mousedown", outside));
 
   return (
     <div
+      ref={menu}
       class="popup add-conn-menu"
-      style={{ position: "fixed", left: `${props.x}px`, top: `${props.y}px` }}
+      style={{ position: "fixed", left: `${position().x}px`, top: `${position().y}px` }}
       onKeyDown={onKeyDown}
     >
       <input

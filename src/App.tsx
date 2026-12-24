@@ -427,8 +427,8 @@ export default function App() {
               </div>
             )}
           </For>
-          <button class="icon-btn" title="New" onClick={() => setPaletteOpen("new")}><Plus /></button>
         </div>
+        <button class="icon-btn new-tab" title="New" onClick={() => setPaletteOpen("new")}><Plus /></button>
         <div class="titlebar-right">
           <button class="search-pill" onClick={() => setPaletteOpen("search")}>
             <Search size={12} /> Search <span class="kbd">⌘K</span>

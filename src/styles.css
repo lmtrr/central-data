@@ -1522,6 +1522,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
   flex: none;
 }
 .modal-body { padding: var(--s-4); overflow: auto; flex: 1; min-height: 0; }
+.modal-body:empty { display: none; }
 .modal .modal-footer {
   display: flex;
   align-items: center;

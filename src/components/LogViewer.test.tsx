@@ -191,6 +191,17 @@ it("saves the complete log, also the part that it did not load", async () => {
   expect(parts.join("") === file).toBe(true);
 });
 
+it("saves a log that ends in the middle of a character, because the program still writes it", async () => {
+  invoke.mockReset();
+  const parts = saveTo(4);
+  // The server holds back the first byte of a character that is not complete.
+  mount(async ({ offset }) => (offset === 4 ? chunk(4, "", 5) : chunk(0, "text", 5)));
+  await screen.findByText("text");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(invoked("finish_export")).toEqual([{ id: 4, commit: true }]));
+  expect(parts.join("")).toBe("text");
+});
+
 it("saves the log of the click, also when the user opens another log during the save", async () => {
   invoke.mockReset();
   const parts = saveTo(4);

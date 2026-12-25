@@ -8,6 +8,8 @@ const PART_BYTES = 4 * 1024 * 1024;
 // YARN sends all bytes from the start of a part to the end of the log, so a very large log needs much memory.
 const MAX_SAVED_BYTES = 200 * 1024 * 1024;
 const PROBE_BYTES = 1024;
+// The sidecar holds back the last bytes of a log if they are not a complete UTF-8 character.
+const MAX_CHARACTER_BYTES = 4;
 
 export interface LogRange { byteLength: number; offset?: number }
 
@@ -31,7 +33,10 @@ export async function saveLog(name: string, read: (range: LogRange) => Promise<L
       for (let offset = start; offset < total;) {
         const part = await read({ byteLength: Math.min(PART_BYTES, total - offset), offset });
         if (stopped) return false;
-        if (part.end <= offset) throw new Error("The server did not give the complete log. Try again.");
+        if (part.end <= offset) {
+          if (total - offset < MAX_CHARACTER_BYTES) break;
+          throw new Error("The server did not give the complete log. Try again.");
+        }
         await append(part.text);
         offset = part.end;
         saved = offset - start;
@@ -40,7 +45,7 @@ export async function saveLog(name: string, read: (range: LogRange) => Promise<L
       return true;
     });
     if (stopped) reportStopped(`save of "${name}"`, new TransferStopped());
-    else if (done) reportSuccess(saved < total ? `Saved the last ${formatBytes(saved)} of the log` : `Saved ${formatBytes(saved)} of the log`);
+    else if (done) reportSuccess(total > MAX_SAVED_BYTES ? `Saved the last ${formatBytes(saved)} of the log` : `Saved ${formatBytes(saved)} of the log`);
   } catch (e) {
     reportError(e);
   } finally {

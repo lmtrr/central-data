@@ -67,7 +67,7 @@ const theme = EditorView.theme({
   "&": { background: "transparent", color: "var(--text)", fontSize: "var(--code-size)", lineHeight: "var(--cm-line-h)" },
   ".cm-content": { fontFamily: "var(--mono)", caretColor: "var(--text)", padding: "var(--cm-pad-top) 0" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--text)" },
-  ".cm-gutters": { background: "transparent", border: "none", color: "var(--faint)" },
+  ".cm-gutters": { background: "var(--code-bg)", border: "none", color: "var(--faint)" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px", width: "var(--cm-gutter-w)", minWidth: "var(--cm-gutter-w)" },
   ".cm-activeLine": { backgroundColor: "transparent" },
   "&.cm-focused .cm-activeLine": { backgroundColor: "var(--hover)" },

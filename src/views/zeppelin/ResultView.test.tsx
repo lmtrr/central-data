@@ -38,6 +38,25 @@ it("reveals long logs in steps without splitting a surrogate pair", () => {
   expect(text()).toBe(data);
 });
 
+it("keeps all output of a running cell visible when more output arrives", () => {
+  const log = "line of the log\n".repeat(6000);
+  const [data, setData] = createSignal(log);
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: data() }] }} noteKey="n" paragraphId="p" />);
+  fireEvent.click(app.getByText("Show all output"));
+  setData(`${log}the end`);
+  expect(app.container.querySelector("pre")?.textContent).toBe(`${log}the end`);
+});
+
+it("keeps the filter of a table when a running cell sends more rows", () => {
+  const [data, setData] = createSignal("city\nHue\nHanoi\n");
+  const app = render(() => <ResultView results={{ msg: [{ type: "TABLE", data: data() }] }} noteKey="n" paragraphId="stream" />);
+  const filter = () => app.getByLabelText("Filter results") as HTMLInputElement;
+  fireEvent.input(filter(), { target: { value: "hu" } });
+  setData((old) => `${old}Huye\nDa Nang\n`);
+  expect(filter().value).toBe("hu");
+  expect([...app.container.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["Hue", "Huye"]);
+});
+
 it("follows the newest line of a text until the user scrolls up", () => {
   const [data, setData] = createSignal("line 1\n");
   const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: data() }] }} noteKey="n" paragraphId="p" />);

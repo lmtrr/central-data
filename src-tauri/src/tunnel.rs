@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,6 +15,12 @@ const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=8";
 const SERVER_ALIVE: [&str; 2] = ["ServerAliveInterval=5", "ServerAliveCountMax=3"];
 // Without these, the ControlMaster of the user keeps the forward, and the app cannot close it.
 const NO_SHARED_CONNECTION: [&str; 2] = ["ControlMaster=no", "ControlPath=none"];
+// The system closes the input pipe when the app ends in any way, also after SIGKILL. The background shell then stops
+// its process group, which has only ssh and the programs that ssh started. The number of the group stays in use while
+// this shell runs, so the signal cannot go to a different process. `exec` gives the process ID of the shell to ssh.
+const RUN_WITH_APP: &str = r#"exec 3<&0 </dev/null
+(read -r _ <&3; kill -9 0) >/dev/null 2>&1 &
+exec "$@" 3<&-"#;
 const MAX_SECOND_TUNNELS: usize = 8;
 /// A request can work without this tunnel, so it must not wait for the same failure each time.
 pub const STANDBY_KIND: &str = "standby";
@@ -62,6 +69,7 @@ impl Tunnel {
         Arc::strong_count(&self.lease.users) > 1
     }
 
+    // The wait also closes the input pipe, and this ends the background shell of RUN_WITH_APP.
     fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -118,11 +126,7 @@ impl TunnelState {
     ) -> Result<TunnelLease, String> {
         let destination = SshDestination::parse(ssh_host)?;
         self.open_with(tunnel_id, ssh_host, remote_host, remote_port, |local_port| {
-            Command::new("ssh")
-                .args(ssh_args(local_port, &destination, remote_host, remote_port))
-                .stdin(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
+            spawn_with_app("ssh", &ssh_args(local_port, &destination, remote_host, remote_port))
         })
     }
 
@@ -355,6 +359,17 @@ fn ssh_args(
     }
     args.extend(["--".to_string(), destination.target.clone()]);
     args
+}
+
+/// Starts a program that ends when the app ends. The result is the process of the program itself.
+fn spawn_with_app(program: &str, args: &[String]) -> std::io::Result<Child> {
+    Command::new("/bin/sh")
+        .args(["-c", RUN_WITH_APP, "sh", program])
+        .args(args)
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
 }
 
 // A process that a ProxyCommand started can keep the pipe open after the end of ssh.
@@ -730,6 +745,91 @@ mod tests {
             .unwrap_err();
         assert!(error.contains("no route"), "{error}");
         assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    }
+
+    const APP_PROCESS_ENV: &str = "CD_TEST_APP_PROCESS";
+    const CHILD_PREFIX: &str = "child=";
+
+    fn spawn_sleep() -> Child {
+        spawn_with_app("sleep", &["30".to_string()]).unwrap()
+    }
+
+    fn group_ends(pid: u32) -> bool {
+        let start = Instant::now();
+        // SAFETY: signal 0 only checks that the group has a process.
+        while unsafe { libc::killpg(pid as libc::pid_t, 0) } == 0 || running(pid) {
+            if start.elapsed() > Duration::from_secs(5) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    // The next test runs this one in a second process, which has the role of the app.
+    #[test]
+    fn app_process() {
+        if std::env::var_os(APP_PROCESS_ENV).is_none() {
+            return;
+        }
+        let mut child = spawn_sleep();
+        eprintln!("{CHILD_PREFIX}{}", child.id());
+        std::thread::sleep(Duration::from_secs(30));
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn ssh_ends_when_the_app_is_killed() {
+        use std::io::BufRead;
+        let mut app = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tunnel::tests::app_process", "--nocapture"])
+            .env(APP_PROCESS_ENV, "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = std::io::BufReader::new(app.stderr.take().unwrap())
+            .lines()
+            .find_map(|line| line.unwrap().strip_prefix(CHILD_PREFIX)?.parse::<u32>().ok())
+            .expect("the ID of the child");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(running(pid));
+        app.kill().unwrap();
+        app.wait().unwrap();
+        let ended = group_ends(pid);
+        if !ended {
+            // SAFETY: the check found this process, which the test started.
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        }
+        assert!(ended, "ssh continues without the app");
+    }
+
+    #[test]
+    fn a_kill_stops_ssh_at_once_and_leaves_no_process() {
+        let mut tunnel = Tunnel {
+            ssh_host: "ssh-host".into(),
+            remote_host: "remote".into(),
+            remote_port: 80,
+            lease: TunnelLease { local_port: 0, users: Arc::new(()) },
+            last_used: Instant::now(),
+            child: spawn_sleep(),
+        };
+        let pid = tunnel.child.id();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(running(pid));
+        tunnel.kill();
+        assert!(!running(pid));
+        assert!(group_ends(pid));
+    }
+
+    #[test]
+    fn the_app_gets_the_exit_code_and_the_errors_of_ssh_and_the_shell_does_not_read_the_arguments() {
+        let argument = "a  b; $(echo no) `echo no` \"'";
+        let args = ["-c", "printf %s \"$1\" >&2; exit 7", "ssh", argument].map(String::from);
+        let mut child = spawn_with_app("sh", &args).unwrap();
+        assert_eq!(error_output(&mut child), argument);
+        assert_eq!(child.wait().unwrap().code(), Some(7));
     }
 
     #[test]

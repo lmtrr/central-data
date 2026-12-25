@@ -183,6 +183,53 @@ class SparkLogsTest {
         assertTrue(received.last().authorization != null)
     }
 
+    private fun tunnelHosts(vararg servers: Pair<String, String>) =
+        "tunnelHosts" to servers.associate { (url, authority) -> url.substringAfterLast(':') to authority }
+
+    @Test
+    fun `a new server on the local port of an old tunnel does not get the cached data of the old server`() {
+        var worker = "old"
+        val paths = mutableListOf<Received>()
+        val master = recorder(paths) { path ->
+            if (path == "/json/") """{"workers":[{"id":"$worker","webuiaddress":"http://$worker:8081"}]}""" else SPARK_LOG
+        }
+        val history = recorder(mutableListOf()) { executorsWithLog("http://$worker:8081") }
+        for (name in listOf("old", "new")) {
+            worker = name
+            val hosts = tunnelHosts(history to "$name-history:18080", master to "$name-master:8080")
+            assertEquals("abc", logs(history, login + mapOf("masterUrl" to master, hosts))["text"].asText())
+            assertEquals("/proxy/$name/log/", paths.last().path)
+            assertEquals("$name-master:8080", paths.last().host)
+        }
+    }
+
+    @Test
+    fun `the servers of two SSH hosts with the same address do not share the cached data`() {
+        var worker = "first"
+        val paths = mutableListOf<Received>()
+        val master = recorder(paths) { path ->
+            if (path == "/json/") """{"workers":[{"id":"$worker","webuiaddress":"http://$worker:8081"}]}""" else SPARK_LOG
+        }
+        val history = recorder(mutableListOf()) { executorsWithLog("http://$worker:8081") }
+        val hosts = tunnelHosts(history to "localhost:18080", master to "localhost:8080")
+        for (name in listOf("first", "second")) {
+            worker = name
+            logs(history, mapOf("masterUrl" to master, hosts, "tunnel" to mapOf("sshHost" to name)))
+            assertEquals("/proxy/$name/log/", paths.last().path)
+        }
+    }
+
+    @Test
+    fun `a failure of a master behind a tunnel has its real address`() {
+        val master = recorder(mutableListOf(), status = 401) { "" }
+        val history = recorder(mutableListOf()) { executorsWithLog("http://worker:8081") }
+        val failure = assertThrows(IllegalStateException::class.java) {
+            logs(history, login + mapOf("masterUrl" to master, tunnelHosts(master to "master:8080")))
+        }
+        assertTrue("HTTP 401 from http://master:8080/json/" in failure.message!!, failure.message)
+        assertTrue("127.0.0.1" !in failure.message!!, failure.message)
+    }
+
     private companion object {
         const val SPARK_LOG = "==== Bytes 0-3 of 3 of /work/app/1/stderr ====\nabc"
     }

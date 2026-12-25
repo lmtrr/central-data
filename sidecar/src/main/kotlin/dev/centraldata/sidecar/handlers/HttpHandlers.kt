@@ -235,6 +235,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         const val CONNECT_TIMEOUT_SECONDS = 10L
         const val DEFAULT_TIMEOUT_SECONDS = 15L
         const val UPLOAD_TIMEOUT_SECONDS = 3600L
+        private const val TUNNEL_HOST = "127.0.0.1"
         private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>()
 
         init {
@@ -244,7 +245,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
 
         /** The real host and port of a server that the shell reaches through an SSH tunnel on a local port. */
         fun tunneledAuthority(params: JsonNode?, uri: URI): String? =
-            params?.get("tunnelHosts")?.get(uri.port.toString())?.asText()
+            params?.get("tunnelHosts")?.takeIf { uri.host == TUNNEL_HOST }?.get(uri.port.toString())?.asText()
 
         /** The [uri] with the real address of a server that is behind an SSH tunnel. */
         fun realUrl(params: JsonNode?, uri: URI): String {
@@ -253,7 +254,11 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         }
 
         internal fun usesProxy(params: JsonNode?, uri: URI): Boolean =
-            proxySelector(params)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
+            proxyFor(params, uri)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
+
+        // The proxy cannot reach the local port of a tunnel.
+        private fun proxyFor(params: JsonNode?, uri: URI): java.net.ProxySelector? =
+            if (tunneledAuthority(params, uri) == null) proxySelector(params) else null
 
         fun timeoutSec(params: JsonNode?): Long =
             params?.get("timeoutSec")?.takeIf { it.isNumber }?.asLong()?.takeIf { it > 0 }
@@ -281,7 +286,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
                 val builder = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
                 // Without an explicit selector the client uses the system proxy.
-                builder.proxy(proxySelector(params) ?: HttpClient.Builder.NO_PROXY)
+                builder.proxy(proxyFor(params, uri) ?: HttpClient.Builder.NO_PROXY)
                 if (authority != null) {
                     // HTTP/2 takes the host from the URL and not from the Host header.
                     builder.version(HttpClient.Version.HTTP_1_1).sslParameters(tlsParametersFor(authority))

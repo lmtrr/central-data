@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import dev.centraldata.sidecar.handlers.HttpGetHandler
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
+import java.net.URI
 import java.nio.file.Path
 import java.security.KeyStore
 import javax.net.ssl.KeyManagerFactory
@@ -111,6 +113,38 @@ class TunnelTest {
 
         val reply = objects(port, "minio.invalid")
         assertEquals("a.txt", reply.at("/result/objects/0/name").asText(), reply.toString())
+    }
+
+    @Test
+    fun `only a server that is not behind a tunnel uses the proxy`() {
+        val port = start(HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0))
+        val proxied = mutableListOf<String>()
+        val proxy = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                proxied += "${exchange.requestURI.authority}"
+                val body = """{"apps":{"app":[{"id":"a","user":"proxy"}]}}""".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+        try {
+            val params = mapOf("tunnelHosts" to mapOf("$port" to "rm1:8088"),
+                "proxy" to mapOf("mode" to "http", "host" to "127.0.0.1", "port" to proxy.address.port))
+            fun user(baseUrl: String) = mapper.valueToTree<JsonNode>(dispatcher.dispatch(mapper.writeValueAsString(
+                mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "yarn.applications", "params" to params + ("baseUrl" to baseUrl)))))
+                .at("/result/0/user").asText()
+            assertEquals("rm1:8088", user("http://127.0.0.1:$port"))
+            // A different host can have the same port as the tunnel.
+            assertEquals("proxy", user("http://node.invalid:$port"))
+            assertEquals(listOf("node.invalid:$port"), proxied)
+            val tree = mapper.valueToTree<JsonNode>(params)
+            assertEquals(listOf(false, true), listOf("127.0.0.1", "node.invalid").map {
+                HttpGetHandler.usesProxy(tree, URI("http://$it:$port"))
+            })
+        } finally {
+            proxy.stop(0)
+        }
     }
 
     @Test

@@ -222,7 +222,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             if (it.isNumber) it.asLong() else it.asText().toLongOrNull()
         }
 
-        val cacheKey = "$baseUrl|${appPath(params)}"
+        val cacheKey = "${serverKey(baseUrl, params)}|${appPath(params)}"
         val now = System.currentTimeMillis()
         var executors = executorsCache[cacheKey]
             ?.takeIf { now - it.first < EXECUTORS_CACHE_MS }?.second
@@ -317,7 +317,8 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     private fun workerIdFor(masterUrl: String, logUri: URI, credentials: BasicCredentials?, params: JsonNode): String? {
         val now = System.currentTimeMillis()
-        val cached = workersCache[masterUrl]
+        val cacheKey = serverKey(masterUrl, params)
+        val cached = workersCache[cacheKey]
         if (cached != null && now - cached.first < WORKER_CACHE_MS) {
             return cached.second[logUri.authority]
         }
@@ -329,9 +330,13 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             val authority = runCatching { URI.create(address).authority }.getOrNull() ?: return@forEach
             map[authority] = id
         }
-        workersCache[masterUrl] = now to map
+        workersCache[cacheKey] = now to map
         return map[logUri.authority]
     }
+
+    /** A later tunnel can have the same local port. An address such as localhost is a different server for each SSH host. */
+    private fun serverKey(url: String, params: JsonNode): String =
+        "${params.at("/tunnel/sshHost").asText()}|${realUrl(params, URI.create(url.trimEnd('/')))}"
 
     private fun encode(value: String) = java.net.URLEncoder.encode(value, Charsets.UTF_8)
 

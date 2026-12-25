@@ -217,7 +217,7 @@ struct SecondHost {
 }
 
 // Some services have data on more hosts. These hosts are behind the same SSH host as the main one.
-const SECOND_HOSTS: [SecondHost; 4] = [
+const SECOND_HOSTS: [SecondHost; 7] = [
     // The second ResourceManager or NameNode of a cluster. One of the two is in standby.
     SecondHost { url_key: STANDBY_URL_KEY, tunnel_kind: tunnel::STANDBY_KIND },
     // HDFS file data comes from a DataNode.
@@ -225,6 +225,10 @@ const SECOND_HOSTS: [SecondHost; 4] = [
     // The logs of a YARN container are on a NodeManager, and later on the JobHistory server.
     SecondHost { url_key: "nodeUrl", tunnel_kind: "node" },
     SecondHost { url_key: "historyUrl", tunnel_kind: "history" },
+    // The logs of a Spark executor come from the master, or from the NodeManager and the JobHistory server of YARN.
+    SecondHost { url_key: "masterUrl", tunnel_kind: "spark-master" },
+    SecondHost { url_key: "nodeManagerUrl", tunnel_kind: "spark-node" },
+    SecondHost { url_key: "jobHistoryUrl", tunnel_kind: "spark-history" },
 ];
 const TUNNEL_HOSTS_KEY: &str = "tunnelHosts";
 const ENDPOINT_KEY: &str = "endpoint";
@@ -1169,6 +1173,15 @@ mod tests {
             params["tunnelHosts"],
             json!({"50001": "rm1:8088", "50002": "rm2:8088"})
         );
+    }
+
+    #[test]
+    fn each_log_server_of_a_spark_connection_gets_its_own_tunnel() {
+        let mut kinds = std::collections::HashSet::new();
+        for url_key in ["masterUrl", "nodeManagerUrl", "jobHistoryUrl"] {
+            let host = SECOND_HOSTS.iter().find(|host| host.url_key == url_key).expect(url_key);
+            assert!(kinds.insert(host.tunnel_kind), "{url_key} shares its kind");
+        }
     }
 
     #[test]

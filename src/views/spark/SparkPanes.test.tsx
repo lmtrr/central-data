@@ -546,3 +546,37 @@ it("filters all sections of the environment and hides the sections without a mat
   filter("nothing");
   expect(screen.getByText("No property matches the filter")).toBeTruthy();
 });
+
+it("shows only the different settings of two applications, with the runs of the same program first", async () => {
+  const environments: Record<string, [string, string][]> = {
+    "app-1": [["spark.executor.memory", "8g"], ["spark.master", "yarn"], ["spark.only.here", "1"]],
+    "app-3": [["spark.executor.memory", "4g"], ["spark.master", "yarn"], ["spark.only.there", "2"]],
+  };
+  call.mockImplementation(async (method: string, params: { appId: string }) =>
+    (method === "spark.environment" ? { runtime: { javaVersion: "17" }, sparkProperties: environments[params.appId] } : []));
+  const other = (id: string, name: string): SparkApplication => ({ id, name, attempts: [{ completed: true }] });
+  const { container } = render(() =>
+    <EnvironmentPane conn={() => conn} app={app} applications={[other("app-2", "report"), app, other("app-3", "job")]} />);
+  await screen.findByText("spark.master");
+  const select = screen.getByLabelText<HTMLSelectElement>("Compare with");
+  expect([...select.options].map((option) => option.value)).toEqual(["", "app-3", "app-2"]);
+
+  fireEvent.change(select, { target: { value: "app-3" } });
+  await screen.findByText("4g");
+  const rows = [...container.querySelectorAll("tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([["spark.executor.memory", "8g", "4g"], ["spark.only.here", "1", "—"], ["spark.only.there", "—", "2"]]);
+
+  fireEvent.change(select, { target: { value: "" } });
+  expect(await screen.findByText("spark.master")).toBeTruthy();
+});
+
+it("keeps the compared application in its list after a refresh", async () => {
+  call.mockImplementation(async () => ({ runtime: { javaVersion: "17" }, sparkProperties: [] }));
+  const load = (): SparkApplication[] => [{ id: "app-2", name: "report", attempts: [{ completed: true }] }];
+  const [applications, setApplications] = createSignal(load());
+  render(() => <EnvironmentPane conn={() => conn} app={app} applications={applications()} />);
+  const select = screen.getByLabelText<HTMLSelectElement>("Compare with");
+  fireEvent.change(select, { target: { value: "app-2" } });
+  setApplications(load());
+  expect(select.value).toBe("app-2");
+});

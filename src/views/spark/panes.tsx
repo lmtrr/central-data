@@ -10,7 +10,7 @@ import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
 import { counted, attemptDuration, elapsed, formatBytes, formatDuration, formatTime, formatUsage, latestAttempt } from "../../format";
 import type {
-  EnvironmentInfo, ExecutorSummary, JobData, RddStorageInfo, StageData,
+  ExecutorSummary, JobData, RddStorageInfo, StageData,
 } from "../../spark/types";
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
@@ -19,9 +19,9 @@ import { reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import FailureReason from "./FailureReason";
 import StageDetail from "./StageDetail";
-import ChevronRight from "lucide-solid/icons/chevron-right";
 
 export { default as ConsolePane } from "./ConsolePane";
+export { default as EnvironmentPane } from "./EnvironmentPane";
 export { default as SqlPane } from "./SqlPane";
 
 export function InfoPane(props: PaneProps) {
@@ -300,70 +300,6 @@ export function ExecutorsPane(props: PaneProps) {
         onRetry={executors.reload}
         emptyText="No executors"
       />
-    </div>
-  );
-}
-
-const ENV_SECTIONS: [keyof EnvironmentInfo | "runtime", string][] = [
-  ["runtime", "Runtime"],
-  ["sparkProperties", "Spark properties"],
-  ["hadoopProperties", "Hadoop properties"],
-  ["systemProperties", "System properties"],
-  ["metricsProperties", "Metrics properties"],
-  ["classpathEntries", "Classpath entries"],
-];
-
-type EnvironmentRow = [string, string | null | undefined];
-
-function environmentRows(env: EnvironmentInfo, key: string): EnvironmentRow[] {
-  if (key !== "runtime") return (env as unknown as Record<string, EnvironmentRow[]>)[key] ?? [];
-  const { javaVersion, javaHome, scalaVersion } = env.runtime;
-  return [["Java version", javaVersion], ["Java home", javaHome], ["Scala version", scalaVersion]];
-}
-
-export function EnvironmentPane(props: PaneProps) {
-  const env = sparkQuery<EnvironmentInfo>(props.conn, "spark.environment", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const [filter, setFilter] = createSignal("");
-  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({});
-
-  const rows = createMemo(() => {
-    const data = env.data();
-    const text = filter().trim().toLowerCase();
-    return new Map(ENV_SECTIONS.map(([key]) => [key, data ? environmentRows(data, key).filter((row) =>
-      row.some((cell) => cell?.toLowerCase().includes(text))) : []]));
-  });
-  const sections = createMemo(() => ENV_SECTIONS.filter(([key]) => rows().get(key)!.length > 0));
-
-  return (
-    <div style={{ display: "flex", "flex-direction": "column", flex: 1, "min-height": 0 }}>
-      <div class="toolbar">
-        <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
-      </div>
-      <div style={{ flex: 1, overflow: "auto" }}>
-        <Show when={env.error()}>
-          <div class="error-banner"><span class="msg">{env.error()}</span><button onClick={env.reload}>Retry</button></div>
-        </Show>
-        <Show when={env.data()} fallback={<Show when={env.loading()}><div class="nothing">Loading…</div></Show>}>
-          <For each={sections()} fallback={<div class="nothing">No property matches the filter</div>}>
-            {([key, label]) => (
-              <div class="kv-section">
-                <button class={`head ${collapsed()[key] ? "" : "open"}`} aria-expanded={!collapsed()[key]} onClick={() => setCollapsed({ ...collapsed(), [key]: !collapsed()[key] })}>
-                  <ChevronRight size={13} class="disclosure" /> {label} <span class="subtab-count">{rows().get(key)!.length}</span>
-                </button>
-                <Show when={!collapsed()[key]}>
-                  <div class="kv-grid">
-                    <table>
-                      <For each={rows().get(key)}>
-                        {([k, v]) => <tr><td class="k" title={k}>{k}</td><td title={v ?? undefined}>{v ?? "—"}</td></tr>}
-                      </For>
-                    </table>
-                  </div>
-                </Show>
-              </div>
-            )}
-          </For>
-        </Show>
-      </div>
     </div>
   );
 }

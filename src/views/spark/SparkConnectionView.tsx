@@ -411,7 +411,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                 <Show when={detailTab() === "Executors"}>
                   <ExecutorsPane conn={conn} app={app()} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />
                 </Show>
-                <Show when={detailTab() === "Environment"}><EnvironmentPane conn={conn} app={app()} /></Show>
+                <Show when={detailTab() === "Environment"}><EnvironmentPane conn={conn} app={app()} applications={filtered()} /></Show>
                 <Show when={detailTab() === "Storage"}><StoragePane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "SQL"}>
                   <SqlPane conn={conn} app={app()} onJobClick={jumpToJob} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />

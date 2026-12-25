@@ -117,6 +117,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   **Rename** works for one blob. Azure copies the blob, and then the app deletes the old one.
 - **Spark History:** Browse applications, jobs, stages, executors and SQL queries.
   Select a stage to see the failure reason, the slowest tasks and the distribution of the task times.
+  In the **Environment** tab, **Compare with…** shows the settings that differ from a second application.
   The **Insights** tab lists common problems, for example failed stages, lost executors, spill and long garbage collection.
 
 Use Command+K to find connections, tabs, commands, recent notes and files, and the notes, Spark applications, YARN applications, EMR clusters,

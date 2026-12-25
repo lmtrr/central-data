@@ -1069,6 +1069,8 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .kv-grid td:first-child { padding-left: var(--page-inset); }
 .kv-grid td:last-child { padding-right: var(--page-inset); }
 .kv-grid td.k { width: 220px; color: var(--muted); }
+.kv-section th { height: var(--table-row-h); padding: 0 var(--s-2); border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--label-size); font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv-section th.k { width: 220px; padding-left: var(--page-inset); }
 .task-distribution th { height: var(--table-row-h); padding: 0 var(--s-2); color: var(--muted); font-size: var(--label-size); font-weight: 500; text-align: right; }
 .task-distribution th:first-child { padding-left: var(--page-inset); text-align: left; }
 .task-distribution td:not(.k) { text-align: right; font-variant-numeric: tabular-nums; }

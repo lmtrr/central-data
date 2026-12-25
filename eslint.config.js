@@ -24,11 +24,14 @@ export default tseslint.config({
     "@typescript-eslint/unbound-method": "off",
     // Many mocks are async functions without an await.
     "@typescript-eslint/require-await": "off",
+    // The tests use it, so the type check allows it.
+    "no-restricted-properties": ["error", { object: "Promise", property: "withResolvers", message: "The web view of macOS 13.3 does not have it." }],
   },
 }, {
   files: ["src/**/*.test.{ts,tsx}"],
   rules: {
     // Tests narrow query results, wait for values that can be synchronous, and throw strings as Tauri does.
+    "no-restricted-properties": "off",
     "@typescript-eslint/await-thenable": "off",
     "@typescript-eslint/no-explicit-any": "off",
     "@typescript-eslint/no-unnecessary-type-assertion": "off",

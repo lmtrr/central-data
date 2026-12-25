@@ -337,7 +337,7 @@ function ClusterPane(props: {
       </DetailHeader>
       <Tabs tabs={DETAIL_TABS} active={props.tab} onSelect={props.onTab} />
       <Show when={props.tab === "Details"}><DetailsTab detail={detail} /></Show>
-      <Show when={props.tab === "Steps"}><StepsTab conn={props.conn} clusterId={props.id} /></Show>
+      <Show when={props.tab === "Steps"}><StepsTab conn={props.conn} clusterId={props.id} clusterLogs={logs()} /></Show>
       <Show when={props.tab === "Instances"}><InstancesTab conn={props.conn} clusterId={props.id} /></Show>
     </div>
   );
@@ -356,7 +356,8 @@ function DetailsTab(props: { detail: Query<EmrClusterDetail> }) {
   );
 }
 
-function StepsTab(props: { conn: () => Connection; clusterId: string }) {
+function StepsTab(props: { conn: () => Connection; clusterId: string; clusterLogs: string | null | undefined }) {
+  const [filter, setFilter] = createSignal("");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const list = emrPages<StepPage>(props.conn, "emr.steps", () => ({ clusterId: props.clusterId }));
   const steps = createMemo(() => (list.pages() ?? []).flatMap((page) => page.steps)
@@ -365,6 +366,9 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
   forgetMissingRow({ list: list.pages, selectedId, row: selected, clear: () => setSelectedId(null) });
   return (
     <>
+      <div class="toolbar">
+        <FilterInput placeholder="Filter" label="Filter steps" value={filter()} onChange={setFilter} />
+      </div>
       <PartialNote list={list} loaded={`${steps().length} steps`} />
       <SplitPane
         direction="horizontal"
@@ -382,6 +386,8 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
             error={list.error()}
             onRetry={list.retry}
             emptyText={list.hasMore() ? "No steps in the loaded pages" : "No steps"}
+            noMatchText={list.hasMore() ? "No loaded steps match the filter" : undefined}
+            filter={filter()}
             selectedKey={selectedId()}
             onSelect={(s) => setSelectedId(s.id)}
           />
@@ -390,7 +396,12 @@ function StepsTab(props: { conn: () => Connection; clusterId: string }) {
           <Show when={selected()}>
             {(step) => (
               <div class="pane">
-                <DetailHeader name={text(step().name)} />
+                <DetailHeader name={text(step().name)}>
+                  <OpenLocation
+                    location={props.clusterLogs ? `${props.clusterLogs}steps/${step().id}/` : null}
+                    label="Open step logs"
+                  />
+                </DetailHeader>
                 <DetailGrid rows={stepDetails(step())} />
               </div>
             )}

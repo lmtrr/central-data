@@ -138,6 +138,29 @@ it("opens the log folder of the cluster in the S3 connection of its bucket", asy
   await waitFor(() => expect(opened).toHaveBeenCalledWith("prod/j-1/"));
 });
 
+it("opens the log folder of a step", async () => {
+  setState({ connections: [{ id: "step-logs", name: "logs", type: "s3", authType: "none", s3: { bucket: "emr-logs", region: "us-east-1" } } as Connection] });
+  show();
+  await click("name of j-1");
+  await click("Steps");
+  await click("etl");
+  await click("Open step logs");
+  const opened = vi.fn();
+  onFolderRequest("step-logs", opened);
+  await waitFor(() => expect(opened).toHaveBeenCalledWith("prod/j-1/steps/s-1/"));
+});
+
+it("filters the steps", async () => {
+  answers["emr.steps"] = () => ({ steps: [step, { ...step, id: "s-2", name: "report" }], marker: null });
+  show();
+  await click("name of j-1");
+  await click("Steps");
+  await screen.findByText("etl");
+  fireEvent.input(screen.getByLabelText("Filter steps"), { target: { value: "report" } });
+  await waitFor(() => expect(screen.queryByText("etl")).toBeNull());
+  expect(screen.getByText("report")).toBeTruthy();
+});
+
 it("gives a color to the states of EMR", () => {
   const states = ["BOOTSTRAPPING", "RUNNING", "TERMINATED", "TERMINATED_WITH_ERRORS", "CANCELLED"];
   expect(states.map(statusTone)).toEqual(["pending", "running", "neutral", "error", "neutral"]);

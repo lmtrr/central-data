@@ -66,6 +66,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   If the cluster has two ResourceManagers, set the second address in **Second ResourceManager URL**. The app uses the active one.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
+  Double-click a queue to see its applications and the applications of the queues below it.
   For a Spark application, **Open in Spark** shows it in a Spark History connection.
 - **Spark Standalone:** See the applications, drivers and workers of a standalone cluster. Use the URL of the master web UI, for example `master:8080`.
   **Stop** ends an application or a driver after confirmation. The master refuses this if its setting `spark.ui.killEnabled` is `false` or if your user has no permission.
@@ -81,7 +82,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   Use an access key, an AWS profile or the default AWS credentials of the Mac.
   Glue, EMR, S3 and Azure connections can use a proxy. The login of an SSO or role profile does not use this proxy setting.
 - **AWS EMR:** See the clusters of EMR on EC2 with their details, steps and instances. This view is read-only.
-  **Open logs** shows the log folder of a cluster in an S3 connection for the bucket of the logs.
+  **Open logs** shows the log folder of a cluster in an S3 connection for the bucket of the logs. **Open step logs** shows the log folder of one step.
   The login is the same as for AWS Glue. It needs the permissions `elasticmapreduce:ListClusters`, `DescribeCluster`, `ListSteps`, `ListInstanceGroups` and `ListInstanceFleets`.
   For a cluster with instance fleets, the numbers of the instances are capacity units.
   The view does not refresh automatically, because EMR has low request limits. EMR Serverless and EMR on EKS are not supported.

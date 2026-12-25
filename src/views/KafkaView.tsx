@@ -18,7 +18,7 @@ import { sortByName } from "../sortOrder";
 import { reportError, reportSuccess, runTask } from "../status";
 import { onAppSelection, state } from "../store";
 import KafkaPartitionsDialog from "./KafkaPartitionsDialog";
-import KafkaResetDialog from "./KafkaResetDialog";
+import KafkaResetDialog, { type GroupPlace } from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
 import KafkaSettingDialog, { type KafkaConfig } from "./KafkaSettingDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
@@ -1037,8 +1037,13 @@ function GroupDetail(props: GroupDetailProps) {
     ...connectionParams(props.conn()), groupId: props.groupId,
   }));
   const [resetOpen, setResetOpen] = createSignal(false);
+  const [resetPlace, setResetPlace] = createSignal<GroupPlace>();
   const committedTopics = createMemo(() =>
     [...new Set((detail.data()?.offsets ?? []).filter((o) => o.committed !== null).map((o) => o.topic))]);
+  function openReset(place?: GroupPlace) {
+    setResetPlace(place);
+    setResetOpen(true);
+  }
   const resetBlock = () => {
     const group = detail.data();
     if (!group) return "The details of the group are not loaded.";
@@ -1052,13 +1057,14 @@ function GroupDetail(props: GroupDetailProps) {
         <span class="detail-actions">
           {/* A disabled button gets no pointer events, so the hint is on its parent. */}
           <span title={resetBlock()}>
-            <button disabled={!!resetBlock()} onClick={() => setResetOpen(true)}>Reset offsets…</button>
+            <button disabled={!!resetBlock()} onClick={() => openReset()}>Reset offsets…</button>
           </span>
           <button class="danger" onClick={() => props.onDelete()}>Delete group…</button>
         </span>
       </div>
       <Show when={resetOpen()}>
-        <KafkaResetDialog conn={props.conn()} groupId={props.groupId} topics={committedTopics()} onClose={() => setResetOpen(false)} />
+        <KafkaResetDialog conn={props.conn()} groupId={props.groupId} topics={committedTopics()}
+          place={resetPlace()} onClose={() => setResetOpen(false)} />
       </Show>
       <Show when={detail.data()}>
         {(group) => <SummaryStrip metrics={groupMetrics(group(), props.members)} />}
@@ -1079,6 +1085,11 @@ function GroupDetail(props: GroupDetailProps) {
             label: "Show Unread Messages",
             disabled: o.committed === null || !o.lag,
             onClick: () => props.onShowMessages({ topic: o.topic, partition: o.partition, offset: o.committed! }),
+          },
+          {
+            label: "Reset Offset…",
+            disabled: !!resetBlock(),
+            onClick: () => openReset({ topic: o.topic, partition: o.partition, committed: o.committed }),
           },
         ]}
       />

@@ -505,6 +505,22 @@ it("resets the offsets of a topic to a time and reads the group and the group li
   await waitFor(() => expect(callsOf("kafka.groups")).toHaveLength(2));
 });
 
+it("moves a group to an offset of one partition, for example to skip a message", async () => {
+  overrides["kafka.group"] = emptyGroup;
+  overrides["kafka.group.resetOffsets"] = { offsets: [{ partition: 1, offset: 5 }] };
+  await openGroup();
+  menuItem(screen.getByText("4"), "Reset Offset…")!.onClick!();
+  expect(screen.getByLabelText<HTMLInputElement>("Offset").value).toBe("4");
+  fill("Offset", "");
+  expect(dialogButton("Reset").disabled).toBe(true);
+  fill("Offset", "5");
+  fireEvent.click(dialogButton("Reset"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(callsOf("kafka.group.resetOffsets")).toEqual([{
+    ...connectionParams, groupId: "billing", topic: "orders", partition: 1, to: "offset", offset: 5,
+  }]);
+});
+
 it("keeps the reset dialog open after an error", async () => {
   overrides["kafka.group"] = emptyGroup;
   overrides["kafka.group.resetOffsets"] = new Error("The group billing is active");

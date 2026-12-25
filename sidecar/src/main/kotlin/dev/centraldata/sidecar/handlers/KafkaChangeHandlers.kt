@@ -132,18 +132,32 @@ internal fun sendMessage(producer: Producer<ByteArray, ByteArray>, message: Outg
     return mapOf("partition" to stored.partition(), "offset" to stored.offset())
 }
 
-internal enum class ResetPosition { EARLIEST, LATEST, TIME }
+internal enum class ResetPosition { EARLIEST, LATEST, TIME, OFFSET }
 
-internal class ResetRequest(val groupId: String, val topic: String, val to: ResetPosition, val time: Long) {
+internal class ResetRequest(
+    val groupId: String,
+    val topic: String,
+    /** Null for all partitions. */
+    val partition: Int?,
+    val to: ResetPosition,
+    val time: Long,
+    val offset: Long,
+) {
     companion object {
         fun from(params: JsonNode?): ResetRequest {
             val to = ResetPosition.entries.find { it.name.lowercase() == params.requireText("to") }
-                ?: throw InvalidParamsException("to must be earliest, latest or time")
+                ?: throw InvalidParamsException("to must be earliest, latest, time or offset")
+            val partition = params.optionalNumber("partition", 0L..Int.MAX_VALUE)?.toInt()
+            if (to == ResetPosition.OFFSET && partition == null) {
+                throw InvalidParamsException("A reset to an offset needs a partition")
+            }
             return ResetRequest(
                 groupId = params.requireText("groupId"),
                 topic = params.requireText("topic"),
+                partition = partition,
                 to = to,
                 time = if (to == ResetPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0,
+                offset = if (to == ResetPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0,
             )
         }
     }
@@ -178,16 +192,19 @@ private fun activeGroup(status: String) =
     RuntimeException("The group $status. Stop its consumers, then try again.")
 
 private fun targetOffsets(admin: Admin, request: ResetRequest): Map<TopicPartition, Long> {
-    val partitions = readablePartitions(admin, request.topic)
+    val partitions = readablePartitions(admin, request.topic, request.partition)
     return when (request.to) {
         ResetPosition.EARLIEST -> requireOffsets(admin, partitions, OffsetSpec.earliest())
         ResetPosition.LATEST -> requireOffsets(admin, partitions, OffsetSpec.latest())
         ResetPosition.TIME -> offsetsAtTime(admin, partitions, request.time)
+        ResetPosition.OFFSET -> existingOffset(admin, partitions, request.offset)
     }
 }
 
-private fun readablePartitions(admin: Admin, topic: String): List<TopicPartition> {
-    val (available, leaderless) = describeTopic(admin, topic).partitions().partition { it.leader().isAvailable() }
+private fun readablePartitions(admin: Admin, topic: String, chosen: Int?): List<TopicPartition> {
+    val wanted = describeTopic(admin, topic).partitions().filter { chosen == null || it.partition() == chosen }
+    if (wanted.isEmpty()) throw InvalidParamsException("The topic $topic has no partition $chosen")
+    val (available, leaderless) = wanted.partition { it.leader().isAvailable() }
     if (leaderless.isEmpty()) return available.map { TopicPartition(topic, it.partition()) }
     val numbers = leaderless.map { it.partition() }.sorted().joinToString()
     throw RuntimeException("These partitions of $topic have no leader: $numbers. No offset changed.")
@@ -199,6 +216,19 @@ private fun offsetsAtTime(admin: Admin, partitions: List<TopicPartition>, time: 
     val found = requireOffsets(admin, partitions, OffsetSpec.forTimestamp(time))
     // Kafka gives a negative offset for a partition without a message at or after the time.
     return found.mapValues { (key, offset) -> if (offset < 0) end.getValue(key) else offset }
+}
+
+/** Kafka also stores an offset that the partition does not have. The consumers then go to their default position. */
+private fun existingOffset(admin: Admin, partitions: List<TopicPartition>, offset: Long): Map<TopicPartition, Long> {
+    val start = requireOffsets(admin, partitions, OffsetSpec.earliest())
+    val end = requireOffsets(admin, partitions, OffsetSpec.latest())
+    for (key in partitions) {
+        val range = start.getValue(key)..end.getValue(key)
+        if (offset !in range) {
+            throw InvalidParamsException("Partition ${key.partition()} has offsets from ${range.first} to ${range.last}. No offset changed.")
+        }
+    }
+    return partitions.associateWith { offset }
 }
 
 private fun requireOffsets(admin: Admin, partitions: List<TopicPartition>, spec: OffsetSpec): Map<TopicPartition, Long> {

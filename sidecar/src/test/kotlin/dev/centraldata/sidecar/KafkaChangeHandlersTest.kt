@@ -201,6 +201,42 @@ class KafkaChangeHandlersTest {
     private fun resetError(cluster: FakeCluster, to: String = "latest"): String =
         assertThrows(Exception::class.java) { resetOffsets(cluster.admin, request(to), TIMEOUT) }.message!!
 
+    // Partition 1 has no leader, and it must not stop a reset of partition 0.
+    private fun clusterFromFiveToNine() = FakeCluster(leaders = mapOf(0 to node, 1 to null), offsets = { _, spec ->
+        offset(if (spec is OffsetSpec.EarliestSpec) 5 else 9)
+    })
+
+    @Test
+    fun `a reset to an offset changes only the chosen partition`() {
+        for (chosen in listOf(5L, 7L, 9L)) {
+            val cluster = clusterFromFiveToNine()
+            resetOffsets(cluster.admin, request("offset", "partition" to 0, "offset" to chosen), TIMEOUT)
+            assertEquals(mapOf(0 to chosen), cluster.changed)
+        }
+    }
+
+    @Test
+    fun `a reset to an offset that the partition does not have changes nothing`() {
+        for (chosen in listOf(4L, 10L)) {
+            val cluster = clusterFromFiveToNine()
+            val error = assertThrows(InvalidParamsException::class.java) {
+                resetOffsets(cluster.admin, request("offset", "partition" to 0, "offset" to chosen), TIMEOUT)
+            }
+            assertTrue(error.message!!.contains("from 5 to 9"), error.message)
+            assertNull(cluster.changed)
+        }
+    }
+
+    @Test
+    fun `a reset to an offset needs a partition that the topic has`() {
+        assertThrows(InvalidParamsException::class.java) { request("offset", "offset" to 5) }
+        val cluster = clusterFromFiveToNine()
+        assertThrows(InvalidParamsException::class.java) {
+            resetOffsets(cluster.admin, request("latest", "partition" to 7), TIMEOUT)
+        }
+        assertNull(cluster.changed)
+    }
+
     @Test
     fun `a message is sent as UTF-8 text with its headers, and the result has its position`() {
         val producer = producer()

@@ -97,6 +97,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   Double-click a partition of a topic to load its messages. **Send Copy…** in the menu of a text message sends the same message again, with changes if you want.
   **Send message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
   **Reset offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
+  **Reset Offset…** in the menu of a partition moves only this partition, also to a specific offset, for example to skip a message that a consumer cannot read.
   **Delete group…** deletes a consumer group without active members, with its committed offsets. Consumers with this group ID then start from their default position.
   The menu of a message copies it as JSON, or copies all loaded messages as JSON Lines.
   **Follow new** in the start list of the **Messages** tab reads the newest messages again every 2 seconds, while the tab is visible, until you click **Stop**.
@@ -491,7 +492,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `kafka.produce` | Send one text message to a topic that exists. The result is its partition and offset |
 | `kafka.subjects`, `kafka.schema` | List the subjects of a schema registry, and read a schema |
 | `kafka.groups`, `kafka.group` | List consumer groups and their lag |
-| `kafka.group.resetOffsets` | Move the offsets of a group without active members to the earliest offset, the latest offset or a time |
+| `kafka.group.resetOffsets` | Move the offsets of a group without active members to the earliest offset, the latest offset or a time. With `partition`, move only one partition, also to a specific offset |
 | `kafka.group.delete` | Delete a group without active members, with its committed offsets |
 | `s3.list`, `s3.read`, `s3.preview`, `s3.download` | Browse, preview, and download S3 objects, MinIO supported |
 | `s3.folderSize` | Count the objects of an S3 folder and add up their sizes, with up to 20 list requests in one call |

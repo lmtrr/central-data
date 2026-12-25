@@ -7,7 +7,7 @@ import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
 import { noteCommands } from "../../zeppelin/noteCommands";
-import { noteListQuery, noteTitle, openNote, updateNoteTabs } from "../../zeppelin/noteList";
+import { noteListQuery, noteTabKey, noteTitle, openNote, updateNoteTabs } from "../../zeppelin/noteList";
 import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import RefreshButton from "../../components/RefreshButton";
@@ -18,6 +18,7 @@ import { onRefreshRequest } from "../../refresh";
 import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";
 import { reportError } from "../../status";
+import { requestAppSelection } from "../../store";
 import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
 import Notebook from "lucide-solid/icons/notebook";
@@ -41,7 +42,7 @@ const MAX_HITS = 100;
 const INDEX_REFRESH_MS = 200;
 type SymbolHit = { note: ZeppelinNoteInfo; name: string; cell: number };
 
-export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<string[]>; open: (note: ZeppelinNoteInfo) => void }) {
+export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]; read: (id: string) => Promise<string[]>; open: (note: ZeppelinNoteInfo, cell: number) => void }) {
   const [hits, setHits] = createSignal<SymbolHit[]>([], { equals: false });
   const [query, setQuery] = createSignal("");
   const [running, setRunning] = createSignal(false);
@@ -115,7 +116,7 @@ export function NoteIndex(props: { connection: string; notes: ZeppelinNoteInfo[]
       </Show>
     </div>
     <div class="note-hits"><For each={visible()}>{hit =>
-      <button class="note-hit declaration-hit" onClick={() => props.open(hit.note)}>
+      <button class="note-hit declaration-hit" onClick={() => props.open(hit.note, hit.cell)}>
         <code>{hit.name}</code><span>{hit.note.path ?? hit.note.name}</span><span>Cell {hit.cell}</span>
       </button>
     }</For></div>
@@ -150,6 +151,10 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
   });
 
   const open = (note: ZeppelinNoteInfo) => openNote(props.conn, note);
+  function openCell(note: ZeppelinNoteInfo, cell: number) {
+    open(note);
+    requestAppSelection(noteTabKey(props.conn.id, note.id), String(cell));
+  }
 
   async function create() {
     const cleanPath = (text: string) => text.trim().replace(/^\/+|\/+$/g, "");
@@ -179,7 +184,7 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
           onClick={() => setCodeSearch(!codeSearch())}><CodeXml size={13} /> Search declarations</button>
       </div>
       <Show when={codeSearch() && props.conn} keyed>{conn =>
-        <NoteIndex connection={conn.id} notes={rows()} open={open} read={noteId => invoke<string[]>("notebook_sources",
+        <NoteIndex connection={conn.id} notes={rows()} open={openCell} read={noteId => invoke<string[]>("notebook_sources",
           { params: { url: conn.url, ...connExtras(conn), noteId }, connectionId: conn.id })} />
       }</Show>
       <div class="notes-grid">

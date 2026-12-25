@@ -2,13 +2,13 @@
 import "fake-indexeddb/auto";
 import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Connection } from "../../connections/types";
 import { requestFind } from "../../find";
 import { headerActions } from "../../breadcrumb";
 import { dialogRequest, resolveDialog } from "../../dialogs";
 import { messages } from "../../status";
-import { setState } from "../../store";
+import { requestAppSelection, setState } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { watchIndex } from "../../zeppelin/indexEvents";
@@ -1599,4 +1599,34 @@ it.each(["reload", "sync"])("removes the error when a good %s of the note is too
   expect(ui.queryByText(/HTTP 500/)).toBeTruthy();
   reads[0].resolve(noteWith("original"));
   await waitFor(() => expect(ui.queryByText(/HTTP 500/)).toBeNull());
+});
+
+it("goes to the requested cell when the note opens, and also in an open note", async () => {
+  const paragraphs = ["a", "b", "c"].map((id) => ({ id, text: `print("${id}")` }));
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);
+  requestAppSelection("test:n", "2");
+  const { container } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  const activeCell = () => [...container.querySelectorAll(".pblock")].findIndex((cell) => cell.classList.contains("selected")) + 1;
+  await waitFor(() => expect(activeCell()).toBe(2));
+  requestAppSelection("test:n", "3");
+  await waitFor(() => expect(activeCell()).toBe(3));
+});
+
+it("keeps the requested cell in view while the cells above it get their height, until the user scrolls", async () => {
+  let top = 1000;
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(() => top);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+  onTestFinished(() => void vi.restoreAllMocks());
+  const paragraphs = ["a", "b", "c"].map((id) => ({ id, text: `print("${id}")` }));
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);
+  requestAppSelection("test:n", "3");
+  const { container } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await waitFor(() => expect(container.querySelector(".pg-scroll")?.scrollTop).toBe(800));
+  top = 5000;
+  await waitFor(() => expect(container.querySelector(".pg-scroll")?.scrollTop).toBe(4800));
+  fireEvent.wheel(container.querySelector(".pg-scroll")!);
+  top = 9000;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(container.querySelector(".pg-scroll")?.scrollTop).toBe(4800);
 });

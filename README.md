@@ -129,7 +129,7 @@ Read them before you share them. A message from a library can contain a host nam
 
 In the notebook browser, click **Search declarations**. **Index notes** then reads each listed notebook in order.
 This is optional. The sidecar reads full notes. Only cell text goes to the indexer. The tab keeps declaration names
-and cell numbers in memory. Select a hit to open its notebook. Use **Clear index** to discard it.
+and cell numbers in memory. Select a hit to open its notebook at the cell. Use **Clear index** to discard it.
 Search results appear as the scan progresses. **Stop indexing** clears partial results,
 ignores the current response and stops further requests.
 Local cell saves and changes to the note list clear the index. Scan again after remote edits.

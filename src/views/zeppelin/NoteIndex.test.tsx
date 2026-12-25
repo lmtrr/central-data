@@ -29,7 +29,7 @@ it("reads unopened notes only on request and can clear the index", async () => {
   const hit = (await app.findByText("calculate")).closest("button")!;
   expect([...hit.children].map(part => part.textContent)).toEqual(["calculate", "Sales", "Cell 1"]);
   fireEvent.click(hit);
-  expect(open).toHaveBeenCalledWith(notes[0]);
+  expect(open).toHaveBeenCalledWith(notes[0], 1);
   fireEvent.click(app.getByText("Clear index"));
   expect(app.queryByText(/calculate/)).toBeNull();
   app.unmount();

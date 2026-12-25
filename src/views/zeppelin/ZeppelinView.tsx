@@ -58,7 +58,7 @@ import { onRefreshRequest } from "../../refresh";
 import { counted, formatDuration } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
-import { activateTab, setting, setSetting } from "../../store";
+import { activateTab, onAppSelection, setting, setSetting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 import { errorText } from "../../errorText";
 
@@ -80,6 +80,7 @@ const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
 const INITIAL_CELLS = 12;
+const LAYOUT_SETTLE_MS = 1500;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
 const REPLACED_LIMIT = 5;
@@ -1303,6 +1304,32 @@ export default function ZeppelinView(props: Props) {
     setSelected(pid);
     scrollToParagraph(pid);
   }
+
+  /** A cell gets its real height only near the visible part, so the cells above the target can still move it. */
+  function revealInMovingLayout(id: string) {
+    reveal(id);
+    const end = performance.now() + LAYOUT_SETTLE_MS;
+    const userActs = new AbortController();
+    for (const event of ["wheel", "pointerdown", "keydown"]) {
+      scrollEl?.addEventListener(event, () => userActs.abort(), { passive: true, signal: userActs.signal });
+    }
+    const follow = () => {
+      if (disposed || userActs.signal.aborted) return;
+      if (selected() !== id || performance.now() > end) return userActs.abort();
+      scrollToParagraph(id);
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+  }
+
+  // A search result names a cell by its position in the note.
+  createEffect(() => {
+    if (!loaded()) return;
+    onAppSelection(props.tabKey, (position) => {
+      const id = ids()[Number(position) - 1];
+      if (id) revealInMovingLayout(id);
+    });
+  });
 
   const running = () => serverRunning() || runningCount() > 0;
   const timedCells = createMemo(paragraphs, [], {

@@ -668,7 +668,7 @@ export default function ResultView(props: Props) {
         </aside>
       }</Show>
       {/* The box stays when an output changes, so a drag of its handle continues. */}
-      <Index each={msgs()}>
+      <Index each={failure()?.isWholeOutput ? [] : msgs()}>
         {(output, i) => (
           <OutputBox
             label={`Height of output ${i + 1}`}

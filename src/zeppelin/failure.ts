@@ -1,6 +1,6 @@
 import { withoutColorCodes } from "../colorCodes";
 import { DIRECTIVE } from "./helpers";
-import type { ZeppelinResults } from "./types";
+import type { ZeppelinMsg, ZeppelinResults } from "./types";
 
 const checks: Record<string, string> = {
   UNRESOLVED_COLUMN: "Check column names against the schema after the last projection.",
@@ -10,8 +10,13 @@ const checks: Record<string, string> = {
   DIVIDE_BY_ZERO: "Check the denominator for zero values before division.",
 };
 
+const MISSING_INTERPRETER = /^Interpreter \S+ not found$/;
+const MISSING_INTERPRETER_CHECK = "Select a different interpreter above the cell, or add this one to the Zeppelin server.";
+
+const isText = (output: ZeppelinMsg) => !output.type || output.type === "TEXT";
+
 function errorText(results: ZeppelinResults) {
-  const text = (results.msg ?? []).filter(m => !m.type || m.type === "TEXT").map(m => m.data ?? "").join("\n");
+  const text = (results.msg ?? []).filter(isText).map(m => m.data ?? "").join("\n");
   return withoutColorCodes(text).replace(/\r\n/g, "\n");
 }
 
@@ -111,7 +116,8 @@ export function failureDetails(results: ZeppelinResults | null | undefined) {
   const errorClass = /\[([A-Z_]+)(?:\.[A-Z_]+)*\]/.exec(cause)?.[1];
   return {
     cause, stage, attempt, job: jobs.size === 1 ? [...jobs][0] : undefined,
-    check: errorClass && checks[errorClass],
+    check: MISSING_INTERPRETER.test(cause) ? MISSING_INTERPRETER_CHECK : errorClass && checks[errorClass],
+    isWholeOutput: lines.length === 1 && lines[0] === cause && !!results.msg?.every(isText),
     application: apps.size === 1 ? [...apps][0] : undefined,
   };
 }

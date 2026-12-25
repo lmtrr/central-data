@@ -219,6 +219,13 @@ it.each([
   expect(ui.container.querySelector(".note-failure")?.textContent).toContain(hint);
 });
 
+it("shows an error of one line one time, with a hint for a missing interpreter", () => {
+  const data = "Interpreter nosuch not found";
+  const ui = render(() => <ResultView results={{ code: "ERROR", msg: [{ type: "TEXT", data }] }} noteKey="n" paragraphId="p" />);
+  expect(ui.container.textContent!.split(data)).toHaveLength(2);
+  expect(ui.container.querySelector(".note-failure")!.textContent).toContain("Select a different interpreter");
+});
+
 it("does not link a stale Python error to different code", () => {
   const { queryByText } = render(() => <ResultView results={{ code: "ERROR", msg: [{ data: "Fail to execute line 2: old()" }] }}
     source={"%pyspark\nfixed()"} noteKey="n" paragraphId="p" select={vi.fn()} />);

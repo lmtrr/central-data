@@ -50,6 +50,19 @@ it("shows every row of a table that a filter makes short", () => {
   expect(shown()).toHaveLength(11);
 });
 
+it("reads a conditional selected key in an event without a computation that stays", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const onOpen = vi.fn();
+  const [selected] = createSignal<Row | null>(ROWS[1]);
+  render(() => (
+    <DataTable tableKey="conditional" data={ROWS.slice(0, 3)} columns={COLUMNS} rowKey={(r) => r.id}
+      selectedKey={selected() ? String(selected()!.id) : null} onSelect={() => {}} onOpen={onOpen} />
+  ));
+  fireEvent.keyDown(document.querySelector("table")!, { key: "Enter" });
+  expect(onOpen).toHaveBeenCalledWith(ROWS[1]);
+  expect(warn).not.toHaveBeenCalled();
+});
+
 it("selects rows with the arrow keys past the rows in the page", () => {
   const [selected, setSelected] = createSignal<string | null>("row-2999");
   render(() => (

@@ -171,9 +171,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   };
 
   const selection = createRowSelection(props, () => flatRows().map((r) => r.id));
+  // The compiler makes a memo in a conditional prop. A read in an event handler would make one more each time.
+  const selectedKey = createMemo(() => props.selectedKey);
   /** The row from which the arrow keys move. */
-  const currentKey = () => (selection.isOn() ? selection.last() : props.selectedKey);
-  const isSelected = (id: string) => (selection.isOn() ? selection.has(id) : props.selectedKey === id);
+  const currentKey = () => (selection.isOn() ? selection.last() : selectedKey());
+  const isSelected = (id: string) => (selection.isOn() ? selection.has(id) : selectedKey() === id);
   const canSelectRows = () => selection.isOn() || props.onSelect !== undefined;
 
   function selectRow(row: Row<T>) {
@@ -207,7 +209,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   }
 
   function openSelected() {
-    const key = selection.isOn() ? selection.only() : props.selectedKey;
+    const key = selection.isOn() ? selection.only() : selectedKey();
     const row = flatRows().find((r) => r.id === key);
     if (row) props.onOpen?.(row.original);
   }

@@ -28,6 +28,7 @@ export default function RenameInput(props: Props) {
   return (
     <input
       class="tree-rename"
+      aria-label="Name"
       ref={input}
       value={props.name}
       onClick={(e) => e.stopPropagation()}

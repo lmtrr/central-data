@@ -3,6 +3,7 @@ import ChevronDown from "lucide-solid/icons/chevron-down";
 import { PRESET_LABELS, presetRange, rangeLabel, type DatePreset, type DateRange } from "../daterange";
 import { parseDateTimeInput, showsUtc, toDateTimeInput } from "../format";
 import { setSetting, setting } from "../store";
+import { createAnchoredStyle } from "./anchor";
 import { closeOnEscape } from "./escape";
 
 const PRESETS: DatePreset[] = ["any", "hour", "day", "week", "month"];
@@ -13,10 +14,11 @@ interface Props {
   onChange: (range: DateRange) => void;
 }
 
-function FilterPopup(props: { onEscape: () => void; children: JSX.Element }) {
-  let el: HTMLDivElement | undefined;
+function FilterPopup(props: { anchor: HTMLElement; onEscape: () => void; children: JSX.Element }) {
+  let el!: HTMLDivElement;
+  const style = createAnchoredStyle({ anchor: () => props.anchor, popup: () => el, edge: "left" });
   closeOnEscape(() => el, () => props.onEscape());
-  return <div ref={el} class="popup" style={{ position: "absolute", top: "100%", left: 0 }}>{props.children}</div>;
+  return <div ref={el} class="popup" style={style()}>{props.children}</div>;
 }
 
 export default function DateRangeFilter(props: Props) {
@@ -66,7 +68,7 @@ export default function DateRangeFilter(props: Props) {
         {props.label}: {rangeLabel(current())} <ChevronDown size={12} />
       </button>
       <Show when={open()}>
-        <FilterPopup onEscape={closeAndFocus}>
+        <FilterPopup anchor={toggle} onEscape={closeAndFocus}>
           <For each={PRESETS}>
             {(p) => (
               <button class="item" aria-pressed={saved().preset === p} onClick={() => apply(p)}>

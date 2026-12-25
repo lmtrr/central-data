@@ -360,6 +360,18 @@ it("shows no total lag when no lag of the group is known", async () => {
   await waitFor(() => expect(groupSummary()).toContain("Total lag: —"));
 });
 
+it("tells how many partitions with messages are not in the total lag", async () => {
+  const waiting = { ...groupOffset("orders", 0, null), end: 4, lag: null };
+  overrides["kafka.group"] = {
+    state: "Stable", coordinator: null,
+    offsets: [waiting, { ...waiting, partition: 1, end: 0 }, { ...groupOffset("orders", 2, 1), end: 1, lag: 0 }],
+  };
+  mount();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  await waitFor(() => expect(groupSummary()).toEqual(expect.arrayContaining(["Total lag: 0", "No committed offset: 1 partition"])));
+});
+
 it("shows the state of each consumer group with its tone", async () => {
   const tones = { Stable: "success", Empty: "neutral", PreparingRebalance: "running", CompletingRebalance: "running", Dead: "error" };
   overrides["kafka.groups"] = {

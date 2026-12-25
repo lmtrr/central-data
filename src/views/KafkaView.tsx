@@ -1027,10 +1027,12 @@ function SchemaDetail(props: { conn: () => Connection; subject: string }) {
 
 function groupMetrics(group: KafkaGroupDetail, members: number | null | undefined): Metric[] {
   const lags = group.offsets.flatMap((o) => o.lag ?? []);
+  const uncommitted = group.offsets.filter((o) => o.committed === null && o.end).length;
   return [
     { label: "State", value: statusLabel(group.state), tone: groupTone(group.state) },
     ...(members == null ? [] : [{ label: "Members", value: String(members) }]),
     { label: "Total lag", value: lags.length ? lags.reduce((sum, lag) => sum + lag, 0).toLocaleString() : "—" },
+    ...(uncommitted ? [{ label: "No committed offset", value: counted(uncommitted, "partition") }] : []),
     ...(group.coordinator ? [{ label: "Coordinator", value: group.coordinator }] : []),
   ];
 }

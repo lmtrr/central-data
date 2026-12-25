@@ -279,6 +279,9 @@ export default function ConnectionDialog(props: Props) {
     if (type() === "kafka" && !f.bootstrapServers.trim()) errs.bootstrapServers = "Bootstrap servers are required";
     if (isAws() && !f.region.trim()) errs.region = "Region is required";
     if (type() === "s3" && !f.bucket.trim()) errs.bucket = "Bucket is required";
+    if (type() === "s3" && f.bucket.includes("/") && !f.bucket.trim().startsWith("arn:")) {
+      errs.bucket = "Enter only the name of the bucket, for example lake. Do not enter a URL or a folder.";
+    }
     // A pasted SAS URL has a secret, so the messages do not repeat the value.
     if (isAzure() && !AZURE_CONTAINER.test(f.container.trim())) {
       errs.container = "The container must have 3 to 63 lowercase letters, digits and single hyphens, or be $root, $web or $logs. Do not enter a URL.";

@@ -537,3 +537,11 @@ it("shows a missing bucket at its own field", async () => {
   expect(error.closest(".cf-row")!.contains(bucket)).toBe(true);
   expect(document.activeElement).toBe(bucket);
 });
+
+it.each([["s3://lake/raw", true], ["lake/raw", true], ["arn:aws:s3:us-east-1:123456789012:accesspoint/lake", false]])(
+  "checks that the bucket %s is a name or an ARN", async (bucket, isRefused) => {
+    const onSaved = open({ s3: { region: "us-east-1", bucket } });
+    fireEvent.click(screen.getByText("Save"));
+    if (isRefused) await screen.findByText(/Enter only the name of the bucket/);
+    else await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });

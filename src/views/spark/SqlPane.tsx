@@ -1,10 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import Copy from "lucide-solid/icons/copy";
+import { copyOrReport } from "../../clipboard";
 import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
+import { counted } from "../../format";
 import { LABELS } from "../../spark/labels";
 import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
 import { reportCount, runningCount, type PaneProps } from "./common";
@@ -43,7 +46,7 @@ export default function SqlPane(props: PaneProps) {
       first={
         <div class="pane">
           <PaneHeader right={<ColumnsChooser tableKey={`spark-sql:${props.conn().id}`} />}>
-            <span class="pane-title">{sql.data()?.length ?? 0} queries</span>
+            <span class="pane-title">{counted(sql.data()?.length ?? 0, "query", "queries")}</span>
             <FilterInput class="pane-filter" placeholder="Filter" value={filter()} onChange={setFilter} />
           </PaneHeader>
           <DataTable
@@ -106,7 +109,14 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
       </Show>
       <Show when={detail.data()} fallback={<Show when={detail.loading()}><div class="nothing">Loading…</div></Show>}>
         <Show when={tab() === "Plan"}>
-          <pre class="sql-plan">{detail.data()!.planDescription || "The server gives no plan for this query."}</pre>
+          <Show when={detail.data()!.planDescription} fallback={<div class="nothing">The server gives no plan for this query.</div>}>
+            {(plan) => (
+              <>
+                <div class="toolbar"><button onClick={() => copyOrReport(plan())}><Copy size={13} /> Copy plan</button></div>
+                <pre class="sql-plan">{plan()}</pre>
+              </>
+            )}
+          </Show>
         </Show>
         <Show when={tab() === "Operators"}>
           <div class="sql-operators">

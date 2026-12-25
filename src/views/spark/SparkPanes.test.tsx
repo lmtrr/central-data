@@ -14,11 +14,12 @@ import { metricParts } from "./SqlPane";
 
 const call = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn());
+const copyText = vi.hoisted(() => vi.fn(async () => {}));
 const menus = vi.hoisted(() => ({ items: [] as MenuItem[] }));
 vi.mock("../../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 vi.mock("../../contextmenu", () => ({
-  copyText: vi.fn(),
+  copyText,
   openContextMenu: (_event: Event, items: MenuItem[]) => { menus.items = items; },
 }));
 
@@ -226,9 +227,12 @@ it("shows the operators and the plan of a query, and goes to its job", async () 
   const onJobClick = vi.fn();
   render(() => <SqlPane conn={() => conn} app={app} onJobClick={onJobClick} />);
   fireEvent.click(await screen.findByText("collect"));
+  screen.getByText("1 query");
   expect((await screen.findByText("31.3 KiB")).closest("tr")!.title).toContain("7.9 KiB (stage 0.0: task 2)");
   fireEvent.click(screen.getByText("Plan"));
   await screen.findByText("== Physical Plan ==");
+  fireEvent.click(screen.getByText("Copy plan"));
+  expect(copyText).toHaveBeenCalledWith("== Physical Plan ==");
   fireEvent.click(screen.getByText("Job 4"));
   expect(onJobClick).toHaveBeenCalledWith(4);
 });

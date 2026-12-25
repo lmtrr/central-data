@@ -113,6 +113,9 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const [startsWith, setStartsWith] = createServerSignal(conn, "");
   const [selectedKeys, setSelectedKeys] = createServerSignal<ReadonlySet<string>>(conn, new Set());
 
+  const [enteredKey, setEnteredKey] = createServerSignal<string | null>(conn, null);
+  const [keyToSelect, setKeyToSelect] = createServerSignal<string | null>(conn, null);
+
   // The prefix is a part of the query key, so a late answer for a different folder does not show.
   const listing = createInfiniteQuery(() => {
     const folder = prefix();
@@ -151,7 +154,42 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     setSelectedKeys(new Set<string>());
     setFilter("");
     setStartsWith("");
+    setEnteredKey(null);
+    setKeyToSelect(null);
   }
+
+  /** Opens the folder of the object if the address is the address of an object. */
+  async function showObject(key: string) {
+    const folder = parentPrefix(key);
+    const name = key.slice(folder.length);
+    const list = (search: object) => callSidecar<ObjectPage>(listMethod, { ...connExtras(conn()), prefix: folder, ...search }, conn().id);
+    const hasObject = (page: ObjectPage) => page.objects.some((o) => o.key === key);
+    try {
+      const first = await list({});
+      const isOnFirstPage = hasObject(first);
+      const exists = isOnFirstPage || (first.nextToken !== null && hasObject(await list({ startsWith: name })));
+      if (!exists || prefix() !== `${key}/` || draft() !== prefix()) return;
+      go(folder);
+      if (!isOnFirstPage) setStartsWith(name);
+      setKeyToSelect(key);
+    } catch (e) {
+      // The view already shows the answer for the address.
+      console.warn("the app cannot look for an object with this address", e);
+    }
+  }
+
+  createEffect(() => {
+    const key = enteredKey();
+    if (key === null || listing.isLoading) return;
+    setEnteredKey(null);
+    if (!listing.hasNextPage && entries().length === 0) void showObject(key);
+  });
+  createEffect(() => {
+    const key = keyToSelect();
+    if (key === null || !entries().some((e) => e.key === key)) return;
+    setKeyToSelect(null);
+    setSelectedKeys(new Set([key]));
+  });
 
   function selectKeys(keys: ReadonlySet<string>, byClick?: boolean) {
     const opensFolder = entries().some((e) => keys.has(e.key) && e.folder);
@@ -166,7 +204,9 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   function submitPath() {
     if (draft() === prefix()) return refresh();
+    const isFolder = draft().trim().endsWith("/");
     go(normalizePrefix(draft(), uri(ROOT)));
+    if (!isFolder && prefix() !== ROOT) setEnteredKey(prefix().slice(0, -1));
   }
 
   const downloadOf = (entry: ObjectEntry): Omit<DraggableFile, "name"> =>

@@ -72,7 +72,9 @@ export function createRowSelection(props: RowSelectionProps, rowIds: () => strin
     const kept = [...keys()].filter((id) => shown.has(id));
     if (kept.length < keys().size) props.onSelectKeys?.(new Set(kept));
     if (anchor !== null && (kept.length === 0 || !shown.has(anchor))) anchor = null;
-    setLast((row) => (row !== null && kept.length > 0 && shown.has(row) ? row : null));
+    // A view can also select a row without a click, and the table must then show this row.
+    const only = kept.length === 1 ? kept[0] : null;
+    setLast((row) => (row !== null && kept.length > 0 && shown.has(row) ? row : only));
   });
 
   return {

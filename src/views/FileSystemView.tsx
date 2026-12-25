@@ -93,6 +93,8 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const [draft, setDraft] = createServerSignal(conn, path() ?? "");
   const [filter, setFilter] = createServerSignal(conn, "");
   const [selectedPaths, setSelectedPaths] = createServerSignal<ReadonlySet<string>>(conn, new Set());
+  const [enteredPath, setEnteredPath] = createServerSignal<string | null>(conn, null);
+  const [fileToSelect, setFileToSelect] = createServerSignal<string | null>(conn, null);
   // The settings of the connection are in the parameters, so a change of them does not use the old answer.
   const home = cachedQuery(() => [conn().id, method("home"), connExtras(conn())], readHome, LIST_STALE_MS, () => path() === null);
   const entries = sparkQuery<FileEntry[]>(conn, method("list"), () => ({ path: path() }), LIST_STALE_MS, () => path() !== null);
@@ -125,7 +127,45 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     setDraft(clean);
     setSelectedPaths(new Set<string>());
     setFilter("");
+    setEnteredPath(null);
+    setFileToSelect(null);
   }
+
+  function enter(address: string) {
+    go(address);
+    setEnteredPath(path());
+  }
+
+  /** Opens the folder of the file if the address is the address of a file. */
+  async function showFile(address: string) {
+    const folder = parentPath(address);
+    try {
+      const siblings = await callSidecar<FileEntry[]>(method("list"), { baseUrl: conn().url, ...connExtras(conn()), path: folder }, conn().id);
+      const file = siblings.find((e) => e.path === address && !isFolder(e));
+      if (!file || path() !== address || draft() !== address) return;
+      go(folder);
+      if (isHidden(file.pathSuffix)) setFilter(file.pathSuffix);
+      setFileToSelect(address);
+    } catch (e) {
+      // The view already shows the answer for the address.
+      console.warn("the app cannot look for a file with this address", e);
+    }
+  }
+
+  createEffect(() => {
+    const address = enteredPath();
+    if (address === null || address === ROOT || entries.loading()) return;
+    // HDFS lists a file as its own content. The other servers refuse the list of a file.
+    const canBeFile = entries.error() !== null || entries.data()?.some((e) => e.path === address);
+    setEnteredPath(null);
+    if (canBeFile) void showFile(address);
+  });
+  createEffect(() => {
+    const file = fileToSelect();
+    if (file === null || !listed().some((e) => e.path === file)) return;
+    setFileToSelect(null);
+    setSelectedPaths(new Set([file]));
+  });
 
   const hasParent = () => path() !== null && path() !== ROOT;
   function goToParent() {
@@ -134,11 +174,11 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
 
   async function submitPath() {
     const text = draft().trim();
-    if (!fs().startsInHome || (text !== HOME && !text.startsWith(`${HOME}/`))) return go(text);
+    if (!fs().startsInHome || (text !== HOME && !text.startsWith(`${HOME}/`))) return enter(text);
     try {
       const folder = await callSidecar<{ path: string }>(method("home"), { ...connExtras(conn()), folder: HOME }, conn().id);
       // The user can change the text during the request.
-      if (draft().trim() === text) go(folder.path + text.slice(HOME.length));
+      if (draft().trim() === text) enter(folder.path + text.slice(HOME.length));
     } catch (e) {
       reportError(e);
     }

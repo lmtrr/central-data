@@ -229,3 +229,38 @@ it("removes the other parts of a text on a refresh, also when the first part is 
   requestRefresh("conn:h");
   await screen.findByText("start");
 });
+
+const enterPath = (text: string) => {
+  fireEvent.input(screen.getByLabelText("Path"), { target: { value: text } });
+  fireEvent.keyDown(screen.getByLabelText("Path"), { key: "Enter" });
+};
+
+it.each([
+  ["lists the file itself", async () => [{ ...file(""), path: "/data/a.csv" }]],
+  ["refuses the list of a file", async () => { throw new Error("no such file or folder."); }],
+])("opens the folder of a file and selects the file for the address of a file, if the server %s", async (_case, listFile) => {
+  const inData = (name: string) => ({ ...file(name), path: `/data/${name}` });
+  call.mockImplementation(async (method: string, { path }: { path: string }) => {
+    if (method !== "hdfs.list") return answers[method];
+    return path === "/data/a.csv" ? listFile() : path === "/data" ? [inData("a.csv"), inData("b.csv")] : [];
+  });
+  const { container } = render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  await waitFor(() => expect(screen.queryByText(/Loading/)).toBeNull());
+  enterPath("/data/a.csv");
+  await screen.findByText("b.csv");
+  expect((screen.getByLabelText("Path") as HTMLInputElement).value).toBe("/data");
+  await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.csv"));
+});
+
+it("keeps the address and shows the error when no file has the address", async () => {
+  call.mockImplementation(async (_method: string, { path }: { path: string }) => {
+    if (path === "/data/x") throw new Error("no such file or folder.");
+    return [];
+  });
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  await waitFor(() => expect(screen.queryByText(/Loading/)).toBeNull());
+  enterPath("/data/x");
+  await waitFor(() => expect(pathsOf("hdfs.list")).toContain("/data"), { timeout: 3000 });
+  await screen.findByText(/no such file or folder/);
+  expect((screen.getByLabelText("Path") as HTMLInputElement).value).toBe("/data/x");
+});

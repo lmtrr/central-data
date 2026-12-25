@@ -791,3 +791,37 @@ it("creates a folder with a composed name", async () => {
   fireEvent.click(screen.getByText("Create", { selector: ".modal button" }));
   await waitFor(() => expect(callsOf("s3.mkdir")).toEqual([expect.objectContaining({ key: "caf\u00e9/" })]));
 });
+
+const enterPath = (text: string) => {
+  fireEvent.input(pathInput(), { target: { value: text } });
+  fireEvent.keyDown(pathInput(), { key: "Enter" });
+};
+
+it("opens the folder of an object and selects the object for the address of an object", async () => {
+  answers["s3.list"] = ({ prefix }) => page([], prefix === "sales/" ? [object("sales/a.csv"), object("sales/b.csv")] : []);
+  const { container } = show();
+  enterPath("s3://b/sales/a.csv");
+  await screen.findByText("b.csv");
+  expect(pathInput().value).toBe("sales/");
+  await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.csv"));
+});
+
+it("finds the object of an address on a later page of its folder", async () => {
+  answers["s3.list"] = ({ prefix, startsWith }) => {
+    if (prefix !== "sales/") return page([], []);
+    return startsWith === "z.csv" ? page([], [object("sales/z.csv")]) : page([], [object("sales/a.csv")], "next");
+  };
+  const { container } = show();
+  enterPath("sales/z.csv");
+  await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("z.csv"));
+  expect(screen.getByText(/only the names that start with "z.csv"/)).toBeTruthy();
+});
+
+it("keeps an empty folder open when no object has its address", async () => {
+  answers["s3.list"] = () => page([], []);
+  show();
+  enterPath("sales/none");
+  await waitFor(() => expect(callsOf("s3.list").map((p) => p.prefix)).toContain("sales/"));
+  await screen.findByText("This folder is empty");
+  expect(pathInput().value).toBe("sales/none/");
+});

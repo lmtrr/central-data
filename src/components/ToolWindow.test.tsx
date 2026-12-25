@@ -5,7 +5,7 @@ import type { MenuItem } from "./PopupMenu";
 import type { Connection } from "../connections/types";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { addImported, closeTab, onFolderRequest, pendingAppSelection, renameConnection, removeConnection, reopenTab, setSetting, setSidebarModeRaw, setState, state, upsertConnection } from "../store";
-import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
+import { EDIT_CONNECTION_EVENT, OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import { resolveDialog } from "../dialogs";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
@@ -575,6 +575,17 @@ it("shows the type and the URL of a connection in its tooltip, without a login o
 
 const requestConnection = (menuId?: string) =>
   window.dispatchEvent(new CustomEvent(OPEN_CONNECTION_MENU_EVENT, { detail: { menuId } }));
+
+it("edits the requested connection, but keeps an open dialog", () => {
+  const connections = ["first", "second"].map((id): Connection => ({ id, name: id, type: "yarn", url: `http://${id}:8088`, authType: "none" }));
+  setState("connections", connections);
+  render(() => <ToolWindow />);
+  const request = (id: string) => window.dispatchEvent(new CustomEvent(EDIT_CONNECTION_EVENT, { detail: id }));
+  request("second");
+  expect(screen.getByDisplayValue("second")).toBeTruthy();
+  request("first");
+  expect(screen.queryByDisplayValue("first")).toBeNull();
+});
 
 it("opens the dialog of the requested type at the top level, or the menu without a type", async () => {
   setState("groups", [{ id: "g", name: "team" }]);

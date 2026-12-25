@@ -1,22 +1,26 @@
 import { createMemo, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import ExternalLink from "lucide-solid/icons/external-link";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Import from "lucide-solid/icons/import";
+import Pencil from "lucide-solid/icons/pencil";
 import PlugZap from "lucide-solid/icons/plug-zap";
 import Plus from "lucide-solid/icons/plus";
 import X from "lucide-solid/icons/x";
-import { requestAddConnection } from "../addConnection";
+import { requestAddConnection, requestEditConnection } from "../addConnection";
 import { MenuIcon } from "../components/AddConnectionMenu";
+import type { MenuItem } from "../components/PopupMenu";
 import StatusIcon from "../components/StatusIcon";
 import TypeIcon from "../components/TypeIcon";
-import { shortAddress } from "../connections/address";
+import { shortAddress, trimmedUrl } from "../connections/address";
 import { childConnections, childGroups, groupPath, type SortMode } from "../connections/groups";
 import { flatMenu } from "../connections/menu";
-import { checkConnections, connectionCheck, isChecking } from "../connections/status";
+import { checkConnection, checkConnections, connectionCheck, isChecking } from "../connections/status";
 import { runImport } from "../connections/transferActions";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
 import { openContextMenu } from "../contextmenu";
 import { itemIcon } from "../fileIcons";
+import { openLink } from "../links";
 import { openLocalFile } from "../openFile";
 import {
   clearRecentItems, connectionById, openConnectionTab, openTab, recentConnections, recentItems, removeRecentItem, setting, state, type OpenTab,
@@ -53,11 +57,20 @@ function ConnectionStatus(props: { id: string }) {
   );
 }
 
+const connectionMenu = (conn: Connection): MenuItem[] => [
+  { label: "Open", icon: FolderOpen, onClick: () => openConnectionTab(conn) },
+  { label: "Open in Browser", icon: ExternalLink, disabled: !conn.url, onClick: () => void openLink(trimmedUrl(conn)) },
+  { label: "", separator: true },
+  { label: "Edit Connection…", icon: Pencil, onClick: () => requestEditConnection(conn.id) },
+  { label: "Test Connection", icon: PlugZap, onClick: () => void checkConnection(conn.id) },
+];
+
 function ConnectionRow(props: { conn: Connection }) {
   const disabled = () => props.conn.enabled === false;
   const address = () => shortAddress(props.conn);
   return (
-    <button class={`conn-row ${disabled() ? "disabled" : ""}`} onClick={() => openConnectionTab(props.conn)}>
+    <button class={`conn-row ${disabled() ? "disabled" : ""}`} onClick={() => openConnectionTab(props.conn)}
+      onContextMenu={(e) => openContextMenu(e, connectionMenu(props.conn))}>
       <span class="conn-name">
         <span class="conn-icon" aria-hidden="true"><TypeIcon type={props.conn.type} /></span>
         <span class="conn-name-text" title={props.conn.name}>{props.conn.name}</span>

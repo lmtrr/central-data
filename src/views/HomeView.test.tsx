@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
+import { EDIT_CONNECTION_EVENT, OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import type { Connection } from "../connections/types";
 import { fallbackMenu } from "../contextmenu";
 import { setState, state, type OpenTab } from "../store";
@@ -170,4 +170,17 @@ it("shows the recent files below the services when there are no connections", ()
   setState("settings", { recentItems: [file] });
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Services", RECENT_ITEMS]);
   expect(names(RECENT_ITEMS)).toEqual(["a.csv"]);
+});
+
+it("edits and tests a connection from the menu of its row", async () => {
+  setState("connections", [connection("a"), connection("b")]);
+  call.mockResolvedValue({});
+  render(() => <HomeView />);
+  fireEvent.contextMenu(within(screen.getByRole("region", { name: "All connections" })).getByText("b"));
+  const choose = (label: string) => fallbackMenu()!.items.find((item) => item.label === label)!.onClick!();
+  const edited = new Promise<Event>((resolve) => window.addEventListener(EDIT_CONNECTION_EVENT, resolve, { once: true }));
+  choose("Edit Connection…");
+  expect((await edited as CustomEvent).detail).toBe("b");
+  choose("Test Connection");
+  await waitFor(() => expect(document.querySelectorAll(".conn-status-text")).toHaveLength(1));
 });

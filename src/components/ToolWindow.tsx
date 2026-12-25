@@ -35,7 +35,7 @@ import { removeWithPasswords } from "../connections/passwordRemoval";
 import { allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
-import { OPEN_CONNECTION_MENU_EVENT, type AddConnectionRequest } from "../addConnection";
+import { EDIT_CONNECTION_EVENT, OPEN_CONNECTION_MENU_EVENT, type AddConnectionRequest } from "../addConnection";
 import { setPaletteOpen } from "./CommandPalette";
 import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
@@ -139,6 +139,17 @@ export default function ToolWindow() {
   };
   onMount(() => window.addEventListener(OPEN_CONNECTION_MENU_EVENT, onAddConnection));
   onCleanup(() => window.removeEventListener(OPEN_CONNECTION_MENU_EVENT, onAddConnection));
+
+  function editConnection(conn: Connection) {
+    setDialogIsNew(false);
+    setDialog(conn);
+  }
+  const onEditConnection = (e: Event) => {
+    const conn = connectionById((e as CustomEvent<string>).detail);
+    if (conn && dialog() === "closed") editConnection(conn);
+  };
+  onMount(() => window.addEventListener(EDIT_CONNECTION_EVENT, onEditConnection));
+  onCleanup(() => window.removeEventListener(EDIT_CONNECTION_EVENT, onEditConnection));
 
   const onNotesChanged = (e: Event) => {
     const conn = connectionById((e as CustomEvent<string>).detail);
@@ -393,7 +404,7 @@ export default function ToolWindow() {
       { label: "Open in Browser", icon: ExternalLink, disabled: !conn.url, onClick: () => void openLink(trimmedUrl(conn)) },
       SEPARATOR,
       { label: "Rename", icon: PencilLine, accelerator: "Enter", onClick: () => setRenaming(conn.id) },
-      { label: "Edit Connection…", icon: Pencil, onClick: () => { setDialogIsNew(false); setDialog(conn); } },
+      { label: "Edit Connection…", icon: Pencil, onClick: () => editConnection(conn) },
       { label: "Duplicate", icon: CopyPlus, accelerator: "CmdOrCtrl+D", onClick: () => duplicate(conn) },
       {
         label: "Move to",

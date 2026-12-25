@@ -17,7 +17,7 @@ import { formatTime } from "../format";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { onAppSelection } from "../store";
+import { onAppSelection } from "../viewRequests";
 import FlinkLogs, { JOB_MANAGER } from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
 import { followStop } from "./followStop";

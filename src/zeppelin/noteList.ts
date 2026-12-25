@@ -2,7 +2,8 @@ import { trimmedUrl, withoutLogin } from "../connections/address";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
-import { keepRecentNotes, openTab, setTabTitle } from "../store";
+import { keepRecentNotes } from "../recentItems";
+import { openTab, setTabTitle } from "../tabs";
 import { NOTES_STALE_MS, queryFrom } from "../views/spark/query";
 import type { ZeppelinNoteInfo } from "./types";
 

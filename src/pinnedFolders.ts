@@ -1,8 +1,27 @@
 import type { MenuItem } from "./components/PopupMenu";
-import { savedPins, setPins, setSetting, setting, TREE_EXPANDED_KEY } from "./store";
+import { setSetting, setting, TREE_EXPANDED_KEY } from "./store";
 
 const PIN_LABEL = "Pin Folder";
 export const UNPIN_LABEL = "Unpin Folder";
+const PINNED_FOLDERS_KEY = "pinnedFolders";
+
+/** The saved value for each connection. The caller must check it, because saved data can be damaged. */
+function savedPins(): Record<string, unknown> {
+  const saved = setting<unknown>(PINNED_FOLDERS_KEY, {});
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
+}
+
+function setPins(connId: string, folders: string[]): void {
+  const pins = { ...savedPins() };
+  if (folders.length > 0) pins[connId] = folders;
+  else delete pins[connId];
+  setSetting(PINNED_FOLDERS_KEY, pins);
+}
+
+/** Removes the pins of a connection. */
+export function forgetPins(connId: string): void {
+  if (connId in savedPins()) setPins(connId, []);
+}
 
 /** The pinned folders of a connection, in the order in which the user pinned them. */
 export function pinnedFolders(connId: string): string[] {

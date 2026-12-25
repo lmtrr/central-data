@@ -10,7 +10,8 @@ import { dropTargetOf, uploadDroppedFiles } from "../dragdrop";
 import { dispatchSidecarNotification } from "../sidecarEvents";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { clearMessages, endTask, messages, stopTask, tasks } from "../status";
-import { openFolder, setState } from "../store";
+import { setState } from "../store";
+import { openFolder } from "../viewRequests";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 

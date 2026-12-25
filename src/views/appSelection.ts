@@ -1,6 +1,6 @@
 import { createEffect } from "solid-js";
 import { reportInfo } from "../status";
-import { clearAppSelection, pendingAppSelection } from "../store";
+import { clearAppSelection, pendingAppSelection } from "../viewRequests";
 import type { Query } from "./spark/query";
 
 /** Selects the application that another view or the search requested, when the list has it. */

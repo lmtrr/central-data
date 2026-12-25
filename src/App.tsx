@@ -29,11 +29,12 @@ import ViewBoundary from "./components/ViewBoundary";
 import { stepUiScale } from "./appearance";
 import { installFileDrop } from "./dragdrop";
 import { installDragOutFeedback } from "./dragout";
+import { upsertConnection } from "./connections/changes";
+import { showSidebar, sidebarMode, toggleSidebar, type SidebarMode } from "./sidebar";
+import { connectionById, flushState, loadState, resetUnreadableState, saveState, setState, state, type OpenTab } from "./store";
 import {
-  activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, connectionById,
-  flushState, loadState, reopenTab, resetUnreadableState, navBack, navForward, openSettingsTab,
-  saveState, setState, showSidebar, sidebarMode, state, toggleSidebar, type OpenTab, type SidebarMode, upsertConnection,
-} from "./store";
+  activateTab, closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, reopenTab, navBack, navForward, openSettingsTab,
+} from "./tabs";
 import { requestRefresh } from "./refresh";
 import { copyOrReport } from "./clipboard";
 import { fallbackMenu, openContextMenu, setFallbackMenu } from "./contextmenu";

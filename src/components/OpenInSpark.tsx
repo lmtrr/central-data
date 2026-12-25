@@ -1,6 +1,8 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import type { Connection } from "../connections/types";
-import { openConnectionTab, requestAppSelection, state } from "../store";
+import { state } from "../store";
+import { openConnectionTab } from "../tabs";
+import { requestAppSelection } from "../viewRequests";
 import PopupMenu from "./PopupMenu";
 
 /** Shows an application in a Spark History connection. Without such a connection, there is no button. */

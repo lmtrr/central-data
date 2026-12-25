@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import { statusTone } from "../format";
 import { clearMessages, messages } from "../status";
-import { onFolderRequest, pendingAppSelection, requestAppSelection, setState, state } from "../store";
+import { setState, state } from "../store";
+import { onFolderRequest, pendingAppSelection, requestAppSelection } from "../viewRequests";
 import EmrView from "./EmrView";
 import { queryClient } from "./spark/query";
 

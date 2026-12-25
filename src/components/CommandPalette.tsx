@@ -18,10 +18,11 @@ import Search from "lucide-solid/icons/search";
 import SettingsIcon from "lucide-solid/icons/settings";
 import Upload from "lucide-solid/icons/upload";
 import X from "lucide-solid/icons/x";
-import {
-  activateTab, closeTab, connectionTabKey, openConnectionTab, openFolder, openSettingsTab, openTab, recentConnections, recentItems,
-  reopenTab, requestAppSelection, requestTableSelection, SETTINGS_TAB_KEY, state, toggleSidebar, type OpenTab,
-} from "../store";
+import { recentConnections, recentItems } from "../recentItems";
+import { toggleSidebar } from "../sidebar";
+import { connectionTabKey, SETTINGS_TAB_KEY, state, type OpenTab } from "../store";
+import { activateTab, closeTab, openConnectionTab, openSettingsTab, openTab, reopenTab } from "../tabs";
+import { openFolder, requestAppSelection, requestTableSelection } from "../viewRequests";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { itemIcon } from "../fileIcons";
 import { folderLabel, pinnedFolders } from "../pinnedFolders";

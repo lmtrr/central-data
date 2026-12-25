@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
-import { openTab, recentItems, setState, state } from "../store";
+import { recentItems } from "../recentItems";
+import { setState, state } from "../store";
+import { openTab } from "../tabs";
 import { openNote, updateNoteTabs } from "./noteList";
 
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: async () => {} }) } }));

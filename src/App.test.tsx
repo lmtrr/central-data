@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { registerBreadcrumb } from "./breadcrumb";
-import { closeTab, moveTab, setState, state } from "./store";
+import { setState, state } from "./store";
+import { closeTab, moveTab } from "./tabs";
 
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));

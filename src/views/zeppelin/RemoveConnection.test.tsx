@@ -4,7 +4,8 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../../App";
 import type { Connection } from "../../connections/types";
-import { flushState, removeConnection, state } from "../../store";
+import { removeConnection } from "../../connections/changes";
+import { flushState, state } from "../../store";
 import { savesEnded } from "../../zeppelin/runningSaves";
 import { queryClient } from "../spark/query";
 

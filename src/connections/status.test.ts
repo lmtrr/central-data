@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
-import { removeConnection, setState, upsertConnection } from "../store";
+import { removeConnection, upsertConnection } from "./changes";
+import { setState } from "../store";
 import { clearMessages, messages, tasks } from "../status";
 import { checkConnection, checkConnections, connectionCheck, forgetCheck, isChecking, markReachable } from "./status";
 import type { Connection } from "./types";

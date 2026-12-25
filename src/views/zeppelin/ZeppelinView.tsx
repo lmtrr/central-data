@@ -48,7 +48,9 @@ import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregiste
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
 import { reportInfo } from "../../status";
-import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
+import { setSetting, setting } from "../../store";
+import { activateTab, setTabTitle } from "../../tabs";
+import { onAppSelection } from "../../viewRequests";
 
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;

@@ -1,7 +1,7 @@
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import SearchIcon from "lucide-solid/icons/search";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../../connections/types";
-import { openConnectionTab } from "../../store";
+import { openConnectionTab } from "../../tabs";
 import { invalidateConnection } from "../../views/spark/query";
 import { setPaletteOpen } from "../CommandPalette";
 import type { MenuItem } from "../PopupMenu";

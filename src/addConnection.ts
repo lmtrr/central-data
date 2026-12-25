@@ -1,4 +1,5 @@
-import { showSidebar, sidebarMode, state } from "./store";
+import { showSidebar, sidebarMode } from "./sidebar";
+import { state } from "./store";
 
 export const OPEN_CONNECTION_MENU_EVENT = "open-connection-menu";
 export const EDIT_CONNECTION_EVENT = "edit-connection";

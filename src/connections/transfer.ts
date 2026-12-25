@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { addImported, state } from "../store";
+import { addImported } from "./changes";
+import { state } from "../store";
 import type { ConnectionGroup } from "./groups";
 import { withHdfsUrls } from "./serviceAddress";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./types";

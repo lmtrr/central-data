@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import type { Connection } from "./connections/types";
 import { requestRefresh } from "./refresh";
-import { upsertConnection } from "./store";
+import { upsertConnection } from "./connections/changes";
 import { queryClient } from "./views/spark/query";
 
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));

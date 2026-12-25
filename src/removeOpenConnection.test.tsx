@@ -3,7 +3,8 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
 import type { Connection, ConnectionType } from "./connections/types";
-import { flushState, removeConnection, state } from "./store";
+import { removeConnection } from "./connections/changes";
+import { flushState, state } from "./store";
 import { queryClient } from "./views/spark/query";
 
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));

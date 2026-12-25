@@ -22,9 +22,9 @@ import { openContextMenu } from "../contextmenu";
 import { itemIcon } from "../fileIcons";
 import { openLink } from "../links";
 import { openLocalFile } from "../openFile";
-import {
-  clearRecentItems, connectionById, openConnectionTab, openTab, recentConnections, recentItems, removeRecentItem, setting, state, type OpenTab,
-} from "../store";
+import { clearRecentItems, recentConnections, recentItems, removeRecentItem } from "../recentItems";
+import { connectionById, setting, state, type OpenTab } from "../store";
+import { openConnectionTab, openTab } from "../tabs";
 import { parentPath } from "./fileSystemChanges";
 
 const POPULAR_SERVICES = ["spark-history", "zeppelin", "yarn", "hdfs", "hive", "kafka", "s3", "flink"];

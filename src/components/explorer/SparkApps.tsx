@@ -9,7 +9,7 @@ import { openContextMenu } from "../../contextmenu";
 import { appStatus, formatTime, latestAttempt, sortApps, type SparkApplication } from "../../format";
 import { openLink } from "../../links";
 import { callSidecar } from "../../sidecar";
-import { requestAppSelection } from "../../store";
+import { requestAppSelection } from "../../viewRequests";
 import { APPS_STALE_MS, cachedQuery, sparkUiUrl } from "../../views/spark/query";
 import type { MenuItem } from "../PopupMenu";
 import StatusIcon from "../StatusIcon";

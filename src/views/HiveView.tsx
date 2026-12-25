@@ -15,7 +15,7 @@ import { counted, formatBytes, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { trackLoading } from "../status";
 import { sortByName } from "../sortOrder";
-import { onTableSelection } from "../store";
+import { onTableSelection } from "../viewRequests";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
 import { createTable, ddlGap, type DdlTable, partitionCondition, quoted } from "./tableDdl";

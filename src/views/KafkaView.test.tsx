@@ -10,7 +10,8 @@ import { requestRefresh } from "../refresh";
 import { fallbackMenu } from "../contextmenu";
 import KafkaView from "./KafkaView";
 import { clearMessages, messages as statusMessages } from "../status";
-import { pendingAppSelection, requestAppSelection, setState, setSetting } from "../store";
+import { setState, setSetting } from "../store";
+import { pendingAppSelection, requestAppSelection } from "../viewRequests";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());

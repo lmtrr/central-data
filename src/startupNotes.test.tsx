@@ -3,7 +3,8 @@ import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { queryClient } from "./views/spark/query";
-import { showSidebar, state } from "./store";
+import { showSidebar } from "./sidebar";
+import { state } from "./store";
 
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
 const api = vi.hoisted(() => vi.fn());

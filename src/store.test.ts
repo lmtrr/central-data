@@ -1,7 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
-import { activateTab, clearRecentItems, closeTab, discardTab, flushState, moveTab, navBack, navForward, openConnectionTab, openTab, recentConnections, recentItems, removeConnection, renameConnection, reopenTab, setSetting, setState, setTabTitle, setting, state, upsertConnection, type OpenTab } from "./store";
+import { removeConnection, renameConnection, upsertConnection } from "./connections/changes";
+import { clearRecentItems, recentConnections, recentItems } from "./recentItems";
+import { flushState, setSetting, setState, setting, state, type OpenTab } from "./store";
+import {
+  activateTab, closeTab, discardTab, moveTab, navBack, navForward, openConnectionTab, openTab, reopenTab, setTabTitle,
+} from "./tabs";
 import { queryClient } from "./views/spark/query";
 
 const saved = vi.hoisted(() => vi.fn(async () => {}));

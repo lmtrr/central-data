@@ -6,7 +6,7 @@ import DialogHost from "../components/DialogHost";
 import type { MenuItem } from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import { clearMessages, messages, tasks } from "../status";
-import { requestAppSelection } from "../store";
+import { requestAppSelection } from "../viewRequests";
 import FlinkView from "./FlinkView";
 import { queryClient } from "./spark/query";
 

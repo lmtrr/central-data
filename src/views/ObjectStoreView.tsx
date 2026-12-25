@@ -33,7 +33,7 @@ import { counted } from "../format";
 import { pinMenuItem, replacePinnedFolder } from "../pinnedFolders";
 import { onRefreshRequest } from "../refresh";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
-import { onFolderRequest } from "../store";
+import { onFolderRequest } from "../viewRequests";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { createServerSignal } from "./serverSignal";

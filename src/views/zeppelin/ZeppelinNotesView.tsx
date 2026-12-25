@@ -18,7 +18,7 @@ import { onRefreshRequest } from "../../refresh";
 import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";
 import { reportError } from "../../status";
-import { requestAppSelection } from "../../store";
+import { requestAppSelection } from "../../viewRequests";
 import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
 import Notebook from "lucide-solid/icons/notebook";

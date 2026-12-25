@@ -8,7 +8,7 @@ import { testConnection } from "../connections/test";
 import { CONNECTION_TYPE_LABELS, type Connection } from "../connections/types";
 import { errorText } from "../errorText";
 import { reportError } from "../status";
-import { setSecretsLeft, upsertConnection } from "../store";
+import { setSecretsLeft, upsertConnection } from "../connections/changes";
 import { CheckField, TextField } from "./connection/fields";
 import { createFormState } from "./connection/formState";
 import { TYPE_FIELDS } from "./connection/typeFields";

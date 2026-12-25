@@ -1,7 +1,8 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import { storagePlaces, type StoragePlace } from "../connections/location";
-import { openFolder, state } from "../store";
+import { state } from "../store";
+import { openFolder } from "../viewRequests";
 import PopupMenu from "./PopupMenu";
 
 /** Opens a folder such as s3://bucket/path in a connection that can show it. Without such a connection, there is no button. */

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
-import { upsertConnection } from "../../store";
+import { upsertConnection } from "../../connections/changes";
 import { sqlCatalog } from "../../zeppelin/completion";
 import { catalogResults, catalogTables } from "../../zeppelin/catalog";
 import { interpreterResolver } from "../../zeppelin/interpreters";

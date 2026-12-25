@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { reportError } from "../status";
-import { removeConnection, setSetting, setting, state } from "../store";
+import { removeConnection } from "./changes";
+import { setSetting, setting, state } from "../store";
 import { savesEnded } from "../zeppelin/runningSaves";
 import { accountsToDelete, allAccounts } from "./secrets";
 import type { Connection } from "./types";

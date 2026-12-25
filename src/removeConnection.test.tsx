@@ -2,7 +2,9 @@
 import { render } from "@solidjs/testing-library";
 import { onCleanup, Show } from "solid-js";
 import { expect, it, vi } from "vitest";
-import { connectionById, flushState, openTab, removeConnection, setState, state } from "./store";
+import { removeConnection } from "./connections/changes";
+import { connectionById, flushState, setState, state } from "./store";
+import { openTab } from "./tabs";
 
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => store } }));

@@ -3,7 +3,8 @@ import { EDIT_CONNECTION_EVENT, OPEN_CONNECTION_MENU_EVENT, type AddConnectionRe
 import { s3Defaults } from "../connections/s3Providers";
 import { checkConnection, forgetCheck, markReachable } from "../connections/status";
 import type { Connection } from "../connections/types";
-import { connectionById, sidebarMode } from "../store";
+import { sidebarMode } from "../sidebar";
+import { connectionById } from "../store";
 import { queryClient } from "../views/spark/query";
 import AddConnectionMenu from "./AddConnectionMenu";
 import ConnectionDialog from "./ConnectionDialog";

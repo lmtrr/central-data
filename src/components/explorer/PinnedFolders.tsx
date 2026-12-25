@@ -6,7 +6,7 @@ import { copyOrReport } from "../../clipboard";
 import type { Connection } from "../../connections/types";
 import { openContextMenu } from "../../contextmenu";
 import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../../pinnedFolders";
-import { openFolder } from "../../store";
+import { openFolder } from "../../viewRequests";
 import type { MenuItem } from "../PopupMenu";
 import { SEPARATOR, type Explorer } from "./explorer";
 import { FolderIcon } from "./rows";

@@ -6,7 +6,8 @@ import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
 import { fallbackMenu } from "../contextmenu";
 import { clearMessages, messages } from "../status";
-import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
+import { setState, state } from "../store";
+import { pendingAppSelection, requestAppSelection } from "../viewRequests";
 import { queryClient } from "./spark/query";
 import SparkMasterView from "./SparkMasterView";
 

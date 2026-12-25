@@ -16,7 +16,7 @@ import { NOTES_CHANGED_EVENT } from "../dragdrop";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
-import { discardTab } from "../store";
+import { discardTab } from "../tabs";
 import { queryClient } from "../queryClient";
 import { noteLink, noteListQuery, noteTabKey, openNote, sharedNoteLink } from "./noteList";
 import type { ZeppelinNoteInfo } from "./types";

@@ -19,7 +19,7 @@ import { counted, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportInfo, trackLoading } from "../status";
-import { clearAppSelection, pendingAppSelection } from "../store";
+import { clearAppSelection, pendingAppSelection } from "../viewRequests";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { cacheMs, invalidateConnection, queryClient, sparkQuery, type Query } from "./spark/query";

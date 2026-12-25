@@ -15,7 +15,8 @@ import { dispatchSidecarNotification } from "../sidecarEvents";
 import { requestRefresh } from "../refresh";
 import { clearMessages, messages, stopTask, tasks } from "../status";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
-import { openFolder, setState } from "../store";
+import { setState } from "../store";
+import { openFolder } from "../viewRequests";
 import { queryClient } from "./spark/query";
 import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
 

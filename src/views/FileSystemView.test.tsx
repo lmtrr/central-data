@@ -7,7 +7,8 @@ import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { pinnedFolders } from "../pinnedFolders";
 import { requestRefresh } from "../refresh";
-import { openFolder, setState } from "../store";
+import { setState } from "../store";
+import { openFolder } from "../viewRequests";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 

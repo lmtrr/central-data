@@ -1,5 +1,6 @@
 import { createSignal, onCleanup } from "solid-js";
-import { moveTab, state } from "../store";
+import { state } from "../store";
+import { moveTab } from "../tabs";
 
 const DRAG_THRESHOLD_PX = 4;
 const LEFT_BUTTON = 0;

@@ -7,8 +7,9 @@ import type { Connection } from "../../connections/types";
 import { confirmDialog } from "../../dialogs";
 import { reportError } from "../../status";
 import {
-  addGroup, duplicateConnection, moveConnection, moveGroup, removeGroup, renameConnection, renameGroup, state, upsertConnection,
-} from "../../store";
+  addGroup, duplicateConnection, moveConnection, moveGroup, removeGroup, renameConnection, renameGroup, upsertConnection,
+} from "../../connections/changes";
+import { state } from "../../store";
 import type { DragItem } from "../treeDrag";
 import type { Explorer } from "./explorer";
 import { groupIdOf, groupKey, groupOf } from "./groupTree";

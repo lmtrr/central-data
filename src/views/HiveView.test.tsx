@@ -6,7 +6,8 @@ import type { MenuItem } from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
 import { requestRefresh } from "../refresh";
-import { requestTableSelection, setState, state } from "../store";
+import { setState, state } from "../store";
+import { requestTableSelection } from "../viewRequests";
 import { queryClient } from "./spark/query";
 
 const { call, copy, menus } = vi.hoisted(() => ({

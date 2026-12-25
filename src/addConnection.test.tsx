@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { OPEN_CONNECTION_MENU_EVENT, requestAddConnection } from "./addConnection";
 import { setPaletteOpen } from "./components/CommandPalette";
-import { setState, showSidebar, sidebarMode, state } from "./store";
+import { showSidebar, sidebarMode } from "./sidebar";
+import { setState, state } from "./store";
 
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
 afterEach(cleanup);

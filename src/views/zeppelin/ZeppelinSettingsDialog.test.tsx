@@ -397,3 +397,50 @@ it("tells that running cells stop, and keeps the focus in the dialog, when the u
   expect(document.activeElement).not.toBe(remove);
   expect(document.activeElement).not.toBe(document.body);
 });
+
+it("lets the user change only the name of a new setting, because the server ignores a new name in an update", async () => {
+  await open("Interpreter settings");
+  expect(await screen.findByLabelText("Name")).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  expect(screen.getByLabelText("Name")).toHaveProperty("disabled", false);
+});
+
+it("shows an error and sends nothing for a new setting without a name", async () => {
+  await open("Interpreter settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+  fireEvent.click(screen.getByText("Add"));
+  fireEvent.input(screen.getByLabelText("Name"), { target: { value: " " } });
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(/Enter a name\./);
+  expect(calls("zeppelin.interpreter.setting.create")).toEqual([]);
+});
+
+it("hides the form for a new setting in the other tabs", async () => {
+  await open("Interpreter settings");
+  await screen.findByDisplayValue("local");
+  fireEvent.click(screen.getByTitle("Add"));
+  fireEvent.click(screen.getByRole("tab", { name: "Repository settings" }));
+  expect(screen.queryByPlaceholderText("Setting name")).toBeNull();
+});
+
+it("does not show a password in the tooltip of its cell", async () => {
+  const server = call.getMockImplementation()!;
+  const jdbc = setting("jdbc");
+  jdbc.properties = { password: { name: "password", value: "not-for-all", type: "password" } };
+  call.mockImplementation(async (method: string) => (method === "zeppelin.interpreters" ? [jdbc] : server(method)));
+  await open("Interpreter settings");
+  await screen.findByDisplayValue("not-for-all");
+  expect(document.querySelector('[title*="not-for-all"]')).toBeNull();
+});
+
+it("shows an error and sends nothing for a dependency without an artifact", async () => {
+  await open("Interpreter settings");
+  fireEvent.input(await screen.findByDisplayValue("a:b:1"), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(/Enter the artifact of each dependency/);
+  expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
+});

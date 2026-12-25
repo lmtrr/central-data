@@ -52,6 +52,7 @@ import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
+import { createCellConfigs } from "./cellConfigs";
 import { cellLocations } from "./cellLocations";
 import { LIVE_CLOSED } from "./messages";
 import { createNoteForms } from "./noteForms";
@@ -115,13 +116,6 @@ const DataExplorer = lazy(() => import("./DataExplorer"));
 const TemplatePanel = lazy(() => import("./TemplatePanel"));
 const RunHistory = lazy(() => import("./RunHistory"));
 
-interface ConfigChange {
-  pid: string;
-  apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
-  /** The view of the user stays also when the user cannot change the note, so a failure needs no message. */
-  isOptional?: boolean;
-}
-
 interface InterpreterMenu {
   x: number;
   y: number;
@@ -147,7 +141,7 @@ export default function ZeppelinView(props: Props) {
   const [interpreterMenu, setInterpreterMenu] = createSignal<InterpreterMenu | null>(null);
   const interpreters = createNoteInterpreters({
     api, noteId: props.noteId, note, setNote,
-    session: () => live, isDisposed: () => disposed, dropOlderReads: () => { liveRevision++; },
+    session: () => live, isDisposed: () => disposed, dropOlderReads,
   });
   const { groups, defaultGroup, resolver } = interpreters;
   const [menuLoading, setMenuLoading] = createSignal<string>();
@@ -261,6 +255,9 @@ export default function ZeppelinView(props: Props) {
     setHasLive(session !== null);
   }
   let liveRevision = 0;
+  function dropOlderReads() {
+    liveRevision++;
+  }
   let liveConnecting = false;
   let liveRetryAt = 0;
   let disposed = false;
@@ -649,36 +646,13 @@ export default function ZeppelinView(props: Props) {
     unregisterHeaderChrome(props.tabKey);
   });
 
-  // These changes show at once. A server copy that arrives before their save ends must not hide them.
-  const [configChanges, setConfigChanges] = createSignal<ConfigChange[]>([]);
-  const configSaves = new Map<string, Promise<void>>();
-
-  const changesByCell = createMemo(() => {
-    const groups = new Map<string, ConfigChange[]>();
-    for (const change of configChanges()) {
-      const group = groups.get(change.pid);
-      if (group) group.push(change);
-      else groups.set(change.pid, [change]);
-    }
-    return groups;
+  const configs = createCellConfigs({
+    connectionId, note,
+    send: (pid, config) => api("zeppelin.paragraph.config", { noteId: props.noteId, paragraphId: pid, config }),
+    saved: (pid, config) => patchParagraph({ id: pid, config }),
+    dropOlderReads, handleError: handleParagraphError,
   });
-  // A new object makes the view of a cell update, so a cell with the same changes keeps its object.
-  const changedCells = new WeakMap<ZeppelinParagraph, { changes: ConfigChange[]; cell: ZeppelinParagraph }>();
-
-  function withConfigChanges(p: ZeppelinParagraph): ZeppelinParagraph {
-    const changes = changesByCell().get(p.id);
-    if (!changes) return p;
-    const last = changedCells.get(p);
-    if (last?.changes.length === changes.length && changes.every((change, i) => change === last.changes[i])) return last.cell;
-    const cell = { ...p, config: changes.reduce((config, change) => change.apply(config), p.config ?? {}) };
-    changedCells.set(p, { changes, cell });
-    return cell;
-  }
-
-  const paragraphs = createMemo(() => {
-    const cells = note()?.paragraphs ?? [];
-    return changesByCell().size ? cells.map(withConfigChanges) : cells;
-  });
+  const paragraphs = configs.cells;
   registerSymbols({
     get defaultInterpreter() { return note()?.defaultInterpreterGroup; },
     connection: props.conn.id,
@@ -717,7 +691,7 @@ export default function ZeppelinView(props: Props) {
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
   const noteForms = createNoteForms({
     noteId: props.noteId, note, setNote, code: noteCode, edits: forms, runningCount,
-    session: () => live, isDisposed: () => disposed, dropOlderReads: () => { liveRevision++; },
+    session: () => live, isDisposed: () => disposed, dropOlderReads,
   });
 
   function dirtyIds(): Set<string> {
@@ -1323,7 +1297,7 @@ export default function ZeppelinView(props: Props) {
     let sent = false;
     try {
       // Zeppelin refuses the run if it gets the run before the change that enables the cell.
-      await configSaves.get(pid);
+      await configs.settled(pid);
       if (!await interpreters.isSettled([requested]) || !await noteForms.save()) return;
       if (!await flushParagraph(pid) || !await showsServerText(() => readCell(pid), CELL_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
@@ -1591,58 +1565,20 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  const collapse = (collapsed: boolean): ConfigChange["apply"] =>
-    config => ({ ...config, editorHide: collapsed, tableHide: collapsed });
+  const collapse = (collapsed: boolean) =>
+    (config: ZeppelinParagraphConfig) => ({ ...config, editorHide: collapsed, tableHide: collapsed });
 
   function setCollapsed(p: ZeppelinParagraph, collapsed: boolean) {
-    changeConfig([p.id], collapse(collapsed));
+    configs.change([p.id], collapse(collapsed));
   }
 
   function setEnabled(pid: string, enabled: boolean) {
-    changeConfig([pid], config => ({ ...config, enabled }));
+    configs.change([pid], config => ({ ...config, enabled }));
   }
 
   function setColumns(pid: string, columns: number) {
     if (columnWidth(byId().get(pid)?.config) === columns) return;
-    changeConfig([pid], config => ({ ...config, colWidth: columns }));
-  }
-
-  function changeConfig(pids: string[], apply: ConfigChange["apply"], isOptional = false) {
-    const added = pids.map(pid => ({ pid, apply, isOptional }));
-    setConfigChanges(changes => [...changes, ...added]);
-    added.forEach(queueConfigSave);
-  }
-
-  function queueConfigSave(change: ConfigChange) {
-    // Each request has the full config, so the requests of one cell must arrive in order.
-    const previous = configSaves.get(change.pid);
-    const save = previous ? previous.then(() => saveConfigChange(change)) : saveConfigChange(change);
-    configSaves.set(change.pid, trackSave(connectionId, save));
-  }
-
-  async function saveConfigChange(change: ConfigChange) {
-    const { pid, apply } = change;
-    // The newest config without the later changes. Each of them has its own request.
-    const changed = () => {
-      const cell = note()?.paragraphs.find(p => p.id === pid);
-      return cell && apply(cell.config ?? {});
-    };
-    let saved = false;
-    try {
-      const config = changed();
-      if (!config) return;
-      await api("zeppelin.paragraph.config", { noteId: props.noteId, paragraphId: pid, config });
-      saved = true;
-      // A read that started before the end of the save can have the old config.
-      liveRevision++;
-    } catch (e) {
-      if (!handleParagraphError(pid, e) && !change.isOptional) reportError(e);
-    } finally {
-      inOneUpdate(() => {
-        if (saved) patchParagraph({ id: pid, config: changed() });
-        setConfigChanges(changes => changes.filter(item => item !== change));
-      });
-    }
+    configs.change([pid], config => ({ ...config, colWidth: columns }));
   }
 
   async function clearOutputs() {
@@ -1705,11 +1641,11 @@ export default function ZeppelinView(props: Props) {
     const changed = { ...p.config, [setting]: hide };
     // A cell with the two settings is collapsed, and then its form fields are not visible.
     if ((p.config?.[setting] === true) === hide || isCollapsed(changed)) return;
-    changeConfig([p.id], config => ({ ...config, [setting]: hide }));
+    configs.change([p.id], config => ({ ...config, [setting]: hide }));
   }
 
   function collapseAll(collapsed: boolean) {
-    changeConfig(ids(), collapse(collapsed));
+    configs.change(ids(), collapse(collapsed));
   }
 
   async function runCells(cells: ZeppelinParagraph[]) {
@@ -1734,7 +1670,7 @@ export default function ZeppelinView(props: Props) {
           return reportInfo("Queue stopped. The notebook order changed.");
         }
         setBatch({ index, total: plan.length, id, planned });
-        await configSaves.get(id);
+        await configs.settled(id);
         const saved = await flushParagraph(id);
         if (saved && !await showsServerText(() => readCell(id), QUEUE_CELL_CHANGED)) return notifyEnd("ABORT");
         if (saved && !stopping && startDefault && usesNoteDefault(text)) await interpreters.updateDefault();
@@ -1796,7 +1732,7 @@ export default function ZeppelinView(props: Props) {
         id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", disabled: p.config?.enabled === false,
       }));
       setRunAllCells(new Map(paragraphs().filter((p, i) => !isDisabled(p) && hasCode(plan[i].text, p.config)).map(p => [p.id, p])));
-      await Promise.all(configSaves.values());
+      await configs.settled();
       const texts = plan.filter(p => !p.disabled).map(p => p.text);
       if (!await interpreters.isSettled(texts) || !await noteForms.save()) return;
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
@@ -2607,8 +2543,8 @@ export default function ZeppelinView(props: Props) {
                                 })}>
                                   <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
                                     config={p().config}
-                                    setHeight={(index, height, type) => changeConfig([pid], config => withOutputHeight(config, index, height, type))}
-                                    setChart={(index, chart) => changeConfig([pid], config => withSavedChart(config, index, chart), true)}
+                                    setHeight={(index, height, type) => configs.change([pid], config => withOutputHeight(config, index, height, type))}
+                                    setChart={(index, chart) => configs.change([pid], config => withSavedChart(config, index, chart), true)}
                                     source={p().text ?? ""} select={async (from, to, source) => {
                                       reveal(pid);
                                       if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");

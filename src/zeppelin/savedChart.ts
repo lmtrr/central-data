@@ -1,3 +1,4 @@
+import { withOutputConfig } from "./helpers";
 import type { ZeppelinOutputConfig, ZeppelinParagraphConfig } from "./types";
 
 export interface ChartColumn { index: number; header: string }
@@ -45,4 +46,23 @@ export function savedChart(
   const aggregation = (values[0] as SavedColumn)?.aggr ?? AGGREGATION;
   if (!x || !y || (groups.length > 0 && !split) || aggregation !== AGGREGATION) return undefined;
   return { mode, x: { ...x, chosen: true }, y: { ...y, chosen: true }, ...(split && { split }) };
+}
+
+/** The choice of the user in an output. */
+export interface ChosenChart { mode: SavedChart["mode"] | "Table"; x: ChartColumn; y: ChartColumn; split?: ChartColumn }
+
+const ZEPPELIN_MODES: Record<ChosenChart["mode"], string> = {
+  Table: "table", Bar: "multiBarChart", Line: "lineChart", Pie: "pieChart",
+};
+
+export function withSavedChart(config: ZeppelinParagraphConfig, index: number, chart: ChosenChart): ZeppelinParagraphConfig {
+  const column = ({ index: position, header }: ChartColumn) => ({ name: header, index: position, aggr: AGGREGATION });
+  return withOutputConfig(config, index, output => {
+    const graph = output?.graph;
+    if (chart.mode === "Table") return { ...output, graph: { ...graph, mode: ZEPPELIN_MODES.Table } };
+    // Two modes of Zeppelin are the same chart in the app.
+    const mode = MODES.get(graph?.mode) === chart.mode ? graph?.mode : ZEPPELIN_MODES[chart.mode];
+    const groups = chart.split && chart.mode !== "Pie" ? [column(chart.split)] : [];
+    return { ...output, graph: { ...graph, mode, keys: [column(chart.x)], values: [column(chart.y)], groups } };
+  });
 }

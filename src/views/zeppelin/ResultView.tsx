@@ -17,7 +17,7 @@ import FilterInput from "../../components/FilterInput";
 import { columnValues, contentWidth } from "../../components/contentWidth";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
-import { savedChart, type AxisColumn, type ChartColumn } from "../../zeppelin/savedChart";
+import { savedChart, type AxisColumn, type ChartColumn, type ChosenChart } from "../../zeppelin/savedChart";
 import ResizeHandle from "./ResizeHandle";
 import { chartOption } from "./chartOption";
 import { formats, selectionExport, type Format } from "../../zeppelin/selectionExport";
@@ -93,6 +93,7 @@ interface Props {
   paragraphId: string;
   config?: ZeppelinParagraphConfig | null;
   setHeight?: (index: number, height: number, type: ZeppelinMsg["type"]) => void;
+  setChart?: (index: number, chart: ChosenChart) => void;
 }
 
 type ChartMode = (typeof CHART_MODES)[number];
@@ -243,6 +244,7 @@ interface TableProps {
   tableKey: string;
   config?: ZeppelinParagraphConfig | null;
   outputIndex: number;
+  setChart?: (index: number, chart: ChosenChart) => void;
 }
 
 function TableResult(props: TableProps) {
@@ -323,6 +325,12 @@ function Grid(props: TableProps & { snapshot: () => void }) {
     chartChoices.set(props.tableKey, { mode: mode(), x: storedAxis(xAxis(), xCol()), y: storedAxis(yAxis(), yCol()),
       split: splitCol() === NO_SPLIT ? undefined : column(splitCol()) });
   });
+  function choose(change: () => void) {
+    change();
+    props.setChart?.(props.outputIndex, {
+      mode: mode(), x: column(xCol()), y: column(yCol()), split: splitCol() === NO_SPLIT ? undefined : column(splitCol()),
+    });
+  }
   const [query, setQuery] = createSignal("");
   const [filterColumn, setFilterColumn] = createSignal(-1);
   let chartHost: HTMLDivElement | undefined;
@@ -449,7 +457,7 @@ function Grid(props: TableProps & { snapshot: () => void }) {
         <div class="segmented">
           <For each={CHART_MODES}>
             {(m) => (
-              <button class={mode() === m ? "active" : ""} onClick={() => setMode(m)}>
+              <button class={mode() === m ? "active" : ""} onClick={() => choose(() => setMode(m))}>
                 {m}
               </button>
             )}
@@ -477,17 +485,17 @@ function Grid(props: TableProps & { snapshot: () => void }) {
             <span>{spread() ? "Sample of" : "First"} {CHART_ROW_LIMIT.toLocaleString()} of {counted(chartSource().length, "row")}</span>
           </Show>
           {/* The options can arrive after the choice, and a select ignores a value that has no option yet. */}
-          <select onChange={(e) => setXAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
+          <select onChange={(e) => choose(() => setXAxis({ ...column(Number(e.currentTarget.value)), chosen: true }))}>
             <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === xCol()}>X: {h}</option>}</For>
           </select>
-          <select onChange={(e) => setYAxis({ ...column(Number(e.currentTarget.value)), chosen: true })}>
+          <select onChange={(e) => choose(() => setYAxis({ ...column(Number(e.currentTarget.value)), chosen: true }))}>
             <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === yCol()}>Y: {h}</option>}</For>
           </select>
           <Show when={mode() !== "Pie" && table().headers.length > 2}>
             <select aria-label="Split by" title="Shows one series for each value of this column. Equal rows are added up."
               onChange={(e) => {
                 const index = Number(e.currentTarget.value);
-                setSplit(index === NO_SPLIT ? NO_SPLIT : column(index));
+                choose(() => setSplit(index === NO_SPLIT ? NO_SPLIT : column(index)));
               }}>
               <option value={NO_SPLIT} selected={splitCol() === NO_SPLIT}>No split</option>
               <For each={table().headers}>{(h, i) => <option value={i()} selected={i() === splitCol()}>Split: {h}</option>}</For>
@@ -656,6 +664,7 @@ export default function ResultView(props: Props) {
       body>:first-child,body>:first-child>:first-child{margin-top:0}
       body>:last-child,body>:last-child>:last-child{margin-bottom:0}
       a{color:${token("--accent")}}
+      ::selection{background:color-mix(in srgb,${token("--accent")} 35%,transparent)}
       img[src^="data:image/png"]{background:#fff}
       code,pre{font:${token("--code-size")} ${token("--mono")};color:${token("--text")}}
       </style></head><body>${data}</body></html>`;
@@ -698,7 +707,7 @@ export default function ResultView(props: Props) {
                 </Show>
                 <Show when={msg.type === "TABLE"}>
                   <TableResult data={msg.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${i}`}
-                    config={props.config} outputIndex={i} />
+                    config={props.config} outputIndex={i} setChart={props.setChart} />
                 </Show>
                 <Show when={msg.type === "HTML"}>
                   <Show when={cutLimit(msg.data ?? "")} fallback={<HtmlFrame doc={htmlDoc(msg.data ?? "")} />}>{limit =>

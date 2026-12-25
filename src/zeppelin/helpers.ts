@@ -194,14 +194,19 @@ export function outputHeight(
 export function withOutputHeight(
   config: ZeppelinParagraphConfig, index: number, height: number, type: string | null | undefined,
 ): ZeppelinParagraphConfig {
-  const { results } = config;
-  const resized = (output: ZeppelinOutputConfig | undefined): ZeppelinOutputConfig => usesGraphHeight(type)
+  return withOutputConfig(config, index, output => usesGraphHeight(type)
     ? { ...output, graph: { ...output?.graph, height } }
-    : { ...output, textHeight: height };
-  if (!Array.isArray(results)) return { ...config, results: { ...results, [index]: resized(results?.[index]) } };
+    : { ...output, textHeight: height });
+}
+
+export function withOutputConfig(
+  config: ZeppelinParagraphConfig, index: number, change: (output: ZeppelinOutputConfig | undefined) => ZeppelinOutputConfig,
+): ZeppelinParagraphConfig {
+  const { results } = config;
+  if (!Array.isArray(results)) return { ...config, results: { ...results, [index]: change(results?.[index]) } };
   const outputs = [...results];
   while (outputs.length <= index) outputs.push({});
-  outputs[index] = resized(outputs[index]);
+  outputs[index] = change(outputs[index]);
   return { ...config, results: outputs };
 }
 

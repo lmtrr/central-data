@@ -29,6 +29,7 @@ import type {
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { learnFromJobs, learnOffsets, serverKey } from "../../zeppelin/serverClock";
+import { withSavedChart } from "../../zeppelin/savedChart";
 import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
@@ -117,6 +118,8 @@ const RunHistory = lazy(() => import("./RunHistory"));
 interface ConfigChange {
   pid: string;
   apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
+  /** The view of the user stays also when the user cannot change the note, so a failure needs no message. */
+  isOptional?: boolean;
 }
 
 interface ChangedValue {
@@ -1958,8 +1961,8 @@ export default function ZeppelinView(props: Props) {
     changeConfig([pid], config => ({ ...config, colWidth: columns }));
   }
 
-  function changeConfig(pids: string[], apply: ConfigChange["apply"]) {
-    const added = pids.map(pid => ({ pid, apply }));
+  function changeConfig(pids: string[], apply: ConfigChange["apply"], isOptional = false) {
+    const added = pids.map(pid => ({ pid, apply, isOptional }));
     setConfigChanges(changes => [...changes, ...added]);
     added.forEach(queueConfigSave);
   }
@@ -1987,7 +1990,7 @@ export default function ZeppelinView(props: Props) {
       // A read that started before the end of the save can have the old config.
       liveRevision++;
     } catch (e) {
-      if (!handleParagraphError(pid, e)) reportError(e);
+      if (!handleParagraphError(pid, e) && !change.isOptional) reportError(e);
     } finally {
       inOneUpdate(() => {
         if (saved) patchParagraph({ id: pid, config: changed() });
@@ -2986,6 +2989,7 @@ export default function ZeppelinView(props: Props) {
                                   <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
                                     config={p().config}
                                     setHeight={(index, height, type) => changeConfig([pid], config => withOutputHeight(config, index, height, type))}
+                                    setChart={(index, chart) => changeConfig([pid], config => withSavedChart(config, index, chart), true)}
                                     source={p().text ?? ""} select={async (from, to, source) => {
                                       reveal(pid);
                                       if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");

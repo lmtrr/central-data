@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { savedChart } from "./savedChart";
+import { savedChart, withSavedChart } from "./savedChart";
 
 const HEADERS = ["age", "value", "marital"];
 const age = { name: "age", index: 0.0, aggr: "sum" };
@@ -61,5 +61,24 @@ describe("savedChart", () => {
     [{ results: [{ graph: { ...bar, keys: [{ name: "age", index: "0" }] } }] }],
   ])("gives no chart for the invalid config %j", (config) => {
     expect(savedChart(config as never, 0, HEADERS)).toBeUndefined();
+  });
+});
+
+describe("withSavedChart", () => {
+  const x = { index: 0, header: "age" };
+  const y = { index: 1, header: "value" };
+
+  it("writes a chart that opens in the same way", () => {
+    const config = withSavedChart({ colWidth: 6 }, 1, { mode: "Bar", x, y, split: { index: 2, header: HEADERS[2] } });
+    expect(config.colWidth).toBe(6);
+    expect(savedChart(config, 1, HEADERS)).toEqual({
+      mode: "Bar", x: { ...x, chosen: true }, y: { ...y, chosen: true }, split: { index: 2, header: HEADERS[2] },
+    });
+  });
+
+  it("keeps the other settings of the output, and an area chart that the app shows as a line", () => {
+    const config = { results: [{ graph: { mode: "stackedAreaChart", height: 500 } }] };
+    expect(withSavedChart(config, 0, { mode: "Line", x, y })).toMatchObject({ results: [{ graph: { mode: "stackedAreaChart", height: 500 } }] });
+    expect(withSavedChart(config, 0, { mode: "Table", x, y })).toMatchObject({ results: [{ graph: { mode: "table", height: 500 } }] });
   });
 });

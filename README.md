@@ -380,6 +380,7 @@ History links omit job or stage numbers when the error lists more than one.
 
 Table results show 100 rows per page. Filter one column or the whole result and click a header to sort.
 A result opens with the bar, line, area or pie chart that the note has saved, if the app can draw it.
+Your choice of a chart and its columns goes to the note, so it is the same after a restart and on the Zeppelin page.
 Charts show the first 5,000 matching rows by default. For larger results, select **Evenly spaced rows**
 to sample the full range in display order. Neither preview aggregates the omitted rows.
 Blank and invalid chart values do not count as zero.

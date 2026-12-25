@@ -666,6 +666,18 @@ it("opens a table output with the chart of the note, until the user selects anot
   expect(show().getByText("Table").classList).toContain("active");
 });
 
+it("gives each choice of a chart and its columns to the note", () => {
+  const setChart = vi.fn();
+  const app = render(() => <ResultView noteKey="n" paragraphId="chosen-chart" setChart={setChart}
+    results={{ msg: [{ type: "TABLE", data: "city\tsales\tstock\nHue\t4\t9" }] }} />);
+  fireEvent.click(app.getByText("Line"));
+  fireEvent.change(app.getByDisplayValue("Y: sales"), { target: { value: "2" } });
+  const x = { index: 0, header: "city" };
+  expect(setChart.mock.calls).toEqual([
+    [0, { mode: "Line", x, y: { index: 1, header: "sales" } }], [0, { mode: "Line", x, y: { index: 2, header: "stock" } }],
+  ]);
+});
+
 it("opens the chart of the note when the headers of a running cell arrive", () => {
   const [results, setResults] = createStore({ msg: [{ type: "TABLE" as const, data: "" }] });
   const app = render(() => <ResultView results={results} noteKey="n" paragraphId="saved-chart-late" config={SAVED_BAR} />);

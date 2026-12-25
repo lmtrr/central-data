@@ -1700,3 +1700,15 @@ it("tells the lists of notes when a different user renames or deletes the open n
   expect(changed).toHaveBeenCalledTimes(2);
   expect(changed.mock.lastCall![0].detail).toBe("local");
 });
+
+it("ends a waiting cell when the run finds that the note is gone", async () => {
+  const { editor, container, findByText } = await draftNote();
+  deleteOnServer();
+  const previous = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) => (method === "zeppelin.paragraph.get" ? { id: "a", text: "original" } : previous(method, params)));
+  fireEvent.keyDown(editor.contentDOM, { key: "Enter", code: "Enter", shiftKey: true });
+  await waitFor(() => expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(true));
+  await findByText(NOTE_IS_GONE);
+  await waitFor(() => expect(container.textContent).toContain("Stopped"));
+  expect(container.textContent).not.toContain("Waiting to run");
+});

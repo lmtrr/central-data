@@ -787,7 +787,17 @@ export default function ZeppelinView(props: Props) {
 
   const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
+  /** No event tells the end of the runs of a deleted note. */
+  function endAllRuns() {
+    watcher?.cancel();
+    applyServerRunning(false);
+    const n = note();
+    if (!n?.paragraphs.some((p) => isExecuting(p.status))) return;
+    setNote({ ...n, paragraphs: n.paragraphs.map((p) => (isExecuting(p.status) ? { ...p, status: "ABORT" } : p)) });
+  }
+
   function showNoteGone() {
+    untrack(endAllRuns);
     if (untrack(error)?.startsWith(NOTE_GONE)) return;
     announceChange(props.conn);
     setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);

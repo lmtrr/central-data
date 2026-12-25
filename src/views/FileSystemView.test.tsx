@@ -291,3 +291,13 @@ it("selects the file when a different view asks to open the address of a file", 
   const { container } = render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.json"));
 });
+
+it("shows the current path again after Escape in the path field", () => {
+  call.mockResolvedValue([]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  const field = screen.getByLabelText("Path") as HTMLInputElement;
+  enterPath("/data");
+  fireEvent.input(field, { target: { value: "/dat" } });
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(field.value).toBe("/data");
+});

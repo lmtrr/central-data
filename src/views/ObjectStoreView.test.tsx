@@ -842,3 +842,11 @@ it("selects the object when a different view asks to open the address of an obje
   const { container } = show();
   await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.csv"));
 });
+
+it("shows the current path again after Escape in the path field", async () => {
+  show();
+  enterPath("data/");
+  fireEvent.input(pathInput(), { target: { value: "s3a://other/x" } });
+  fireEvent.keyDown(pathInput(), { key: "Escape" });
+  expect(pathInput().value).toBe("data/");
+});

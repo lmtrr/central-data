@@ -213,6 +213,12 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     enter(normalizePrefix(path));
   }
 
+  function onPathKey(e: KeyboardEvent) {
+    if (isComposingKey(e)) return;
+    if (e.key === "Enter") submitPath();
+    if (e.key === "Escape") setDraft(prefix());
+  }
+
   const downloadOf = (entry: ObjectEntry): Omit<DraggableFile, "name"> =>
     ({ method: `${service}.download`, params: { ...connExtras(conn()), key: entry.key }, connectionId: conn().id });
   const download = (entry: ObjectEntry) => (entry.folder
@@ -342,7 +348,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) submitPath(); }}
+          onKeyDown={onPathKey}
         />
         <PinButton connId={conn().id} folder={prefix() === ROOT ? null : prefix()} />
         <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />

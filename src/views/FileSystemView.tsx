@@ -188,6 +188,12 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     }
   }
 
+  function onPathKey(e: KeyboardEvent) {
+    if (isComposingKey(e)) return;
+    if (e.key === "Enter") void submitPath();
+    if (e.key === "Escape") setDraft(path() ?? "");
+  }
+
   onFolderRequest(conn().id, enter);
   createEffect(() => {
     const folder = home.data();
@@ -245,7 +251,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
           value={draft()}
           spellcheck={false}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !isComposingKey(e)) void submitPath(); }}
+          onKeyDown={onPathKey}
         />
         <PinButton connId={conn().id} folder={path() === ROOT ? null : path()} />
         <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />

@@ -91,6 +91,8 @@ const QUEUE_ENDS: Record<string, string> = {
   ABORT: "The run of the cell was stopped.",
   UNKNOWN: "The server did not tell how the run ended.",
 };
+type HiddenPart = "code" | "result";
+const HIDE_SETTINGS = { code: "editorHide", result: "tableHide" } as const;
 const SILENT_FAILURE_MS = 1000;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
@@ -148,7 +150,8 @@ export default function ZeppelinView(props: Props) {
   const [note, setNote] = createSignal<ZeppelinNote | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [selected, setSelected] = createSignal<string | null>(null);
-  const [hidden, setHidden] = createSignal<Record<string, { code?: boolean; result?: boolean }>>({});
+  // The choices in this tab. Without a choice, the settings of the note apply.
+  const [hidden, setHidden] = createSignal<Record<string, Partial<Record<HiddenPart, boolean>>>>({});
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
@@ -338,7 +341,7 @@ export default function ZeppelinView(props: Props) {
       setForward([]);
     }
     if (isCollapsed(p.config ?? undefined)) setCollapsed(p, false);
-    if (hidden()[id]?.code) toggleHiddenOne(id, "code");
+    showCode(id);
     selectParagraph(id);
   }
   const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
@@ -1790,7 +1793,12 @@ export default function ZeppelinView(props: Props) {
   }
 
   function copyCell(p: ZeppelinParagraph) {
-    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "", config: p.config ?? undefined };
+    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "", config: copyConfig(p) };
+  }
+
+  function copyConfig(p: ZeppelinParagraph) {
+    if (!p.config?.editorHide || isHidden(p, "code")) return p.config ?? undefined;
+    return { ...p.config, editorHide: false };
   }
 
   async function insertCells(cells: CellCopy[], index?: number) {
@@ -1832,7 +1840,7 @@ export default function ZeppelinView(props: Props) {
     if (!parts) return reportInfo("Place the cursor between two non-empty parts of the code.");
     if (!await flushParagraph(pid) || disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original) return;
     // Insert first. A failed insert must never cut code from the original cell.
-    if (!await insertCells([{ title: "", text: parts.second, config: cell.config ?? undefined }], ids().indexOf(pid) + 1)) return;
+    if (!await insertCells([{ title: "", text: parts.second, config: copyConfig(cell) }], ids().indexOf(pid) + 1)) return;
     if (disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original || isExecuting(byId().get(pid)?.status)) {
       return reportInfo("The original changed during the split. Both copies were kept.");
     }
@@ -2021,10 +2029,34 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  function toggleAllHidden(key: "code" | "result", hide: boolean) {
-    const next: Record<string, { code?: boolean; result?: boolean }> = {};
-    for (const p of paragraphs()) next[p.id] = { ...hidden()[p.id], [key]: hide };
-    setHidden(next);
+  const isHidden = (p: ZeppelinParagraph, part: HiddenPart) =>
+    hidden()[p.id]?.[part] ?? p.config?.[HIDE_SETTINGS[part]] === true;
+
+  const isEmptyCell = (p: ZeppelinParagraph) =>
+    isHidden(p, "code") && (isHidden(p, "result") || !p.results?.msg?.length) && !isExecuting(p.status);
+
+  function hideHere(pids: string[], part: HiddenPart, hide: boolean) {
+    setHidden(all => ({ ...all, ...Object.fromEntries(pids.map(pid => [pid, { ...all[pid], [part]: hide }])) }));
+  }
+
+  /** The note keeps its setting. */
+  function showCode(pid: string) {
+    const p = byId().get(pid);
+    if (p && isHidden(p, "code")) hideHere([pid], "code", false);
+  }
+
+  async function editCode(pid: string) {
+    showCode(pid);
+    await handles.get(pid)?.focus("end");
+  }
+
+  function hideInNote(p: ZeppelinParagraph, part: HiddenPart, hide: boolean) {
+    hideHere([p.id], part, hide);
+    const setting = HIDE_SETTINGS[part];
+    const changed = { ...p.config, [setting]: hide };
+    // A cell with the two settings is collapsed, and then its form fields are not visible.
+    if ((p.config?.[setting] === true) === hide || isCollapsed(changed)) return;
+    changeConfig([p.id], config => ({ ...config, [setting]: hide }));
   }
 
   function collapseAll(collapsed: boolean) {
@@ -2183,11 +2215,6 @@ export default function ZeppelinView(props: Props) {
     if (live) await checkServerRunning();
   }
 
-  function toggleHiddenOne(pid: string, key: "code" | "result") {
-    const h = hidden()[pid] ?? {};
-    setHidden({ ...hidden(), [pid]: { ...h, [key]: !h[key] } });
-  }
-
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     // Another user can remove the cell while its menu is open.
     const atCell = (action: (index: number) => unknown) => () => {
@@ -2210,10 +2237,8 @@ export default function ZeppelinView(props: Props) {
       { label: "Move Up", disabled: isFirst, onClick: () => void moveParagraph(p.id, -1) },
       { label: "Move Down", disabled: isLast, onClick: () => void moveParagraph(p.id, 1) },
       { label: "", separator: true },
-      { label: hidden()[p.id]?.code ? "Show Code" : "Hide Code",
-        onClick: () => toggleHiddenOne(p.id, "code") },
-      { label: hidden()[p.id]?.result ? "Show Result" : "Hide Result",
-        onClick: () => toggleHiddenOne(p.id, "result") },
+      { label: isHidden(p, "code") ? "Show Code" : "Hide Code", onClick: () => hideInNote(p, "code", !isHidden(p, "code")) },
+      { label: isHidden(p, "result") ? "Show Result" : "Hide Result", onClick: () => hideInNote(p, "result", !isHidden(p, "result")) },
       { label: isDisabled(p) ? "Enable Cell" : "Disable Cell", disabled: isExecuting(p.status),
         onClick: () => setEnabled(p.id, isDisabled(p)) },
       { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
@@ -2441,16 +2466,16 @@ export default function ZeppelinView(props: Props) {
   }
 
   function moreMenu(): MenuItem[] {
-    const allCode = paragraphs().every((p) => hidden()[p.id]?.code);
-    const allResult = paragraphs().every((p) => hidden()[p.id]?.result);
+    const allCode = paragraphs().every(p => isHidden(p, "code"));
+    const allResult = paragraphs().every(p => isHidden(p, "result"));
     const allCollapsed = paragraphs().every((p) => isCollapsed(p.config ?? undefined));
     return [
       { label: "Data Explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
       { label: "Run History", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark Activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "", separator: true },
-      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => toggleAllHidden("code", !allCode) },
-      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => toggleAllHidden("result", !allResult) },
+      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => hideHere(ids(), "code", !allCode) },
+      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => hideHere(ids(), "result", !allResult) },
       { label: allCollapsed ? "Expand All" : "Collapse All", onClick: () => collapseAll(!allCollapsed) },
       { label: "", separator: true },
       { label: "Cell Templates", checked: templates(), onClick: () => setTemplates(!templates()) },
@@ -2469,7 +2494,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function isOpen(p: ZeppelinParagraph): boolean {
-    return !isCollapsed(p.config ?? undefined) && !hidden()[p.id]?.code;
+    return !isCollapsed(p.config ?? undefined) && !isHidden(p, "code");
   }
 
   function moveSelection(delta: number, focus: "editor" | "block" | "none") {
@@ -2558,7 +2583,7 @@ export default function ZeppelinView(props: Props) {
     }
     if (e.key === "Enter" && pid) {
       e.preventDefault();
-      if (!onCollapsed) return void handles.get(pid)?.focus("end");
+      if (!onCollapsed) return void editCode(pid);
       const cell = byId().get(pid);
       if (cell) setCollapsed(cell, false);
       focusBlock(pid);
@@ -2919,7 +2944,7 @@ export default function ZeppelinView(props: Props) {
                               <Show when={p().status === "RUNNING"}>
                                 <CellProgress label={`Progress of cell ${i() + 1}`} percent={progress()} />
                               </Show>
-                              <Show when={!hidden()[p().id]?.code}>
+                              <Show when={!isHidden(p(), "code")}>
                                 <CodeEditor
                                   value={p().text ?? ""}
                                   interpreter={editor.interpreter()}
@@ -2941,18 +2966,21 @@ export default function ZeppelinView(props: Props) {
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
+                              <Show when={isEmptyCell(p())}>
+                                <button class="show-code" onClick={() => void editCode(pid)}>Show code</button>
+                              </Show>
                               <CellForms cell={p()} passwords={passwords().get(pid)} value={name => forms.value(p(), name)}
                                 edit={(name, value) => forms.edit(p(), name, value)}
                                 disabled={interpreterLocked(p())} run={() => void runParagraph(pid)}
                                 onFocus={() => setSelected(pid)} />
-                              <Show when={!hidden()[p().id]?.result && (p().results?.msg?.length ?? 0) > 0} fallback={
-                                <Show when={!hidden()[p().id]?.result && awaitsOutput(p()) && resultHeight}>
+                              <Show when={!isHidden(p(), "result") && (p().results?.msg?.length ?? 0) > 0} fallback={
+                                <Show when={!isHidden(p(), "result") && awaitsOutput(p()) && resultHeight}>
                                   <div class="result-pending" style={{ "min-height": `${resultHeight}px` }}
                                     ref={() => onCleanup(() => { resultHeight = 0; })} />
                                 </Show>
                               }>
                                 {/* The cleanup runs before the old output leaves the page, so its height is still correct. */}
-                                <div ref={el => onCleanup(() => {
+                                <div onDblClick={() => { if (isHidden(p(), "code")) void editCode(pid); }} ref={el => onCleanup(() => {
                                   resultHeight = untrack(() => isExecuting(p().status)) ? el.offsetHeight : 0;
                                 })}>
                                   <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}

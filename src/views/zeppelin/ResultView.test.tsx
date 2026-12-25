@@ -565,7 +565,7 @@ it("stops fitting an HTML output that grows with its frame", () => {
     ] }} noteKey="n" paragraphId="p" />);
     const frame = container.querySelector("iframe")!;
     const body = { get scrollHeight() { return (parseInt(frame.style.height) || 150) + 32; } };
-    Object.defineProperty(frame, "contentDocument", { value: { body } });
+    Object.defineProperty(frame, "contentDocument", { value: { body, addEventListener: vi.fn() } });
     fireEvent.load(frame);
     for (let i = 0; i < 5 && observing; i++) resize([{ contentRect: { width: 400 } }]);
     expect(frame.style.height).toBe("182px");

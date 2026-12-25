@@ -593,8 +593,15 @@ function HtmlFrame(props: { doc: string }) {
     observer.observe(body);
   }
 
+  /** The frame is a separate document, so its clicks do not reach the cell. */
+  function sendClicksToCell(frame: HTMLIFrameElement) {
+    for (const type of ["click", "dblclick"]) {
+      frame.contentDocument?.addEventListener(type, () => frame.dispatchEvent(new MouseEvent(type, { bubbles: true })));
+    }
+  }
+
   return <iframe class="result-html" sandbox="allow-same-origin allow-popups" srcdoc={props.doc}
-    onLoad={(e) => { sendLinksToBrowser(e.currentTarget); fitFrame(e.currentTarget); }} />;
+    onLoad={(e) => { sendLinksToBrowser(e.currentTarget); sendClicksToCell(e.currentTarget); fitFrame(e.currentTarget); }} />;
 }
 
 const MIN_OUTPUT_HEIGHT = 80;

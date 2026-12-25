@@ -338,6 +338,8 @@ Drag the grip in a cell header to reorder cells. **Cell actions** also has **Mov
 A duplicate, a pasted cell and the second part of a split keep the settings of the cell, for example its width and its disabled state.
 Drag the right edge of a cell, or use **Cell actions > Width**, to put cells next to each other.
 Drag the line below an output to set its height, and double-click the line for the automatic height. Zeppelin stores both sizes.
+The app hides the code or the result of a cell when the note hides it in Zeppelin. **Hide Code** and **Hide Result** in **Cell actions** save this choice in the note.
+Double-click the output, or select the cell and press Enter, to show hidden code only in your tab.
 A long text output scrolls in its own box. During a run, the box follows the newest line until you scroll up.
 Check cells and choose **Copy selected**, then **Paste Below** in the same notebook.
 Copies include code and titles, not results. They stay in the tab until you copy again or close it.

@@ -8,6 +8,7 @@ export interface Insight {
   advice: string;
   stageId?: number;
   attemptId?: number;
+  executorId?: string;
 }
 
 const MB = 1024 * 1024;
@@ -65,6 +66,7 @@ function lostExecutors(executors: ExecutorSummary[]): Insight[] {
     level: "error",
     title: lost.length === 1 ? `Executor ${lost[0].id} was lost` : `${lost.length} executors were lost`,
     advice: errorSummary(lost[0].removeReason!),
+    executorId: lost[0].id,
   }];
 }
 

@@ -628,3 +628,17 @@ it("opens the log of the executor that ran a task", async () => {
   menus.items.find((item) => item.label === "Open Executor Log")!.onClick!();
   await waitFor(() => expect(loggedExecutors()).toEqual(["4"]));
 });
+
+it("opens the log of a lost executor from its insight", async () => {
+  const lost = { active: false, removeReason: "Container killed by YARN for exceeding memory limits." };
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [app];
+    if (method === "spark.executors") return [withLog("driver"), { ...withLog("4"), ...lost }];
+    return method === "spark.logs" ? LOG_TEXT : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  fireEvent.click(screen.getByText("Insights"));
+  fireEvent.click(await screen.findByText("Open log"));
+  await waitFor(() => expect(loggedExecutors()).toEqual(["4"]));
+});

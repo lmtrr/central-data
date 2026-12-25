@@ -394,7 +394,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                     <>
                 <Show when={detailTab() === "Console"}><ConsolePane conn={conn} app={app()} executor={logExecutor} /></Show>
                 <Show when={detailTab() === "Info"}><InfoPane conn={conn} app={app()} /></Show>
-                <Show when={detailTab() === "Insights"}><InsightsPane conn={conn} app={app()} onStageClick={jumpToStage} /></Show>
+                <Show when={detailTab() === "Insights"}><InsightsPane conn={conn} app={app()} onStageClick={jumpToStage} onLogOpen={openLog} /></Show>
                 <Show when={detailTab() === "Jobs"}>
                   <JobsPane
                     conn={conn}

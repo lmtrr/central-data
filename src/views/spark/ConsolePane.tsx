@@ -3,6 +3,7 @@ import LogViewer from "../../components/LogViewer";
 import { connExtras, sparkLogServers } from "../../connections/params";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
+import { logFileName } from "../../logFile";
 import { callSidecar } from "../../sidecar";
 import type { LogChunk } from "../../spark/logstate";
 import type { ExecutorSummary } from "../../spark/types";
@@ -38,15 +39,19 @@ export default function ConsolePane(props: Props) {
   return (
     <LogViewer
       target={target}
-      read={(range) => callSidecar<LogChunk>("spark.logs", {
-        baseUrl: props.conn().url,
-        ...connExtras(props.conn()),
-        ...sparkLogServers(props.conn()),
-        ...appParams(props.app),
-        executorId: effectiveExecutor(),
-        logType: logType(),
-        ...range,
-      }, props.conn().id)}
+      fileName={() => logFileName(props.app.id, effectiveExecutor(), logType())}
+      reader={() => {
+        const { id, url } = props.conn();
+        const params = {
+          baseUrl: url,
+          ...connExtras(props.conn()),
+          ...sparkLogServers(props.conn()),
+          ...appParams(props.app),
+          executorId: effectiveExecutor(),
+          logType: logType(),
+        };
+        return (range) => callSidecar<LogChunk>("spark.logs", { ...params, ...range }, id);
+      }}
       pending={executors.loading()}
       unavailable={executors.data() && withLogs().length === 0 ? "Spark gives no log addresses for this application." : undefined}
       controls={

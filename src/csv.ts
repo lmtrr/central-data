@@ -1,6 +1,7 @@
 import { counted } from "./format";
 import { invoke } from "@tauri-apps/api/core";
 import type { RowSource } from "./components/DataTable";
+import { exportInParts } from "./exportFile";
 import { reportError, reportSuccess } from "./status";
 
 export const EXPORT_BATCH_SIZE = 10000;
@@ -20,20 +21,14 @@ export async function exportCsv<T>(rows: RowSource<T>, columns: CsvColumn<T>[], 
     if (rows.length <= EXPORT_BATCH_SIZE) {
       if (!await invoke<boolean>("export_result_csv", { csv: header + "\r\n" + encode(0) })) return;
     } else {
-      const id = await invoke<number | null>("start_csv");
-      if (id == null) return;
-      try {
+      const saved = await exportInParts("start_csv", {}, async (append) => {
         for (let i = 0; i < rows.length; i += EXPORT_BATCH_SIZE) {
-          if (signal?.aborted) break;
-          await invoke("append_csv", { id, csv: (i ? "" : header) + "\r\n" + encode(i) });
+          if (signal?.aborted) return false;
+          await append((i ? "" : header) + "\r\n" + encode(i));
         }
-      } catch (error) {
-        await invoke("finish_csv", { id, commit: false });
-        throw error;
-      }
-      const commit = !signal?.aborted;
-      await invoke("finish_csv", { id, commit });
-      if (!commit) return;
+        return !signal?.aborted;
+      });
+      if (!saved) return;
     }
     reportSuccess(`Exported ${counted(rows.length, "row")}`);
   } catch (error) { reportError(error); }

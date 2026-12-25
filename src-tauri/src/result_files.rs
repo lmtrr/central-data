@@ -4,21 +4,22 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
-use tauri_plugin_dialog::DialogExt;
+use tauri::Wry;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tempfile::NamedTempFile;
 
-pub async fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
-    let dialog = app
-        .dialog()
-        .file()
-        .add_filter("CSV", &["csv"])
-        .set_file_name("result.csv");
+async fn ask(dialog: FileDialogBuilder<Wry>) -> Result<Option<PathBuf>, String> {
     // The user can keep the dialog open for a long time. An async worker must stay free for other calls.
     tokio::task::spawn_blocking(move || dialog.blocking_save_file())
         .await
         .map_err(|e| e.to_string())?
         .map(|file| file.into_path().map_err(|e| e.to_string()))
         .transpose()
+}
+
+pub async fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    let dialog = app.dialog().file();
+    ask(dialog.add_filter("CSV", &["csv"]).set_file_name("result.csv")).await
 }
 
 #[derive(Default)]
@@ -35,10 +36,10 @@ impl Exports {
         Ok(id)
     }
 
-    fn append(&self, id: u32, csv: &str) -> Result<(), String> {
+    fn append(&self, id: u32, text: &str) -> Result<(), String> {
         let mut files = self.files.lock().unwrap();
         let (_, file) = files.get_mut(&id).ok_or("Export closed")?;
-        file.write_all(csv.as_bytes()).map_err(|e| e.to_string())
+        file.write_all(text.as_bytes()).map_err(|e| e.to_string())
     }
 
     /// The exit of the app does not drop its state, so the partial files must go before it.
@@ -71,16 +72,26 @@ pub async fn start_csv(
 }
 
 #[tauri::command]
-pub async fn append_csv(
+pub async fn start_log(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Exports>,
-    id: u32,
-    csv: String,
-) -> Result<(), String> {
-    state.append(id, &csv)
+    name: String,
+) -> Result<Option<u32>, String> {
+    let path = ask(app.dialog().file().set_file_name(name)).await?;
+    path.map(|path| state.open(path)).transpose()
 }
 
 #[tauri::command]
-pub async fn finish_csv(
+pub async fn append_export(
+    state: tauri::State<'_, Exports>,
+    id: u32,
+    text: String,
+) -> Result<(), String> {
+    state.append(id, &text)
+}
+
+#[tauri::command]
+pub async fn finish_export(
     state: tauri::State<'_, Exports>,
     id: u32,
     commit: bool,

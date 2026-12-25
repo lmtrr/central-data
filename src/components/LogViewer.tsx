@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, S
 import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
+import Download from "lucide-solid/icons/download";
 import FilterInput from "./FilterInput";
 import { lastState, withoutColorCodes } from "../colorCodes";
 import { copyText } from "../contextmenu";
@@ -9,6 +10,7 @@ import { counted } from "../format";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
+import { saveLog, type LogRange } from "../logFile";
 import { reportError, reportSuccess, trackLoading } from "../status";
 import RetryNote from "./RetryNote";
 
@@ -16,13 +18,14 @@ const DEFAULT_BYTE_LENGTH = 65536;
 const FOLLOW_INTERVAL_MS = 2000;
 const EMPTY_LOG: LogState = { start: 0, end: 0, text: "" };
 
-export interface LogRange { byteLength: number; offset?: number }
-
 interface Props {
   /** The identity of the log. A new value shows a new log, and null means that there is no log to read. */
   target: () => string | null;
-  read: (range: LogRange) => Promise<LogChunk>;
-  /** True while the page finds the log to read. */
+  /** Gives a function that reads this log, also after the user opens another log. */
+  reader: () => (range: LogRange) => Promise<LogChunk>;
+  /** The proposed name when the user saves the log. */
+  fileName: () => string;
+  /** True while the page did not find the log to read, also after an error. */
   pending?: boolean;
   controls: JSX.Element;
   /** Takes the place of the log text. */
@@ -55,11 +58,12 @@ export default function LogViewer(props: Props) {
     setError(null);
     setNotice(null);
     try {
-      const chunk = await props.read({ byteLength, ...(offset !== undefined ? { offset } : {}) });
+      const chunk = await props.reader()({ byteLength, ...(offset !== undefined ? { offset } : {}) });
       if (requested !== props.target()) return;
       // The server started a new file with the same name, so the old offsets have no meaning.
       if (offset !== undefined && chunk.total < log().end) {
         setLog(EMPTY_LOG);
+        setErrorLine(null);
         return await load();
       }
       const heightBefore = scroller?.scrollHeight ?? 0;
@@ -186,6 +190,8 @@ export default function LogViewer(props: Props) {
         </Show>
         <button class="icon-btn" classList={{ active: wrap() }} aria-pressed={wrap()} title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
         <button class="icon-btn" title="Copy" onClick={copyAll}><Copy /></button>
+        <button class="icon-btn" aria-label="Save" title="Save the complete log" disabled={props.target() === null}
+          onClick={() => void saveLog(props.fileName(), props.reader())}><Download /></button>
       </div>
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
@@ -210,7 +216,7 @@ export default function LogViewer(props: Props) {
               </div>
             )}
           </For>
-          <Show when={log().text === "" && !loading() && !props.pending}>
+          <Show when={log().text === "" && !loading() && !props.pending && !error() && !notice()}>
             <div class="nothing">No log output</div>
           </Show>
         </div>

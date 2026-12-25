@@ -132,6 +132,7 @@ In a table, Command+C copies the selected rows as tab-separated text.
 Press Command+/ or select **Help > Keyboard Shortcuts** to see all shortcuts.
 Right-click a row of a table and select **Export All Rows as CSV…** to save the loaded rows that match the filter, with the visible columns.
 Paste an application ID of YARN, or the full name of a table such as `sales.orders`, to open it also when its list is not loaded.
+In a log view, **Save** (the arrow button) writes the complete log to a file, not only the loaded part. For a log of more than 200 MB, it writes the last 200 MB.
 
 If a request fails, use **Settings > Show in Finder** to open the log files. They contain warnings and errors only.
 Read them before you share them. A message from a library can contain a host name.

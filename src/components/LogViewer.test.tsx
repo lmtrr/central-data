@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
-import LogViewer, { type LogRange } from "./LogViewer";
+import type { LogRange } from "../logFile";
+import LogViewer from "./LogViewer";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -12,7 +14,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const chunk = (start: number, text: string, total = start + text.length): LogChunk => ({ start, end: start + text.length, total, text });
 const mount = (read: (range: LogRange) => Promise<LogChunk>) =>
-  render(() => <LogViewer target={() => "log"} read={read} controls={null} />);
+  render(() => <LogViewer target={() => "log"} reader={() => read} fileName={() => "driver.log"} controls={null} />);
 const current = () => document.querySelector(".current-match")?.textContent;
 
 it("goes to the next match with Enter and to the previous match with Shift+Enter", async () => {
@@ -164,4 +166,73 @@ it("has no button for the next error in a log without errors", async () => {
   mount(async () => chunk(0, "INFO a"));
   await screen.findByText("INFO a");
   expect(screen.queryByRole("button", { name: "Next error" })).toBeNull();
+});
+
+function saveTo(id: number | null) {
+  const parts: string[] = [];
+  invoke.mockImplementation(async (command: string, args: { text: string }) => {
+    if (command === "append_export") parts.push(args.text);
+    return command === "start_log" ? id : undefined;
+  });
+  return parts;
+}
+const invoked = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
+
+it("saves the complete log, also the part that it did not load", async () => {
+  invoke.mockReset();
+  const parts = saveTo(4);
+  const file = `first\n${"x".repeat(9_000_000)}\nlast`;
+  mount(async ({ byteLength, offset = Math.max(file.length - byteLength, 0) }) =>
+    chunk(offset, file.slice(offset, offset + byteLength), file.length));
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => expect(invoked("finish_export")).toEqual([{ id: 4, commit: true }]));
+  expect(invoked("start_log")).toEqual([{ name: "driver.log" }]);
+  expect(parts.length).toBeGreaterThan(1);
+  expect(parts.join("") === file).toBe(true);
+});
+
+it("saves the log of the click, also when the user opens another log during the save", async () => {
+  invoke.mockReset();
+  const parts = saveTo(4);
+  const [name, setName] = createSignal("one");
+  render(() => <LogViewer target={name} fileName={name} controls={null}
+    reader={() => { const text = `log ${name()}`; return async () => chunk(0, text); }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  setName("two");
+  await waitFor(() => expect(invoked("finish_export")).toEqual([{ id: 4, commit: true }]));
+  expect(parts.join("")).toBe("log one");
+});
+
+it("leaves no file when a part of the log cannot be read", async () => {
+  invoke.mockReset();
+  saveTo(4);
+  mount(async ({ offset }) => {
+    if (offset !== undefined) throw new Error("The server is gone");
+    return chunk(0, "text");
+  });
+  await screen.findByText("text");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(invoked("finish_export")).toEqual([{ id: 4, commit: false }]));
+});
+
+it("marks no line as the current error after the server starts the file again", async () => {
+  vi.useFakeTimers();
+  let file = "INFO a\nERROR old\n";
+  mount(async ({ offset }) => (offset === undefined
+    ? chunk(0, file)
+    : chunk(Math.min(offset, file.length), file.slice(offset), file.length)));
+  await vi.advanceTimersByTimeAsync(10);
+  fireEvent.click(screen.getByRole("button", { name: "Next error" }));
+  expect(current()).toBe("ERROR old");
+  fireEvent.click(screen.getByText("Follow"));
+  file = "INFO b\nINFO c";
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("INFO c");
+  expect(current()).toBeUndefined();
+});
+
+it("does not tell that a log is empty when it could not read the log", async () => {
+  mount(async () => { throw new Error("The server is gone"); });
+  await screen.findByText(/The server is gone/);
+  expect(screen.queryByText("No log output")).toBeNull();
 });

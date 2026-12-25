@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import LogViewer from "../components/LogViewer";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
+import { logFileName } from "../logFile";
 import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
 import { APPS_STALE_MS, sparkQuery } from "./spark/query";
@@ -38,9 +39,13 @@ export default function FlinkLogs(props: Props) {
       </Show>
       <LogViewer
         target={target}
-        read={(range) => callSidecar<LogChunk>("flink.log", {
-          baseUrl: props.conn().url, ...connExtras(props.conn()), ...place(), file: file(), ...range,
-        }, props.conn().id)}
+        pending={files.loading() || !!files.error()}
+        fileName={() => logFileName("flink", manager() || "jobmanager", file())}
+        reader={() => {
+          const { id, url } = props.conn();
+          const params = { baseUrl: url, ...connExtras(props.conn()), ...place(), file: file() };
+          return (range) => callSidecar<LogChunk>("flink.log", { ...params, ...range }, id);
+        }}
         unavailable={files.data()?.length === 0 ? "Flink has no log files here. Its logs can go to the console of the container." : undefined}
         controls={
           <>

@@ -5,6 +5,7 @@ import RetryNote from "../components/RetryNote";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { isLogsUnavailable } from "../errorText";
+import { logFileName } from "../logFile";
 import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
@@ -107,10 +108,13 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
       <Show when={!hasNoContainer()} fallback={<RetryNote text="This application has no containers, so it has no logs." onRetry={retry} />}>
         <LogViewer
           target={target}
-          pending={isPending()}
-          read={(range) => callSidecar<LogChunk>("yarn.log", {
-            ...connExtras(props.conn()), ...place(), source: shownFiles()?.source, file: currentFile(), ...range,
-          }, props.conn().id)}
+          pending={isPending() || !!error() || filesUnavailable()}
+          fileName={() => logFileName(container()?.id, currentFile())}
+          reader={() => {
+            const { id } = props.conn();
+            const params = { ...connExtras(props.conn()), ...place(), source: shownFiles()?.source, file: currentFile() };
+            return (range) => callSidecar<LogChunk>("yarn.log", { ...params, ...range }, id);
+          }}
           controls={
             <>
               <select aria-label="Container" value={container()?.id ?? ""} onChange={(e) => setContainerId(e.currentTarget.value)}>

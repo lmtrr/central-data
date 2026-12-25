@@ -70,7 +70,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, the task managers, and the log files of the JobManager and the task managers.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
   **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
-- **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement. This view is read-only.
+- **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement, and **View SQL** shows the SQL of a view, also of a Trino or Athena view. This view is read-only.
   It shows the newest 10,000 partitions of a table. **Open location** shows the files of a table in an HDFS, S3 or Azure connection.
   Kerberos, TLS and HTTP transport are not supported.
 - **AWS Glue:** Browse the Data Catalog in the same view as a Hive Metastore. This view is read-only.

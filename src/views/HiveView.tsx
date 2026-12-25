@@ -50,11 +50,12 @@ const TABLE_COLUMNS: Col<Named>[] = [
 const PARTITION_COLUMNS: Col<Named>[] = [
   { id: "name", header: "Partition", accessor: (p) => p.name, width: 320, flexible: true },
 ];
+const KEY_COLUMN = "key";
 const COLUMN_COLUMNS: Col<ColumnRow>[] = [
   { id: "position", header: "#", kind: "number", accessor: (c) => c.position, width: 50 },
   { id: "name", header: "Name", accessor: (c) => c.name, width: 180 },
   { id: "type", header: "Type", accessor: (c) => c.type, width: 160 },
-  { id: "key", header: "Key", accessor: (c) => (c.partitionKey ? "Partition key" : ""), width: 100 },
+  { id: KEY_COLUMN, header: "Key", accessor: (c) => (c.partitionKey ? "Partition key" : ""), width: 100 },
   { id: "comment", header: "Comment", accessor: (c) => c.comment ?? "", width: 200 },
 ];
 
@@ -226,14 +227,17 @@ function TableDetail(props: {
               <OpenLocation location={table().location} label="Open location" />
             </div>
             <Tabs tabs={tabs(table())} active={active(table())} onSelect={setPicked} />
-            <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
-            <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} serverError={props.serverError} /></Show>
+            {/* The filter of one table must not stay for the next table. */}
+            <Show when={table().name} keyed>
+              <Show when={active(table()) === "Columns"}><ColumnsTab conn={props.conn} table={table()} /></Show>
+              <Show when={active(table()) === "Partitions"}><PartitionsTab conn={props.conn} table={table()} serverError={props.serverError} /></Show>
+            </Show>
             <Show when={active(table()) === "Properties"}><PropertiesTab table={table()} /></Show>
             <Show when={active(table()) === "DDL"}><DdlTab table={table()} /></Show>
             <Show when={active(table()) === "View SQL"}>
-              <div class="console-text nowrap">
-                <pre class="hdfs-text">{table().viewText ?? "The catalog has no SQL for this view."}</pre>
-              </div>
+              <Show when={table().viewText} fallback={<div class="nothing">The catalog has no SQL for this view.</div>}>
+                {(sql) => <SqlText sql={sql()} copyLabel="Copy SQL" />}
+              </Show>
             </Show>
           </>
         )}
@@ -242,19 +246,38 @@ function TableDetail(props: {
   );
 }
 
+function SqlText(props: { sql: string; copyLabel: string }) {
+  return (
+    <>
+      <div class="toolbar">
+        <button onClick={() => copyOrReport(props.sql)}><Copy size={13} /> {props.copyLabel}</button>
+      </div>
+      <div class="console-text nowrap"><pre class="hdfs-text">{props.sql}</pre></div>
+    </>
+  );
+}
+
 function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
+  const [filter, setFilter] = createSignal("");
   const rows = createMemo<ColumnRow[]>(() => [
     ...props.table.columns.map((column) => ({ ...column, partitionKey: false })),
     ...props.table.partitionKeys.map((column) => ({ ...column, partitionKey: true })),
   ].map((column, index) => ({ ...column, position: index + 1 })));
+  const columns = createMemo(() => COLUMN_COLUMNS.filter((c) => c.id !== KEY_COLUMN || props.table.partitionKeys.length > 0));
   return (
-    <DataTable
-      tableKey={`hive-columns:${props.conn().id}`}
-      data={rows()}
-      columns={COLUMN_COLUMNS}
-      rowKey={(c) => String(c.position)}
-      emptyText="No columns"
-    />
+    <>
+      <div class="toolbar">
+        <FilterInput placeholder="Filter" label="Filter columns" value={filter()} onChange={setFilter} />
+      </div>
+      <DataTable
+        tableKey={`hive-columns:${props.conn().id}`}
+        data={rows()}
+        columns={columns()}
+        rowKey={(c) => String(c.position)}
+        emptyText="No columns"
+        filter={filter()}
+      />
+    </>
   );
 }
 
@@ -333,10 +356,7 @@ function DdlTab(props: { table: HiveTable }) {
   const statement = createMemo(() => createTable(props.table));
   return (
     <Show when={!ddlGap(props.table)} fallback={<div class="nothing">{ddlGap(props.table)}</div>}>
-      <div class="toolbar">
-        <button onClick={() => copyOrReport(statement())}><Copy size={13} /> Copy DDL</button>
-      </div>
-      <div class="console-text nowrap"><pre class="hdfs-text">{statement()}</pre></div>
+      <SqlText sql={statement()} copyLabel="Copy DDL" />
     </Show>
   );
 }

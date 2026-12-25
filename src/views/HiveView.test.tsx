@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
 import { requestRefresh } from "../refresh";
@@ -118,6 +118,41 @@ it("does not read partitions of a table without partition keys", async () => {
   expect(methods()).not.toContain("hive.partitions");
 });
 
+it("shows the key column only for a table with partition keys", async () => {
+  const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent);
+  await openTable("orders");
+  expect(headers()).toContain("Key");
+  await click("recent");
+  await screen.findByText("View SQL");
+  expect(headers()).not.toContain("Key");
+});
+
+it("filters the columns of a table by name, type or comment", async () => {
+  await openTable("orders");
+  const filter = (value: string) => fireEvent.input(screen.getByLabelText("Filter columns"), { target: { value } });
+  filter("day");
+  await waitFor(() => expect(screen.queryByText("bigint")).toBeNull());
+  expect(screen.getByText("Partition key")).toBeTruthy();
+  filter("order key");
+  await waitFor(() => expect(screen.getByText("bigint")).toBeTruthy());
+});
+
+it("clears the filters of the columns and the partitions when the user selects a different table", async () => {
+  const invoices = { ...orders, name: "invoices" };
+  details.push(invoices);
+  onTestFinished(() => void details.pop());
+  await openTable("invoices");
+  for (const [tab, label] of [["Columns", "Filter columns"], ["Partitions", "Filter partitions"]]) {
+    await click("orders");
+    await screen.findByText("orders", { selector: ".app-name" });
+    await click(tab);
+    fireEvent.input(await screen.findByLabelText(label), { target: { value: "xyz" } });
+    await click("invoices");
+    await screen.findByText("invoices", { selector: ".app-name" });
+    expect((await screen.findByLabelText<HTMLInputElement>(label)).value).toBe("");
+  }
+});
+
 it("shows the storage details and the table parameters", async () => {
   await openTable("orders");
   await click("Properties");
@@ -134,6 +169,13 @@ it("shows the View SQL tab only for a view", async () => {
   await click("orders");
   await waitFor(() => expect(screen.queryByText("View SQL")).toBeNull());
   expect(rowOf("day").textContent).toContain("Partition key");
+});
+
+it("copies the SQL of a view", async () => {
+  await openTable("recent");
+  await click("View SQL");
+  await click("Copy SQL");
+  expect(copy).toHaveBeenCalledWith("SELECT id FROM orders");
 });
 
 it("opens the location of a table in an HDFS connection", async () => {

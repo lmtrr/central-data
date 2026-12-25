@@ -851,15 +851,17 @@ it("sends the latest editor text when a title save runs before the text timer", 
   });
 });
 
-it("keeps an unsaved title on close without a delayed write from the closed tab", async () => {
+it("saves a title that the user typed just before the close at once, without a delayed write from the closed tab", async () => {
   const { container, save, unmount } = await draftNote();
   vi.useFakeTimers();
   try {
     fireEvent.input(container.querySelector(".para-title")!, { target: { value: "work" } });
     unmount();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "work", text: "original" }));
+    expect(localStorage.length).toBe(0);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(save).not.toHaveBeenCalled();
-    expect(notebookDrafts(connection.id, "n", vi.fn()).recover({ id: "a", text: "original" }).title).toBe("work");
+    expect(save).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
 

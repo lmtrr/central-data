@@ -59,7 +59,7 @@ export function createCellEdits(options: Options) {
     patchCell({ id: pid, ...copy });
   });
   createEffect(on(ids, present => replacedCopies.forEach((_, pid) => { if (!present.includes(pid)) replacedCopies.delete(pid); })));
-  onCleanup(() => titleTimers.forEach(timer => clearTimeout(timer)));
+  onCleanup(() => { for (const pid of [...titleTimers.keys()]) void flushTitle(pid); });
 
   const readCell = (pid: string) => api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: pid });
 

@@ -120,7 +120,7 @@ const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
 
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
   { id: "name", header: "Name", accessor: (c) => c.name, width: 220 },
-  { id: "value", header: "Value", accessor: (c) => c.value, width: 200 },
+  { id: "value", header: "Value", accessor: (c) => c.value, width: 200, flexible: true },
   { id: "origin", header: "Set by", accessor: (c) => (c.ofTopic ? "Topic" : "Broker"), width: 90 },
 ];
 
@@ -142,7 +142,7 @@ const GROUP_COLUMNS: Col<KafkaGroup>[] = [
 ];
 
 const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
-  { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 190 },
+  { id: "topic", header: "Topic", accessor: (o) => o.topic, width: 190, flexible: true },
   { id: "partition", header: "Partition", kind: "number", accessor: (o) => o.partition, width: 80 },
   { id: "lag", header: "Lag", kind: "count", accessor: (o) => o.lag, width: 80 },
   { id: "committed", header: "Committed", kind: "number", accessor: (o) => o.committed, width: 95 },

@@ -1,4 +1,5 @@
 import { isComposingKey } from "../composition";
+import { storagePlaces } from "../connections/location";
 import { runExport, runImport } from "../connections/transferActions";
 import { openLocalFile } from "../openFile";
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
@@ -271,7 +272,18 @@ function startSections(): PaletteSection[] {
   ].filter((section) => section.items.length > 0);
 }
 
+function addressItems(address: string): PaletteItem[] {
+  return storagePlaces(address, state.connections).map(({ conn, folder }) => ({
+    label: address,
+    hint: `Open in ${conn.name}`,
+    icon: typeIcon(conn.type),
+    run: () => openFolder(conn, folder),
+  }));
+}
+
 function searchResults(query: string): PaletteItem[] {
+  const places = addressItems(query.trim());
+  if (places.length > 0) return places;
   const cached = state.connections.flatMap(cachedItems);
   const connections = state.connections.map(connectionItem);
   const shownTabs = new Set([...cached, ...connections, ...COMMANDS].map((item) => item.tabKey));

@@ -188,7 +188,7 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     }
   }
 
-  onFolderRequest(conn().id, go);
+  onFolderRequest(conn().id, enter);
   createEffect(() => {
     const folder = home.data();
     // After an edit of the address, the query shows the answer of the old server for a moment.

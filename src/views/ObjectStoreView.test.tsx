@@ -835,3 +835,10 @@ it("opens the folder of a Hadoop address, and refuses the address of a different
   expect(pathInput().value).toBe("s3a://other/data");
   await screen.findByText("inner.txt");
 });
+
+it("selects the object when a different view asks to open the address of an object", async () => {
+  answers["s3.list"] = ({ prefix }) => page([], prefix === "sales/" ? [object("sales/a.csv")] : []);
+  openFolder(conn, "sales/a.csv/");
+  const { container } = show();
+  await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.csv"));
+});

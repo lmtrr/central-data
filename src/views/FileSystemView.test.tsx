@@ -7,7 +7,7 @@ import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { pinnedFolders } from "../pinnedFolders";
 import { requestRefresh } from "../refresh";
-import { setState } from "../store";
+import { openFolder, setState } from "../store";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
 
@@ -282,4 +282,12 @@ it("finds a file whose name has a different Unicode form than the typed address"
   const { container } = render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   enterPath("/data/Đổi.csv".normalize("NFC"));
   await waitFor(() => expect(container.querySelector(".row.selected")).toBeTruthy());
+});
+
+it("selects the file when a different view asks to open the address of a file", async () => {
+  call.mockImplementation(async (method: string, { path }: { path: string }) =>
+    method !== "hdfs.list" ? answers[method] : path === "/a.json" ? [{ ...file(""), path }] : [file("a.json")]);
+  openFolder(conn, "/a.json");
+  const { container } = render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  await waitFor(() => expect(container.querySelector(".row.selected")?.textContent).toContain("a.json"));
 });

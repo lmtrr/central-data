@@ -439,3 +439,16 @@ it("stops the default action of Enter, because the focus goes back to the button
   openPalette();
   expect(fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" })).toBe(false);
 });
+
+it("opens a pasted storage address in each connection that holds it", () => {
+  const lake = { id: "l", name: "lake", type: "s3", authType: "none", s3: { bucket: "data", region: "r" } } as Connection;
+  setState({ connections: [zeppelin, lake] });
+  openPalette();
+  search(" s3a://data/sales/a.csv ");
+  expect(labels()).toEqual(["s3a://data/sales/a.csv"]);
+  expect(screen.getByText("Open in lake")).toBeTruthy();
+  const opened = vi.fn();
+  render(() => { onFolderRequest("l", opened); return null; });
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+  expect(opened).toHaveBeenCalledWith("sales/a.csv/");
+});

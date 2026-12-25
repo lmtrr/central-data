@@ -156,6 +156,11 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     setKeyToSelect(null);
   }
 
+  function enter(folder: string) {
+    go(folder);
+    if (folder !== ROOT) setEnteredKey(folder.slice(0, -1));
+  }
+
   /** Opens the folder of the object if the address is the address of an object. */
   async function showObject(key: string) {
     const folder = parentPrefix(key);
@@ -194,7 +199,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     pane.select(!!byClick && opensFolder, () => setSelectedKeys(keys));
   }
 
-  onFolderRequest(conn().id, go);
+  onFolderRequest(conn().id, enter);
 
   function goToParent() {
     if (prefix() !== ROOT) go(parentPrefix(prefix()));
@@ -205,9 +210,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     const text = draft().trim();
     const path = pathInConnection(text, conn());
     if (path === null) return reportError(otherStorageError(text, conn()));
-    const isFolder = path.endsWith("/");
-    go(normalizePrefix(path));
-    if (!isFolder && prefix() !== ROOT) setEnteredKey(prefix().slice(0, -1));
+    enter(normalizePrefix(path));
   }
 
   const downloadOf = (entry: ObjectEntry): Omit<DraggableFile, "name"> =>

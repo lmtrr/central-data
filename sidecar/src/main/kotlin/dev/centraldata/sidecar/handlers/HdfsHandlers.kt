@@ -70,7 +70,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             in 200..299 -> content(params, response).get("Location")?.asText()
             in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
             else -> throw failure(params, response)
-        } ?: throw RuntimeException("WebHDFS did not return a data location")
+        }?.replace(NOT_ASCII) { encode(it.value) } ?: throw RuntimeException("WebHDFS did not return a data location")
         val dataNode = params.get("dataNodeUrl")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
             ?: return location
         val uri = URI.create(location)
@@ -125,6 +125,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     private companion object {
         val REDIRECTS = 300..399
+        // WebHDFS does not encode these letters in the address. The HTTP client would join a letter and its separate accent,
+        // and this is the name of a different file.
+        val NOT_ASCII = Regex("[^\\x00-\\x7F]+")
         const val STANDBY_EXCEPTION = "StandbyException"
     }
 }

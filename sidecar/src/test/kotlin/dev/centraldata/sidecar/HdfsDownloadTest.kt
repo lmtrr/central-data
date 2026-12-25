@@ -23,13 +23,13 @@ class HdfsDownloadTest {
 
     private fun download(dest: File, status: Int): Long = download(status) { it.put("dest", dest.absolutePath) }
 
-    private fun download(status: Int, beforeData: () -> Unit = {}, setDestination: (ObjectNode) -> Unit): Long {
+    private fun download(status: Int, beforeData: () -> Unit = {}, dataPath: String = "/data", setDestination: (ObjectNode) -> Unit): Long {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
         server.createContext("/") { exchange ->
-            val data = exchange.requestURI.path == "/data"
+            val data = exchange.requestURI.path == dataPath
             if (data) beforeData()
-            val bytes = (if (data) "new" else """{"Location":"$base/data"}""").toByteArray()
+            val bytes = (if (data) "new" else """{"Location":"$base$dataPath"}""").toByteArray()
             exchange.sendResponseHeaders(if (data) status else 200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
@@ -59,6 +59,13 @@ class HdfsDownloadTest {
         assertEquals(3L, download(dest, 200))
         assertEquals("new", dest.readText())
         assertEquals(listOf(dest.name), dir.list()?.toList())
+    }
+
+    @Test
+    fun `a DataNode address with a separate accent keeps the name of the file`() {
+        val dest = File(dir, "out.csv")
+        assertEquals(3L, download(200, dataPath = "/data/e\u0301.csv") { it.put("dest", dest.path) })
+        assertEquals("new", dest.readText())
     }
 
     @Test

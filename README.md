@@ -131,6 +131,8 @@ Read them before you share them. A message from a library can contain a host nam
 
 ## Zeppelin notebooks
 
+Right-click a notebook to rename, duplicate, export or delete it, or to copy its link. **Duplicate…** copies the cells and their output on the server.
+
 In the notebook browser, click **Search declarations**. **Index notes** then reads each listed notebook in order.
 This is optional. The sidecar reads full notes. Only cell text goes to the indexer. The tab keeps declaration names
 and cell numbers in memory. Select a hit to open its notebook at the cell. Use **Clear index** to discard it.

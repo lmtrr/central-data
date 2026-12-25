@@ -53,6 +53,7 @@ object Methods {
     const val ZEPPELIN_NOTE_GET = "zeppelin.note.get"
     const val ZEPPELIN_NOTE_CREATE = "zeppelin.note.create"
     const val ZEPPELIN_NOTE_RENAME = "zeppelin.note.rename"
+    const val ZEPPELIN_NOTE_DUPLICATE = "zeppelin.note.duplicate"
     const val ZEPPELIN_NOTE_DELETE = "zeppelin.note.delete"
     const val ZEPPELIN_NOTE_RUN_ALL = "zeppelin.note.runAll"
     const val ZEPPELIN_NOTE_STOP_ALL = "zeppelin.note.stopAll"
@@ -142,6 +143,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.ZEPPELIN_NOTE_GET, ZeppelinNoteGetHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_CREATE, ZeppelinNoteCreateHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_RENAME, ZeppelinNoteRenameHandler(mapper))
+    dispatcher.register(Methods.ZEPPELIN_NOTE_DUPLICATE, ZeppelinNoteDuplicateHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_DELETE, ZeppelinNoteDeleteHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_RUN_ALL, ZeppelinNoteRunAllHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_STOP_ALL, ZeppelinNoteStopAllHandler(mapper))

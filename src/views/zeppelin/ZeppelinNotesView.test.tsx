@@ -84,6 +84,10 @@ function changingServer() {
   call.mockReset().mockImplementation(async (method: string, params: { path: string; noteId: string }) => {
     if (method === "zeppelin.notes") return notes;
     if (method === "zeppelin.note.rename") notes = notes.map((n) => (n.id === params.noteId ? { ...n, path: params.path } : n));
+    if (method === "zeppelin.note.duplicate") {
+      notes = [...notes, { id: "copy-id", path: params.path }];
+      return "copy-id";
+    }
     if (method === "zeppelin.note.delete") notes = notes.filter((n) => n.id !== params.noteId);
     return { removedValues: 0 };
   });
@@ -130,6 +134,18 @@ it("updates the list and the open tab after a rename and a delete while the tree
   await waitFor(() => expect(screen.queryByText("weekly")).toBeNull());
   expect(call).toHaveBeenCalledWith("zeppelin.note.delete", expect.objectContaining({ noteId: "1" }), "z");
   expect(state.tabs).toEqual([]);
+});
+
+it("duplicates a note to a free path and opens the copy", async () => {
+  renderList(false);
+  choose(await screen.findByText("daily"), "Duplicate…");
+  expect((await screen.findByRole("alertdialog")).querySelector("input")!.value).toBe("/sales/daily copy");
+  await answer("Duplicate", "/ops/check");
+  expect(screen.getByRole("alert").textContent).toBe("A note with this path exists.");
+  await answer("Duplicate", "/sales/daily 2");
+  await waitFor(() => expect(state.tabs.map((tab) => [tab.noteId, tab.title])).toEqual([["copy-id", "daily 2"]]));
+  expect(call).toHaveBeenCalledWith("zeppelin.note.duplicate", expect.objectContaining({ noteId: "1", path: "/sales/daily 2" }), "z");
+  expect(await screen.findByText("daily 2")).toBeTruthy();
 });
 
 it.each([["list", inList], ["tree", inTree]])("updates the list and the tree after a change in the %s", async (_place, find) => {

@@ -209,9 +209,18 @@ class ZeppelinNoteCreateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val path = params.requireText("path")
-        // Zeppelin 0.12.1 changed the field "name" to "notePath". Each version ignores the field that it does not know.
-        val body = mapper.createObjectNode().put("name", path).put("notePath", path).put("addingEmptyParagraph", true)
-        return unwrap("POST", params, "/notebook", body)
+        return unwrap("POST", params, "/notebook", newNoteBody(mapper, path).put("addingEmptyParagraph", true))
+    }
+}
+
+/** Zeppelin 0.12.1 changed the field "name" to "notePath". Each version ignores the field that it does not know. */
+private fun newNoteBody(mapper: ObjectMapper, path: String) = mapper.createObjectNode().put("name", path).put("notePath", path)
+
+class ZeppelinNoteDuplicateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        requireNotNull(params) { "params are required" }
+        val body = newNoteBody(mapper, params.requireText("path"))
+        return unwrap("POST", params, "/notebook/${params.requireText("noteId")}", body)
     }
 }
 

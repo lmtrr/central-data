@@ -1,6 +1,7 @@
 import CopyIcon from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import ExternalLink from "lucide-solid/icons/external-link";
+import Files from "lucide-solid/icons/files";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Hash from "lucide-solid/icons/hash";
 import Link from "lucide-solid/icons/link";
@@ -16,11 +17,13 @@ import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { discardTab } from "../store";
-import { noteLink, noteTabKey, openNote } from "./noteList";
+import { queryClient } from "../queryClient";
+import { noteLink, noteListQuery, noteTabKey, openNote } from "./noteList";
 import type { ZeppelinNoteInfo } from "./types";
 
 /** The full path with one slash at the start. Some servers give a path without it. */
-const absolutePath = (note: ZeppelinNoteInfo) => `/${(note.path ?? note.name).replace(/^\/+|\/+$/g, "")}`;
+const withOneSlash = (path: string) => `/${path.replace(/^\/+|\/+$/g, "")}`;
+const absolutePath = (note: ZeppelinNoteInfo) => withOneSlash(note.path ?? note.name);
 
 const lastName = (note: ZeppelinNoteInfo) => absolutePath(note).split("/").pop()!;
 
@@ -53,6 +56,30 @@ async function saveNote(conn: Connection, note: ZeppelinNoteInfo) {
   }
 }
 
+const pathProblem = (path: string) => (!path || path.endsWith("/") ? "Enter a path that ends with the name of the note." : null);
+
+async function duplicateNote(conn: Connection, note: ZeppelinNoteInfo) {
+  const notes = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey) ?? [note];
+  const usedPaths = new Set(notes.map(absolutePath));
+  const answer = await promptDialog({
+    title: "Duplicate note",
+    message: "Enter the path of the copy.",
+    initialValue: `${absolutePath(note)} copy`,
+    confirmLabel: "Duplicate",
+    // Zeppelin answers with "Internal server error" for a path that exists.
+    problem: (text) => pathProblem(text) ?? (usedPaths.has(withOneSlash(text)) ? "A note with this path exists." : null),
+  });
+  if (answer === null) return;
+  const path = withOneSlash(answer);
+  try {
+    const id = await callSidecar<string>("zeppelin.note.duplicate", { ...noteParams(conn, note), path }, conn.id);
+    announceChange(conn);
+    openNote(conn, { id, name: path, path });
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
   const oldPath = absolutePath(note);
   const path = await promptDialog({
@@ -60,7 +87,7 @@ async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
     message: "Enter the new path of the note.",
     initialValue: oldPath,
     confirmLabel: "Rename",
-    problem: (path) => (!path || path.endsWith("/") ? "Enter a path that ends with the name of the note." : null),
+    problem: pathProblem,
   });
   if (path === null || path === oldPath) return;
   try {
@@ -95,6 +122,7 @@ export function noteCommands(conn: Connection, note: ZeppelinNoteInfo): MenuItem
     { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(noteLink(conn, note.id)) },
     { label: "", separator: true },
     { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, note) },
+    { label: "Duplicate…", icon: Files, onClick: () => void duplicateNote(conn, note) },
     { label: "Copy Link", icon: Link, onClick: () => copyOrReport(noteLink(conn, note.id)) },
     { label: "Copy Note Path", icon: CopyIcon, onClick: () => copyOrReport(absolutePath(note)) },
     { label: "Copy Note ID", icon: Hash, onClick: () => copyOrReport(note.id) },

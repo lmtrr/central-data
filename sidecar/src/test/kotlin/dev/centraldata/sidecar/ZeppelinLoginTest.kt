@@ -96,6 +96,24 @@ class ZeppelinLoginTest {
     }
 
     @Test
+    fun `a copy of a note goes to the address of the note with the path for all Zeppelin versions`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val bodies = java.util.concurrent.ConcurrentLinkedQueue<JsonNode>()
+        server.createContext("/api/notebook/2N9") { exchange ->
+            bodies.add(mapper.readTree(exchange.requestBody))
+            val reply = """{"status":"OK","message":"","body":"2NA"}"""
+            exchange.sendResponseHeaders(200, reply.length.toLong())
+            exchange.responseBody.use { it.write(reply.toByteArray()) }
+        }
+        server.start()
+        servers.add(server)
+        val copied = call(Methods.ZEPPELIN_NOTE_DUPLICATE, mapOf(
+            "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "2N9", "path" to "/sales/daily copy"))
+        assertEquals("2NA", copied["result"].asText())
+        assertEquals(mapper.readTree("""{"name":"/sales/daily copy","notePath":"/sales/daily copy"}"""), bodies.single())
+    }
+
+    @Test
     fun `proxy params map to a ProxySelector`() {
         val none = mapper.readTree("""{"proxy":{"mode":"none"}}""")
         assertEquals(null, HttpGetHandler.proxySelector(none))

@@ -1,5 +1,5 @@
 import { counted } from "../../format";
-import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, Index, on, onCleanup, Show } from "solid-js";
 import { isComposingKey } from "../../composition";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
@@ -7,6 +7,7 @@ import { confirmDialog } from "../../dialogs";
 import { reportInfo, reportSuccess } from "../../status";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import PanelHeader from "../../components/PanelHeader";
+import Segmented from "../../components/Segmented";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
 
 const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] as const;
@@ -235,6 +236,12 @@ export default function NotebookNavigator(props: Props) {
     const hit = active();
     if (hit) visit(hit);
   }
+  function pickMode(next: Mode) {
+    if (next !== "Symbols" && next !== "Open notes" && next !== "Usages") setQuery("");
+    setMode(next);
+    searchAgain();
+    input.focus();
+  }
   return (
     <section class="note-nav" aria-label="Notebook navigation" onKeyDown={e => {
       if (isComposingKey(e)) return;
@@ -248,12 +255,7 @@ export default function NotebookNavigator(props: Props) {
       e.currentTarget.querySelector(".note-hit.active")?.scrollIntoView?.({ block: "nearest" });
     }}>
       <PanelHeader close={props.close}>
-        <div class="segmented"><For each={modes}>{m =>
-          <button classList={{ active: mode() === m }} onClick={() => {
-            if (m !== "Symbols" && m !== "Open notes" && m !== "Usages") setQuery("");
-            setMode(m); searchAgain(); input.focus();
-          }}>{m}</button>
-        }</For></div>
+        <Segmented label="Search in" choices={modes} value={mode()} onPick={pickMode} />
         <span class="panel-note">{hits().length > MAX_RESULTS ? `${MAX_RESULTS}+ results` : counted(hits().length, "result")}</span>
       </PanelHeader>
       <div class="note-nav-controls">

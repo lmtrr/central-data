@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import X from "lucide-solid/icons/x";
@@ -9,6 +9,7 @@ import DetailGrid, { type Detail } from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
 import DetailHeader from "../components/DetailHeader";
+import Segmented from "../components/Segmented";
 import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
@@ -349,11 +350,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
           <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
-          <div class="segmented">
-            <For each={APP_STATES}>
-              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
-            </For>
-          </div>
+          <Segmented label="State" choices={APP_STATES} value={stateFilter()} onPick={setStateFilter} />
           <Show when={queue()}>
             {(picked) => (
               <button title="Show the applications of all queues" onClick={() => setQueue(null)}>
@@ -378,7 +375,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
               loading={apps.loading()}
               error={apps.error()}
               onRetry={refresh}
-              emptyText="No applications"
+              emptyText={apps.data()?.length ? "No applications match the filters" : "No applications"}
               filter={filter()}
               selectedKey={selectedId()}
               onSelect={(a) => setSelectedId(a.id)}
@@ -394,7 +391,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
             <Show when={selected()}>
               {(app) => (
                 <div class="pane">
-                  <DetailHeader name={app().name ?? app().id} id={app().id}>
+                  <DetailHeader name={app().name || app().id} id={app().id}>
                     <Show when={isSpark(app())}><OpenInSpark appId={app().id} /></Show>
                     <Show when={app().trackingUrl}>
                       {(url) => <button onClick={() => void openLink(url())}><ExternalLink size={13} /> Open tracking URL</button>}

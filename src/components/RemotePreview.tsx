@@ -1,9 +1,10 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import type { Connection, FileSystemType, ObjectStoreType } from "../connections/types";
 import { isTextTableName, opensAsTable } from "../fileNames";
 import { sparkQuery } from "../views/spark/query";
 import PreviewTable, { type PreviewResult } from "./PreviewTable";
 import RemoteTextPreview from "./RemoteTextPreview";
+import Segmented from "./Segmented";
 
 const ROW_LIMITS = [200, 1000, 5000];
 const STALE_MS = 10_000;
@@ -69,11 +70,7 @@ function FilePreview(props: Props) {
     <>
       <Show when={isTextTableName(props.name)}>
         <div class="toolbar">
-          <div class="segmented">
-            <For each={KINDS}>
-              {(k) => <button class={kind() === k ? "active" : ""} aria-pressed={kind() === k} onClick={() => setKind(k)}>{k}</button>}
-            </For>
-          </div>
+          <Segmented label="View of the file" choices={KINDS} value={kind()} onPick={setKind} />
         </div>
       </Show>
       <Show

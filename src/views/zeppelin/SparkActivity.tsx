@@ -5,6 +5,7 @@ import type { ExecutorSummary, JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 import PanelHeader from "../../components/PanelHeader";
+import Segmented from "../../components/Segmented";
 import { StatusLabel } from "../../components/StatusIcon";
 import SummaryStrip from "../../components/SummaryStrip";
 import StageAnalysis from "./StageAnalysis";
@@ -105,11 +106,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
       <Show when={executors.data()}>
         <SummaryStrip metrics={totals()} />
       </Show>
-      <div class="segmented">
-        <For each={["Running jobs", noteTab, "Performance", "Executors"]}>{name =>
-          <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
-        }</For>
-      </div>
+      <Segmented label="Activity" choices={["Running jobs", noteTab, "Performance", "Executors"]} value={tab()} onPick={setTab} />
       <Show when={tab() === "Executors" && executors.data()}>{data => <Executors data={data()} />}</Show>
       <Show when={tab() === "Performance"}>
         <div><StageAnalysis server={props.server} app={props.app} active={props.active} /></div>

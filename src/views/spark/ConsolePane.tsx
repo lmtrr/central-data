@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, type Signal } from "solid-js";
 import LogViewer from "../../components/LogViewer";
+import Segmented from "../../components/Segmented";
 import { connExtras, sparkLogServers } from "../../connections/params";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
@@ -9,6 +10,8 @@ import type { LogChunk } from "../../spark/logstate";
 import type { ExecutorSummary } from "../../spark/types";
 import { hasLog } from "./common";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+
+const LOG_TYPES = ["stdout", "stderr"] as const;
 
 interface Props {
   conn: () => Connection;
@@ -24,7 +27,7 @@ export default function ConsolePane(props: Props) {
     (executors.data() ?? []).filter(hasLog),
   );
   const [executorId, setExecutorId] = props.executor ?? createSignal<string | null>(null);
-  const [logType, setLogType] = createSignal<"stdout" | "stderr">("stderr");
+  const [logType, setLogType] = createSignal<(typeof LOG_TYPES)[number]>("stderr");
 
   const effectiveExecutor = () => {
     const list = withLogs();
@@ -61,10 +64,7 @@ export default function ConsolePane(props: Props) {
               {(e) => <option value={e.id}>{e.id === "driver" ? "Driver" : `Executor ${e.id}`}</option>}
             </For>
           </select>
-          <div class="segmented">
-            <button class={logType() === "stdout" ? "active" : ""} onClick={() => setLogType("stdout")}>stdout</button>
-            <button class={logType() === "stderr" ? "active" : ""} onClick={() => setLogType("stderr")}>stderr</button>
-          </div>
+          <Segmented label="Log" choices={LOG_TYPES} value={logType()} onPick={setLogType} />
         </>
       }
     />

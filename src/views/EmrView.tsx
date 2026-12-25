@@ -1,5 +1,5 @@
 import { errorText } from "../errorText";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { createInfiniteQuery, type InfiniteData } from "@tanstack/solid-query";
 import Copy from "lucide-solid/icons/copy";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
@@ -9,6 +9,7 @@ import DataTable, { type Col } from "../components/DataTable";
 import OpenLocation from "../components/OpenLocation";
 import DetailHeader from "../components/DetailHeader";
 import RefreshButton from "../components/RefreshButton";
+import Segmented from "../components/Segmented";
 import SplitPane from "../components/SplitPane";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
@@ -277,11 +278,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
     <div class="editor">
       <div class="toolbar">
         <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
-        <div class="segmented">
-          <For each={STATE_FILTERS}>
-            {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
-          </For>
-        </div>
+        <Segmented label="State" choices={STATE_FILTERS} value={stateFilter()} onPick={setStateFilter} />
       </div>
       <PartialNote list={list} loaded={counted(clusters().length, "cluster")} />
       <SplitPane

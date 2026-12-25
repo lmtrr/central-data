@@ -6,6 +6,7 @@ import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import PopupMenu from "../components/PopupMenu";
 import DetailHeader from "../components/DetailHeader";
+import Segmented from "../components/Segmented";
 import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
@@ -379,11 +380,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       <Show when={tab() === "Jobs"}>
         <div class="toolbar">
           <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
-          <div class="segmented">
-            <For each={JOB_STATES}>
-              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
-            </For>
-          </div>
+          <Segmented label="State" choices={JOB_STATES} value={stateFilter()} onPick={setStateFilter} />
         </div>
         <SplitPane
           direction="vertical"
@@ -401,7 +398,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
               loading={jobs.loading()}
               error={jobs.error()}
               onRetry={jobs.reload}
-              emptyText="No jobs"
+              emptyText={jobs.data()?.length ? "No jobs have this state" : "No jobs"}
               filter={filter()}
               selectedKey={selectedId()}
               onSelect={(job) => setSelectedId(job.id)}

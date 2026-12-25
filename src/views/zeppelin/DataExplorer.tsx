@@ -10,6 +10,7 @@ import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
 import FilterInput from "../../components/FilterInput";
 import PanelHeader from "../../components/PanelHeader";
+import Segmented from "../../components/Segmented";
 import ServerTime from "./ServerTime";
 
 interface Props {
@@ -221,13 +222,19 @@ function Workspace(props: Props & { workspace: SparkWorkspace }) {
   </>;
 }
 
+const NOTE_TABS = ["Catalog", "DataFrame"] as const;
+const WORKSPACE_TABS = ["Catalog", "Workspace", "Compare", "Queries", "Plans", "DataFrame"] as const;
+type ExplorerTab = (typeof WORKSPACE_TABS)[number];
+const TABLE_ACTIONS = ["Schema", "Partitions", "Preview", "Definition", "Plan"] as const;
+type TableAction = (typeof TABLE_ACTIONS)[number];
+
 export default function DataExplorer(props: Props) {
-  const [tab, setTab] = createSignal("Catalog");
+  const [tab, setTab] = createSignal<ExplorerTab>("Catalog");
   const [catalog, setCatalog] = createSignal("");
   const [database, setDatabase] = createSignal("");
   const [table, setTable] = createSignal("");
   const [filter, setFilter] = createSignal("");
-  const [action, setAction] = createSignal("Schema");
+  const [action, setAction] = createSignal<TableAction>("Schema");
   const finished = createMemo(() => props.note.paragraphs.filter(p => p.status === "FINISHED"), [], {
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.text === b[i].text && p.results === b[i].results),
   });
@@ -263,11 +270,7 @@ export default function DataExplorer(props: Props) {
   return (
     <section class="note-nav data-explorer" aria-label="Data explorer">
       <PanelHeader title="Data explorer" close={props.close}>
-        <div class="segmented">
-          <For each={props.workspace ? ["Catalog", "Workspace", "Compare", "Queries", "Plans", "DataFrame"] : ["Catalog", "DataFrame"]}>{name =>
-            <button classList={{ active: tab() === name }} onClick={() => setTab(name)}>{name}</button>
-          }</For>
-        </div>
+        <Segmented label="Source" choices={props.workspace ? WORKSPACE_TABS : NOTE_TABS} value={tab()} onPick={setTab} />
         <span class="panel-note">Queries add and run a new Spark cell.</span>
       </PanelHeader>
       <Show when={tab() === "Compare" && props.workspace}>{workspace => <Compare workspace={workspace()} />}</Show>
@@ -301,9 +304,7 @@ export default function DataExplorer(props: Props) {
             <For each={visible()}>{t => <option value={t.path} selected={t.path === table()}>{t.label}</option>}</For>
           </select>
           <Show when={selected()}>
-            <div class="segmented"><For each={["Schema", "Partitions", "Preview", "Definition", "Plan"]}>{mode =>
-              <button classList={{ active: action() === mode }} onClick={() => setAction(mode)}>{mode}</button>
-            }</For></div>
+            <Segmented label="Query" choices={TABLE_ACTIONS} value={action()} onPick={setAction} />
             <code>{query()}</code>
             <button disabled={props.busy} onClick={() => props.run(`%spark.sql\n${query()}`)}>Add and run</button>
           </Show>

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
+import Segmented from "../../components/Segmented";
 import StatusIcon from "../../components/StatusIcon";
 import { counted, formatDuration, statusLabel } from "../../format";
 import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
@@ -47,6 +48,9 @@ function RunStatus(props: { status: string }) {
   </span>;
 }
 
+const MODES = ["Recent", "Slowest", "Errors", "Stopped", "Timeline", "By cell", "Above median"] as const;
+type Mode = (typeof MODES)[number];
+
 export default function RunHistory(props: {
   runs: RunRecord[];
   server?: string;
@@ -57,7 +61,7 @@ export default function RunHistory(props: {
   keep?: boolean;
   toggle?: (enabled: boolean) => void;
 }) {
-  const [mode, setMode] = createSignal("Recent");
+  const [mode, setMode] = createSignal<Mode>("Recent");
   const [cell, setCell] = createSignal("");
   const positions = createMemo(() => new Map(props.ids.map((id, i) => [id, i + 1])));
   const filtered = createMemo(() => cell() ? props.runs.filter(run => positions().get(run.id) === Number(cell())) : props.runs);
@@ -112,9 +116,7 @@ export default function RunHistory(props: {
   return (
     <section class="note-nav" aria-label="Run history">
       <PanelHeader title="Run history" close={props.close}>
-        <div class="segmented"><For each={["Recent", "Slowest", "Errors", "Stopped", "Timeline", "By cell", "Above median"]}>{m =>
-          <button classList={{ active: mode() === m }} onClick={() => setMode(m)}>{m}</button>
-        }</For></div>
+        <Segmented label="View of the runs" choices={MODES} value={mode()} onPick={setMode} />
       </PanelHeader>
       <div class="note-nav-controls">
         <input class="cell-filter" type="number" min="1" placeholder="All cells" aria-label="Filter by cell number"

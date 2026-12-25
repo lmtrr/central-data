@@ -1,9 +1,10 @@
-import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show, type JSX } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
+import Segmented from "../components/Segmented";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
@@ -230,11 +231,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
       <Show when={tab() === "Applications"}>
         <div class="toolbar">
           <FilterInput placeholder="Filter" value={filter()} onChange={setFilter} />
-          <div class="segmented">
-            <For each={APP_STATES}>
-              {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
-            </For>
-          </div>
+          <Segmented label="State" choices={APP_STATES} value={stateFilter()} onPick={setStateFilter} />
         </div>
         <DataTable
           tableKey={`spark-master-apps:${conn().id}`}
@@ -245,7 +242,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           loading={master.loading()}
           error={master.error()}
           onRetry={master.reload}
-          emptyText="No applications"
+          emptyText={master.data()?.applications?.length ? "No applications have this state" : "No applications"}
           filter={filter()}
           selectedKey={selectedAppId()}
           onSelect={(a) => setSelectedAppId(a.id)}

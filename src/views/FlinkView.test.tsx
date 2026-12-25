@@ -98,6 +98,14 @@ it("filters the jobs by state", async () => {
   screen.getByText("Payments");
 });
 
+it("tells that the state filter hides all jobs", async () => {
+  results["flink.jobs"] = [job];
+  open();
+  await screen.findByText("Orders");
+  fireEvent.click(screen.getByText("Failed", { selector: ".segmented button" }));
+  await screen.findByText("No jobs have this state");
+});
+
 it("has a filter for canceled jobs", async () => {
   results["flink.jobs"] = [job, { ...failed, name: "Refunds", state: "CANCELED" }];
   open();

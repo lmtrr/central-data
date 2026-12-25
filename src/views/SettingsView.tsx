@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onMount, type JSX } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import Segmented from "../components/Segmented";
 import { setSetting, setting, state } from "../store";
 import { runExport, runImport } from "../connections/transferActions";
 import { reportError } from "../status";
@@ -45,11 +46,8 @@ interface ChoiceRowProps { label: string; hint?: string; choices: Choice[]; valu
 function SegmentedRow(props: ChoiceRowProps) {
   return (
     <Row label={props.label} hint={props.hint}>
-      <div class="segmented" role="group" aria-label={props.label}>
-        <For each={props.choices}>
-          {(c) => <button aria-pressed={props.value === c.value} class={props.value === c.value ? "active" : ""} onClick={() => props.onPick(c.value)}>{c.label}</button>}
-        </For>
-      </div>
+      <Segmented label={props.label} choices={props.choices.map((c) => c.value)} value={props.value} onPick={props.onPick}
+        text={(value) => props.choices.find((c) => c.value === value)!.label} />
     </Row>
   );
 }

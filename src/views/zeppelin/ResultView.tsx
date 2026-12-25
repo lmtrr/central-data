@@ -14,6 +14,7 @@ import { reportError, reportSuccess } from "../../status";
 import { EXPORT_BATCH_SIZE, exportCsv } from "../../csv";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
 import FilterInput from "../../components/FilterInput";
+import Segmented from "../../components/Segmented";
 import { columnValues, contentWidth } from "../../components/contentWidth";
 import DataTable, { type Col, type RowSource } from "../../components/DataTable";
 import { DEFAULT_OUTPUT_HEIGHT, outputHeight, parseTsv } from "../../zeppelin/helpers";
@@ -454,15 +455,7 @@ function Grid(props: TableProps & { snapshot: () => void }) {
         <Show when={exporting()}>{task =>
           <button onClick={() => task().abort()}>Cancel export</button>
         }</Show>
-        <div class="segmented">
-          <For each={CHART_MODES}>
-            {(m) => (
-              <button class={mode() === m ? "active" : ""} onClick={() => choose(() => setMode(m))}>
-                {m}
-              </button>
-            )}
-          </For>
-        </div>
+        <Segmented label="View of the result" choices={CHART_MODES} value={mode()} onPick={(m) => choose(() => setMode(m))} />
         <Show when={mode() === "Table"}>
           <Show when={large() && !exporting() && props.data.indexOf("\n") >= 0 && props.data.indexOf("\n") < props.data.length - 1}>
             <button title="Use a temporary disk file in original order. Return to the grid to filter or sort." onClick={props.snapshot}>Disk view</button>

@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import Segmented from "../../components/Segmented";
 import { sparkLanguage, writtenInterpreter, type ResultInterpreter } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
@@ -65,9 +66,7 @@ export default function FrameInspector(props: {
         <For each={names()}>{n => <option>{n}</option>}</For>
       </select>
       <input aria-label="DataFrame name" placeholder="DataFrame name" value={name()} onInput={e => setName(e.currentTarget.value.trim())} />
-      <div class="segmented"><For each={actions}>{mode =>
-        <button classList={{ active: action() === mode }} onClick={() => setAction(mode)}>{mode}</button>
-      }</For></div>
+      <Segmented label="Query" choices={actions} value={action()} onPick={setAction} />
     </div>
     <Show when={path().length > 1}>
       <div class="spark-summary">Inferred path: <code>{path().join(" -> ")}</code></div>

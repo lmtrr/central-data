@@ -60,6 +60,9 @@ const ICON_SIZE = 14;
 const ZEPPELIN_TRASH_FOLDER = "~Trash";
 
 const ADDRESS = /^\s*[a-z][a-z0-9+.-]*:\/\//i;
+const YARN_APPLICATION_ID = /^application_\d+_\d+$/;
+/** The name of a table with its database, for example sales.orders. Spark can put a catalog in front of it. */
+const FULL_TABLE_NAME = /^(?:[\w-]+\.)?([\w-]+)\.([\w-]+)$/;
 const WORD_SEPARATOR = /[\s\-_./]/;
 
 /** True when the text has all letters of the query in their order. */
@@ -162,6 +165,11 @@ function topicItems(conn: Connection): PaletteItem[] {
   }));
 }
 
+function openTable(conn: Connection, database: string, table: string): void {
+  requestTableSelection(conn.id, database, table);
+  openConnectionTab(conn);
+}
+
 /** The cache has one list of tables for each database that the user opened. */
 function tableItems(conn: Connection): PaletteItem[] {
   const lists = queryClient.getQueriesData<string[]>({ queryKey: [conn.id, `${conn.type}.tables`] });
@@ -173,10 +181,7 @@ function tableItems(conn: Connection): PaletteItem[] {
       label: table,
       hint,
       icon,
-      run: () => {
-        requestTableSelection(conn.id, database, table);
-        openConnectionTab(conn);
-      },
+      run: () => openTable(conn, database, table),
     }));
   });
 }
@@ -308,6 +313,32 @@ function storageItems(address: string): PaletteItem[] {
   }));
 }
 
+/** The lists that are loaded can lack an application that a person copied from a log. */
+function applicationIdItems(text: string): PaletteItem[] {
+  if (!YARN_APPLICATION_ID.test(text)) return [];
+  return state.connections
+    .filter((conn) => conn.enabled !== false && (conn.type === "yarn" || conn.type === "spark-history"))
+    .filter((conn) => !cachedItems(conn).some((item) => `${item.label} ${item.hint}`.includes(text)))
+    .map((conn) => linkedApplication(conn, text));
+}
+
+function fullTableNameItems(text: string): PaletteItem[] {
+  // The catalogs keep the names in lower case.
+  const [, database, table] = text.replaceAll("`", "").toLowerCase().match(FULL_TABLE_NAME) ?? [];
+  if (!table) return [];
+  return state.connections.filter((conn) => conn.enabled !== false && (conn.type === "hive" || conn.type === "glue"))
+    .filter((conn) => {
+      const databases = cachedData<string[]>(conn, `${conn.type}.databases`).flat();
+      return databases.length === 0 || databases.includes(database);
+    })
+    .map((conn) => ({
+      label: `${database}.${table}`,
+      hint: `Open in ${conn.name}`,
+      icon: typeIcon(conn.type),
+      run: () => openTable(conn, database, table),
+    }));
+}
+
 function searchResults(query: string): PaletteItem[] {
   const text = query.trim();
   const linked = [...storageItems(text), ...linkedItems(text)];
@@ -323,7 +354,7 @@ function searchResults(query: string): PaletteItem[] {
     ...state.connections.flatMap(pinnedFolderItems),
     ...cached,
   ];
-  return rankItems(all, query).slice(0, MAX_RESULTS);
+  return [...rankItems(all, query).slice(0, MAX_RESULTS), ...applicationIdItems(text), ...fullTableNameItems(text)];
 }
 
 function paletteSections(query: string): PaletteSection[] {

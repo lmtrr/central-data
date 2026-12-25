@@ -494,3 +494,40 @@ it("opens the folder of a pasted link of the HDFS web page", () => {
   fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
   expect(opened).toHaveBeenCalledWith("/data/raw");
 });
+
+it("offers a pasted application ID in each service that can have it, one time", () => {
+  setState("connections", [yarn, spark, kafka]);
+  const id = "application_1766000000000_0042";
+  openPalette();
+  search(` ${id} `);
+  expect(labels()).toEqual([id, id]);
+  expect([...document.querySelectorAll(".palette-item .hint")].map((e) => e.textContent)).toEqual(["Open in cluster", "Open in history"]);
+  fireEvent.click(screen.getByText("Open in cluster"));
+  expect(pendingAppSelection("y")).toBe(id);
+  expect(state.activeTab).toBe("conn:y");
+
+  queryClient.setQueryData(["y", "yarn.applications", {}], [{ id, name: "nightly" }]);
+  setPaletteOpen(true);
+  search(id);
+  expect(labels()).toEqual(["nightly", id]);
+});
+
+it.each(["Sales.Orders", "`sales`.`orders`", "spark_catalog.sales.orders"])("opens the table with the full name %s", (name) => {
+  setState("connections", [catalog("hive")]);
+  queryClient.setQueryData(["t", "hive.databases", {}], ["default", "sales"]);
+  const selected = vi.fn();
+  render(() => { onTableSelection("t", selected); return null; });
+  openPalette();
+  search(name);
+  expect(labels()).toEqual(["sales.orders"]);
+  fireEvent.click(screen.getByText("Open in catalog"));
+  expect(selected.mock.calls).toEqual([["sales", "orders"]]);
+});
+
+it("does not take a file name for a table when no catalog has this database", () => {
+  setState("connections", [catalog("hive")]);
+  queryClient.setQueryData(["t", "hive.databases", {}], ["default", "sales"]);
+  openPalette();
+  search("notes.txt");
+  expect(labels()).toEqual([]);
+});

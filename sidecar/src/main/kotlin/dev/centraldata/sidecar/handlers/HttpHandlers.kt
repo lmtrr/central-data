@@ -12,6 +12,7 @@ import com.jetbrains.spark.monitoring.data.ApplicationInfo
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.requireText
+import org.apache.commons.io.input.ProxyInputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -41,6 +42,7 @@ private const val NOT_HTTP_ANSWER = "Invalid status line"
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
 private const val READ_METHOD = "GET"
+internal val REDIRECTS = 300..399
 private val CONNECTION_URL_PARAMS =
     listOf("baseUrl", "url", REGISTRY_URL, "masterUrl", "nodeManagerUrl", "jobHistoryUrl", LogSource.HISTORY.urlParam, "dataNodeUrl")
 private val GATEWAY_FAILURES = 502..504
@@ -108,17 +110,41 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             handler.apply(info)
         }
         return try {
-            httpClient(params, request.uri(), cookieKey).send(request, observed)
+            httpClient(params, request.uri(), cookieKey).send(request, observed.withStallLimit())
         } catch (e: java.net.http.HttpTimeoutException) {
-            throw requestFailure(e, request.uri(), limitSec(request, params), params, request.method() == READ_METHOD)
+            // The client gives a copy of the exception without its type.
+            val timeout = if (hasAnswer) StalledAnswerException(STALL_LIMIT) else e
+            throw requestFailure(timeout, request.uri(), limitSec(request, params), params, request.method() == READ_METHOD)
         } catch (e: java.net.ConnectException) {
             throw requestFailure(e, request.uri(), limitSec(request, params), params)
         } catch (e: java.io.IOException) {
             wrongProtocolFailure(e, request.uri(), params)?.let { throw it }
             // After a change, the server possibly did the request, so only a read counts as not done.
-            if (request.method() != READ_METHOD) throw e
+            if (request.method() != READ_METHOD) throw openChangeFailure(e, request.uri(), params, hasAnswer)
             throw proxyFailure(e, request.uri(), params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e
         }
+    }
+
+    private fun openChangeFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): java.io.IOException {
+        if (!isClosedConnection(e)) return e
+        return java.io.IOException("The connection to ${realRoute(params, uri)} closed ${answerEnd(hasAnswer)}. " +
+            "The server possibly did the change. Refresh before you try again.", e)
+    }
+
+    /** The client gives a stream before the data arrives, so its reader gets the errors of the connection. */
+    protected fun <T> readBody(response: HttpResponse<java.io.InputStream>, params: JsonNode?, read: (java.io.InputStream) -> T): T {
+        val request = response.request()
+        val body = object : ProxyInputStream(response.body()) {
+            override fun handleIOException(e: java.io.IOException) {
+                throw stallFailure(e, request, params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer = true) ?: e
+            }
+        }
+        return body.use(read)
+    }
+
+    private fun stallFailure(e: java.io.IOException, request: HttpRequest, params: JsonNode?): RuntimeException? {
+        val stall = causes(e).firstNotNullOfOrNull { it as? StalledAnswerException } ?: return null
+        return requestFailure(stall, request.uri(), limitSec(request, params), params, request.method() == READ_METHOD)
     }
 
     private fun wrongProtocolFailure(e: java.io.IOException, uri: URI, params: JsonNode?): RuntimeException? {
@@ -182,7 +208,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         val request = request(method, baseUrl.trimEnd('/') + path, credentials, body, params)
         val response = exchange(request, params, cookieKey, HttpResponse.BodyHandlers.ofByteArray())
         if (response.statusCode() !in 200..299) {
-            throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()), failureReason(response))
+            throw statusFailure(response, params, failureReason(response))
         }
         return response
     }
@@ -192,13 +218,23 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
                                  read: (java.io.InputStream, java.net.http.HttpHeaders) -> T): T {
         val request = request("GET", baseUrl.trimEnd('/') + path, credentials, null, params, acceptGzip = false)
         val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
-        return response.body().use { body ->
+        return readBody(response, params) { body ->
             if (response.statusCode() !in 200..299) {
-                throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()),
-                    failureReason(body.readBytes(), response.headers()))
+                throw statusFailure(response, params, failureReason(body.readBytes(), response.headers()))
             }
             read(body, response.headers())
         }
+    }
+
+    protected fun statusFailure(response: HttpResponse<*>, params: JsonNode?, reason: String? = null) =
+        HttpStatusException(response.statusCode(), realUrl(params, response.uri()), reason ?: redirectReason(response, params))
+
+    private fun redirectReason(response: HttpResponse<*>, params: JsonNode?): String? {
+        if (response.statusCode() !in REDIRECTS) return null
+        val location = response.headers().firstValue("Location").orElse(null) ?: return null
+        // The query of a login page can have secrets.
+        val target = runCatching { urlWithoutSecrets(params, response.uri().resolve(location)) }.getOrNull() ?: return null
+        return "The server redirects this request to $target. Check the address of the connection. A proxy can also need a login."
     }
 
     // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list.
@@ -338,7 +374,8 @@ internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, 
     return when (e) {
         is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled), e)
         is java.net.http.HttpTimeoutException -> {
-            val message = "Request to $url timed out after $timeoutSec s"
+            val message = if (e is StalledAnswerException) "${e.message} in the middle of the answer to $url"
+                else "Request to $url timed out after $timeoutSec s"
             // After a change, the server possibly did the request. A read can go to a different server.
             if (isRead) UnreachableServerException(uri, message, e) else RuntimeException(message, e)
         }
@@ -346,11 +383,15 @@ internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, 
     }
 }
 
-private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Boolean): String {
-    val route = if (HttpGetHandler.tunneledAuthority(params, uri) == null) "" else " through the SSH tunnel"
-    val end = if (hasAnswer) "before the end of the answer" else "without an answer"
-    return "Cannot reach ${realAuthority(params, uri)}$route. The connection closed $end."
+private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Boolean): String =
+    "Cannot reach ${realRoute(params, uri)}. The connection closed ${answerEnd(hasAnswer)}."
+
+private fun realRoute(params: JsonNode?, uri: URI): String {
+    val tunnel = if (HttpGetHandler.tunneledAuthority(params, uri) == null) "" else " through the SSH tunnel"
+    return realAuthority(params, uri) + tunnel
 }
+
+private fun answerEnd(hasAnswer: Boolean): String = if (hasAnswer) "before the end of the answer" else "without an answer"
 
 internal fun unknownHostMessage(host: String): String =
     "Cannot find the host $host. Check the name and the network, for example the VPN."

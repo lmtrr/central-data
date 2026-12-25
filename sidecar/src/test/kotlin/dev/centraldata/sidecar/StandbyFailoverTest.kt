@@ -346,7 +346,8 @@ class StandbyFailoverTest {
         assertTrue(error(call("yarn.metrics", "baseUrl" to noActiveServer.url)).contains("is in standby"))
         for (status in listOf(301, 302, 303, 308)) {
             val login = Node { Answer(status, "", "https://login/") }
-            assertEquals("HTTP $status from ${login.url}/ws/v1/cluster/metrics", error(call("yarn.metrics", "baseUrl" to login.url)))
+            val message = error(call("yarn.metrics", "baseUrl" to login.url))
+            assertTrue(message.startsWith("The server redirects this request to https://login/."), message)
         }
     }
 

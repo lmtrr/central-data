@@ -50,7 +50,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun failure(params: JsonNode, response: HttpResponse<ByteArray>): RuntimeException {
         if (isStandby(response)) return standbyServer(NAME_NODE, params)
         val error = failureReason(response)?.let { RuntimeException(it) }
-            ?: HttpStatusException(response.statusCode(), realUrl(params, response.uri()))
+            ?: statusFailure(response, params)
         if (!isProxyFailure(response.statusCode(), response.request().method(), response.uri(), params)) return error
         return UnreachableServerException(response.uri(), error.message.orEmpty(), error)
     }
@@ -65,14 +65,14 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun dataUrl(params: JsonNode, range: String = "", op: String = "OPEN", method: String = "GET",
                           path: String = fsPath(params)): String {
         val response = bytes(params, opUrl(params, op, "&noredirect=true$range", path), method)
-        val location = when (response.statusCode()) {
+        val address = when (response.statusCode()) {
             in 200..299 -> content(params, response).get("Location")?.asText()
             in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
             else -> throw failure(params, response)
         }?.replace(NOT_ASCII) { encode(it.value) } ?: throw RuntimeException("WebHDFS did not return a data location")
+        val uri = response.uri().resolve(address)
         val dataNode = params.get("dataNodeUrl")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
-            ?: return location
-        val uri = URI.create(location)
+            ?: return "$uri"
         return dataNode.trimEnd('/') + uri.rawPath + "?" + uri.rawQuery
     }
 
@@ -87,14 +87,14 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return dest.save { temp ->
             // The client can write to a file for a short time after an interrupt, so this thread writes the file.
             val response = exchange(request, params, null, HttpResponse.BodyHandlers.ofInputStream())
-            response.body().use { body -> save(params, response, transfer.counted(body), temp, transfer) }
+            readBody(response, params) { body -> save(params, response, transfer.counted(body), temp, transfer) }
             transfer.checkStop()
         }
     }
 
     private fun save(params: JsonNode, response: HttpResponse<*>, body: InputStream, temp: Path, transfer: Transfer) {
         if (response.statusCode() != HttpURLConnection.HTTP_OK) {
-            throw HttpStatusException(response.statusCode(), realUrl(params, response.request().uri()))
+            throw statusFailure(response, params)
         }
         transfer.total = response.headers().firstValueAsLong("Content-Length").let { if (it.isPresent) it.asLong else null }
         Files.copy(body, temp)
@@ -123,7 +123,6 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
 
     private companion object {
-        val REDIRECTS = 300..399
         // WebHDFS does not encode these letters in the address. The HTTP client would join a letter and its separate accent,
         // and this is the name of a different file.
         val NOT_ASCII = Regex("[^\\x00-\\x7F]+")

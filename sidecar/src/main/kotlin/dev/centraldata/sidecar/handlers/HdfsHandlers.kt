@@ -11,7 +11,8 @@ class HdfsListHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val parent = fsPath(params).trimEnd('/')
-        val entries = getJson(params, "LISTSTATUS").get("FileStatuses")?.get("FileStatus")?.toList().orEmpty()
+        val statuses = getJson(params, "LISTSTATUS").get("FileStatuses") ?: throw UnreadableAnswerException()
+        val entries = statuses.get("FileStatus")?.toList().orEmpty()
         val sorted = entries
             .onEach {
                 // The path of a file gives the file itself, without a name.

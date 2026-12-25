@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.registerHandlers
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 private const val UNREADABLE = "The server sent an answer that this app cannot read. Check the address and the type of the connection. " +
     "This version of the server is possibly not supported."
@@ -27,11 +29,13 @@ class WrongServerTest {
     private var reply = ""
     private var contentType = "application/json"
     private var status = 200
+    private var location: String? = null
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             exchange.requestBody.readBytes()
             val bytes = reply.toByteArray()
             exchange.responseHeaders.add("Content-Type", contentType)
+            location?.let { exchange.responseHeaders.add("Location", it) }
             // The value -1 means that the answer has no body.
             exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
             exchange.use { if (bytes.isNotEmpty()) it.responseBody.write(bytes) }
@@ -199,6 +203,16 @@ class WrongServerTest {
     }
 
     @Test
+    fun `a folder list without its data is not an empty folder`() {
+        for (body in listOf("{}", "[]", "")) {
+            reply = body
+            assertEquals(UNREADABLE, failure("hdfs.list"), body)
+        }
+        reply = """{"FileStatuses":{"FileStatus":[]}}"""
+        assertEquals("[]", call("hdfs.list").get("result").toString())
+    }
+
+    @Test
     fun `a null message in an error body is not a reason`() {
         status = 500
         for (body in listOf("""{"message":null}""", """{"RemoteException":{"message":null}}""")) {
@@ -207,12 +221,35 @@ class WrongServerTest {
         }
     }
 
+    @Test
+    fun `a redirect tells the other address without its secrets`() {
+        status = 302
+        for ((target, shown) in listOf("https://sso.example.com/login?state=secret" to "https://sso.example.com/login", "/ui/" to "$url/ui/")) {
+            location = target
+            for (method in listOf("yarn.version", "hdfs.status", "flink.log")) {
+                assertEquals("The server redirects this request to $shown. Check the address of the connection. " +
+                    "A proxy can also need a login. (HTTP 302)", failure(method, "file" to "jobmanager.log"), method)
+            }
+        }
+        location = null
+        assertEquals("HTTP 302 from $url/ws/v1/cluster/info", failure("yarn.version"))
+    }
+
     /** Gives the port of a server that sends the same bytes on each connection. */
-    private fun rawServer(answer: String): Int {
+    private fun rawServer(answer: String): Int = serve { it.answer(answer) }
+
+    /** Gives the port of a server that closes each connection after its answer to one request. */
+    private fun closingServer(answer: String): Int = serve {
+        val request = it.getInputStream().bufferedReader()
+        while (request.readLine().orEmpty().isNotEmpty()) Unit
+        it.getOutputStream().write(answer.toByteArray())
+    }
+
+    private fun serve(handle: (Socket) -> Unit): Int {
         thread(isDaemon = true) {
             while (!socket.isClosed) runCatching {
                 val connection = socket.accept()
-                thread(isDaemon = true) { runCatching { connection.use { it.answer(answer) } } }
+                thread(isDaemon = true) { runCatching { connection.use(handle) } }
             }
         }
         return socket.localPort
@@ -221,6 +258,25 @@ class WrongServerTest {
     private fun Socket.answer(text: String) {
         getOutputStream().write(text.toByteArray())
         getInputStream().readAllBytes()
+    }
+
+    @Test
+    fun `a change with an incomplete answer says that the server possibly did it`() {
+        val port = closingServer("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{")
+        val address = "http://127.0.0.1:$port"
+        val advice = "closed before the end of the answer. The server possibly did the change. Refresh before you try again."
+        for (method in listOf("hdfs.delete", "flink.job.cancel", "zeppelin.paragraph.delete")) {
+            assertEquals("The connection to 127.0.0.1:$port $advice", failure(method, "baseUrl" to address, "url" to address), method)
+        }
+    }
+
+    @Test
+    fun `a download with an incomplete answer gives a clear message and keeps no file`(@TempDir folder: File) {
+        val dataNode = "127.0.0.1:${closingServer("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nabc")}"
+        reply = """{"Location":"http://$dataNode/webhdfs/v1/a?op=OPEN"}"""
+        assertEquals("Cannot reach $dataNode. The connection closed before the end of the answer.",
+            failure("hdfs.download", "dest" to File(folder, "a").path))
+        assertEquals(emptyList<String>(), folder.list()?.toList())
     }
 
     @Test

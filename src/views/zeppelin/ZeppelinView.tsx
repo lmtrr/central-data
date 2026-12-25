@@ -34,7 +34,7 @@ import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
-import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
+import { watchRun } from "../../zeppelin/execution";
 import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, serverValue, visibleForms, type FormValues } from "../../zeppelin/forms";
@@ -52,6 +52,8 @@ import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
+import { cellLocations } from "./cellLocations";
+import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
 import CellGrip, { type CellLayout } from "./CellGrip";
 import ResizeHandle from "./ResizeHandle";
@@ -67,7 +69,6 @@ import { confirmDialog } from "../../dialogs";
 import { errorText } from "../../errorText";
 
 const PERCENT_MAX = 100;
-const RUN_TICK_MS = 1000;
 const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
 const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
@@ -95,7 +96,6 @@ const QUEUE_ENDS: Record<string, string> = {
 type HiddenPart = "code" | "result";
 const HIDE_SETTINGS = { code: "editorHide", result: "tableHide" } as const;
 const SILENT_FAILURE_MS = 1000;
-const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
 
 interface CellCopy { title: string; text: string; config?: ZeppelinParagraphConfig }
@@ -221,8 +221,6 @@ export default function ZeppelinView(props: Props) {
   let runningApplied = 0;
   let runningRetry: ReturnType<typeof setTimeout> | undefined;
   const [runProgress, setRunProgress] = createSignal<{ id: string; percent: number } | null>(null);
-  const [now, setNow] = createSignal(Date.now());
-  // A note from the cache can have an old state, so a difference from it does not show when a run started.
   const [readFromServer, setReadFromServer] = createSignal(false);
   let fetched = false;
   const removed404 = new Set<string>();
@@ -306,30 +304,9 @@ export default function ZeppelinView(props: Props) {
   const [historyCell, setHistoryCell] = createSignal<string>();
   const [navigator, setNavigator] = createSignal<Mode>();
   const [symbol, setSymbol] = createSignal("");
-  type Location = { id: string; cursor: number };
-  const [back, setBack] = createSignal<Location[]>([]);
-  const [forward, setForward] = createSignal<Location[]>([]);
-
-  function location() {
-    const id = selected();
-    return id ? { id, cursor: handles.get(id)?.cursor() ?? 0 } : undefined;
-  }
-
-  function travel(previous: boolean) {
-    const stack = previous ? back() : forward();
-    const index = stack.findLastIndex(item => byId().has(item.id));
-    (previous ? setBack : setForward)(stack.slice(0, Math.max(index, 0)));
-    if (index < 0) return;
-    const current = location();
-    if (current) (previous ? setForward : setBack)(items => [...items, current].slice(-HISTORY_LIMIT));
-    const { id, cursor } = stack[index];
-    reveal(id, false);
-    const editor = handles.get(id);
-    if (!editor) return;
-    const text = editor.text();
-    const pos = Math.min(cursor, text.length);
-    void editor.select(pos, pos, text);
-  }
+  const locations = cellLocations({
+    selected, editor: id => handles.get(id), exists: id => byId().has(id), show: id => reveal(id, false),
+  });
   const [recent, setRecent] = createSignal<string[]>([]);
   const [revision, setRevision] = createSignal(0);
   function refreshNavigator() {
@@ -338,11 +315,7 @@ export default function ZeppelinView(props: Props) {
   function reveal(id: string, record = true) {
     const p = paragraphs().find(cell => cell.id === id);
     if (!p) return;
-    const current = location();
-    if (record && current) {
-      setBack(items => [...items, current].slice(-HISTORY_LIMIT));
-      setForward([]);
-    }
+    if (record) locations.remember();
     if (isCollapsed(p.config ?? undefined)) setCollapsed(p, false);
     showCode(id);
     selectParagraph(id);
@@ -1395,44 +1368,9 @@ export default function ZeppelinView(props: Props) {
   });
 
   const running = () => serverRunning() || runningCount() > 0;
-  const timedCells = createMemo(paragraphs, [], {
-    equals: (a, b) => a.length === b.length && a.every((p, i) => p === b[i] || (p.id === b[i].id &&
-      p.status === b[i].status && p.dateStarted === b[i].dateStarted && p.dateFinished === b[i].dateFinished)),
+  const runTimes = createRunTimes({
+    tabKey: props.tabKey, cells: paragraphs, loaded, readFromServer, isVisible: () => props.active !== false,
   });
-  const runKey = `zeppelin.runTimes:${props.tabKey}`;
-  let restored: RunRecord[] | undefined;
-  try { restored = readRunHistory(runKey); }
-  catch { reportInfo("Could not restore local run times."); }
-  const [keepTimes, setKeepTimes] = createSignal(restored !== undefined);
-  const runs = createMemo<RunRecord[]>(previous => loaded() ? recordRuns(previous, timedCells()) : previous, restored ?? []);
-  createEffect(() => {
-    if (!keepTimes() || !loaded()) return;
-    try { localStorage.setItem(runKey, JSON.stringify(runs())); }
-    catch { setKeepTimes(false); reportInfo("Could not save local run times."); }
-  });
-  function toggleTimes(enabled: boolean) {
-    if (!enabled) {
-      try { localStorage.removeItem(runKey); }
-      catch { return reportInfo("Could not remove local run times."); }
-    }
-    setKeepTimes(enabled);
-  }
-
-  const runStarts = createMemo<ReadonlyMap<string, RunStart>>(last => {
-    const cells = readFromServer() ? timedCells() : [];
-    return new Map(cells.map(p => [p.id, nextRunStart(last.get(p.id), p.status)]));
-  }, new Map());
-  const countsTime = createMemo(() => props.active !== false && [...runStarts().values()].some(start => typeof start === "number"));
-  createEffect(() => {
-    if (!countsTime()) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), RUN_TICK_MS);
-    onCleanup(() => clearInterval(timer));
-  });
-  function elapsedTime(pid: string): number | null {
-    const start = runStarts().get(pid);
-    return typeof start === "number" ? Math.max(0, now() - start) : null;
-  }
 
   createEffect(() => {
     const progress = runProgress();
@@ -1472,8 +1410,8 @@ export default function ZeppelinView(props: Props) {
         <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
         <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
         <span class="header-sep" />
-        <button class="icon-btn" title="Previous code location" disabled={!back().length} onClick={() => travel(true)}><ArrowLeft /></button>
-        <button class="icon-btn" title="Next code location" disabled={!forward().length} onClick={() => travel(false)}><ArrowRight /></button>
+        <button class="icon-btn" title="Previous code location" disabled={!locations.canGoBack()} onClick={() => locations.travel(true)}><ArrowLeft /></button>
+        <button class="icon-btn" title="Next code location" disabled={!locations.canGoForward()} onClick={() => locations.travel(false)}><ArrowRight /></button>
         <button class="icon-btn" title="Find in notebook" onClick={() => { setSymbol(""); setNavigator(navigator() ? undefined : "Find"); }}><Search /></button>
         <span class="header-sep" />
         <button
@@ -2532,7 +2470,7 @@ export default function ZeppelinView(props: Props) {
     if (e.defaultPrevented || isComposingKey(e)) return;
     if (e.altKey && e.shiftKey && e.code === "KeyU") {
       e.preventDefault();
-      const current = location();
+      const current = locations.current();
       const text = current && handles.get(current.id)?.text();
       const pos = current?.cursor ?? 0;
       setSymbol(text ? (text.slice(0, pos).match(/[\p{ID_Continue}$]+$/u)?.[0] ?? "") + (text.slice(pos).match(/^[\p{ID_Continue}$]+/u)?.[0] ?? "") : "");
@@ -2625,8 +2563,8 @@ export default function ZeppelinView(props: Props) {
       </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
-        <RunHistory server={serverKey(props.conn)} runs={runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
-          keep={keepTimes()} toggle={toggleTimes} />
+        <RunHistory server={serverKey(props.conn)} runs={runTimes.runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
+          keep={runTimes.keep()} toggle={runTimes.toggleKeep} />
       </Show>
       <Show when={explorer() && note()}>{current =>
         <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
@@ -2811,7 +2749,7 @@ export default function ZeppelinView(props: Props) {
                     setSelected(pid);
                     openContextMenu(e, paragraphItems(p()));
                   };
-                  const runInfo = () => <RunInfo cell={p()} server={serverKey(props.conn)} elapsed={elapsedTime(pid)}
+                  const runInfo = () => <RunInfo cell={p()} server={serverKey(props.conn)} elapsed={runTimes.elapsed(pid)}
                     interpreter={resolveInterpreter(p().text ?? "", defaultGroup(), groups())}
                     busy={menuLoading() === pid && !groups()} locked={interpreterLocked(p())} chooseInterpreter={button => void openInterpreterMenu(pid, button)} />;
                   return (

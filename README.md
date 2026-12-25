@@ -73,6 +73,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   **Open in Spark** shows an application in a Spark History connection.
   A standby master has no data. Use the address of the active master.
 - **Flink:** See the jobs with their vertices, exceptions and checkpoints, the task managers, and the log files of the JobManager and the task managers.
+  For each vertex of a running job, **Busy** and **Backpressure** show the values of the busiest subtask. A vertex that is almost 100 % busy slows the vertices before it.
   **Stop job** cancels a job after confirmation, and makes no savepoint.
   **Savepoint…** makes a savepoint of a running job, or stops the job with a savepoint. If you give no folder, Flink uses the default folder of the cluster.
 - **Hive Metastore:** Browse databases, tables, columns, properties and partitions. The **DDL** tab shows the `CREATE TABLE` statement, and **View SQL** shows the SQL of a view, also of a Trino or Athena view. This view is read-only.

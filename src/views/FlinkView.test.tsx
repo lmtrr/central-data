@@ -47,6 +47,17 @@ it("shows the vertices, the exceptions and the missing checkpoints of a job", as
   expect(calls("flink.job.exceptions")[0]).toMatchObject({ jobId: failed.id });
 });
 
+it("shows how busy the tasks of a vertex are, and no value for a source", async () => {
+  const vertex = (id: string, busyPercent: number | null) => ({ id, name: id, status: "RUNNING", parallelism: 1, busyPercent, backpressurePercent: 40 });
+  results["flink.job.vertices"] = [vertex("slow", 97), vertex("source", null)];
+  open();
+  await click("Payments");
+  await screen.findByText("slow");
+  const values = (header: string) => screen.queryAllByRole("meter", { name: header }).map((meter) => meter.closest("td")!.textContent);
+  expect(values("Busy (max.)")).toEqual(["97 %"]);
+  expect(values("Backpressure (max.)")).toEqual(["40 %", "40 %"]);
+});
+
 it("says that the server keeps no history when it counts checkpoints but lists none", async () => {
   results["flink.job.checkpoints"] = { enabled: true, completed: 12, failed: 0, history: [] };
   open();

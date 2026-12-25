@@ -7,6 +7,9 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection
 import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 private val FLINK_ID = Regex("[0-9a-f]{32}")
 private const val MAX_EXCEPTIONS = 20
@@ -15,6 +18,10 @@ private const val RUNNING = "RUNNING"
 // Flink usually needs less than 200 ms.
 private const val METRICS_WAIT_MS = 300L
 private val METRICS = listOf("read-records", "read-bytes", "write-records", "write-bytes")
+private const val BUSY_TIME = "busyTimeMsPerSecond"
+private const val BACKPRESSURED_TIME = "backPressuredTimeMsPerSecond"
+private const val MS_PER_SECOND_IN_ONE_PERCENT = 10
+private const val METRIC_THREADS = 8
 private const val CAUSE_PREFIX = "Caused by:"
 private const val SERVER_EXCEPTION = "<Exception on server side:"
 private const val NO_EXTERNAL_PATH = "<checkpoint-not-externally-addressable>"
@@ -49,7 +56,11 @@ data class FlinkJob(val id: String, val name: String?, val state: String?, val s
     val duration: Long?, val runningTasks: Int, val totalTasks: Int)
 
 data class FlinkVertex(val id: String, val name: String?, val status: String?, val parallelism: Int?, val startTime: Long?,
-    val duration: Long?, val recordsIn: Long?, val bytesIn: Long?, val recordsOut: Long?, val bytesOut: Long?)
+    val duration: Long?, val recordsIn: Long?, val bytesIn: Long?, val recordsOut: Long?, val bytesOut: Long?,
+    val busyPercent: Int?, val backpressurePercent: Int?)
+
+/** The highest values of all subtasks. */
+private class VertexLoad(val busyPercent: Int?, val backpressurePercent: Int?)
 
 data class FlinkException(val name: String?, val time: Long?, val task: String?, val stackTrace: String?)
 
@@ -83,7 +94,7 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     fun vertices(params: JsonNode?): List<FlinkVertex> {
         fun read() = get(params, jobPath(params)).path("vertices")
         val first = read()
-        if (first.none(::waitsForMetrics)) return first.map(::vertex)
+        if (first.none(::waitsForMetrics)) return withLoads(params, first)
         Thread.sleep(METRICS_WAIT_MS)
         val second = try {
             read()
@@ -92,7 +103,31 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         } catch (_: UnreachableServerException) {
             first
         }
-        return second.map(::vertex)
+        return withLoads(params, second)
+    }
+
+    private fun withLoads(params: JsonNode?, vertices: JsonNode): List<FlinkVertex> {
+        val running = vertices.filter { it.text("status") == RUNNING }.map { it.path("id").asText() }
+        if (running.isEmpty()) return vertices.map { vertex(it, null) }
+        val loads = Executors.newFixedThreadPool(minOf(running.size, METRIC_THREADS)).use { pool ->
+            pool.invokeAll(running.map { id -> Callable { id to load(params, id) } }).associate { it.get() }
+        }
+        return vertices.map { vertex(it, loads[it.path("id").asText()]) }
+    }
+
+    /** The other values of a vertex are useful without its load, so a failure gives no load. */
+    private fun load(params: JsonNode?, vertexId: String): VertexLoad? {
+        val metrics = try {
+            get(params, "${jobPath(params)}/vertices/${encodeSegment(vertexId)}/subtasks/metrics?get=$BUSY_TIME,$BACKPRESSURED_TIME&agg=max")
+        } catch (_: HttpStatusException) {
+            return null
+        } catch (_: UnreachableServerException) {
+            return null
+        }
+        // Flink gives the text "NaN" for the busy time of a source.
+        fun percent(name: String) = metrics.find { it.text("id") == name }?.path("max")?.takeIf { it.isNumber }
+            ?.let { (it.asDouble() / MS_PER_SECOND_IN_ONE_PERCENT).roundToInt() }
+        return VertexLoad(percent(BUSY_TIME), percent(BACKPRESSURED_TIME))
     }
 
     fun cancel(params: JsonNode?): Any {
@@ -183,12 +218,13 @@ private fun isComplete(metrics: JsonNode, name: String) = metrics.path("$name-co
 private fun waitsForMetrics(vertex: JsonNode) =
     vertex.text("status") == RUNNING && METRICS.any { !isComplete(vertex.path("metrics"), it) }
 
-private fun vertex(body: JsonNode): FlinkVertex {
+private fun vertex(body: JsonNode, load: VertexLoad?): FlinkVertex {
     val metrics = body.path("metrics")
     fun metric(name: String) = if (isComplete(metrics, name)) metrics.long(name) else null
     return FlinkVertex(body.path("id").asText(), body.text("name"), body.text("status"), body.int("parallelism"),
         body.long("start-time"), body.long("duration"), metric("read-records"), metric("read-bytes"),
-        metric("write-records"), metric("write-bytes"))
+        metric("write-records"), metric("write-bytes"),
+        load?.busyPercent, load?.backpressurePercent)
 }
 
 private fun exceptions(body: JsonNode): List<FlinkException> {

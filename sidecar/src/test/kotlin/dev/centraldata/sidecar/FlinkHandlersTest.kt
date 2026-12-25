@@ -90,6 +90,23 @@ class FlinkHandlersTest {
     }
 
     @Test
+    fun `a running vertex has the load of its busiest subtask, and a source has no busy time`() {
+        fun metrics(busy: String) =
+            """[{"id":"busyTimeMsPerSecond","max":$busy},{"id":"backPressuredTimeMsPerSecond","max":291.4}]"""
+        answers = mapOf(
+            "/jobs/$JOB" to """{"vertices":[{"id":"source","status":"RUNNING"},{"id":"sink","status":"RUNNING"},
+                {"id":"new","status":"RUNNING"},{"id":"gone","status":"RUNNING"},{"id":"done","status":"FINISHED"}]}""",
+            "/jobs/$JOB/vertices/source/subtasks/metrics" to metrics("\"NaN\""),
+            "/jobs/$JOB/vertices/sink/subtasks/metrics" to metrics("996.0"),
+            "/jobs/$JOB/vertices/new/subtasks/metrics" to "[]",
+        )
+        val vertices = call("flink.job.vertices")["result"]
+        assertEquals(listOf("null", "100", "null", "null", "null"), vertices.map { it["busyPercent"].toString() })
+        assertEquals(listOf("29", "29", "null", "null", "null"), vertices.map { it["backpressurePercent"].toString() })
+        assertFalse(requests.any { "/done/" in it })
+    }
+
+    @Test
     fun `the exceptions come from the history, or from the root exception of an old server`() {
         val path = "/jobs/$JOB/exceptions"
         answers = mapOf(path to """{"root-exception":"old","exceptionHistory":{"entries":[

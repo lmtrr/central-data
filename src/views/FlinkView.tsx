@@ -45,6 +45,7 @@ interface FlinkJob {
 interface FlinkVertex {
   id: string; name: string | null; status: string | null; parallelism: number | null; startTime: number | null;
   duration: number | null; recordsIn: number | null; bytesIn: number | null; recordsOut: number | null; bytesOut: number | null;
+  busyPercent: number | null; backpressurePercent: number | null;
 }
 
 interface FlinkException { name: string | null; time: number | null; task: string | null; stackTrace: string | null }
@@ -79,10 +80,18 @@ const JOB_COLUMNS: Col<FlinkJob>[] = [
   { id: "id", header: "ID", accessor: (j) => j.id, width: 260 },
 ];
 
+const loadColumn = (id: string, header: string, percent: (vertex: FlinkVertex) => number | null): Col<FlinkVertex> => ({
+  id, header, kind: "usage", width: 160,
+  accessor: (v) => (percent(v) == null ? null : `${percent(v)} %`),
+  usage: (v) => ({ used: percent(v), total: 100 }),
+});
+
 const VERTEX_COLUMNS: Col<FlinkVertex>[] = [
   { id: "name", header: "Name", accessor: (v) => v.name, width: 280, flexible: true },
   { id: "status", header: "Status", kind: "status", accessor: (v) => v.status, width: 120 },
   { id: "parallelism", header: "Parallelism", kind: "number", accessor: (v) => v.parallelism, width: 100 },
+  loadColumn("busy", "Busy (max.)", (v) => v.busyPercent),
+  loadColumn("backpressure", "Backpressure (max.)", (v) => v.backpressurePercent),
   { id: "recordsIn", header: "Records received", kind: "count", accessor: (v) => v.recordsIn, width: 140 },
   { id: "recordsOut", header: "Records sent", kind: "count", accessor: (v) => v.recordsOut, width: 120 },
   { id: "bytesIn", header: "Bytes received", kind: "bytes", accessor: (v) => v.bytesIn, width: 130 },
@@ -288,7 +297,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
       { label: "Running jobs", value: String(o.running) },
       { label: "Finished jobs", value: String(o.finished) },
       { label: "Canceled jobs", value: String(o.cancelled) },
-      { label: "Failed jobs", value: String(o.failed) },
+      { label: "Failed jobs", value: String(o.failed), tone: o.failed > 0 ? "error" : undefined },
       { label: "Used task slots", value: `${usedSlots} / ${o.slots}`, used: usedSlots, total: o.slots },
       { label: "Task managers", value: String(o.taskManagers) },
       { label: "Flink version", value: o.version ?? "—" },

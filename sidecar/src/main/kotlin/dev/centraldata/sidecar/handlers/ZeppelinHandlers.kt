@@ -304,6 +304,7 @@ class ZeppelinParagraphAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper
         val body = mapper.paragraphBody(params)
         params.get("index")?.takeIf { it.isNumber || it.isTextual }
             ?.let { body.put("index", it.asInt()) }
+        params.get("config")?.takeIf { it.isObject }?.let { body.set<JsonNode>("config", it) }
         return unwrap("POST", params, "/notebook/${params.requireText("noteId")}/paragraph", body)
     }
 }

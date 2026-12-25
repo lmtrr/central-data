@@ -211,3 +211,19 @@ it("disables the menu items that need a cell above or below", async () => {
   };
   expect([0, 1, 2].map(disabled)).toEqual([["Run Above", "Move Up"], [], ["Run Below", "Move Down"]]);
 });
+it("keeps the width and the disabled state of a cell in its duplicate and in the second part of a split", async () => {
+  const config = { colWidth: 6, enabled: false };
+  const { ui, calls } = await open([{ id: "a", status: "READY", text: "one\ntwo", config }]);
+  const choose = (label: string) => {
+    fireEvent.contextMenu(ui.container.querySelector(".para-menu-btn")!);
+    fallbackMenu()?.items.find(item => item.label === label)?.onClick?.();
+  };
+  choose("Duplicate Cell");
+  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toMatchObject([{ text: "one\ntwo", config }]));
+  await waitFor(() => expect(calls("zeppelin.note.get").length).toBeGreaterThan(1));
+  EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!.dispatch({ selection: { anchor: 4 } });
+  choose("Split at Cursor");
+  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toHaveLength(2));
+  expect(calls("zeppelin.paragraph.add")[1]).toMatchObject({ text: "two", config });
+});
+

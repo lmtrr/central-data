@@ -335,6 +335,7 @@ Use **Cell actions > Restart Interpreter** to restart the interpreter of a cell.
 
 Drag the grip in a cell header to reorder cells. **Cell actions** also has **Move Up**, **Move Down**,
 **Duplicate Cell**, and **Split at Cursor**. Split keeps the interpreter and inserts the second cell before shortening the first.
+A duplicate, a pasted cell and the second part of a split keep the settings of the cell, for example its width and its disabled state.
 Drag the right edge of a cell, or use **Cell actions > Width**, to put cells next to each other.
 Drag the line below an output to set its height, and double-click the line for the automatic height. Zeppelin stores both sizes.
 Check cells and choose **Copy selected**, then **Paste Below** in the same notebook.

@@ -87,6 +87,8 @@ const NOTE_GONE = "This note is not on the server now.";
 const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
+
+interface CellCopy { title: string; text: string; config?: ZeppelinParagraphConfig }
 const REPLACED_LIMIT = 5;
 const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
@@ -250,7 +252,7 @@ export default function ZeppelinView(props: Props) {
     } catch { reportInfo("Could not save the queue status on this device."); }
     setInterrupted(undefined);
   }
-  const [copies, setCopies] = createSignal<{ title: string; text: string }[]>([]);
+  const [copies, setCopies] = createSignal<CellCopy[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
   let inserting = false;
   const [batch, setBatch] = createSignal<{ index: number; total: number; id: string; planned: ReadonlySet<string> }>();
@@ -1763,10 +1765,10 @@ export default function ZeppelinView(props: Props) {
   }
 
   function copyCell(p: ZeppelinParagraph) {
-    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "" };
+    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "", config: p.config ?? undefined };
   }
 
-  async function insertCells(cells: ReturnType<typeof copyCell>[], index?: number) {
+  async function insertCells(cells: CellCopy[], index?: number) {
     if (inserting || !cells.length) return false;
     inserting = true;
     let count = 0;
@@ -1805,7 +1807,7 @@ export default function ZeppelinView(props: Props) {
     if (!parts) return reportInfo("Place the cursor between two non-empty parts of the code.");
     if (!await flushParagraph(pid) || disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original) return;
     // Insert first. A failed insert must never cut code from the original cell.
-    if (!await insertCells([{ title: "", text: parts.second }], ids().indexOf(pid) + 1)) return;
+    if (!await insertCells([{ title: "", text: parts.second, config: cell.config ?? undefined }], ids().indexOf(pid) + 1)) return;
     if (disposed || dirtyIds().has(pid) || byId().get(pid)?.text !== original || isExecuting(byId().get(pid)?.status)) {
       return reportInfo("The original changed during the split. Both copies were kept.");
     }

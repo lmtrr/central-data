@@ -26,6 +26,7 @@ class ZeppelinFormsTest {
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private val runBodies = ConcurrentLinkedQueue<String>()
+    private val addBodies = ConcurrentLinkedQueue<String>()
     private val settings = """{"params":{"n":2},"forms":{"n":{"name":"n","defaultValue":1,"hidden":false,
         "options":[{"value":1},{"value":2,"displayName":"Two"}]}}}"""
     private var exportedNote = ""
@@ -34,6 +35,12 @@ class ZeppelinFormsTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/api/notebook/n/paragraph/a") { exchange ->
             val reply = """{"status":"OK","body":{"id":"a","settings":$settings}}""".toByteArray()
+            exchange.sendResponseHeaders(200, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        createContext("/api/notebook/n/paragraph") { exchange ->
+            addBodies.add(exchange.requestBody.readBytes().decodeToString())
+            val reply = """{"status":"OK","body":"new"}""".toByteArray()
             exchange.sendResponseHeaders(200, reply.size.toLong())
             exchange.responseBody.use { it.write(reply) }
         }
@@ -63,6 +70,13 @@ class ZeppelinFormsTest {
     @Test
     fun `a paragraph keeps its forms and the types of their values`() {
         assertEquals(mapper.readTree(settings), call(Methods.ZEPPELIN_PARAGRAPH_GET).at("/result/settings"))
+    }
+
+    @Test
+    fun `a new paragraph gets the settings of the paragraph that it copies`() {
+        val copy = mapOf("title" to "t", "text" to "x", "index" to 1, "config" to mapOf("colWidth" to 6, "enabled" to false))
+        assertEquals("new", call(Methods.ZEPPELIN_PARAGRAPH_ADD, copy)["result"].asText())
+        assertEquals(mapper.valueToTree<JsonNode>(copy), mapper.readTree(addBodies.single()))
     }
 
     @Test

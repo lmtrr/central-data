@@ -2,11 +2,11 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import DialogHost from "./DialogHost";
-import { confirmDialog, promptDialog, resolveDialog } from "../dialogs";
+import { confirmAtOnce, confirmDialog, dismissDialogs, promptDialog } from "../dialogs";
 
 beforeEach(() => {
   cleanup();
-  resolveDialog(null);
+  dismissDialogs();
   render(() => <DialogHost />);
 });
 
@@ -30,7 +30,7 @@ describe("in-app dialogs", () => {
   it("a dangerous confirm dialog gives the first focus to Cancel, other ones to the confirm button", async () => {
     void confirmDialog({ title: "Delete this?", confirmLabel: "Delete", danger: true });
     expect(document.activeElement).toBe(await screen.findByText("Cancel"));
-    resolveDialog(null);
+    dismissDialogs();
     void confirmDialog({ title: "Start this?", confirmLabel: "Start" });
     expect(document.activeElement).toBe(await screen.findByText("Start"));
   });
@@ -63,6 +63,53 @@ describe("in-app dialogs", () => {
     expect(input.getAttribute("aria-invalid")).not.toBe("true");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await answer).toBe("ab");
+  });
+
+  it("keeps the open dialog with its typed text, and shows the next one after the answer", async () => {
+    const first = promptDialog({ title: "Rename", initialValue: "old" });
+    const input = screen.getByRole("alertdialog").querySelector("input")!;
+    fireEvent.input(input, { target: { value: "typed" } });
+    const second = promptDialog({ title: "Next", initialValue: "next" });
+    expect(screen.getByRole("alertdialog").querySelector("input")).toBe(input);
+    expect(input.value).toBe("typed");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await first).toBe("typed");
+    const nextInput = screen.getByRole("alertdialog").querySelector("input")!;
+    expect(nextInput).not.toBe(input);
+    expect(nextInput.value).toBe("next");
+    expect(document.activeElement).toBe(nextInput);
+    fireEvent.keyDown(nextInput, { key: "Enter" });
+    expect(await second).toBe("next");
+  });
+
+  it.each<[string, (dialog: HTMLElement) => unknown]>([
+    ["the second click of a double click", () => fireEvent.click(screen.getByText("OK"), { detail: 2 })],
+    ["the second click outside the dialog", (dialog) => fireEvent.mouseDown(dialog.parentElement!, { detail: 2 })],
+    // The browser clicks the focused button when the page does not stop the key.
+    ["a held Enter key", () => fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true })
+      && fireEvent.click(document.activeElement!)],
+    ["a held Escape key", () => fireEvent.keyDown(document.activeElement!, { key: "Escape", repeat: true })],
+  ])("does not answer the next dialog with %s", async (_, repeat) => {
+    const first = confirmDialog({ title: "First" });
+    void confirmDialog({ title: "Second" });
+    fireEvent.click(screen.getByText("OK"), { detail: 1 });
+    expect(await first).toBe(true);
+    repeat(screen.getByRole("alertdialog"));
+    expect(screen.getByRole("alertdialog").getAttribute("aria-label")).toBe("Second");
+  });
+
+  it("shows an urgent question above the open dialog, which keeps its typed text and its focus", async () => {
+    void promptDialog({ title: "Rename" });
+    const input = screen.getByRole("alertdialog").querySelector("input")!;
+    fireEvent.input(input, { target: { value: "typed" } });
+    const urgent = confirmAtOnce({ title: "Quit?" });
+    void confirmDialog({ title: "Later" });
+    expect(screen.getAllByRole("alertdialog").map((dialog) => dialog.getAttribute("aria-label"))).toEqual(["Rename", "Quit?"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(await urgent).toBe(false);
+    expect(screen.getByRole("alertdialog").querySelector("input")).toBe(input);
+    expect(input.value).toBe("typed");
+    expect(document.activeElement).toBe(input);
   });
 
   it("a cancelled prompt returns null", async () => {

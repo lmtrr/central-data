@@ -5,6 +5,7 @@ import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { dismissDialogs } from "../dialogs";
 import { dropTargetOf, uploadDroppedFiles } from "../dragdrop";
 import { dispatchSidecarNotification } from "../sidecarEvents";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
@@ -41,7 +42,7 @@ beforeEach(() => {
   call.mockImplementation(async (method: string, params: Record<string, unknown>) => answers[method]?.(params) ?? {});
   setState({ connections: [conn], tabs: [], activeTab: null });
 });
-afterEach(() => { cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); setState({ settings: {} }); });
+afterEach(() => { dismissDialogs(); cleanup(); setFallbackMenu(null); queryClient.clear(); clearMessages(); tasks().forEach((t) => endTask(t.id)); vi.clearAllMocks(); setState({ settings: {} }); });
 
 const callsOf = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
 const listed = () => callsOf("sftp.list").map((params) => params.path);
@@ -384,4 +385,20 @@ it("shows the folders first and the file 2 before the file 10", async () => {
   await cell("part-10");
   const names = [...document.querySelectorAll("tr[data-row]")].map((row) => row.querySelector("td")!.textContent);
   expect(names).toEqual(["logs", "part-1", "part-2", "part-10"]);
+});
+
+it("changes nothing when the user keeps a name with a space at its start, and sends a changed name composed and trimmed", async () => {
+  answers["sftp.list"] = () => [item(" data", "DIRECTORY")];
+  show();
+  const accept = () => fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
+  await choose("data", "Rename…");
+  accept();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(callsOf("sftp.rename")).toEqual([]);
+  await choose("data", "Rename…");
+  fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: " cafe\u0301" } });
+  accept();
+  await waitFor(() => expect(callsOf("sftp.rename")).toEqual([
+    expect.objectContaining({ path: `${HOME}/ data`, destination: `${HOME}/caf\u00e9` }),
+  ]));
 });

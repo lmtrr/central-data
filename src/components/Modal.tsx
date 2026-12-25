@@ -52,11 +52,13 @@ export default function Modal(props: Props) {
     // The menu of macOS closes the window when the page does not take this shortcut.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") { e.preventDefault(); return; }
     if (isComposingKey(e) || e.defaultPrevented) return;
-    if (e.key === "Escape") { e.preventDefault(); void leave(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) void leave(); return; }
     if (e.key === "Tab") { e.preventDefault(); moveFocus(e.shiftKey ? -1 : 1); return; }
-    if (e.key === "Enter" && props.onEnter && e.target instanceof HTMLInputElement) {
+    if (e.key !== "Enter") return;
+    // The key can still be down from the action that opened the dialog.
+    if (e.repeat && e.target instanceof HTMLButtonElement) { e.preventDefault(); return; }
+    if (props.onEnter && e.target instanceof HTMLInputElement) {
       e.preventDefault();
-      // The key can still be down from the action that opened the dialog.
       if (!e.repeat) props.onEnter();
     }
   }
@@ -67,7 +69,8 @@ export default function Modal(props: Props) {
         if (e.target !== e.currentTarget) return;
         // The browser would take the focus away from the question.
         e.preventDefault();
-        void leave();
+        // The second click of a double click can be meant for a dialog that is gone.
+        if (e.detail <= 1) void leave();
       }}>
       <div ref={modal} class={`modal ${props.class ?? ""}`} role={props.role ?? "dialog"} aria-modal="true" aria-label={props.label} tabIndex={-1}>
         {props.children}

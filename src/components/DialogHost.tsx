@@ -1,6 +1,6 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import Modal from "./Modal";
-import { dialogRequest, resolveDialog, type DialogRequest } from "../dialogs";
+import { dialogRequests, resolveDialog, type DialogRequest } from "../dialogs";
 
 function DialogView(props: { request: DialogRequest }) {
   const request = props.request;
@@ -12,11 +12,15 @@ function DialogView(props: { request: DialogRequest }) {
 
   function accept() {
     if (request.kind !== "prompt") { resolveDialog(true); return; }
-    const problem = request.problem?.(value().trim()) ?? null;
-    if (problem === null) { resolveDialog(value()); return; }
+    const answer = value() === request.initialValue ? value() : value().trim();
+    const problem = request.problem?.(answer) ?? null;
+    if (problem === null) { resolveDialog(answer); return; }
     setError(problem);
     input?.focus();
   }
+
+  // The second click of a double click on the last dialog can reach this one.
+  const onFirstClick = (answer: () => void) => (e: MouseEvent) => { if (e.detail <= 1) answer(); };
 
   return (
     <Modal top class={request.edits ? "dialog rename-review" : "dialog"} role="alertdialog" label={request.title}
@@ -43,8 +47,8 @@ function DialogView(props: { request: DialogRequest }) {
       </div>
       <div class="modal-footer">
         <span class="modal-footer-gap" />
-        <button autofocus={request.kind !== "prompt" && request.danger} onClick={() => resolveDialog(null)}>Cancel</button>
-        <button autofocus={request.kind !== "prompt" && !request.danger} class={request.danger ? "danger" : "primary"} onClick={accept}>
+        <button autofocus={request.kind !== "prompt" && request.danger} onClick={onFirstClick(() => resolveDialog(null))}>Cancel</button>
+        <button autofocus={request.kind !== "prompt" && !request.danger} class={request.danger ? "danger" : "primary"} onClick={onFirstClick(accept)}>
           {request.confirmLabel ?? "OK"}
         </button>
       </div>
@@ -54,8 +58,8 @@ function DialogView(props: { request: DialogRequest }) {
 
 export default function DialogHost() {
   return (
-    <Show when={dialogRequest()} keyed>
+    <For each={dialogRequests()}>
       {(request) => <DialogView request={request} />}
-    </Show>
+    </For>
   );
 }

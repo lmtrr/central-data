@@ -3,7 +3,8 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { saveState, setState } from "./store";
-import { dialogRequest, resolveDialog } from "./dialogs";
+import { confirmDialog, dialogRequest, dismissDialogs, resolveDialog } from "./dialogs";
+import { endTask, startTask, tasks } from "./status";
 
 type Close = (event: { preventDefault(): void }) => Promise<void>;
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
@@ -24,7 +25,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: hooks.drop }) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: hooks.feedback }));
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); dismissDialogs(); tasks().forEach((t) => endTask(t.id)); vi.useRealTimers(); vi.clearAllMocks(); });
 
 it("waits for the latest settings before closing even if the first write is slow", async () => {
   render(() => <App />);
@@ -99,4 +100,75 @@ it("removes a listener that finishes registration after unmount", async () => {
   app.unmount();
   registration.resolve(listeners.resize);
   await waitFor(() => expect(listeners.resize).toHaveBeenCalledOnce());
+});
+
+async function requestClose() {
+  render(() => <App />);
+  await vi.dynamicImportSettled();
+  const close = hooks.close.mock.calls[0][0];
+  const event = { preventDefault: vi.fn() };
+  return { close, event, pending: close(event) };
+}
+
+it("asks before a quit stops the transfers, and Cancel lets them continue", async () => {
+  const stop = vi.fn();
+  startTask("Uploading…", undefined, stop);
+  startTask("Downloading…", undefined, stop);
+  startTask("Renaming…");
+  const { close, event, pending } = await requestClose();
+  const question = dialogRequest();
+  expect(question).toMatchObject({
+    title: "Transfers are not complete.",
+    message: "2 transfers are running. If you quit, the app stops them.",
+    confirmLabel: "Stop and quit", danger: true,
+  });
+  const second = { preventDefault: vi.fn() };
+  await close(second);
+  expect(second.preventDefault).toHaveBeenCalledOnce();
+  expect(dialogRequest()).toBe(question);
+  resolveDialog(null);
+  await pending;
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(dialogRequest()).toBeNull();
+  expect(stop).not.toHaveBeenCalled();
+});
+
+it("waits for the end of the stopped transfers before it saves the drafts and quits", async () => {
+  const stop = vi.fn();
+  const task = startTask("Uploading…", undefined, stop);
+  const drafts = vi.fn();
+  window.addEventListener("central-data:flush-drafts", drafts, { once: true });
+  const { event, pending } = await requestClose();
+  resolveDialog(true);
+  await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  expect(drafts).not.toHaveBeenCalled();
+  endTask(task);
+  await pending;
+  expect(drafts).toHaveBeenCalledOnce();
+  expect(event.preventDefault).not.toHaveBeenCalled();
+});
+
+it("quits after 10 seconds when a transfer does not end", async () => {
+  startTask("Uploading…", undefined, vi.fn());
+  const { event, pending } = await requestClose();
+  vi.useFakeTimers();
+  const finished = vi.fn();
+  void pending.then(finished);
+  resolveDialog(true);
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(finished).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(finished).toHaveBeenCalledOnce();
+  expect(event.preventDefault).not.toHaveBeenCalled();
+});
+
+it("shows the quit question above an open dialog, and answers that dialog with no only after the confirmation", async () => {
+  // An upload that waits for this answer cannot end before it.
+  const task = startTask("Uploading…", undefined, vi.fn());
+  const replace = confirmDialog({ title: "Replace?" }).then((answer) => { endTask(task); return answer; });
+  const { pending } = await requestClose();
+  expect(dialogRequest()?.title).toBe("Transfers are not complete.");
+  resolveDialog(true);
+  expect(await replace).toBe(false);
+  await pending;
 });

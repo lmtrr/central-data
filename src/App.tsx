@@ -14,7 +14,8 @@ import CircleHelp from "lucide-solid/icons/circle-question-mark";
 import X from "lucide-solid/icons/x";
 import { openLink } from "./links";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { confirmDialog } from "./dialogs";
+import { confirmAtOnce, confirmDialog } from "./dialogs";
+import { hasRunningTransfers, stopTransfersBeforeQuit } from "./quitTransfers";
 import { callSidecar } from "./sidecar";
 import ToolWindow from "./components/ToolWindow";
 import TypeIcon from "./components/TypeIcon";
@@ -187,10 +188,11 @@ export default function App() {
       if (closing || disposed) return event.preventDefault();
       closing = true;
       try {
+        if (hasRunningTransfers() && !await stopTransfersBeforeQuit()) return event.preventDefault();
         const draftsSaved = window.dispatchEvent(new Event("central-data:flush-drafts", { cancelable: true }));
         const settingsSaved = await flushState().then(() => true, () => false);
         if (draftsSaved && settingsSaved) return;
-        const discard = await confirmDialog({
+        const discard = await confirmAtOnce({
           title: draftsSaved ? "Could not save connections and settings." : "Could not save all notebook drafts.",
           message: "Cancel to retry, or close without saving the latest changes.",
           confirmLabel: "Close without saving", danger: true,

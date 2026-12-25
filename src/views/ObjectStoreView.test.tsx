@@ -643,15 +643,15 @@ async function chooseForAll(action: string) {
 
 it("offers the actions for several objects and folders, and copies their URIs and keys", async () => {
   showWithMenus();
-  await chooseForAll("Copy S3 URI");
-  await chooseForAll("Copy Key");
+  await chooseForAll("Copy S3 URIs");
+  await chooseForAll("Copy Keys");
   expect(copyText.mock.calls).toEqual([
     ["s3://b/data/\ns3://b/a.txt\ns3://b/t.csv\ns3://b/empty.txt"], ["data/\na.txt\nt.csv\nempty.txt"]]);
   await screen.findByText("4 items selected");
   expect(screen.getByText("3 files, 10 B")).toBeTruthy();
   fireEvent.contextMenu(screen.getByText("data", { selector: "td" }));
   expect([...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent))
-    .toEqual(["Download 4 Items…", "Copy S3 URI", "Copy Key", "Delete 4 Items…"]);
+    .toEqual(["Download 4 Items…", "Copy S3 URIs", "Copy Keys", "Delete 4 Items…"]);
 });
 
 it("downloads several objects and folders to one folder", async () => {

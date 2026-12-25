@@ -406,8 +406,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
               ]}
               rowsMenu={(rows) => [
                 { label: `Download ${rows.length} Items…`, onClick: () => void downloadSeveral(rows) },
-                { label: store.uriLabel, onClick: () => copyOrReport(rows.map((e) => uri(e.key)).join("\n")) },
-                { label: "Copy Key", onClick: () => copyOrReport(rows.map((e) => e.key).join("\n")) },
+                { label: `${store.uriLabel}s`, onClick: () => copyOrReport(rows.map((e) => uri(e.key)).join("\n")) },
+                { label: "Copy Keys", onClick: () => copyOrReport(rows.map((e) => e.key).join("\n")) },
                 { label: "", separator: true },
                 { label: `Delete ${rows.length} Items…`, danger: true, onClick: () => void removeSeveral(rows) },
               ]}

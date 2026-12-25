@@ -369,3 +369,18 @@ it("copies a SELECT statement for one partition", async () => {
   menus.items.find((item) => item.label === "Copy SELECT")!.onClick!();
   expect(copy).toHaveBeenCalledWith("SELECT * FROM `sales`.`orders` WHERE `day` = DATE '2025-12-21' LIMIT 100");
 });
+
+it("copies the full name and a SELECT statement from the menu of a table", async () => {
+  render(() => <HiveView conn={conn} tabKey="conn:c" />);
+  await click("sales");
+  fireEvent.contextMenu(await screen.findByText("orders"));
+  for (const label of ["Copy Full Name", "Copy SELECT"]) menus.items.find((item) => item.label === label)!.onClick!();
+  expect(copy.mock.calls.map(([text]) => text)).toEqual(["sales.orders", "SELECT * FROM `sales`.`orders` LIMIT 100"]);
+});
+
+it("copies the names of all columns for a query", async () => {
+  await openTable("orders");
+  fireEvent.contextMenu(await screen.findByText("id"));
+  menus.items.find((item) => item.label === "Copy Column List")!.onClick!();
+  expect(copy).toHaveBeenCalledWith("`id`, `day`");
+});

@@ -32,6 +32,7 @@ interface HiveTable extends DdlTable {
 interface HivePartitions { names: string[]; total: number }
 
 interface Named { name: string }
+type TableName = Pick<HiveTable, "database" | "name">;
 type ColumnRow = HiveColumn & { position: number; partitionKey: boolean };
 type DetailTab = "Columns" | "Partitions" | "Properties" | "DDL" | "View SQL";
 
@@ -64,7 +65,8 @@ const COLUMN_COLUMNS: Col<ColumnRow>[] = [
 const method = (conn: () => Connection, name: string) => `${conn().type}.${name}`;
 const toRow = (name: string): Named => ({ name });
 const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
-const sampleQuery = (table: HiveTable, condition?: string) =>
+const fullName = (table: TableName) => `${table.database}.${table.name}`;
+const sampleQuery = (table: TableName, condition?: string) =>
   `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)}${condition ? ` WHERE ${condition}` : ""} LIMIT ${SAMPLE_ROWS}`;
 
 /** The error of one list, or null when the banner of the view shows the same error. */
@@ -169,6 +171,7 @@ function TablesPane(props: {
     database: props.database,
   }));
   const rows = createMemo(() => sortByName(tables.data() ?? [], String).map(toRow));
+  const inDatabase = ({ name }: Named): TableName => ({ database: props.database, name });
   return (
     <div class="pane">
       <PaneHeader>
@@ -186,6 +189,10 @@ function TablesPane(props: {
         emptyText={tables.error() ? "Could not read the tables" : "No tables"}
         selectedKey={props.selected}
         onSelect={(t) => props.onSelect(t.name)}
+        rowMenu={(t) => [
+          { label: "Copy Full Name", onClick: () => copyOrReport(fullName(inDatabase(t))) },
+          { label: "Copy SELECT", onClick: () => copyOrReport(sampleQuery(inDatabase(t))) },
+        ]}
         filter={props.filter}
         hideChooser
       />
@@ -220,7 +227,7 @@ function TableDetail(props: {
               <span class="app-note">{[statusLabel(table().type ?? ""), table().format].filter(Boolean).join(" · ")}</span>
             </div>
             <div class="toolbar">
-              <button onClick={() => copyOrReport(`${table().database}.${table().name}`)}><Copy size={13} /> Copy name</button>
+              <button onClick={() => copyOrReport(fullName(table()))}><Copy size={13} /> Copy name</button>
               <button onClick={() => copyOrReport(sampleQuery(table()))}><Copy size={13} /> Copy SELECT</button>
               <button disabled={!table().location} onClick={() => copyOrReport(table().location ?? "")}>
                 <Copy size={13} /> Copy location
@@ -275,6 +282,10 @@ function ColumnsTab(props: { conn: () => Connection; table: HiveTable }) {
         data={rows()}
         columns={columns()}
         rowKey={(c) => String(c.position)}
+        rowMenu={() => [{
+          label: "Copy Column List",
+          onClick: () => copyOrReport(rows().map((c) => quoted(c.name)).join(", ")),
+        }]}
         emptyText="No columns"
         filter={filter()}
       />

@@ -5,7 +5,7 @@ import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
 import { appStatus, latestAttempt } from "../../format";
 import type { SparkApplication } from "../../format";
-import type { Connection } from "../../connections/types";
+import type { Connection, FileSystemType, ObjectStoreType } from "../../connections/types";
 import { CACHE_MS, queryClient } from "../../queryClient";
 import { setSetting, setting } from "../../store";
 
@@ -29,6 +29,8 @@ export function appDetailStaleMs(app: SparkApplication): number {
 
 export interface Query<T> {
   data: () => T | null;
+  /** The time of the last answer. It changes also when the answer has the same data. */
+  updatedAt: () => number;
   loading: () => boolean;
   error: () => string | null;
   /** The error as the sidecar gave it. It can have a code that the text does not have. */
@@ -59,6 +61,7 @@ export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> 
   const q = createQuery(options, () => queryClient);
   return {
     data: () => (q.data ?? null),
+    updatedAt: () => q.dataUpdatedAt,
     loading: () => q.isLoading,
     error: () => (q.error ? errorText(q.error) : null),
     reason: () => q.error,
@@ -89,6 +92,11 @@ export function sparkQuery<T>(
 
 export function invalidateConnection(connId: string): void {
   void queryClient.invalidateQueries({ queryKey: [connId] });
+}
+
+/** Makes the open previews of the files of a connection load again. */
+export function invalidatePreviews(connId: string, service: FileSystemType | ObjectStoreType): void {
+  for (const method of ["preview", "read"]) void queryClient.invalidateQueries({ queryKey: [connId, `${service}.${method}`] });
 }
 
 /** Lets a running request finish. A server that is slower than the interval must also get to answer. */

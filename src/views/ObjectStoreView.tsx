@@ -18,6 +18,7 @@ import DetailHeader from "../components/DetailHeader";
 import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
+import { remoteName, renamedTo } from "../fileNames";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
 import { copyOrReport } from "../clipboard";
@@ -35,7 +36,7 @@ import { onFolderRequest } from "../store";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
 import { confirmDialog, promptDialog } from "../dialogs";
 import { createServerSignal } from "./serverSignal";
-import { queryClient } from "./spark/query";
+import { invalidatePreviews, queryClient } from "./spark/query";
 import ObjectFolderSize from "./ObjectFolderSize";
 import { objectStore, objectUri, type ObjectPage } from "./objectStores";
 
@@ -137,7 +138,10 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   const loading = () => listing.isLoading || listing.isFetchingNextPage;
 
   const uri = (key: string) => objectUri(conn(), key);
-  const refresh = () => void listing.refetch();
+  function refresh() {
+    void listing.refetch();
+    invalidatePreviews(conn().id, service);
+  }
   const loadMore = () => void listing.fetchNextPage();
   const retry = () => (listing.isFetchNextPageError ? loadMore() : refresh());
 
@@ -210,26 +214,28 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
   }
 
   async function rename(entry: ObjectEntry) {
-    const name = (await promptDialog({
+    const answer = await promptDialog({
       title: `Rename "${entry.name}"`,
       message: `${store.name} copies the object to the new name, and then the app deletes the old object.`,
       confirmLabel: "Rename",
       initialValue: entry.name,
       placeholder: "Name",
-      problem: (value) => (value === entry.name ? null : newNameProblem(value, false)),
-    }))?.trim();
-    if (name === undefined || name === entry.name) return;
+      problem: (value) => (renamedTo(value, entry.name) === entry.name ? null : newNameProblem(remoteName(value), false)),
+    });
+    const name = answer === null ? entry.name : renamedTo(answer, entry.name);
+    if (name === entry.name) return;
     await change(`${service}.rename`, { key: entry.key, destination: `${parentPrefix(entry.key)}${name}` },
       `Renaming "${entry.name}"…`, `Renamed "${entry.name}" to "${name}"`);
   }
 
   async function createFolder() {
     const parent = prefix();
-    const name = (await promptDialog({
+    const answer = await promptDialog({
       title: `New folder in ${uri(parent)}`, confirmLabel: "Create", placeholder: "Name",
-      problem: (value) => newNameProblem(value, true),
-    }))?.trim();
-    if (name === undefined) return;
+      problem: (value) => newNameProblem(remoteName(value), true),
+    });
+    if (answer === null) return;
+    const name = remoteName(answer);
     await change(`${service}.mkdir`, { key: `${parent}${name}/` }, `Creating "${name}"…`, `Created "${name}"`);
   }
 

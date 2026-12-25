@@ -6,6 +6,7 @@ import { confirmDialog, promptDialog } from "../dialogs";
 import type { DropTarget } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { downloadFileSystemFolder, downloadFileSystemItems } from "../folderDownload";
+import { renamedTo } from "../fileNames";
 import { callSidecar } from "../sidecar";
 import { replacePinnedFolder } from "../pinnedFolders";
 import { reportError, reportSuccess, runTask } from "../status";
@@ -60,14 +61,14 @@ export function fileSystemChanges(
   const withHiddenNote = (done: string, name: string) => (name.startsWith(".") && hidesDotFiles() ? `${done}. ${HIDDEN_NAME_NOTE}` : done);
 
   async function askName(folder: string, title: string, confirmLabel: string, initialValue?: string): Promise<string | null> {
-    const problem = (name: string) => {
+    const problem = (typed: string) => {
+      const name = renamedTo(typed, initialValue);
       if (name === initialValue) return null;
       if (!rules.name.pattern.test(name) || name === "." || name === "..") return rules.name.error;
       return entries().some((e) => e.path === childPath(folder, name)) ? `"${name}" already exists.` : null;
     };
-    const name = (await promptDialog({
-      title, confirmLabel, initialValue, placeholder: "Name", problem,
-    }))?.trim();
+    const answer = await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name", problem });
+    const name = answer === null ? initialValue : renamedTo(answer, initialValue);
     return name === undefined || name === initialValue ? null : name;
   }
 

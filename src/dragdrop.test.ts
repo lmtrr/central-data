@@ -233,3 +233,28 @@ it("tells that the list hides the uploaded files with a dot at the start of the 
     ["success", "Uploaded 2 files to /x"],
   ]);
 });
+
+it.each([[target, "h", "hdfs"], [s3Target, "b", "s3"]])("loads the previews again after an upload", async (place, id, service) => {
+  upload = () => ({});
+  await uploadDroppedFiles(["/tmp/a"], place);
+  for (const method of ["preview", "read"]) expect(refresh).toHaveBeenCalledWith({ queryKey: [id, `${service}.${method}`] });
+});
+
+it("sends composed names to the server and keeps the local paths", async () => {
+  const [folder, file] = ["e\u0301te\u0301", "cafe\u0301"];
+  const [remoteFolder, remoteFile] = ["\u00e9t\u00e9", "caf\u00e9"];
+  const local = `/tmp/${folder}`;
+  folders[local] = localFolder(local, [`${folder}/${file}`], [folder]);
+  answers["hdfs.mkdir"] = () => ({});
+  answers["s3.list"] = () => ({ folders: [], objects: [], nextToken: null });
+  upload = () => ({ bytes: 512 });
+  confirmDialog.mockResolvedValue(true);
+  for (const place of [target, s3Target]) await uploadDroppedFiles([`/tmp/${file}`, local], place);
+  const sources = [`/tmp/${file}`, `${local}/${folder}/${file}`];
+  expect(uploads().map((p) => p.path)).toEqual([`/x/${remoteFile}`, `/x/${remoteFolder}/${remoteFolder}/${remoteFile}`]);
+  expect(uploads().map((p) => p.source)).toEqual(sources);
+  expect(calls("hdfs.mkdir").map((p) => p.path)).toEqual([`/x/${remoteFolder}`, `/x/${remoteFolder}/${remoteFolder}`]);
+  expect(calls("s3.list")[0].startsWith).toBe(`${remoteFolder}/`);
+  expect(calls("s3.upload").map((p) => p.key)).toEqual([`data/${remoteFile}`, `data/${remoteFolder}/${remoteFolder}/${remoteFile}`]);
+  expect(calls("s3.upload").map((p) => p.source)).toEqual(sources);
+});

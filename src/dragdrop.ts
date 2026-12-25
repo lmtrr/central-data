@@ -6,13 +6,14 @@ import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uploadFolder, type LocalFolder } from "./folderUpload";
 import { uiZoom } from "./appearance";
+import { remoteName } from "./fileNames";
 import { counted } from "./format";
 import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
 import {
   createTransferRunner, reportStopped, stateOfFiles, stoppedFrom, TransferStopped, type TransferCall, type TransferProgress,
 } from "./transfer";
 import { isObjectStore, objectUri } from "./views/objectStores";
-import { queryClient } from "./views/spark/query";
+import { invalidatePreviews, queryClient } from "./views/spark/query";
 
 export interface DropTarget {
   kind: "zeppelin" | WritableFileSystemType | ObjectStoreType;
@@ -84,7 +85,7 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
 function uploadToFileSystem(
   service: WritableFileSystemType, conn: Connection, source: string, folder: string, run: RunUpload,
 ): Promise<boolean> {
-  const name = baseName(source);
+  const name = remoteName(baseName(source));
   const parent = folder === ROOT ? "" : folder;
   return uploadFile(name, folder, (overwrite) => run({
     method: `${service}.upload`,
@@ -96,7 +97,7 @@ function uploadToFileSystem(
 function uploadToObjectStore(
   service: ObjectStoreType, conn: Connection, source: string, prefix: string, run: RunUpload,
 ): Promise<boolean> {
-  const name = baseName(source);
+  const name = remoteName(baseName(source));
   return uploadFile(name, objectUri(conn, prefix), (overwrite) => run({
     method: `${service}.upload`,
     params: { ...connExtras(conn), key: `${prefix}${name}`, source, overwrite },
@@ -128,7 +129,10 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
     stoppable: true,
     send: (source, run) =>
       (isObjectStore(kind) ? uploadToObjectStore(kind, conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
-    refresh: () => void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] }),
+    refresh: () => {
+      void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] });
+      invalidatePreviews(conn.id, kind);
+    },
   };
 }
 
@@ -179,7 +183,7 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
   for (const source of sources) {
     try {
       const local = await callSidecar<LocalFolder | { folder: false }>("transfer.localFiles", { source });
-      if (local.folder) folders.push({ name: baseName(source), local });
+      if (local.folder) folders.push({ name: remoteName(baseName(source)), local });
       else files.push(source);
     } catch (e) {
       reportError(e);

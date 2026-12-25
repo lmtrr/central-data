@@ -30,22 +30,22 @@ export default function RemoteTextPreview(props: Props) {
   const first = sparkQuery<TextPart>(props.conn, props.method, () => ({
     ...props.target, ...(isGzipName(props.name) ? { gzip: true, length: GZIP_READ_BYTES } : { length: PART_BYTES }),
   }), STALE_MS);
-  // New data for the first part makes the other parts invalid.
+  // A new answer for the first part makes the other parts invalid, also when the first part is the same.
   const [more, setMore] = createSignal<TextPart[]>([]);
   const [loadingMore, setLoadingMore] = createSignal(false);
-  createEffect(on(first.data, () => setMore([])));
+  createEffect(on(first.updatedAt, () => setMore([])));
   const parts = () => [first.data() ?? [], more()].flat();
   const shownBytes = () => parts().reduce((sum, part) => sum + part.bytes, 0);
   trackLoading(first.loading);
 
   async function showMore() {
-    const start = first.data();
+    const start = first.updatedAt();
     setLoadingMore(true);
     try {
       const next = await callSidecar<TextPart>(props.method, {
         baseUrl: props.conn().url, ...connExtras(props.conn()), ...props.target, offset: shownBytes(), length: PART_BYTES,
       }, props.conn().id);
-      if (start !== first.data()) return;
+      if (start !== first.updatedAt()) return;
       if (next.binary) reportInfo(`The next part of the file is not text. ${props.otherWay} to see it.`);
       else setMore((list) => [...list, next]);
     } catch (e) {

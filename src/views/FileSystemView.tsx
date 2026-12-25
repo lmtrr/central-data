@@ -34,7 +34,7 @@ import { onFolderRequest, setSetting, setting } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
 import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
 import { createServerSignal, serverAddress } from "./serverSignal";
-import { cachedQuery, queryClient, sparkQuery } from "./spark/query";
+import { cachedQuery, invalidatePreviews, queryClient, sparkQuery } from "./spark/query";
 
 const ROOT = "/";
 const LIST_STALE_MS = 10_000;
@@ -154,7 +154,10 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   const service = untrack(() => props.service);
   const changes = isWritable(service) ? fileSystemChanges(service, conn, path, hidesDotFiles, () => entries.data() ?? []) : undefined;
 
-  const refresh = () => shown().reload();
+  function refresh() {
+    shown().reload();
+    invalidatePreviews(conn().id, service);
+  }
   onCleanup(onRefreshRequest(props.tabKey, refresh));
 
   createEffect(() => {

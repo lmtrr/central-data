@@ -1,6 +1,7 @@
 import { connExtras } from "./connections/params";
 import type { Connection, ObjectStoreType, WritableFileSystemType } from "./connections/types";
 import { confirmDialog } from "./dialogs";
+import { remoteName } from "./fileNames";
 import { leftOutNote, reportOutcome, transferFiles } from "./folderTransfer";
 import { counted, formatBytes } from "./format";
 import { callSidecar } from "./sidecar";
@@ -24,7 +25,7 @@ interface NewFolder {
 function inFileSystem(service: WritableFileSystemType, conn: Connection, parent: string, name: string): NewFolder {
   const root = `${parent === "/" ? "" : parent}/${name}`;
   const params = { baseUrl: conn.url, ...connExtras(conn) };
-  const pathOf = (names: string[]) => [root, ...names].join("/");
+  const pathOf = (names: string[]) => [root, ...names.map(remoteName)].join("/");
   return {
     place: root,
     keepsEmptyFolders: true,
@@ -58,7 +59,7 @@ function inObjectStore(service: ObjectStoreType, conn: Connection, prefix: strin
     },
     upload: ({ path, relativePath }) => ({
       method: `${service}.upload`,
-      params: { ...params, key: [root, ...relativePath].join("/"), source: path, overwrite: false },
+      params: { ...params, key: [root, ...relativePath.map(remoteName)].join("/"), source: path, overwrite: false },
       connectionId: conn.id,
     }),
   };

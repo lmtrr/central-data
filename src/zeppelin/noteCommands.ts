@@ -54,15 +54,14 @@ async function saveNote(conn: Connection, note: ZeppelinNoteInfo) {
 
 async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
   const oldPath = absolutePath(note);
-  const answer = await promptDialog({
+  const path = await promptDialog({
     title: "Rename note",
     message: "Enter the new path of the note.",
     initialValue: oldPath,
     confirmLabel: "Rename",
     problem: (path) => (!path || path.endsWith("/") ? "Enter a path that ends with the name of the note." : null),
   });
-  const path = answer?.trim();
-  if (path === undefined || path === oldPath) return;
+  if (path === null || path === oldPath) return;
   try {
     await callSidecar("zeppelin.note.rename", { ...noteParams(conn, note), path }, conn.id);
     announceChange(conn);

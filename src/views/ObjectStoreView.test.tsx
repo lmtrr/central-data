@@ -8,9 +8,11 @@ import { DOUBLE_CLICK_MS } from "../components/heldPane";
 import DialogHost from "../components/DialogHost";
 import PopupMenu from "../components/PopupMenu";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
+import { dismissDialogs } from "../dialogs";
 import { dropTargetOf } from "../dragdrop";
 import { formatTime } from "../format";
 import { dispatchSidecarNotification } from "../sidecarEvents";
+import { requestRefresh } from "../refresh";
 import { clearMessages, messages, stopTask, tasks } from "../status";
 import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { openFolder, setState } from "../store";
@@ -62,7 +64,7 @@ beforeEach(() => {
   };
   call.mockImplementation(async (method: string, params: Params) => answers[method](params));
 });
-afterEach(() => { cleanup(); clearMessages(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); setState({ settings: {} }); });
+afterEach(() => { dismissDialogs(); cleanup(); clearMessages(); setFallbackMenu(null); queryClient.clear(); vi.clearAllMocks(); setState({ settings: {} }); });
 
 it("opens a folder above the current one from the header", async () => {
   setState({ activeTab: "conn:c" });
@@ -723,4 +725,41 @@ it("pins the prefix of the open folder and of a folder in the list", async () =>
   openFolder(conn, "data/2024/");
   fireEvent.click(await screen.findByTitle("Pin this folder"));
   expect(pinnedFolders("c")).toEqual(["data/", "data/2024/"]);
+});
+
+it("reads the open preview again on a refresh", async () => {
+  show();
+  fireEvent.click(await screen.findByText("a.txt"));
+  await screen.findByText("hello");
+  answers["s3.read"] = () => ({ offset: 0, bytes: 5, binary: false, text: "later" });
+  requestRefresh("conn:c");
+  await screen.findByText("later");
+});
+
+it("changes nothing when the user keeps a name with a space at its end, and sends a changed name composed and trimmed", async () => {
+  answers["s3.list"] = () => page([], [object("a.txt ")]);
+  answers["s3.rename"] = () => ({});
+  showWithMenus();
+  const openRename = async () => {
+    fireEvent.contextMenu(await screen.findByText("a.txt", { selector: "td" }));
+    fireEvent.click(await screen.findByText("Rename…"));
+  };
+  const accept = () => fireEvent.click(screen.getByText("Rename", { selector: ".modal button" }));
+  await openRename();
+  accept();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(callsOf("s3.rename")).toEqual([]);
+  await openRename();
+  fireEvent.input(screen.getByPlaceholderText("Name"), { target: { value: " cafe\u0301 " } });
+  accept();
+  await waitFor(() => expect(callsOf("s3.rename")).toEqual([expect.objectContaining({ key: "a.txt ", destination: "caf\u00e9" })]));
+});
+
+it("creates a folder with a composed name", async () => {
+  answers["s3.mkdir"] = () => ({});
+  showWithMenus();
+  fireEvent.click(await screen.findByText("New folder"));
+  fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: "cafe\u0301" } });
+  fireEvent.click(screen.getByText("Create", { selector: ".modal button" }));
+  await waitFor(() => expect(callsOf("s3.mkdir")).toEqual([expect.objectContaining({ key: "caf\u00e9/" })]));
 });

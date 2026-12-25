@@ -6,6 +6,7 @@ import { DOUBLE_CLICK_MS } from "../components/heldPane";
 import type { Connection } from "../connections/types";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { pinnedFolders } from "../pinnedFolders";
+import { requestRefresh } from "../refresh";
 import { setState } from "../store";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
@@ -194,4 +195,29 @@ it("tells that a text file is empty", async () => {
   render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
   fireEvent.click(await screen.findByText("c.log"));
   await screen.findByText("This file is empty.");
+});
+
+it("reads the open table preview again on a refresh", async () => {
+  let row = "row-1";
+  call.mockImplementation(async (method: string) =>
+    (method === "hdfs.preview" ? { schema: [{ name: "id" }], rows: [[row]] } : answers[method]));
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("b.parquet"));
+  await screen.findByText("row-1");
+  row = "row-2";
+  requestRefresh("conn:h");
+  await screen.findByText("row-2");
+});
+
+it("removes the other parts of a text on a refresh, also when the first part is the same", async () => {
+  call.mockImplementation(async (method: string, params: { offset?: number }) => {
+    if (method === "hdfs.list") return [{ ...file("c.log"), length: 10 }];
+    return { bytes: 5, binary: false, text: params.offset ? "-more" : "start" };
+  });
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  fireEvent.click(await screen.findByText("c.log"));
+  fireEvent.click(await screen.findByText("Show more"));
+  await screen.findByText("start-more");
+  requestRefresh("conn:h");
+  await screen.findByText("start");
 });

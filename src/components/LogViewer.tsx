@@ -139,9 +139,9 @@ export default function LogViewer(props: Props) {
 
   function scrollToLine(line: number | undefined) {
     const el = scroller?.querySelector(`[data-line="${line}"]`);
-    if (el && scroller) {
-      scroller.scrollTop = (el as HTMLElement).offsetTop - scroller.clientHeight / 2;
-    }
+    if (!el || !scroller) return;
+    const distance = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop += distance - scroller.clientHeight / 2;
   }
 
   function showNextError() {

@@ -59,12 +59,15 @@ it("shows the new log when the server starts the file again during a follow", as
   screen.getByText("new line 2");
 });
 
-it("scrolls to the first match while the user types", async () => {
+it("scrolls to the first match while the user types, from any place of the log on the page", async () => {
   mount(async () => chunk(0, "ok\nerror one\nerror two"));
   const line = await screen.findByText("error one");
-  Object.defineProperty(line, "offsetTop", { value: 500 });
+  const scroller = line.parentElement!;
+  scroller.scrollTop = 100;
+  scroller.getBoundingClientRect = () => ({ top: 430 }) as DOMRect;
+  line.getBoundingClientRect = () => ({ top: 830 }) as DOMRect;
   fireEvent.input(screen.getByPlaceholderText("Search"), { target: { value: "error" } });
-  expect(line.parentElement!.scrollTop).toBe(500);
+  expect(scroller.scrollTop).toBe(500);
 });
 
 it("tells that no line matches the search", async () => {

@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
+import Copy from "lucide-solid/icons/copy";
 import FilterInput from "../components/FilterInput";
 import DataTable, { type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
@@ -249,7 +250,7 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
           onOpenGroup={openGroup}
         />
       </div>
-      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} /></Show>
+      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} onShowTopic={showTopic} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} selected={selectedSubject()} onSelect={setSelectedSubject} /></Show>
     </div>
   );
@@ -732,7 +733,11 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
 
   return (
     <div class="pane">
-      <DetailHeader name={`Partition ${props.message.partition}, offset ${props.message.offset}`} />
+      <DetailHeader name={`Partition ${props.message.partition}, offset ${props.message.offset}`}>
+        <Show when={props.message.value !== null && !props.message.valueBinary}>
+          <button onClick={() => copyOrReport(props.message.value ?? "")}><Copy size={13} /> Copy value</button>
+        </Show>
+      </DetailHeader>
       <div class="kv-grid">
         <table>
           <tbody>
@@ -751,7 +756,14 @@ function MessageDetail(props: { message: KafkaMessage; hasRegistry: boolean }) {
   );
 }
 
-function GroupsTab(props: { conn: () => Connection; selected: string | null; onSelect: (groupId: string | null) => void }) {
+interface GroupsTabProps {
+  conn: () => Connection;
+  selected: string | null;
+  onSelect: (groupId: string | null) => void;
+  onShowTopic: (topic: string) => void;
+}
+
+function GroupsTab(props: GroupsTabProps) {
   const [filter, setFilter] = createSignal("");
   const groups = sparkQuery<KafkaGroupPage>(props.conn, "kafka.groups", () => connectionParams(props.conn()));
   const rows = createMemo(() => sortedGroups(groups.data()));
@@ -813,7 +825,10 @@ function GroupsTab(props: { conn: () => Connection; selected: string | null; onS
         }
         second={
           <Show when={props.selected} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
-            {(groupId) => <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)} onDelete={() => void deleteGroup(groupId)} />}
+            {(groupId) => (
+              <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)}
+                onDelete={() => void deleteGroup(groupId)} onShowTopic={props.onShowTopic} />
+            )}
           </Show>
         }
       />
@@ -874,7 +889,7 @@ function SchemaDetail(props: { conn: () => Connection; subject: string }) {
       <Show when={detail.data()} fallback={<Show when={detail.loading()}><Nothing>Loading…</Nothing></Show>}>
         {(schema) => (
           <>
-            <PaneHeader>
+            <PaneHeader right={<button onClick={() => copyOrReport(schema().schema)}><Copy size={13} /> Copy schema</button>}>
               <select aria-label="Version" value={String(schema().version)} onChange={(e) => setVersion(Number(e.currentTarget.value))}>
                 <For each={schema().versions}>{(v) => <option value={String(v)}>Version {v}</option>}</For>
               </select>
@@ -907,6 +922,7 @@ interface GroupDetailProps {
   // The list of groups has the number of members, and the detail does not.
   members: number | null | undefined;
   onDelete: () => void;
+  onShowTopic: (topic: string) => void;
 }
 
 function GroupDetail(props: GroupDetailProps) {
@@ -949,6 +965,8 @@ function GroupDetail(props: GroupDetailProps) {
         error={detail.error()}
         onRetry={detail.reload}
         emptyText="No committed offsets"
+        onOpen={(o) => props.onShowTopic(o.topic)}
+        rowMenu={(o) => [{ label: "Open Topic", onClick: () => props.onShowTopic(o.topic) }]}
       />
     </div>
   );

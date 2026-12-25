@@ -86,7 +86,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
   **Add Partitions…** in the same menu gives a topic more partitions. After that, messages with the same key can go to a different partition. Kafka cannot remove partitions.
   The **Config** tab of a topic shows the settings that differ from the Kafka defaults. **Add setting…** sets one more, a double-click edits a setting, and **Reset to Default…** in the menu removes its value from the topic. A setting of the broker has no such reset.
-  Double-click a group in the **Consumers** tab of a topic to open it in **Consumer groups**. The view can refresh automatically, but it does not load messages again.
+  Double-click a group in the **Consumers** tab of a topic to open it in **Consumer groups**. A double-click on a partition of a group opens its topic. The view can refresh automatically, but it does not load messages again.
   **Send message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
   **Reset offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.
   **Delete group…** deletes a consumer group without active members, with its committed offsets. Consumers with this group ID then start from their default position.

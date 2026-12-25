@@ -177,6 +177,21 @@ it("formats a JSON value and does not change its large numbers", async () => {
     .toBe('{\n  "id": 12345678901234567890,\n  "tags": []\n}');
 });
 
+it("copies the exact value of the open message, and has no copy button without a text", async () => {
+  overrides["kafka.messages"] = {
+    messages: [message(41, '{"id":1}'), message(40, null), message(39, "00 01", { valueBinary: true })], complete: true,
+  };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  fireEvent.click(await screen.findByText("key-41"));
+  fireEvent.click(screen.getByText("Copy value"));
+  expect(copyText).toHaveBeenCalledWith('{"id":1}');
+  for (const key of ["key-40", "key-39"]) {
+    fireEvent.click(screen.getByText(key));
+    expect(screen.queryByText("Copy value")).toBeNull();
+  }
+});
+
 it("opens the content of a message only after a selection, and closes it again", async () => {
   await openMessages();
   fireEvent.click(screen.getByText("Load"));
@@ -252,6 +267,8 @@ it("shows the schemas only with a registry, and reads the version that the user 
   fireEvent.click(await screen.findByText("orders-value"));
   expect(await screen.findByText("Avro, ID 7")).toBeTruthy();
   expect(screen.getByText("Uses money, version 1")).toBeTruthy();
+  fireEvent.click(screen.getByText("Copy schema"));
+  expect(copyText).toHaveBeenCalledWith('{"type":"string"}');
   expect(callsOf("kafka.schema")[0]).not.toHaveProperty("version");
   fireEvent.change(screen.getByLabelText("Version"), { target: { value: "1" } });
   await waitFor(() => expect(callsOf("kafka.schema").at(-1)).toMatchObject({ subject: "orders-value", version: 1 }));
@@ -275,6 +292,19 @@ it("shows the lag of each partition of a consumer group", async () => {
   fireEvent.click(await screen.findByText("billing"));
   expect(await screen.findByText("client-a")).toBeTruthy();
   expect(callsOf("kafka.group")).toEqual([expect.objectContaining({ groupId: "billing" })]);
+});
+
+it("opens the topic of a partition in a consumer group, with a double-click or from the menu", async () => {
+  const { container } = mount();
+  const openName = () => container.querySelector(".detail-header .app-name")?.textContent;
+  fireEvent.click(screen.getByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  fireEvent.dblClick(await screen.findByText("client-a"));
+  expect(openName()).toBe("orders");
+  expect(screen.queryByText("client-a")).toBeNull();
+  fireEvent.click(screen.getByText("Consumer groups"));
+  menuItem(await screen.findByText("client-a"), "Open Topic")!.onClick!();
+  expect(screen.queryByText("client-a")).toBeNull();
 });
 
 const groupSummary = () => [...document.querySelectorAll(".metric")]

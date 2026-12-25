@@ -111,9 +111,9 @@ function replicaState({ leaderless, underReplicated }: KafkaTopic): { text: stri
 
 const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
   { id: "name", header: "Name", accessor: (t) => t.name, width: 190 },
+  { id: "replicas", header: "Replicas", kind: "status", accessor: (t) => replicaState(t).text, tone: (t) => replicaState(t).tone, width: 170 },
   { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions, width: 90 },
   { id: "replication", header: "Replication", kind: "number", accessor: (t) => t.replication, width: 100 },
-  { id: "replicas", header: "Replicas", kind: "status", accessor: (t) => replicaState(t).text, tone: (t) => replicaState(t).tone, width: 170 },
 ];
 
 const offsetRange = ({ beginOffset, endOffset }: KafkaPartition) =>
@@ -127,8 +127,8 @@ function partitionTone({ leader, replicas, isr }: KafkaPartition): StatusTone {
 const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 80 },
   { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 65 },
-  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 80 },
-  { id: "isr", header: "In sync", kind: "status", accessor: (p) => p.isr.join(", ") || "None", tone: partitionTone, width: 95 },
+  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 75 },
+  { id: "isr", header: "In sync", kind: "status", accessor: (p) => p.isr.join(", ") || "None", tone: partitionTone, width: 90 },
   { id: "begin", header: "Begin offset", kind: "number", accessor: (p) => p.beginOffset, width: 95 },
   { id: "end", header: "End offset", kind: "number", accessor: (p) => p.endOffset, width: 90 },
   // A compaction or a transaction leaves gaps in the offsets.

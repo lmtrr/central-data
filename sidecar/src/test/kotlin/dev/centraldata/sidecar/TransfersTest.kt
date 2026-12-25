@@ -43,6 +43,7 @@ private const val FILE_BYTES = 2 * PART_BYTES
 
 // Less than the socket timeout of the AWS SDK, which is 30 s. Thus the stop itself must end a request without an answer.
 private const val WAIT_SECONDS = 20L
+private val NOT_OWNER = """{"RemoteException":{"message":"Not the owner."}}""".toByteArray()
 
 class TransfersTest {
     @TempDir lateinit var dir: File
@@ -323,6 +324,11 @@ class TransfersTest {
         var allowDelete = true
         val permissions: MutableMap<String, String> = ConcurrentHashMap()
         var allowSetPermission = true
+        /** The entries as GETACLSTATUS gives them, without the mask. */
+        val acls: MutableMap<String, List<String>> = ConcurrentHashMap()
+        var allowSetAcl = true
+        /** The entries that each new file gets from the default ACL of its folder. */
+        var defaultAcl: List<String>? = null
 
         fun answer(exchange: HttpExchange) {
             val path = exchange.requestURI.path.removePrefix("/webhdfs/v1").removePrefix("/data")
@@ -331,6 +337,9 @@ class TransfersTest {
             when (query["op"]) {
                 "GETFILESTATUS" -> status(exchange, path)
                 "SETPERMISSION" -> setPermission(exchange, path, query.getValue("permission"))
+                "GETACLSTATUS" -> exchange.reply(mapper.writeValueAsString(
+                    mapOf("AclStatus" to mapOf("entries" to acls[path].orEmpty(), "permission" to permissions[path]))))
+                "SETACL" -> if (allowSetAcl) exchange.reply(200) else exchange.reply(403, NOT_OWNER)
                 "CREATE" -> exchange.reply("""{"Location":"http://127.0.0.1:${exchange.localAddress.port}/data$path"}""")
                 "RENAME" -> rename(exchange, path, query.getValue("destination"), query["renameoptions"] == "OVERWRITE")
                 "DELETE" -> if (allowDelete) exchange.replyBoolean(files.remove(path) != null) else exchange.reply(403)
@@ -343,13 +352,14 @@ class TransfersTest {
             in folders -> exchange.reply("""{"FileStatus":{"type":"DIRECTORY"}}""")
             in files -> {
                 val permission = permissions[path]?.let { ""","permission":"$it"""" }.orEmpty()
-                exchange.reply("""{"FileStatus":{"type":"FILE"$permission}}""")
+                val aclBit = if (path in acls) ""","aclBit":true""" else ""
+                exchange.reply("""{"FileStatus":{"type":"FILE"$permission$aclBit}}""")
             }
             else -> exchange.reply(404)
         }
 
         private fun setPermission(exchange: HttpExchange, path: String, permission: String) {
-            if (!allowSetPermission) return exchange.reply(403, """{"RemoteException":{"message":"Not the owner."}}""".toByteArray())
+            if (!allowSetPermission) return exchange.reply(403, NOT_OWNER)
             permissions[path] = permission
             exchange.reply(200)
         }
@@ -357,6 +367,7 @@ class TransfersTest {
         private fun receive(exchange: HttpExchange, path: String) {
             beforeCreate()
             files[path] = ""
+            defaultAcl?.let { acls[path] = it }
             onData()
             files[path] = exchange.requestBody.readBytes().decodeToString()
             exchange.reply(201)
@@ -409,13 +420,17 @@ class TransfersTest {
     @Test
     fun `an HDFS overwrite keeps the permission of the old file`() {
         // The octal text has no zeros at the start. Some servers add bits for an ACL or an encrypted file.
-        val permissions = mapOf("600" to "600", "44" to "044", "0" to "000", "1755" to "1755", "10640" to "640")
-        for ((old, expected) in permissions) {
+        val permissions = listOf(
+            Triple("600", "600", "600"), Triple("44", "000", "044"), Triple("0", "000", "000"),
+            Triple("1755", "1700", "1755"), Triple("10640", "600", "640"))
+        for ((old, duringTransfer, expected) in permissions) {
             requests.clear()
             val hdfs = FakeHdfs(old = arrayOf("/remote" to "old")).apply { this.permissions["/remote"] = old }
             assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
             assertEquals(mapOf("/remote" to "new"), hdfs.files)
-            assertTrue("&permission=$expected" in queries("CREATE").single(), requests.toString())
+            assertTrue("&permission=$duringTransfer" in queries("CREATE").single(), requests.toString())
+            // A server without ACLs refuses this request.
+            assertEquals(emptyList<String>(), queries("SETACL"))
             assertEquals(listOf("&permission=$expected"), queries("SETPERMISSION"))
             assertTrue(requests.indexOfFirst { "op=SETPERMISSION" in it } < requests.indexOfFirst { "op=RENAME" in it })
         }
@@ -434,6 +449,71 @@ class TransfersTest {
             allowSetPermission = false
         }
         assertEquals("The app could not give the new file the permission 600 of /remote, so the old file stays. Not the owner.",
+            hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "old"), hdfs.files)
+    }
+
+    private fun hdfsWithDefaultAcl() = FakeHdfs(old = arrayOf("/remote" to "old")).apply {
+        permissions["/remote"] = "640"
+        defaultAcl = listOf("user:bob:rwx", "group::r-x", "group:etl:r-x")
+    }
+
+    @Test
+    fun `an HDFS overwrite of a file without an ACL does not keep the default ACL of the folder`() {
+        val hdfs = hdfsWithDefaultAcl()
+        assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "new"), hdfs.files)
+        // An ACL with only these three entries is the same as no ACL.
+        assertEquals(listOf("&aclspec=user::rw-,group::r--,other::---"), queries("SETACL"))
+        assertEquals(listOf("&permission=640"), queries("SETPERMISSION"))
+        val operations = listOf("SETACL", "SETPERMISSION", "RENAME").map { name -> requests.indexOfFirst { "op=$name" in it } }
+        assertEquals(operations.sorted(), operations)
+        assertTrue("/remote " !in requests[operations.first()], requests.toString())
+    }
+
+    @Test
+    fun `an HDFS overwrite stops when it cannot remove the default ACL of the folder`() {
+        val hdfs = hdfsWithDefaultAcl().apply { allowSetAcl = false }
+        assertEquals("The app could not give the new file the permission 640 of /remote, so the old file stays. Not the owner.",
+            hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "old"), hdfs.files)
+    }
+
+    @Test
+    fun `a new HDFS file keeps the default ACL of its folder`() {
+        val hdfs = hdfsWithDefaultAcl().apply { files.clear() }
+        assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(emptyList<String>(), queries("SETACL") + queries("SETPERMISSION"))
+    }
+
+    private fun hdfsWithAcl() = FakeHdfs(old = arrayOf("/remote" to "old")).apply {
+        permissions["/remote"] = "1664"
+        acls["/remote"] = listOf("user:bob:rw-", "user:eve:---", "group::---")
+    }
+
+    @Test
+    fun `an HDFS overwrite keeps the ACL of the old file`() {
+        val hdfs = hdfsWithAcl()
+        assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "new"), hdfs.files)
+        val acl = "user::rw-,user:bob:rw-,user:eve:---,group::---,mask::rw-,other::r--"
+        assertEquals(listOf("&aclspec=$acl"), queries("SETACL"))
+        assertEquals(emptyList<String>(), queries("SETPERMISSION"))
+        val setAcl = requests.indexOfFirst { "op=SETACL" in it }
+        assertTrue("/remote " !in requests[setAcl], requests.toString())
+        assertTrue(setAcl < requests.indexOfFirst { "op=RENAME" in it })
+    }
+
+    @Test
+    fun `a new HDFS file is open only to its owner until it has the ACL of the old file`() {
+        assertEquals("", hdfsUpload(hdfsWithAcl(), overwrite = true).error())
+        assertTrue("&permission=1600" in queries("CREATE").single(), requests.toString())
+    }
+
+    @Test
+    fun `an HDFS overwrite stops when it cannot keep the ACL`() {
+        val hdfs = hdfsWithAcl().apply { allowSetAcl = false }
+        assertEquals("The app could not give the new file the ACL of /remote, so the old file stays. Not the owner.",
             hdfsUpload(hdfs, overwrite = true).error())
         assertEquals(mapOf("/remote" to "old"), hdfs.files)
     }

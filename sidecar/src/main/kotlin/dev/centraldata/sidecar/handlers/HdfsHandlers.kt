@@ -241,7 +241,7 @@ class HdfsUploadHandler(
     private fun upload(params: JsonNode, source: Path, path: String, overwrite: Boolean, old: JsonNode?, transfer: Transfer) {
         val temp = tempSibling(path)
         // The new file must not be open to more users than the old file, also during the transfer.
-        val permission = old?.let(::octalPermission)?.let { "&permission=$it" }.orEmpty()
+        val permission = old?.let(::createPermission)?.let { "&permission=$it" }.orEmpty()
         val target = transfer.interruptible {
             dataUrl(params, "&overwrite=false$permission", op = "CREATE", method = "PUT", path = temp)
         }
@@ -288,13 +288,74 @@ class HdfsUploadHandler(
     }
 
     /** The text of the server has no zeros at the start, and it can have more bits, for example for an ACL. */
-    private fun octalPermission(status: JsonNode): String? =
-        status.path("permission").asText().toIntOrNull(OCTAL)?.let { permissionText(it and PERMISSION_BITS) }
+    private fun permissionBits(status: JsonNode): Int? =
+        status.path("permission").asText().toIntOrNull(OCTAL)?.let { it and PERMISSION_BITS }
+
+    private fun octalPermission(status: JsonNode): String? = permissionBits(status)?.let(::permissionText)
+
+    private fun hasAcl(status: JsonNode): Boolean = status.path("aclBit").asBoolean()
+
+    /**
+     * The group bits can be the mask of an ACL, also of the default ACL that the folder gives to the new file. An ACL can
+     * refuse a user that the other bits permit. Thus only the owner can open the new file during the transfer.
+     */
+    private fun createPermission(old: JsonNode): String? =
+        permissionBits(old)?.let { permissionText(it and GROUP_AND_OTHER_BITS.inv()) }
+
+    private fun keepAccess(params: JsonNode, temp: String, path: String, old: JsonNode) {
+        if (hasAcl(old)) return keepAcl(params, temp, path)
+        keepPermission(params, temp, path, old)
+    }
+
+    private fun keepAcl(params: JsonNode, temp: String, path: String) {
+        try {
+            setAcl(params, temp, aclSpec(params, path))
+        } catch (e: Exception) {
+            throw RuntimeException(
+                "The app could not give the new file the ACL of $path, so the old file stays. ${e.message}", e)
+        }
+    }
+
+    /** The entries of the server do not include the owner, the mask, and the other users. SETACL needs all of them. */
+    private fun aclSpec(params: JsonNode, path: String): String {
+        val acl = json(params, opUrl(params, "GETACLSTATUS", path = path)).path("AclStatus")
+        val permission = permissionBits(acl) ?: throw UnreadableAnswerException()
+        val mask = "mask::${symbolic(permission shr GROUP_SHIFT)}"
+        return aclSpec(permission, acl.path("entries").map { it.asText() } + mask)
+    }
+
+    private fun aclSpec(permission: Int, groupEntries: List<String>): String {
+        val owner = "user::${symbolic(permission shr OWNER_SHIFT)}"
+        val other = "other::${symbolic(permission)}"
+        return (listOf(owner) + groupEntries + other).joinToString(",")
+    }
+
+    /**
+     * An ACL with only the three basic entries is the same as no ACL. REMOVEACL is not safe here: it gives the group the
+     * permission from the default ACL of the folder until the next request.
+     */
+    private fun removeInheritedAcl(params: JsonNode, temp: String, old: JsonNode) {
+        val permission = permissionBits(old) ?: return
+        // A server with ACLs off refuses SETACL.
+        if (status(params, temp)?.let(::hasAcl) != true) return
+        setAcl(params, temp, aclSpec(permission, listOf("group::${symbolic(permission shr GROUP_SHIFT)}")))
+    }
+
+    /** Gives the text of the last three bits, for example "rw-". */
+    private fun symbolic(bits: Int): String =
+        "rwx".mapIndexed { index, letter -> if (bits and (READ_BIT shr index) != 0) letter else '-' }.joinToString("")
+
+    private fun setAcl(params: JsonNode, path: String, aclSpec: String) {
+        // WebHDFS gives an answer without a body here.
+        val response = bytes(params, opUrl(params, "SETACL", "&aclspec=${encode(aclSpec)}", path), "PUT")
+        if (response.statusCode() !in 200..299) throw failure(params, response)
+    }
 
     // The server can apply its umask to the permission of a new file.
     private fun keepPermission(params: JsonNode, temp: String, path: String, old: JsonNode) {
         val permission = octalPermission(old) ?: return
         try {
+            removeInheritedAcl(params, temp, old)
             setPermission(params, temp, permission)
         } catch (e: Exception) {
             throw RuntimeException(
@@ -305,7 +366,7 @@ class HdfsUploadHandler(
     private fun moveToTarget(params: JsonNode, temp: String, path: String, overwrite: Boolean, transfer: Transfer) {
         val old = replacedFile(params, path, overwrite)
         if (old != null) {
-            keepPermission(params, temp, path, old)
+            keepAccess(params, temp, path, old)
             if (renameOver(params, temp, path, transfer)) return
             // The rename also fails when a different program replaced the file with a folder. This folder must stay.
             replacedFile(params, path, overwrite)
@@ -442,6 +503,10 @@ class HdfsUploadHandler(
         const val DELETE_ATTEMPTS_AFTER_STOP = 6
         // The nine permissions and the sticky bit. WebHDFS refuses a value with more bits.
         const val PERMISSION_BITS = 0b1_111_111_111
+        const val GROUP_AND_OTHER_BITS = 0b111_111
+        const val OWNER_SHIFT = 6
+        const val GROUP_SHIFT = 3
+        const val READ_BIT = 0b100
         const val DELETE_INTERVAL_MS = 200L
     }
 }

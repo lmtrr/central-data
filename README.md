@@ -88,6 +88,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   For a cluster with instance fleets, the numbers of the instances are capacity units.
   The view does not refresh automatically, because EMR has low request limits. EMR Serverless and EMR on EKS are not supported.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
+  The list of topics marks topics with missing replicas, and topics with a partition that has no leader.
   **New topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.
   **Add Partitions…** in the same menu gives a topic more partitions. After that, messages with the same key can go to a different partition. Kafka cannot remove partitions.

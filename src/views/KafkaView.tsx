@@ -51,6 +51,7 @@ interface KafkaTopic {
   replication: number;
   internal: boolean;
   underReplicated: number;
+  leaderless: number;
 }
 
 interface KafkaPartition {
@@ -102,21 +103,32 @@ interface KafkaMessage {
 
 interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean; scanned: number; registryError?: string | null }
 
+function replicaState({ leaderless, underReplicated }: KafkaTopic): { text: string; tone: StatusTone } {
+  if (leaderless > 0) return { text: `${leaderless} without a leader`, tone: "error" };
+  if (underReplicated > 0) return { text: `${underReplicated} under-replicated`, tone: "pending" };
+  return { text: "In sync", tone: "success" };
+}
+
 const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
   { id: "name", header: "Name", accessor: (t) => t.name, width: 190 },
   { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions, width: 90 },
   { id: "replication", header: "Replication", kind: "number", accessor: (t) => t.replication, width: 100 },
-  { id: "underReplicated", header: "Under-replicated", kind: "number", accessor: (t) => t.underReplicated, width: 130 },
+  { id: "replicas", header: "Replicas", kind: "status", accessor: (t) => replicaState(t).text, tone: (t) => replicaState(t).tone, width: 170 },
 ];
 
 const offsetRange = ({ beginOffset, endOffset }: KafkaPartition) =>
   (beginOffset === null || endOffset === null ? null : endOffset - beginOffset);
 
+function partitionTone({ leader, replicas, isr }: KafkaPartition): StatusTone {
+  if (leader === null) return "error";
+  return isr.length < replicas.length ? "pending" : "success";
+}
+
 const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 80 },
   { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 65 },
   { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 80 },
-  { id: "isr", header: "In sync", accessor: (p) => p.isr.join(", "), width: 75 },
+  { id: "isr", header: "In sync", kind: "status", accessor: (p) => p.isr.join(", ") || "None", tone: partitionTone, width: 95 },
   { id: "begin", header: "Begin offset", kind: "number", accessor: (p) => p.beginOffset, width: 95 },
   { id: "end", header: "End offset", kind: "number", accessor: (p) => p.endOffset, width: 90 },
   // A compaction or a transaction leaves gaps in the offsets.

@@ -194,12 +194,14 @@ class KafkaHandlersTest {
     }
 
     @Test
-    fun `a topic row counts the replicas that are not in sync`() {
+    fun `a topic row counts the partitions with replicas that are not in sync, and those without a leader`() {
         val topic = TopicDescription(TOPIC, false, listOf(
             TopicPartitionInfo(0, node1, listOf(node1, node2), listOf(node1, node2)),
-            TopicPartitionInfo(1, node1, listOf(node1, node2), listOf(node1))))
+            TopicPartitionInfo(1, node1, listOf(node1, node2), listOf(node1)),
+            TopicPartitionInfo(2, null, listOf(node1, node2), emptyList())))
         assertEquals(
-            mapOf("name" to TOPIC, "partitions" to 2, "replication" to 2, "internal" to false, "underReplicated" to 1),
+            mapOf("name" to TOPIC, "partitions" to 3, "replication" to 2, "internal" to false,
+                "underReplicated" to 2, "leaderless" to 1),
             topicRow(topic))
     }
 

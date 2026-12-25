@@ -288,6 +288,7 @@ internal fun topicRow(topic: TopicDescription): Map<String, Any> = mapOf(
     "replication" to (topic.partitions().maxOfOrNull { it.replicas().size } ?: 0),
     "internal" to topic.isInternal,
     "underReplicated" to topic.partitions().count { it.isr().size < it.replicas().size },
+    "leaderless" to topic.partitions().count { !it.leader().isAvailable() },
 )
 
 internal fun describeTopic(admin: Admin, name: String): TopicDescription = try {

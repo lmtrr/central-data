@@ -1347,3 +1347,17 @@ it("starts the send dialog with the content of a message, and offers this only f
     expect.objectContaining({ topic: "orders", key: "key-38", value: null, headers: [] }),
   ]));
 });
+
+it("marks the topics and the partitions with missing replicas or without a leader", async () => {
+  const topic = { partitions: 3, replication: 2, internal: false };
+  overrides["kafka.topics"] = [
+    { ...topic, name: "orders", underReplicated: 2, leaderless: 1 },
+    { ...topic, name: "payments", underReplicated: 2, leaderless: 0 },
+    { ...topic, name: "refunds", underReplicated: 0, leaderless: 0 },
+  ];
+  await openTopic("Partitions");
+  const tone = (text: string) => [...document.querySelectorAll(".status-cell")]
+    .find((cell) => cell.textContent === text)?.querySelector(".status-icon")?.classList[1];
+  expect(["1 without a leader", "2 under-replicated", "In sync"].map(tone)).toEqual(["error", "pending", "success"]);
+  await waitFor(() => expect(["1", "None"].map(tone)).toEqual(["pending", "error"]));
+});

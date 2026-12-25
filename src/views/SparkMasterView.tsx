@@ -249,6 +249,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           filter={filter()}
           selectedKey={selectedAppId()}
           onSelect={(a) => setSelectedAppId(a.id)}
+          rowMenu={(a) => [{ label: "Stop Application…", danger: true, disabled: !a.active, onClick: () => stopApplication(a) }]}
         />
         <Show when={selectedApp()}>
           {(app) => (
@@ -276,6 +277,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           filter={driverFilter()}
           selectedKey={selectedDriverId()}
           onSelect={(d) => setSelectedDriverId(d.id)}
+          rowMenu={(d) => [{ label: "Stop Driver…", danger: true, disabled: !d.active, onClick: () => stopDriver(d) }]}
         />
         <Show when={selectedDriver()}>
           {(driver) => (

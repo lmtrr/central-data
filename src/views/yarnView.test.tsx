@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
+import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
+import { fallbackMenu } from "../contextmenu";
 import { statusTone } from "../format";
 import { queryClient } from "./spark/query";
 import YarnView from "./YarnView";
@@ -23,7 +25,7 @@ const app = (id: string, queue: string) =>
 
 function open(results: Record<string, unknown>) {
   call.mockImplementation(async (method: string) => ({ "yarn.applications": [], ...results })[method] ?? {});
-  render(() => <YarnView conn={conn} tabKey="conn:c" />);
+  render(() => <><YarnView conn={conn} tabKey="conn:c" /><DialogHost /></>);
 }
 
 const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -92,4 +94,22 @@ it("warns about unhealthy and lost nodes in the summary, and only then", async (
   open({ "yarn.metrics": { activeNodes: 5, totalNodes: 5, unhealthyNodes: 0, lostNodes: 0 } });
   await screen.findByText("5 / 5");
   expect(screen.queryByText("Unhealthy nodes")).toBeNull();
+});
+
+it("offers the logs and a stop in the menu of an application, and a stop only for an active one", async () => {
+  open({
+    "yarn.applications": [app("etl", "daily"), { ...app("old", "daily"), state: "FINISHED" }],
+    "yarn.application.attempts": [],
+  });
+  const menuItem = async (name: string, label: string) => {
+    fireEvent.contextMenu(await screen.findByText(name, { selector: "td" }));
+    return fallbackMenu()!.items.find((item) => item.label === label)!;
+  };
+  expect((await menuItem("old", "Stop Application…")).disabled).toBe(true);
+  (await menuItem("old", "Open Logs")).onClick!();
+  await waitFor(() => expect(tab("Logs").getAttribute("aria-selected")).toBe("true"));
+  expect(document.querySelector(".detail-header .app-id")!.textContent).toBe("id-old");
+  (await menuItem("etl", "Stop Application…")).onClick!();
+  await screen.findByText('Stop "etl"?');
+  fireEvent.click(screen.getByText("Cancel"));
 });

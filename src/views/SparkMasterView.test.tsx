@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
 import type { Connection } from "../connections/types";
+import { fallbackMenu } from "../contextmenu";
 import { clearMessages, messages } from "../status";
 import { pendingAppSelection, requestAppSelection, setState, state } from "../store";
 import { queryClient } from "./spark/query";
@@ -230,4 +231,21 @@ it("filters the drivers and the workers, each with its own text", async () => {
   await waitFor(() => expect(rows()).toEqual(["worker-1", "worker-2"]));
   fireEvent.input(screen.getByLabelText("Filter workers"), { target: { value: "0.2:" } });
   await waitFor(() => expect(rows()).toEqual(["worker-2"]));
+});
+
+it.each([
+  { tabName: "Applications", label: "Stop Application…", active: "name of run", ended: "name of done" },
+  { tabName: "Drivers", label: "Stop Driver…", active: "main.d-run", ended: "main.d-bad" },
+])("offers a stop in the menu of a row of $tabName, but not for a row that ended", async ({ tabName, label, active, ended }) => {
+  const menuItem = async (name: string) => {
+    fireEvent.contextMenu(await screen.findByText(name));
+    return fallbackMenu()!.items.find((item) => item.label === label)!;
+  };
+  show();
+  await screen.findByText("name of run");
+  await openTab(tabName);
+  expect((await menuItem(ended)).disabled).toBe(true);
+  (await menuItem(active)).onClick!();
+  await screen.findByText(`Stop "${active}"?`);
+  await click("Cancel", ".modal button");
 });

@@ -225,6 +225,9 @@ function SavepointButton(props: { onSavepoint: (stop: boolean) => void }) {
   );
 }
 
+const jobPage = (url: string, job: FlinkJob) =>
+  `${url}/#/job/${isActive(job) ? "running" : "completed"}/${job.id}/overview`;
+
 interface JobDetailProps extends JobPaneProps {
   url: string;
   tab: DetailTab;
@@ -237,7 +240,7 @@ function JobDetail(props: JobDetailProps) {
   return (
     <div class="pane">
       <DetailHeader name={props.job.name ?? props.job.id} id={props.job.id}>
-        <button onClick={() => void openLink(`${props.url}/#/job/${isActive(props.job) ? "running" : "completed"}/${props.job.id}/overview`)}>
+        <button onClick={() => void openLink(jobPage(props.url, props.job))}>
           <ExternalLink size={13} /> Open in Flink
         </button>
         <Show when={isActive(props.job)}>
@@ -402,6 +405,10 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
               filter={filter()}
               selectedKey={selectedId()}
               onSelect={(job) => setSelectedId(job.id)}
+              rowMenu={(job) => [
+                { label: "Open in Flink", onClick: () => void openLink(jobPage(url(), job)) },
+                { label: "Stop Job…", danger: true, disabled: !isActive(job), onClick: () => void stopJob(job) },
+              ]}
             />
           }
           second={

@@ -296,6 +296,11 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
     setTab("Applications");
   }
 
+  function openLogs(appId: string) {
+    setSelectedId(appId);
+    setDetailTab("Logs");
+  }
+
   function refresh() {
     invalidateConnection(conn().id);
   }
@@ -375,6 +380,11 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
               filter={filter()}
               selectedKey={selectedId()}
               onSelect={(a) => setSelectedId(a.id)}
+              rowMenu={(a) => [
+                { label: "Open Logs", onClick: () => openLogs(a.id) },
+                { label: "Open Tracking URL", disabled: !a.trackingUrl, onClick: () => void openLink(a.trackingUrl!) },
+                { label: "Stop Application…", danger: true, disabled: !isActive(a), onClick: () => void stopApp(a) },
+              ]}
             />
           }
           second={

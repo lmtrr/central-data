@@ -325,3 +325,17 @@ it("shows a requested job also when the filters and the tab hide it", async () =
   expect(document.querySelector("tr.selected")?.getAttribute("data-row")).toBe(job.id);
   expect((screen.getByPlaceholderText("Filter") as HTMLInputElement).value).toBe("");
 });
+
+it("offers the actions of a job in the menu of its row, and a stop only for an active job", async () => {
+  open();
+  const menuItem = (name: string, label: string) => {
+    fireEvent.contextMenu(screen.getByText(name, { selector: "td" }));
+    return menus.items.find((item) => item.label === label);
+  };
+  await screen.findByText("Payments");
+  expect(menuItem("Payments", "Open in Flink")).toBeTruthy();
+  expect(menuItem("Payments", "Stop Job…")!.disabled).toBe(true);
+  menuItem("Orders", "Stop Job…")!.onClick!();
+  await screen.findByText('Stop "Orders"?');
+  await click("Cancel");
+});

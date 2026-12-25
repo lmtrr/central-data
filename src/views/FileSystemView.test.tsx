@@ -271,3 +271,15 @@ it("opens the folder of a full HDFS address", async () => {
   enterPath("hdfs://nn:8020/warehouse/orders");
   await waitFor(() => expect(pathsOf("hdfs.list")).toContain("/warehouse/orders"));
 });
+
+it("finds a file whose name has a different Unicode form than the typed address", async () => {
+  const path = "/data/Đổi.csv".normalize("NFD");
+  call.mockImplementation(async (method: string, params: { path: string }) => {
+    if (method !== "hdfs.list") return answers[method];
+    if (params.path === "/data") return [{ ...file(""), pathSuffix: "Đổi.csv".normalize("NFD"), path }];
+    throw new Error("no such file or folder.");
+  });
+  const { container } = render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  enterPath("/data/Đổi.csv".normalize("NFC"));
+  await waitFor(() => expect(container.querySelector(".row.selected")).toBeTruthy());
+});

@@ -144,11 +144,12 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
     const folder = parentPath(address);
     try {
       const siblings = await callSidecar<FileEntry[]>(method("list"), { baseUrl: conn().url, ...connExtras(conn()), path: folder }, conn().id);
-      const file = siblings.find((e) => e.path === address && !isFolder(e));
+      // macOS can store a name in its decomposed form, and typed text has the composed form.
+      const file = siblings.find((e) => e.path.normalize() === address.normalize() && !isFolder(e));
       if (!file || path() !== address || draft() !== address) return;
       go(folder);
       if (isHidden(file.pathSuffix)) setFilter(file.pathSuffix);
-      setFileToSelect(address);
+      setFileToSelect(file.path);
     } catch (e) {
       // The view already shows the answer for the address.
       console.warn("the app cannot look for a file with this address", e);

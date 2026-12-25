@@ -83,12 +83,12 @@ export default function KafkaSettingDialog(props: Props) {
         <label class="cf-row">
           <span class="cf-label">Value</span>
           <span class="cf-field">
-            <input ref={valueField} autofocus={!!props.setting} spellcheck={false} value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
+            <input ref={valueField} aria-label="Value" autofocus={!!props.setting} spellcheck={false} value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
+            <Show when={settingMeaning(name().trim(), value())}>
+              {(meaning) => <span class="cf-hint">= {meaning()}</span>}
+            </Show>
           </span>
         </label>
-        <Show when={settingMeaning(name().trim(), value())}>
-          {(meaning) => <p class="dialog-message">= {meaning()}</p>}
-        </Show>
         <Show when={isHidden()}>
           <p class="dialog-message">Kafka does not show the present value of this setting. Enter the new value.</p>
         </Show>

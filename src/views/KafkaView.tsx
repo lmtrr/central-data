@@ -135,10 +135,10 @@ const GROUP_TONES: Record<string, StatusTone> = {
 const groupTone = (state: string | null): StatusTone => GROUP_TONES[state ?? ""] ?? "neutral";
 
 const GROUP_COLUMNS: Col<KafkaGroup>[] = [
-  { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 200 },
+  { id: "groupId", header: "Group", accessor: (g) => g.groupId, width: 180, flexible: true },
+  { id: "lag", header: "Lag", kind: "count", accessor: (g) => g.lag, width: 80 },
   { id: "state", header: "State", kind: "status", accessor: (g) => g.state, tone: (g) => groupTone(g.state), width: 170 },
   { id: "members", header: "Members", kind: "number", accessor: (g) => g.members, width: 90 },
-  { id: "lag", header: "Lag", kind: "count", accessor: (g) => g.lag, width: 100 },
 ];
 
 const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [

@@ -17,7 +17,7 @@ import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { onAppSelection } from "../store";
-import FlinkLogs from "./FlinkLogs";
+import FlinkLogs, { JOB_MANAGER } from "./FlinkLogs";
 import { waitForSavepoint, type SavepointStatus } from "./flinkSavepoint";
 import { followStop } from "./followStop";
 import { forgetMissingRow } from "./missingRow";
@@ -272,6 +272,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
   const [filter, setFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<JobStateFilter>("All");
   const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
+  const [logManager, setLogManager] = createServerSignal<string>(conn, JOB_MANAGER);
   const overview = sparkQuery<FlinkOverview>(conn, "flink.overview", () => ({}), APPS_STALE_MS);
   const jobs = sparkQuery<FlinkJob[]>(conn, "flink.jobs", () => ({}), APPS_STALE_MS);
   const taskManagers = sparkQuery<FlinkTaskManager[]>(conn, "flink.taskmanagers", () => ({}), APPS_STALE_MS, () => tab() !== "Jobs");
@@ -285,6 +286,11 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
     setSelectedId(jobId);
   });
   useMonitorActions(props.tabKey, () => conn().id, url);
+
+  function openLogs(taskManagerId: string) {
+    setLogManager(taskManagerId);
+    setTab("Logs");
+  }
 
   const removed = new AbortController();
   onCleanup(() => removed.abort());
@@ -420,13 +426,15 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
           error={taskManagers.error()}
           onRetry={taskManagers.reload}
           emptyText="No task managers"
+          rowMenu={(t) => [{ label: "Open Logs", onClick: () => openLogs(t.id) }]}
         />
       </Show>
       <Show when={tab() === "Logs"}>
         <Show when={taskManagers.error()}>
           <div class="error-banner"><span class="msg">{taskManagers.error()}</span><button onClick={taskManagers.reload}>Retry</button></div>
         </Show>
-        <FlinkLogs conn={conn} taskManagerIds={(taskManagers.data() ?? []).map((t) => t.id)} />
+        <FlinkLogs conn={conn} taskManagerIds={(taskManagers.data() ?? []).map((t) => t.id)}
+          chosenManager={logManager()} onManager={setLogManager} />
       </Show>
     </div>
   );

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../components/DialogHost";
+import type { MenuItem } from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import { clearMessages, messages, tasks } from "../status";
 import { requestAppSelection } from "../store";
@@ -10,6 +11,11 @@ import FlinkView from "./FlinkView";
 import { queryClient } from "./spark/query";
 
 const call = vi.hoisted(() => vi.fn());
+const menus = vi.hoisted(() => ({ items: [] as MenuItem[] }));
+vi.mock("../contextmenu", () => ({
+  copyText: vi.fn(),
+  openContextMenu: (_event: Event, items: MenuItem[]) => { menus.items = items; },
+}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
@@ -230,6 +236,22 @@ it("reads the log of the JobManager first, and the log of a task manager after a
   await screen.findByText("Task manager host:1-a");
   fireEvent.change(screen.getByLabelText("Log source"), { target: { value: "host:1-a" } });
   await waitFor(() => expect(calls("flink.log").at(-1)).toMatchObject({ taskManagerId: "host:1-a", file: "flink.log" }));
+});
+
+it("opens the logs of a task manager from its row, and keeps this choice when the tab changes", async () => {
+  results["flink.taskmanagers"] = [{ id: "host:1-a" }, { id: "host:2-b" }];
+  results["flink.log.files"] = [{ name: "flink.log", size: 5 }];
+  results["flink.log"] = { start: 0, end: 5, total: 5, text: "ready" };
+  open();
+  const openTab = async (name: string) => fireEvent.click(await screen.findByText(name, { selector: ".subtab-label" }));
+  await openTab("Task managers");
+  fireEvent.contextMenu(await screen.findByText("host:2-b"));
+  menus.items.find((item) => item.label === "Open Logs")!.onClick!();
+  await screen.findByText("ready");
+  expect(calls("flink.log").map((params) => params.taskManagerId)).toEqual(["host:2-b"]);
+  await openTab("Task managers");
+  await openTab("Logs");
+  expect((await screen.findByLabelText("Log source") as HTMLSelectElement).value).toBe("host:2-b");
 });
 
 it("closes the job after an edit of the SSH tunnel, but not after a rename", async () => {

@@ -9,12 +9,18 @@ import { APPS_STALE_MS, sparkQuery } from "./spark/query";
 interface FlinkLogFile { name: string; size: number }
 
 // The JobManager has no ID in the log requests.
-const JOB_MANAGER = "";
+export const JOB_MANAGER = "";
 
-export default function FlinkLogs(props: { conn: () => Connection; taskManagerIds: string[] }) {
-  const [chosenManager, setChosenManager] = createSignal(JOB_MANAGER);
+interface Props {
+  conn: () => Connection;
+  taskManagerIds: string[];
+  chosenManager: string;
+  onManager: (id: string) => void;
+}
+
+export default function FlinkLogs(props: Props) {
   const [chosenFile, setChosenFile] = createSignal<string | null>(null);
-  const manager = () => (props.taskManagerIds.includes(chosenManager()) ? chosenManager() : JOB_MANAGER);
+  const manager = () => (props.taskManagerIds.includes(props.chosenManager) ? props.chosenManager : JOB_MANAGER);
   const place = () => (manager() === JOB_MANAGER ? {} : { taskManagerId: manager() });
   const files = sparkQuery<FlinkLogFile[]>(props.conn, "flink.log.files", place, APPS_STALE_MS);
   const names = () => files.data()?.map((f) => f.name) ?? [];
@@ -38,7 +44,7 @@ export default function FlinkLogs(props: { conn: () => Connection; taskManagerId
         unavailable={files.data()?.length === 0 ? "Flink has no log files here. Its logs can go to the console of the container." : undefined}
         controls={
           <>
-            <select aria-label="Log source" value={manager()} onChange={(e) => setChosenManager(e.currentTarget.value)}>
+            <select aria-label="Log source" value={manager()} onChange={(e) => props.onManager(e.currentTarget.value)}>
               <option value={JOB_MANAGER}>JobManager</option>
               <For each={props.taskManagerIds}>{(id) => <option value={id}>{`Task manager ${id}`}</option>}</For>
             </select>

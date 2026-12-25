@@ -333,12 +333,10 @@ export default function App() {
     if (import.meta.env.DEV && e.altKey) return;
     const items: MenuItem[] = [];
     const selection = window.getSelection()?.toString().trim();
-    if (selection) {
-      items.push(
-        { label: "Copy", accelerator: "CmdOrCtrl+C", onClick: () => copyOrReport(selection) },
-        { label: "", separator: true },
-      );
-    }
+    if (selection) items.push({ label: "Copy", accelerator: "CmdOrCtrl+C", onClick: () => copyOrReport(selection) });
+    const block = el.closest("pre")?.textContent;
+    if (block) items.push({ label: "Copy Shown Text", onClick: () => copyOrReport(block) });
+    if (items.length > 0) items.push({ label: "", separator: true });
     if (el.closest(".titlebar, .rail")) {
       items.push(
         { label: "Add Connection…", onClick: () => requestAddConnection() },

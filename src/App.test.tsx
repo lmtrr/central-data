@@ -8,7 +8,9 @@ import { closeTab, moveTab, setState, state } from "./store";
 const mount = vi.hoisted(() => vi.fn());
 vi.mock("./views/zeppelin/ZeppelinView", () => ({ default: () => { mount(); return <div>Open note</div>; } }));
 vi.mock("./views/zeppelin/ZeppelinNotesView", () => ({ default: () => { mount(); return <div>Notes list</div>; } }));
-vi.mock("./views/FileView", () => ({ default: () => { mount(); return <div>File preview</div>; } }));
+vi.mock("./views/FileView", () => ({ default: () => { mount(); return <pre>first line{"\n"}second line</pre>; } }));
+const copy = vi.hoisted(() => vi.fn());
+vi.mock("./clipboard", () => ({ copyOrReport: copy }));
 vi.mock("./sidecar", () => ({ callSidecar: async () => null }));
 afterEach(() => { cleanup(); mount.mockClear(); vi.restoreAllMocks(); });
 
@@ -295,4 +297,14 @@ it("shows the full title of a tab, with the connection of a note or the path of 
   });
   render(() => <App />);
   expect(screen.getAllByRole("tab").map(tab => tab.title)).toEqual(["One\nLocal", "a.csv\n/data/a.csv", "Local"]);
+});
+
+it("copies a complete text block, for example a stack trace, from the general menu", async () => {
+  setState({ connections: [], tabs: [{ key: "file:a", title: "a", kind: "file", filePath: "/a" }], activeTab: "file:a" });
+  render(() => <App />);
+  fireEvent.contextMenu(await screen.findByText(/second line/));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy Shown Text" }));
+  expect(copy).toHaveBeenCalledWith("first line\nsecond line");
+  fireEvent.contextMenu(document.body);
+  expect(screen.queryByRole("menuitem", { name: "Copy Shown Text" })).toBeNull();
 });

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
+import DialogHost from "../../components/DialogHost";
 import type { Connection } from "../../connections/types";
 import { fallbackMenu } from "../../contextmenu";
 import { headerActions } from "../../breadcrumb";
@@ -170,6 +172,26 @@ it("keeps the earlier matches after a replacement of a later one, also after an 
   expect(editor.state.doc.toString()).toBe("0123456789 df2 df2 df2");
   editor.dispatch({ changes: { from: 0, to: 11 } });
   await waitFor(() => expect(hits()).toBe(3));
+});
+
+it("replaces all matches of the note with one change for each cell, but not the text that it replaced before", async () => {
+  const { ui } = await open([{ id: "a", text: "df df x df" }, { id: "b", text: "none" }, { id: "c", text: "y df" }]);
+  render(() => <DialogHost />);
+  const texts = () => [...ui.container.querySelectorAll<HTMLElement>(".cm-content")].map(el => EditorView.findFromDOM(el)!.state.doc.toString());
+  fireEvent.click(ui.getByTitle("Find in notebook"));
+  fireEvent.input(ui.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.input(ui.getByLabelText("Replacement"), { target: { value: "df2" } });
+  fireEvent.click(ui.getByText("Replace selected"));
+  await waitFor(() => expect(ui.container.querySelectorAll(".note-hit")).toHaveLength(3));
+  expect(texts()[0]).toBe("df2 df x df");
+  fireEvent.click(ui.getByText("Replace all…"));
+  await screen.findByText("Replace 3 matches in 2 cells?");
+  expect(texts()[2]).toBe("y df");
+  fireEvent.click(screen.getByText("Replace all", { selector: ".modal button" }));
+  await waitFor(() => expect(texts()).toEqual(["df2 df2 x df2", "none", "y df2"]));
+  await waitFor(() => expect(ui.getByText<HTMLButtonElement>("Replace all…").disabled).toBe(true));
+  undo(EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!);
+  expect(texts()[0]).toBe("df2 df x df");
 });
 
 it("opens the cell menu on a collapsed cell", async () => {

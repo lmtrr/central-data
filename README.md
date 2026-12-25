@@ -150,7 +150,7 @@ ignores the current response and stops further requests.
 Local cell saves and changes to the note list clear the index. Scan again after remote edits.
 Filter by declaration name or notebook path. **Retry unavailable notes** reads only the notes
 that failed during the last scan. In a notebook, **Find** supports **Match case** and **Whole word**.
-These options also apply to **Replace selected**.
+These options also apply to **Replace selected** and **Replace all…**.
 In **Usages**, select **All open notes** to search the current connection. Select a match to open its cell.
 **All text** matches complete names with the same case, including comments and strings.
 Select **Python code**, **Scala code** or **SQL code** to skip comments and strings recognized by
@@ -302,6 +302,7 @@ Use Scala analysis only with trusted notes. Metals compiles a local copy in the 
   imports in a simple leading Spark import block. It skips mixed, wildcard and conflicting import blocks.
   Command+Z reverses each action in one step. The commands do not run the cell.
   Use the arrow keys to choose a match. Press Enter to jump to it. Replace selected changes one match and supports Undo.
+  Replace all… changes all matches of the note after a confirmation, also those that the list does not show. Each cell gets one change with its own Undo.
   Recent lists visited cells. Problems lists failed cells and diagnostics from open editors.
 
 The app uses a WebSocket for output and progress. It polls the REST API if the connection fails

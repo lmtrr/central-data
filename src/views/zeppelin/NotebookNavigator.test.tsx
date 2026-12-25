@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
 import type { EditorHandle } from "../../components/CodeEditor";
+import DialogHost from "../../components/DialogHost";
 import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
 
 it.each([
@@ -146,6 +147,24 @@ it("replaces each match one time when the note has more matches than the list", 
   expect(text()).toBe(Array(count).fill("df2").join("\n"));
   expect(button.disabled).toBe(true);
 }, 20000);
+
+it("replaces all matches with the same options as the search, also the matches that the list does not show", async () => {
+  const [text, setText] = createSignal("DF dfx " + Array(300).fill("df").join("\n"));
+  const nav = render(() => <><NotebookNavigator mode="Find" recent={[]} revision={text().length} close={vi.fn()}
+    handles={new Map([["a", { text } as unknown as EditorHandle]])} paragraphs={[{ id: "a" }]}
+    navigate={async (hit, replacement) => {
+      setText(hit.text.slice(0, hit.from) + replacement + hit.text.slice(hit.to));
+      return true;
+    }} /><DialogHost /></>);
+  fireEvent.input(nav.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.click(nav.getByLabelText("Match case"));
+  fireEvent.click(nav.getByLabelText("Whole word"));
+  fireEvent.input(nav.getByLabelText("Replacement"), { target: { value: "$&" } });
+  fireEvent.click(nav.getByText("Replace all…"));
+  await nav.findByText("Replace 300 matches in 1 cell?");
+  fireEvent.click(nav.getByText("Replace all", { selector: ".modal button" }));
+  await waitFor(() => expect(text()).toBe("DF dfx " + Array(300).fill("$&").join("\n")));
+});
 
 it("closes with Escape, but not while the user composes text", () => {
   const close = vi.fn();

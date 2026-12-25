@@ -3,6 +3,8 @@ import { createEffect, createMemo, createResource, createSignal, For, Index, on,
 import { isComposingKey } from "../../composition";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
+import { confirmDialog } from "../../dialogs";
+import { reportSuccess } from "../../status";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import PanelHeader from "../../components/PanelHeader";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
@@ -47,9 +49,26 @@ interface Props {
   close: () => void;
 }
 
+interface Range { from: number; to: number }
 /** The new text of a cell after replacements, and the places of the replacements in it. */
-interface Replaced { text: string; ranges: { from: number; to: number }[] }
+interface Replaced { text: string; ranges: Range[] }
 type SearchOptions = { replaced?: ReadonlyMap<string, Replaced>; matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
+
+function searchPattern(query: string, whole: boolean, matchCase: boolean): RegExp {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = whole ? `(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])` : escaped;
+  return new RegExp(pattern, matchCase ? "gu" : "giu");
+}
+
+/** The matches in the text, without the parts that a replacement made. */
+function* findIn(text: string, pattern: RegExp, before: Replaced | undefined): Generator<Range> {
+  const done = before?.text === text ? before.ranges : [];
+  for (const m of text.matchAll(pattern)) {
+    const range = { from: m.index, to: m.index + m[0].length };
+    if (!done.some(r => range.from < r.to && range.to > r.from)) yield range;
+  }
+}
+
 function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection" | "defaultInterpreter">,
   mode: Mode, query: string, { replaced, matchCase, whole, across, filter }: SearchOptions = {}) {
   const results: Hit[] = [];
@@ -70,9 +89,7 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
   const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
   const needle = query.toLowerCase();
   if (mode === "Usages" && !query) return results;
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = mode === "Usages" || whole ? `(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])` : escaped;
-  const literal = new RegExp(pattern, matchCase || (mode === "Usages" && filter?.kind !== "sql") ? "gu" : "giu");
+  const literal = searchPattern(query, mode === "Usages" || !!whole, matchCase || (mode === "Usages" && filter?.kind !== "sql"));
   for (const index of indices) {
     const p = cells[index];
     if (!p) continue;
@@ -97,18 +114,14 @@ function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "conne
     } else if (mode === "Recent" || (mode === "Find" && !query)) {
       add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty cell");
     } else {
-      const before = replaced?.get(p.id);
-      const done = before?.text === text ? before.ranges : undefined;
       let number = 1;
       let start = 0;
-      for (const m of text.matchAll(literal)) {
-        const from = m.index;
-        if (done?.some(r => from < r.to && from + m[0].length > r.from)) continue;
+      for (const { from, to } of findIn(text, literal, replaced?.get(p.id))) {
         if (filter && !filter.accepts(p, text, props.defaultInterpreter, from)) continue;
         for (; start < from; start++) if (text[start] === "\n") number++;
         const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
           text.slice(from, from + 100).split("\n", 1)[0];
-        results.push({ id: p.id, index, text, from, to: from + m[0].length, label: line.trim(), line: number });
+        results.push({ id: p.id, index, text, from, to, label: line.trim(), line: number });
         if (results.length > MAX_RESULTS) break;
       }
     }
@@ -175,6 +188,44 @@ export default function NotebookNavigator(props: Props) {
     const next = visible().findIndex(h => h.index > hit.index || (h.index === hit.index && h.from >= hit.from + text.length));
     setSelected(Math.max(next, 0));
   }
+  /** The change of a cell that replaces all its matches, or null if it has no match. */
+  function changeOf(p: ZeppelinParagraph, index: number, pattern: RegExp, insert: string) {
+    const text = props.handles.get(p.id)?.text() ?? p.text ?? "";
+    const before = replaced().get(p.id);
+    const found = [...findIn(text, pattern, before)];
+    if (!found.length) return null;
+    const growth = insert.length - (found[0].to - found[0].from);
+    const added = found.map((r, i) => ({ from: r.from + i * growth, to: r.from + i * growth + insert.length }));
+    const kept = (before?.text === text ? before.ranges : []).map(r => {
+      const shift = growth * found.filter(f => f.to <= r.from).length;
+      return { from: r.from + shift, to: r.to + shift };
+    });
+    const from = found[0].from;
+    const to = found.at(-1)!.to;
+    const middle = found.map((r, i) => text.slice(i ? found[i - 1].to : from, r.from) + insert).join("");
+    return {
+      hit: { id: p.id, index, text, from, to, label: "" }, count: found.length, middle,
+      result: { text: text.slice(0, from) + middle + text.slice(to), ranges: [...kept, ...added] },
+    };
+  }
+  async function replaceAll() {
+    const pattern = searchPattern(query(), whole(), matchCase());
+    const insert = replacement();
+    const changes = props.paragraphs.flatMap((p, index) => changeOf(p, index, pattern, insert) ?? []);
+    const label = `${counted(changes.reduce((sum, c) => sum + c.count, 0), "match", "matches")} in ${counted(changes.length, "cell")}`;
+    const confirmed = await confirmDialog({
+      title: `Replace ${label}?`, message: "Each cell gets one change, and you can undo it in its editor.", confirmLabel: "Replace all",
+    });
+    if (!confirmed) return;
+    for (const change of changes) {
+      // The view tells why it did not change a cell.
+      if (!await props.navigate(change.hit, change.middle)) return;
+      setReplaced(new Map(replaced()).set(change.hit.id, change.result));
+    }
+    setSelected(0);
+    replacementInput?.focus();
+    reportSuccess(`Replaced ${label}`);
+  }
   function go(replace = false) {
     if (replace) return void replaceActive();
     const hit = active();
@@ -220,6 +271,7 @@ export default function NotebookNavigator(props: Props) {
           <label><input type="checkbox" checked={whole()} onChange={e => { setWhole(e.currentTarget.checked); searchAgain(); }} />Whole word</label>
           <input ref={replacementInput} aria-label="Replacement" placeholder="Replace with" value={replacement()} onInput={e => setReplacement(e.currentTarget.value)} />
           <button disabled={!active()} onClick={() => go(true)}>Replace selected</button>
+          <button disabled={!active()} onClick={() => void replaceAll()}>Replace all…</button>
         </Show>
       </div>
       {/* A replacement changes most hits, so the rows stay and only their text changes. */}

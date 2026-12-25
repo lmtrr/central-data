@@ -40,6 +40,7 @@ interface FormState {
   nodeManagerUrl: string;
   jobHistoryUrl: string;
   hdfsUser: string;
+  yarnUser: string;
   dataNodeUrl: string;
   standbyUrl: string;
   zeppelinUser: string;
@@ -83,6 +84,7 @@ function formFrom(conn: Connection): FormState {
     nodeManagerUrl: conn.nodeManagerUrl ?? "",
     jobHistoryUrl: conn.jobHistoryUrl ?? "",
     hdfsUser: conn.hdfsUser ?? "",
+    yarnUser: conn.yarnUser ?? "",
     dataNodeUrl: conn.dataNodeUrl ?? "",
     standbyUrl: conn.standbyUrl ?? "",
     zeppelinUser: conn.zeppelinUser ?? "",
@@ -240,6 +242,7 @@ export default function ConnectionDialog(props: Props) {
       nodeManagerUrl: isSpark() && f.nodeManagerUrl.trim() ? f.nodeManagerUrl.trim() : undefined,
       jobHistoryUrl: (isSpark() || type() === "yarn") && f.jobHistoryUrl.trim() ? f.jobHistoryUrl.trim() : undefined,
       hdfsUser: isHdfs() && f.hdfsUser.trim() ? f.hdfsUser.trim() : undefined,
+      yarnUser: type() === "yarn" && f.yarnUser.trim() ? f.yarnUser.trim() : undefined,
       dataNodeUrl: isHdfs() && f.dataNodeUrl.trim() ? f.dataNodeUrl.trim() : undefined,
       standbyUrl: (isHdfs() || type() === "yarn") && f.standbyUrl.trim() ? f.standbyUrl.trim() : undefined,
       zeppelinUser: isZeppelin() && !f.zeppelinAnonymous ? f.zeppelinUser.trim() : undefined,
@@ -620,6 +623,12 @@ export default function ConnectionDialog(props: Props) {
           <Field label="HDFS user (optional)">
             <input value={form().hdfsUser} onInput={(e) => patch({ hdfsUser: e.currentTarget.value })} />
             <span class="cf-hint">The user name for file permissions. Empty uses the default web user.</span>
+          </Field>
+        </Show>
+        <Show when={type() === "yarn"}>
+          <Field label="YARN user (optional)">
+            <input value={form().yarnUser} onInput={(e) => patch({ yarnUser: e.currentTarget.value })} />
+            <span class="cf-hint cf-hint-wrap">The user name that stops and moves applications. A cluster without a login refuses these changes if it is empty.</span>
           </Field>
         </Show>
         <Show when={isZeppelin()}>

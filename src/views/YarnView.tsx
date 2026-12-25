@@ -20,6 +20,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
 import { followStop } from "./followStop";
+import YarnMoveDialog from "./YarnMoveDialog";
 import YarnLogs, { type YarnAttempt } from "./YarnLogs";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
@@ -244,6 +245,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const [queue, setQueue] = createServerSignal<PickedQueue | null>(conn, null);
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
+  const [moved, setMoved] = createServerSignal<YarnApp | null>(conn, null);
 
   const apps = sparkQuery<YarnApp[]>(conn, "yarn.applications", () => ({}), APPS_STALE_MS);
   const metrics = sparkQuery<YarnMetrics>(conn, "yarn.metrics", () => ({}), APPS_STALE_MS);
@@ -383,6 +385,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
               rowMenu={(a) => [
                 { label: "Open Logs", onClick: () => openLogs(a.id) },
                 { label: "Open Tracking URL", disabled: !a.trackingUrl, onClick: () => void openLink(a.trackingUrl!) },
+                { label: "Move to Queue…", disabled: !isActive(a), onClick: () => setMoved(a) },
                 { label: "Stop Application…", danger: true, disabled: !isActive(a), onClick: () => void stopApp(a) },
               ]}
             />
@@ -445,6 +448,9 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           onOpen={(q) => showApplications(q.path)}
           rowMenu={(q) => [{ label: "Show Applications", onClick: () => showApplications(q.path) }]}
         />
+      </Show>
+      <Show when={moved()}>
+        {(application) => <YarnMoveDialog conn={conn()} app={application()} onClose={() => setMoved(null)} />}
       </Show>
     </div>
   );

@@ -35,6 +35,7 @@ export interface Connection {
   zeppelinNotify?: boolean;
   zeppelinNotifySec?: number;
   hdfsUser?: string;
+  yarnUser?: string;
   dataNodeUrl?: string;
   // The second ResourceManager of a YARN connection, or the second NameNode of an HDFS connection.
   standbyUrl?: string;

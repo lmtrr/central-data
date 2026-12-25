@@ -114,6 +114,26 @@ class ClusterChangeTest {
     }
 
     @Test
+    fun `a move changes the queue of one YARN application`() {
+        val move = arrayOf("appId" to "application_1_0002", "queue" to "root.prod.daily", "yarnUser" to "etl")
+        answer = { 200 to """{"queue":"root.prod.daily"}""" }
+        assertEquals("root.prod.daily", call("yarn.application.move", *move)["result"]["queue"].asText())
+        assertEquals("""PUT /ws/v1/cluster/apps/application_1_0002/queue?user.name=etl {"queue":"root.prod.daily"}""", requests.single())
+    }
+
+    @Test
+    fun `a refused move of a YARN application tells the possible reasons`() {
+        val move = arrayOf("appId" to "application_1_0002", "queue" to "root.prod")
+        answer = { 503 to """{"RemoteException":{"exception":"UndeclaredThrowableException"}}""" }
+        assertTrue(error(call("yarn.application.move", *move)).startsWith("YARN did not move the application to root.prod (HTTP 503)"))
+        answer = { 401 to "{}" }
+        assertEquals("YARN refused the request (HTTP 401). The cluster must allow your user to move this application. " +
+            "If the cluster has no login, enter a YARN user in the connection.", error(call("yarn.application.move", *move)))
+        assertEquals("YARN refused the request (HTTP 401). The cluster must allow your user to move this application.",
+            error(call("yarn.application.move", *move, "yarnUser" to "etl")))
+    }
+
+    @Test
     fun `the attempts of an application are a list also when YARN has none`() {
         answer = { 200 to """{"appAttempts":{"appAttempt":[{"id":1,"logsLink":"//node:8042/logs"}]}}""" }
         val attempts = call("yarn.application.attempts", "appId" to "application_1_2").get("result")

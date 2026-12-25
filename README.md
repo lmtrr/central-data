@@ -62,7 +62,7 @@ The app does not add a port to an address that starts with `http://` or `https:/
   The view opens in your home folder, or in the start folder of the connection.
   The limits of the previews are the same as for HDFS.
   If macOS refuses the access to a folder, allow it in **System Settings > Privacy & Security > Files and Folders**.
-- **YARN:** Filter applications by state. **Stop** ends an application after confirmation.
+- **YARN:** Filter applications by state. **Stop** ends an application after confirmation. **Move to Queue…** in the menu of an active application moves it to a different queue. A cluster without a login needs a **YARN user** in the connection for these changes.
   If the cluster has two ResourceManagers, set the second address in **Second ResourceManager URL**. The app uses the active one.
   **Logs** shows the log files of the application master and of the running containers. For the logs of a finished application, set the JobHistory URL if the cluster moves them there.
   **Attempts** has a link to the logs of each attempt.
@@ -461,6 +461,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.containers` | List the running containers of an application attempt |
 | `yarn.log.files`, `yarn.log` | List the log files of a container, and read a part of one |
 | `yarn.application.kill` | Stop a YARN application |
+| `yarn.application.move` | Move a YARN application to a different queue |
 | `sparkMaster.state` | Summary, workers, applications and drivers from a Spark standalone master |
 | `sparkMaster.application.kill`, `sparkMaster.driver.kill` | Stop an application or a driver, and check that it stopped |
 | `flink.overview`, `flink.jobs`, `flink.taskmanagers` | Cluster summary, jobs, and task managers from a Flink JobManager |

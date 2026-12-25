@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import java.net.HttpURLConnection.HTTP_INTERNAL_ERROR
 import java.net.URI
+import java.net.URLEncoder
 
 // Hadoop uses only this status, also when no ResourceManager is active (RMWebAppFilter).
 private const val STANDBY_REDIRECT = 307
@@ -47,22 +49,38 @@ class YarnAttemptsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper)
     }
 }
 
-class YarnApplicationKillHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
-    override fun handle(params: JsonNode?): JsonNode {
-        val appId = requireApplicationId(params)
-        val body = mapper.createObjectNode().put("state", "KILLED")
+abstract class YarnChangeHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
+    protected fun change(params: JsonNode?, item: String, value: String, action: String): JsonNode {
+        val path = "/apps/${requireApplicationId(params)}/$item${user(params)?.let { "?user.name=" + URLEncoder.encode(it, Charsets.UTF_8) }.orEmpty()}"
         return try {
-            cluster(params, "/apps/$appId/state${userQuery(params)}", "PUT", body)
+            cluster(params, path, "PUT", mapper.createObjectNode().put(item, value))
         } catch (e: HttpStatusException) {
             if (e.status != 401 && e.status != 403) throw e
             throw RuntimeException("YARN refused the request (HTTP ${e.status}). " +
-                "The cluster must allow your user to stop this application.")
+                "The cluster must allow your user to $action this application." +
+                if (user(params) == null) " If the cluster has no login, enter a YARN user in the connection." else "")
         }
     }
 
-    private fun userQuery(params: JsonNode?): String {
-        val user = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() } ?: return ""
-        return "?user.name=" + java.net.URLEncoder.encode(user, Charsets.UTF_8)
+    // A cluster without a login takes the name in the address as the user, but refuses changes without a name.
+    private fun user(params: JsonNode?): String? = params.optionalText("yarnUser") ?: params.optionalText("username")
+}
+
+class YarnApplicationKillHandler(mapper: ObjectMapper) : YarnChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode = change(params, "state", "KILLED", "stop")
+}
+
+class YarnApplicationMoveHandler(mapper: ObjectMapper) : YarnChangeHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val queue = params.requireText("queue")
+        return try {
+            change(params, "queue", queue, "move")
+        } catch (e: HttpStatusException) {
+            // YARN gives an error of the server without a reason when the scheduler refuses the move.
+            if (e.status < HTTP_INTERNAL_ERROR || e.reason != null) throw e
+            throw RuntimeException("YARN did not move the application to $queue (HTTP ${e.status}) and gave no reason. " +
+                "The queue can be full or stopped, or your user has no permission for it.")
+        }
     }
 }
 

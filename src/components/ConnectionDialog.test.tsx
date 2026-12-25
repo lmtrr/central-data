@@ -304,6 +304,17 @@ it.each(["http://rm2 :8088", "http://rm2:port", "http://rm2:8088/a b"])("refuses
   expect(onSaved).not.toHaveBeenCalled();
 });
 
+it("saves the YARN user without a password, and a test sends it", async () => {
+  const onSaved = open({ type: "yarn", url: "http://rm1:8088" });
+  type(/^YARN user/, " etl ");
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() => expect(callsOf("sidecar_call")).toMatchObject([{ params: { yarnUser: "etl" } }]));
+  await waitFor(() => screen.getByText(/^Connected/));
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(onSaved.mock.calls[0][0]).toMatchObject({ yarnUser: "etl", authType: "none" });
+});
+
 it("saves the second NameNode as a full URL, and a test sends it", async () => {
   const onSaved = open({ type: "hdfs", url: "http://nn1:9870" });
   fireEvent.click(screen.getByText("Extended connection settings"));

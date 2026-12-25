@@ -45,6 +45,7 @@ object Methods {
     const val TRANSFER_CREATE_FOLDER = "transfer.createFolder"
     const val YARN_APPLICATION_ATTEMPTS = "yarn.application.attempts"
     const val YARN_APPLICATION_KILL = "yarn.application.kill"
+    const val YARN_APPLICATION_MOVE = "yarn.application.move"
     const val ZEPPELIN_NOTE_EXPORT = "zeppelin.note.export"
     const val ZEPPELIN_NOTE_IMPORT = "zeppelin.note.import"
     const val ZEPPELIN_VERSION = "zeppelin.version"
@@ -121,6 +122,7 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.HDFS_DELETE, failover.wrap(HdfsDeleteHandler(mapper)))
     dispatcher.register(Methods.YARN_APPLICATION_ATTEMPTS, failover.wrap(YarnAttemptsHandler(mapper)))
     dispatcher.register(Methods.YARN_APPLICATION_KILL, failover.wrap(YarnApplicationKillHandler(mapper)))
+    dispatcher.register(Methods.YARN_APPLICATION_MOVE, failover.wrap(YarnApplicationMoveHandler(mapper)))
     registerYarnLogs(dispatcher, mapper, failover)
     dispatcher.register(Methods.ZEPPELIN_NOTE_EXPORT, ZeppelinNoteExportHandler(mapper))
     dispatcher.register(Methods.ZEPPELIN_NOTE_IMPORT, ZeppelinNoteImportHandler(mapper))

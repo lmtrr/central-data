@@ -553,6 +553,50 @@ it("keeps an HTML output when the user clicks a link in it", () => {
   expect([...frame.contentDocument!.links].map(link => link.target)).toEqual(["_blank", "_blank"]);
 });
 
+function mountHtml(data: string) {
+  const onMouse = vi.fn();
+  const onKey = vi.fn((e: Event) => e.preventDefault());
+  const { container } = render(() => (
+    <div on:click={onMouse} on:dblclick={onMouse} on:mousedown={onMouse} on:contextmenu={onMouse} on:keydown={onKey}>
+      <ResultView results={{ msg: [{ type: "HTML", data }] }} noteKey="n" paragraphId="p" />
+    </div>
+  ));
+  const frame = container.querySelector("iframe")!;
+  fireEvent.load(frame);
+  return { frame, body: frame.contentDocument!.body, onMouse, onKey };
+}
+
+it("blocks the scripts of an HTML output, but not the listeners of the app", () => {
+  const { frame } = mountHtml("<script>1</script>");
+  // WebKit calls no listener in a frame that does not allow scripts.
+  expect(frame.getAttribute("sandbox")).toContain("allow-scripts");
+  const [policy] = new DOMParser().parseFromString(frame.srcdoc, "text/html").head.children;
+  expect(policy.getAttribute("http-equiv")).toBe("Content-Security-Policy");
+  expect(policy.getAttribute("content")).toContain("script-src 'none'");
+});
+
+it("sends the mouse events of an HTML output to the cell", () => {
+  const { frame, body, onMouse } = mountHtml("<p>text</p>");
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 400, 50));
+  for (const type of ["mousedown", "click", "dblclick", "contextmenu"]) {
+    body.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 7, clientY: 8 }));
+    expect(onMouse).toHaveBeenLastCalledWith(expect.objectContaining({ type, clientX: 107, clientY: 208 }));
+  }
+});
+
+it("sends the keys of an HTML output to the app, but keeps the key that selects all its text", () => {
+  const { body, onKey } = mountHtml("<p>text</p>");
+  const press = (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, metaKey: true, bubbles: true, cancelable: true });
+    body.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(press("k")).toBe(true);
+  expect(onKey).toHaveBeenLastCalledWith(expect.objectContaining({ key: "k", metaKey: true }));
+  expect(press("a")).toBe(false);
+  expect(onKey).toHaveBeenCalledTimes(1);
+});
+
 it("gives a transparent image of an HTML output a white background", () => {
   const { container } = render(() => <ResultView results={{ msg: [{ type: "HTML", data: "<p>plot</p>" }] }} noteKey="n" paragraphId="p" />);
   expect(container.querySelector("iframe")!.srcdoc).toContain('img[src^="data:image/png"]{background:#fff}');

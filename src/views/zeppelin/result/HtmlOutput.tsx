@@ -1,6 +1,7 @@
 import { onCleanup, Show } from "solid-js";
 import { themeName } from "../../../appearance";
 import { cssToken } from "./cssToken";
+import { sendEventsToApp } from "./frameEvents";
 
 /** The server puts this message after an output that it cut. Its close button needs a script of the server page. */
 const CUT_OUTPUT = /^\s*<div class="result-alert[^>]*>.*Output is truncated<\/strong> to (\d+) (bytes|rows)\. Learn more about <strong>([^<]+)<\/strong>.*<\/div>\s*$/s;
@@ -14,10 +15,13 @@ function cutLimit(html: string): CutLimit | undefined {
   return { count: Number(count), unit, setting };
 }
 
+// The policy comes before the output, so the output cannot change it.
+const NO_SCRIPTS = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; frame-src 'none'">`;
+
 // The frame is a separate document, so it gets the colors and the fonts of the theme as plain values.
 function htmlDoc(data: string): string {
   const scheme = themeName();
-  return `<!doctype html><html><head><style>
+  return `<!doctype html><html><head>${NO_SCRIPTS}<style>
     :root{color-scheme:${scheme}}
     body{margin:0;padding:0;background:${cssToken("--content")};color:${cssToken("--text")};font:13px ${cssToken("--ui-font")};-webkit-font-smoothing:antialiased}
     body>:first-child,body>:first-child>:first-child{margin-top:0}
@@ -57,15 +61,9 @@ function HtmlFrame(props: { doc: string }) {
     observer.observe(body);
   }
 
-  /** The frame is a separate document, so its clicks do not reach the cell. */
-  function sendClicksToCell(frame: HTMLIFrameElement) {
-    for (const type of ["click", "dblclick"]) {
-      frame.contentDocument?.addEventListener(type, () => frame.dispatchEvent(new MouseEvent(type, { bubbles: true })));
-    }
-  }
-
-  return <iframe class="result-html" sandbox="allow-same-origin allow-popups" srcdoc={props.doc}
-    onLoad={(e) => { sendLinksToBrowser(e.currentTarget); sendClicksToCell(e.currentTarget); fitFrame(e.currentTarget); }} />;
+  // WebKit calls no listener in a frame that does not allow scripts. The policy in the document blocks the scripts.
+  return <iframe class="result-html" sandbox="allow-same-origin allow-popups allow-scripts" srcdoc={props.doc}
+    onLoad={(e) => { sendLinksToBrowser(e.currentTarget); sendEventsToApp(e.currentTarget); fitFrame(e.currentTarget); }} />;
 }
 
 export default function HtmlOutput(props: { data: string }) {

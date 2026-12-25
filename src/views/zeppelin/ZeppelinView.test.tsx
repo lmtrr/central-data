@@ -90,6 +90,21 @@ async function queueNote() {
   return { ...ui, runs, status };
 }
 
+it("shows the usages of a second name while the panel is open", async () => {
+  const paragraphs = ["total = 1", "price = 2"].map((text, i) => ({ id: String(i), text }));
+  api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);
+  const { container, getByLabelText } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:usages" />);
+  await waitFor(() => expect(container.querySelectorAll(".cm-content")).toHaveLength(2));
+  const search = () => (getByLabelText("Search notebook") as HTMLInputElement).value;
+  const editors = [...container.querySelectorAll<HTMLElement>(".cm-content")];
+  for (const [i, name] of ["total", "price"].entries()) {
+    fireEvent.click(editors[i]);
+    editors[i].focus();
+    fireEvent.keyDown(editors[i], { altKey: true, shiftKey: true, code: "KeyU", key: "U" });
+    await waitFor(() => expect(search()).toBe(name));
+  }
+});
+
 it("finds whole-name usages and visits the previous and next cursor locations", async () => {
   const paragraphs = ["total = 1", "print(total)", "subtotal = Total"].map((text, i) => ({ id: String(i), text }));
   api.mockImplementation(async method => method === "zeppelin.note.get" ? { id: "n", name: "Test", paragraphs } : null);

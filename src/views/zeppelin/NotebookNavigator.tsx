@@ -14,7 +14,7 @@ const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] 
 export type Mode = typeof modes[number];
 const MAX_RESULTS = 200;
 export const declarations = /^\s*(?:%[\w.-]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+(?:if\s+not\s+exists\s+)?|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
-interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; line?: number; open?: () => void }
+export interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; line?: number; open?: () => void }
 type Source = Pick<Props, "paragraphs" | "handles" | "revision" | "connection" | "defaultInterpreter"> & { title: string; jump: (hit: Hit) => void };
 const [sources, setSources] = createSignal<Source[]>([]);
 const symbols = new WeakMap<ZeppelinParagraph, { text: string; names: { from: number; label: string }[] }>();
@@ -148,6 +148,10 @@ export default function NotebookNavigator(props: Props) {
   let replacementInput: HTMLInputElement | undefined;
   createEffect(on(() => props.findRequests, () => {
     setMode(props.mode);
+    if (props.symbol) {
+      setQuery(props.symbol);
+      searchAgain();
+    }
     input.focus();
     input.select();
   }));

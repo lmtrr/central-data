@@ -16,7 +16,7 @@ export function pathInConnection(text: string, conn: Connection): string | null 
 }
 
 export const otherStorageError = (address: string, conn: Connection) =>
-  `The connection "${conn.name}" cannot open ${address}. The address is in a different storage.`;
+  `The connection "${conn.name}" cannot open ${address}. Enter a path, or an address in the storage of this connection.`;
 
 export interface StoragePlace { conn: Connection; folder: string }
 

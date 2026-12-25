@@ -1,5 +1,4 @@
-import { createEffect, on, onCleanup, type Accessor } from "solid-js";
-import type { EditorHandle } from "../../components/CodeEditor";
+import { createEffect, on, onCleanup } from "solid-js";
 import { confirmDialog } from "../../dialogs";
 import { errorText } from "../../errorText";
 import { reportError, reportInfo } from "../../status";
@@ -9,6 +8,7 @@ import { reconcileNote, sameRevs, takeServerText, type ParagraphRevState } from 
 import { trackSave } from "../../zeppelin/runningSaves";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
+import type { Notebook } from "./notebook";
 
 const TITLE_DEBOUNCE_MS = 800;
 const REPLACED_LIMIT = 5;
@@ -18,26 +18,12 @@ const NO_REVS: ParagraphRevState = { localRev: 0, savedRev: 0 };
 
 export type RevSnapshot = ReadonlyMap<string, ParagraphRevState>;
 
-interface Options {
-  connectionId: string;
-  noteId: string;
-  tabKey: string;
-  /** The setting that keeps the old versions of the cells on this device. */
-  historyKey: string;
-  api: <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
-  ids: Accessor<string[]>;
-  cells: Accessor<ZeppelinParagraph[]>;
-  cell: (pid: string) => ZeppelinParagraph | undefined;
-  editor: (pid: string) => EditorHandle | undefined;
-  patchCell: (change: Partial<ZeppelinParagraph> & { id: string }) => void;
-  /** Gives true when the error needs no message, for example after another client removed the cell. */
-  handleError: (pid: string, error: unknown) => boolean;
-  isDisposed: () => boolean;
-}
-
-/** The edits of the titles and the code: their saves, their local drafts, and the conflicts with the server copy. */
-export function createCellEdits(options: Options) {
-  const { connectionId, noteId, tabKey, historyKey, api, ids, cells, cell, editor, patchCell, handleError, isDisposed } = options;
+/**
+ * The edits of the titles and the code: their saves, their local drafts, and the conflicts with the server copy.
+ * @param historyKey The setting that keeps the old versions of the cells on this device.
+ */
+export function createCellEdits(notebook: Notebook, historyKey: string) {
+  const { connectionId, noteId, tabKey, api, ids, cells, cell, editor, patchCell, handleError, isDisposed } = notebook;
   const localRevs = new Map<string, number>();
   const savedRevs = new Map<string, number>();
   const rev = (pid: string) => localRevs.get(pid) ?? 0;

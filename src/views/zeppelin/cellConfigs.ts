@@ -1,7 +1,8 @@
-import { batch, createMemo, createSignal, type Accessor } from "solid-js";
+import { batch, createMemo, createSignal } from "solid-js";
 import { reportError } from "../../status";
 import { trackSave } from "../../zeppelin/runningSaves";
-import type { ZeppelinNote, ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
+import type { ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
+import type { Notebook } from "./notebook";
 
 type ApplyConfig = (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
 
@@ -12,20 +13,8 @@ interface ConfigChange {
   isOptional: boolean;
 }
 
-interface Options {
-  connectionId: string;
-  note: Accessor<ZeppelinNote | null>;
-  send: (pid: string, config: ZeppelinParagraphConfig) => Promise<unknown>;
-  /** Puts the saved config into the note. */
-  saved: (pid: string, config: ZeppelinParagraphConfig | undefined) => void;
-  /** Makes the answers to the reads from before a change old. */
-  dropOlderReads: () => void;
-  /** Gives true when the error needs no message, for example after another client removed the cell. */
-  handleError: (pid: string, error: unknown) => boolean;
-}
-
 /** The changes of cell settings show at once. A server copy that arrives before their save ends must not hide them. */
-export function createCellConfigs({ connectionId, note, send, saved, dropOlderReads, handleError }: Options) {
+export function createCellConfigs({ connectionId, noteId, api, note, patchCell, dropOlderReads, handleError }: Notebook) {
   const [changes, setChanges] = createSignal<ConfigChange[]>([]);
   const saves = new Map<string, Promise<void>>();
   const changesByCell = createMemo(() => {
@@ -64,7 +53,7 @@ export function createCellConfigs({ connectionId, note, send, saved, dropOlderRe
     try {
       const config = changed();
       if (!config) return;
-      await send(pid, config);
+      await api("zeppelin.paragraph.config", { noteId, paragraphId: pid, config });
       isSaved = true;
       // A read that started before the end of the save can have the old config.
       dropOlderReads();
@@ -72,7 +61,7 @@ export function createCellConfigs({ connectionId, note, send, saved, dropOlderRe
       if (!handleError(pid, e) && !isOptional) reportError(e);
     } finally {
       batch(() => {
-        if (isSaved) saved(pid, changed());
+        if (isSaved) patchCell({ id: pid, config: changed() });
         setChanges(all => all.filter(item => item !== change));
       });
     }

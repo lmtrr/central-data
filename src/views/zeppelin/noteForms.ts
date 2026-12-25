@@ -1,11 +1,11 @@
-import { batch, createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on, type Accessor } from "solid-js";
 import { reportError } from "../../status";
 import {
   noteFormCell, notePasswordNames, sameValue, serverValue, type formEdits, type FormValues,
 } from "../../zeppelin/forms";
-import type { LiveSession } from "../../zeppelin/live";
 import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
 import { LIVE_CLOSED } from "./messages";
+import type { Notebook } from "./notebook";
 
 type NoteFormState = Pick<ZeppelinNote, "noteParams" | "noteForms">;
 
@@ -24,21 +24,15 @@ interface SavedValue {
 const isReplaced = ({ replaced }: SavedValue, value: unknown) => replaced.some(old => sameValue(old, value));
 
 interface Options {
-  noteId: string;
-  note: Accessor<ZeppelinNote | null>;
-  setNote: Setter<ZeppelinNote | null>;
   /** The code of all cells. It shows which forms are passwords. */
   code: Accessor<string>;
   edits: ReturnType<typeof formEdits>;
   runningCount: Accessor<number>;
-  session: () => LiveSession | null;
-  isDisposed: () => boolean;
-  /** Makes the answers to the reads from before a change old. */
-  dropOlderReads: () => void;
 }
 
 /** The form values that all cells of a note share. */
-export function createNoteForms({ noteId, note, setNote, code, edits, runningCount, session, isDisposed, dropOlderReads }: Options) {
+export function createNoteForms(notebook: Notebook, { code, edits, runningCount }: Options) {
+  const { noteId, note, setNote, session, isDisposed, dropOlderReads } = notebook;
   const noteForms = createMemo(() => note()?.noteForms);
   const noteParams = createMemo(() => note()?.noteParams);
   const passwords = createMemo<ReadonlySet<string>>(known => notePasswordNames(noteForms(), code(), known), new Set());

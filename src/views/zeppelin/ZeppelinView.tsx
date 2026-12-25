@@ -53,6 +53,7 @@ import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits, type RevSnapshot } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
 import { LIVE_CLOSED } from "./messages";
+import type { Notebook } from "./notebook";
 import { createNoteForms } from "./noteForms";
 import { createNoteInterpreters, type DefaultGroup } from "./noteInterpreters";
 import { createRunTimes } from "./runTimes";
@@ -134,10 +135,17 @@ export default function ZeppelinView(props: Props) {
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
   const [interpreterMenu, setInterpreterMenu] = createSignal<InterpreterMenu | null>(null);
-  const interpreters = createNoteInterpreters({
-    api, noteId: props.noteId, note, setNote,
-    session: () => live, isDisposed: () => disposed, dropOlderReads,
-  });
+  // The cells do not exist yet here, so the members read them later.
+  const notebook: Notebook = {
+    noteId: props.noteId, tabKey: props.tabKey, connectionId: props.conn.id,
+    api, note, setNote,
+    cells: () => paragraphs(), ids: () => ids(), cell: pid => byId().get(pid), editor: pid => handles.get(pid),
+    patchCell: patchParagraph, select: selectParagraph, reload: load,
+    session: () => live, isDisposed: () => disposed,
+    readRevision: () => liveRevision, dropOlderReads: () => { liveRevision++; },
+    handleError: handleParagraphError,
+  };
+  const interpreters = createNoteInterpreters(notebook);
   const { groups, defaultGroup, resolver } = interpreters;
   const [menuLoading, setMenuLoading] = createSignal<string>();
   // The cells of Run all that did not finish yet, as they were before the run.
@@ -236,9 +244,6 @@ export default function ZeppelinView(props: Props) {
     setHasLive(session !== null);
   }
   let liveRevision = 0;
-  function dropOlderReads() {
-    liveRevision++;
-  }
   let liveConnecting = false;
   let liveRetryAt = 0;
   let disposed = false;
@@ -269,13 +274,8 @@ export default function ZeppelinView(props: Props) {
   }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
   let pendingFocus: string | null = null;
 
-  const connectionId = props.conn.id;
   // The read of the note can start at once, and it uses the edits.
-  const edits = createCellEdits({
-    connectionId, noteId: props.noteId, tabKey: props.tabKey, historyKey, api, ids: () => ids(), cells: () => paragraphs(),
-    cell: pid => byId().get(pid), editor: pid => handles.get(pid), patchCell: patchParagraph,
-    handleError: handleParagraphError, isDisposed: () => disposed,
-  });
+  const edits = createCellEdits(notebook, historyKey);
   const { drafts } = edits;
 
   function registerEditor(pid: string, handle: EditorHandle | null) {
@@ -407,12 +407,7 @@ export default function ZeppelinView(props: Props) {
     unregisterHeaderChrome(props.tabKey);
   });
 
-  const configs = createCellConfigs({
-    connectionId, note,
-    send: (pid, config) => api("zeppelin.paragraph.config", { noteId: props.noteId, paragraphId: pid, config }),
-    saved: (pid, config) => patchParagraph({ id: pid, config }),
-    dropOlderReads, handleError: handleParagraphError,
-  });
+  const configs = createCellConfigs(notebook);
   const paragraphs = configs.cells;
   registerSymbols({
     get defaultInterpreter() { return note()?.defaultInterpreterGroup; },
@@ -449,10 +444,7 @@ export default function ZeppelinView(props: Props) {
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
-  const noteForms = createNoteForms({
-    noteId: props.noteId, note, setNote, code: noteCode, edits: forms, runningCount,
-    session: () => live, isDisposed: () => disposed, dropOlderReads,
-  });
+  const noteForms = createNoteForms(notebook, { code: noteCode, edits: forms, runningCount });
 
   function is404(e: unknown): boolean {
     return /\bHTTP 404\b/i.test(String(e));

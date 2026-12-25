@@ -1,29 +1,19 @@
-import { createMemo, createSignal, onCleanup, type Accessor, type Setter } from "solid-js";
+import { createMemo, createSignal, onCleanup } from "solid-js";
 import { reportError, reportInfo } from "../../status";
 import {
   changesWithDefault, groupsFromSettings, interpreterResolver, usesNoteDefault, type InterpreterGroup,
 } from "../../zeppelin/interpreters";
 import type { LiveSession } from "../../zeppelin/live";
 import type { ZeppelinInterpreterSetting, ZeppelinNote } from "../../zeppelin/types";
+import type { Notebook } from "./notebook";
 
 export type DefaultGroup = ZeppelinNote["defaultInterpreterGroup"];
 
 const LIVE_GROUPS_TIMEOUT_MS = 3000;
 const OTHER_RUNS_READ_MS = 3000;
 
-interface Options {
-  api: <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
-  noteId: string;
-  note: Accessor<ZeppelinNote | null>;
-  setNote: Setter<ZeppelinNote | null>;
-  session: () => LiveSession | null;
-  isDisposed: () => boolean;
-  /** Makes the answers to the reads from before a change old. */
-  dropOlderReads: () => void;
-}
-
 /** The interpreters of the server, and the default interpreter of the note. Another client can change both. */
-export function createNoteInterpreters({ api, noteId, note, setNote, session, isDisposed, dropOlderReads }: Options) {
+export function createNoteInterpreters({ api, noteId, note, setNote, session, isDisposed, dropOlderReads }: Notebook) {
   const [groups, setGroups] = createSignal<InterpreterGroup[] | null>(null, {
     // Each menu loads the groups again. The same groups must not start the analysis of all cells again.
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),

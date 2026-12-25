@@ -11,7 +11,7 @@ import {
   type VisibilityState,
 } from "@tanstack/solid-table";
 import { createVirtualizer } from "@tanstack/solid-virtual";
-import { counted, formatBytes, formatDuration, formatExactDuration, formatTime, formatUsage, type StatusTone } from "../format";
+import { counted, formatBytes, formatDuration, formatExactDuration, formatTime, formatUsage, statusLabel, type StatusTone } from "../format";
 import Meter from "./Meter";
 import { StatusLabel } from "./StatusIcon";
 import { createRightEdge } from "./rightEdge";
@@ -40,7 +40,7 @@ const ROW_HEIGHT = 26;
 const HEADER_HEIGHT = ROW_HEIGHT;
 const CELL_ICON_SIZE = 14;
 // A filter must find what the user sees. The raw value of these kinds is a different number.
-const FORMATTED: ReadonlySet<CellKind | undefined> = new Set(["date", "duration", "bytes"]);
+const FORMATTED: ReadonlySet<CellKind> = new Set(["date", "duration", "bytes"]);
 const RIGHT_ALIGNED: ReadonlySet<CellKind | undefined> = new Set(["number", "count", "bytes", "duration"]);
 const PERCENT_TOTAL = 100;
 const SKELETON_ROWS = 6;
@@ -144,6 +144,8 @@ function flexibleWidth(ownWidth: number, freeSpace: number): number {
   return Math.min(Math.max(Math.floor(freeSpace), min), max);
 }
 
+const countText = (raw: unknown) => (typeof raw === "number" ? raw.toLocaleString() : String(raw ?? "—"));
+
 function cellText(kind: CellKind, raw: unknown): string {
   if (raw == null) return "—";
   if (typeof raw === "object") return "—";
@@ -153,6 +155,16 @@ function cellText(kind: CellKind, raw: unknown): string {
     case "bytes": return formatBytes(Number(raw));
     default: return String(raw);
   }
+}
+
+/** The texts that a filter searches. A user can also paste the plain value of a status or a count. */
+function filterTexts(kind: CellKind, raw: unknown): string[] {
+  if (raw == null || typeof raw === "object") return [];
+  if (FORMATTED.has(kind)) return [cellText(kind, raw)];
+  const plain = String(raw);
+  if (kind === "status") return [plain, statusLabel(plain)];
+  if (kind === "count") return [plain, countText(raw)];
+  return [plain];
 }
 
 /** The text for a copy or an export. The table shows a shorter form of a long duration. */
@@ -229,7 +241,7 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
     }
     // A copy and an export keep the plain digits.
     case "count":
-      return <>{typeof raw === "number" ? raw.toLocaleString() : cellText(kind, raw)}</>;
+      return <>{countText(raw)}</>;
     default:
       return <>{cellText(kind, raw)}</>;
   }
@@ -257,11 +269,8 @@ function SkeletonRows(props: { columns: number; hasChooser: boolean }) {
 export default function DataTable<T>(props: DataTableProps<T>) {
   const visibilityKey = () => `columns:${props.tableKey}`;
   const initialVisibility = (): VisibilityState => {
-    const saved = setting<VisibilityState | null>(visibilityKey(), null);
-    if (saved) return saved;
-    const v: VisibilityState = {};
-    for (const c of props.columns) if (c.defaultHidden) v[c.id] = false;
-    return v;
+    const hidden = props.columns.filter((c) => c.defaultHidden).map((c) => [c.id, false]);
+    return { ...Object.fromEntries(hidden), ...setting<VisibilityState>(visibilityKey(), {}) };
   };
   const [visibility, setVisibility] = createSignal<VisibilityState>(initialVisibility());
   const widthsKey = () => `widths:${props.tableKey}`;
@@ -314,12 +323,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     const q = (props.filter ?? "").trim().toLowerCase();
     if (!q) return props.data;
     return props.data.filter((r) =>
-      props.columns.some((c) => {
-        const v = c.accessor(r);
-        if (v == null || typeof v === "object") return false;
-        const text = c.kind && FORMATTED.has(c.kind) ? cellText(c.kind, v) : String(v);
-        return text.toLowerCase().includes(q);
-      }),
+      props.columns.some((c) => filterTexts(c.kind ?? "text", c.accessor(r)).some((text) => text.toLowerCase().includes(q))),
     );
   });
 

@@ -512,6 +512,13 @@ it("keeps the saved column settings when a column is gone", () => {
   expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["1 / 2 B"]);
 });
 
+it("hides a new column that is hidden by default when the user saved the columns before", () => {
+  setSetting("columns:new", { id: true });
+  const columns: Col<Row>[] = [...COLUMNS, { id: "extra", header: "Extra", accessor: () => "extra", defaultHidden: true }];
+  render(() => <DataTable tableKey="new" data={ROWS.slice(0, 1)} columns={columns} rowKey={(r) => r.id} />);
+  expect([...document.querySelectorAll("tr[data-row] td")].map((td) => td.textContent)).toEqual(["row-0"]);
+});
+
 it("aligns numbers, sizes and durations at the right, in the head and in the cells", () => {
   const kinds = ["text", "number", "bytes", "duration", "date"] as const;
   const { container } = render(() => (
@@ -547,6 +554,21 @@ it("filters a date by the shown text and not by its number", () => {
   expect(shown()).toEqual(["a"]);
   setFilter(String(time).slice(0, 4));
   expect(shown()).toEqual([]);
+});
+
+it("filters a status and a count by the shown text and by the plain value", () => {
+  type Task = { id: string; state: string; sent: number };
+  const columns: Col<Task>[] = [
+    { id: "state", header: "State", kind: "status", accessor: (r) => r.state },
+    { id: "sent", header: "Sent", kind: "count", accessor: (r) => r.sent },
+  ];
+  const data = [{ id: "a", state: "IN_PROGRESS", sent: 1234567 }, { id: "b", state: "DONE", sent: 5 }];
+  const [filter, setFilter] = createSignal("");
+  render(() => <DataTable tableKey="shown-text" data={data} columns={columns} rowKey={(r) => r.id} filter={filter()} />);
+  for (const text of ["in progress", "IN_PROGRESS", (1234567).toLocaleString(), "1234567"]) {
+    setFilter(text);
+    expect(shown()).toEqual(["a"]);
+  }
 });
 
 it("goes one page or to an end with Page Up, Page Down, Home and End", () => {

@@ -1370,3 +1370,23 @@ it("shows the meaning of a setting in its list, and of the new value in the dial
   fireEvent.input(await screen.findByLabelText("Value"), { target: { value: "3600000" } });
   expect(screen.getByText("= 1 h")).toBeTruthy();
 });
+
+const LAG = { topic: "orders", clientId: null };
+
+it("shows the messages that a consumer group did not read yet, from its committed offset", async () => {
+  overrides["kafka.group"] = { state: "Stable", coordinator: null, offsets: [
+    { ...LAG, partition: 0, committed: 42, end: 42, lag: 0 },
+    { ...LAG, partition: 1, committed: 10, end: 17, lag: 7 },
+  ] };
+  mount();
+  fireEvent.click(await screen.findByText("Consumer groups"));
+  fireEvent.click(await screen.findByText("billing"));
+  await screen.findByText("10");
+  expect(menuItem(screen.getAllByText("42")[0], "Show Unread Messages")!.disabled).toBe(true);
+  menuItem(screen.getByText("10"), "Show Unread Messages")!.onClick!();
+  await waitFor(() => expect(callsOf("kafka.messages")).toEqual([
+    expect.objectContaining({ topic: "orders", partition: 1, from: "offset", offset: 10 }),
+  ]));
+  expect((screen.getByLabelText("Partition") as HTMLSelectElement).value).toBe("1");
+  expect((screen.getByLabelText("Offset") as HTMLInputElement).value).toBe("10");
+});

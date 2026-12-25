@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show, untrack } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
 import FilterInput from "../components/FilterInput";
 import DataTable, { type Col } from "../components/DataTable";
@@ -82,6 +82,9 @@ interface KafkaGroupOffset {
   lag: number | null;
   clientId: string | null;
 }
+
+/** The place of a message that the view must show. */
+interface MessagePlace { topic: string; partition: number; offset: number }
 
 interface KafkaGroupDetail { state: string; coordinator: string | null; offsets: KafkaGroupOffset[] }
 
@@ -245,10 +248,19 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
   const [selectedSubject, setSelectedSubject] = createServerSignal<string | null>(conn, null);
   const [topicFilter, setTopicFilter] = createSignal("");
   const [selectedTopic, setSelectedTopic] = createServerSignal<string | null>(conn, null);
+  const [wantedPlace, setWantedPlace] = createServerSignal<MessagePlace | null>(conn, null);
+  function selectTopic(name: string | null) {
+    setWantedPlace(null);
+    setSelectedTopic(name);
+  }
   function showTopic(name: string) {
     setTab("Topics");
     setTopicFilter("");
-    setSelectedTopic(name);
+    selectTopic(name);
+  }
+  function showMessagesFrom(place: MessagePlace) {
+    showTopic(place.topic);
+    setWantedPlace(place);
   }
   onAppSelection(props.conn.id, showTopic);
 
@@ -264,12 +276,15 @@ export default function KafkaView(props: { conn: Connection; tabKey: string }) {
           filter={topicFilter()}
           onFilter={setTopicFilter}
           selected={selectedTopic()}
-          onSelect={setSelectedTopic}
+          onSelect={selectTopic}
+          wantedPlace={wantedPlace()}
+          onPlaceShown={() => setWantedPlace(null)}
           onShowTopic={showTopic}
           onOpenGroup={openGroup}
         />
       </div>
-      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup} onShowTopic={showTopic} /></Show>
+      <Show when={active() === "Consumer groups"}><GroupsTab conn={conn} selected={selectedGroup()} onSelect={setSelectedGroup}
+        onShowTopic={showTopic} onShowMessages={showMessagesFrom} /></Show>
       <Show when={active() === "Schemas"}><SchemasTab conn={conn} selected={selectedSubject()} onSelect={setSelectedSubject} /></Show>
     </div>
   );
@@ -284,6 +299,8 @@ interface TopicsTabProps {
   onFilter: (filter: string) => void;
   selected: string | null;
   onSelect: (topic: string | null) => void;
+  wantedPlace: MessagePlace | null;
+  onPlaceShown: () => void;
   onShowTopic: (topic: string) => void;
   onOpenGroup: (groupId: string) => void;
 }
@@ -373,7 +390,8 @@ function TopicsTab(props: TopicsTabProps) {
           <Show when={props.selected} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
             {(topic) => (
               <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} tab={topicTab()} onTab={setTopicTab}
-                open={props.open} visible={props.visible} onOpenGroup={props.onOpenGroup} />
+                open={props.open} visible={props.visible} onOpenGroup={props.onOpenGroup}
+                wantedPlace={props.wantedPlace} onPlaceShown={props.onPlaceShown} />
             )}
           </Show>
         }
@@ -391,6 +409,8 @@ interface TopicDetailProps {
   open: boolean;
   visible: boolean;
   onOpenGroup: (groupId: string) => void;
+  wantedPlace: MessagePlace | null;
+  onPlaceShown: () => void;
 }
 
 function TopicDetail(props: TopicDetailProps) {
@@ -401,12 +421,23 @@ function TopicDetail(props: TopicDetailProps) {
   }), undefined, () => props.open);
   const partitions = () => detail.data()?.partitions ?? [];
   const partitionIds = () => partitions().map((p) => p.partition);
-  let loadPartition: (partition: number) => void = () => {};
+  let loadPartition: LoadPartition = () => {};
 
   function showMessages({ partition }: KafkaPartition) {
     props.onTab("Messages");
     loadPartition(partition);
   }
+
+  // The list of the partitions can load after the request.
+  createEffect(() => {
+    const place = props.wantedPlace;
+    if (place?.topic !== props.topic || !partitionIds().includes(place.partition)) return;
+    untrack(() => {
+      props.onPlaceShown();
+      props.onTab("Messages");
+      loadPartition(place.partition, place.offset);
+    });
+  });
 
   return (
     <div class="pane">
@@ -577,12 +608,14 @@ function canSendCopy(m: KafkaMessage): boolean {
   return m.headers.every((h) => !h.binary && h.value !== null);
 }
 
+type LoadPartition = (partition: number, offset?: number) => void;
+
 interface MessagesPaneProps {
   conn: () => Connection;
   topic: string;
   partitions: number[];
   visible: boolean;
-  onReady: (loadPartition: (partition: number) => void) => void;
+  onReady: (loadPartition: LoadPartition) => void;
   onSendCopy?: (message: KafkaMessage) => void;
 }
 
@@ -696,8 +729,13 @@ function MessagesPane(props: MessagesPaneProps) {
     stopFollowing();
   }, { defer: true }));
   onCleanup(stopFollowing);
-  props.onReady((id) => {
+  props.onReady((id, firstOffset) => {
     setPartition(String(id));
+    if (firstOffset !== undefined) {
+      setFrom("offset");
+      setOffset(String(firstOffset));
+      setContains("");
+    }
     if (!startValid()) setFrom("latest");
     load();
   });
@@ -827,6 +865,7 @@ interface GroupsTabProps {
   selected: string | null;
   onSelect: (groupId: string | null) => void;
   onShowTopic: (topic: string) => void;
+  onShowMessages: (place: MessagePlace) => void;
 }
 
 function GroupsTab(props: GroupsTabProps) {
@@ -893,7 +932,8 @@ function GroupsTab(props: GroupsTabProps) {
           <Show when={props.selected} keyed fallback={<Nothing>Select a consumer group to see its lag</Nothing>}>
             {(groupId) => (
               <GroupDetail conn={props.conn} groupId={groupId} members={members(groupId)}
-                onDelete={() => void deleteGroup(groupId)} onShowTopic={props.onShowTopic} />
+                onDelete={() => void deleteGroup(groupId)} onShowTopic={props.onShowTopic}
+                onShowMessages={props.onShowMessages} />
             )}
           </Show>
         }
@@ -989,6 +1029,7 @@ interface GroupDetailProps {
   members: number | null | undefined;
   onDelete: () => void;
   onShowTopic: (topic: string) => void;
+  onShowMessages: (place: MessagePlace) => void;
 }
 
 function GroupDetail(props: GroupDetailProps) {
@@ -1032,7 +1073,14 @@ function GroupDetail(props: GroupDetailProps) {
         onRetry={detail.reload}
         emptyText="No committed offsets"
         onOpen={(o) => props.onShowTopic(o.topic)}
-        rowMenu={(o) => [{ label: "Open Topic", onClick: () => props.onShowTopic(o.topic) }]}
+        rowMenu={(o) => [
+          { label: "Open Topic", onClick: () => props.onShowTopic(o.topic) },
+          {
+            label: "Show Unread Messages",
+            disabled: o.committed === null || !o.lag,
+            onClick: () => props.onShowMessages({ topic: o.topic, partition: o.partition, offset: o.committed! }),
+          },
+        ]}
       />
     </div>
   );

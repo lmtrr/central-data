@@ -36,7 +36,7 @@ function placeOf(target: HTMLElement): Place {
 
 /** The keys of the notebook. */
 export function createNoteKeys(parts: CellParts, { locations, openNavigator }: Options) {
-  const { notebook, places, runs, structure, visibility, editCode } = parts;
+  const { notebook, places, runs, structure, moves, visibility, editCode } = parts;
   const selected: Accessor<string | null> = places.selected;
 
   function openUsages() {
@@ -56,7 +56,7 @@ export function createNoteKeys(parts: CellParts, { locations, openNavigator }: O
   function moveCell(step: 1 | -1) {
     const pid = selected();
     if (!pid) return;
-    void structure.move(pid, step);
+    void moves.move(pid, step);
     places.select(pid);
   }
 

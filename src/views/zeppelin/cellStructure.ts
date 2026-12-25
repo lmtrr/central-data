@@ -16,22 +16,20 @@ interface Options {
   edits: ReturnType<typeof createCellEdits>;
   runs: ReturnType<typeof createCellRuns>;
   visibility: ReturnType<typeof createCellVisibility>;
-  /** Puts the cursor in the new cell when its editor exists. */
-  focusNew: (pid: string) => void;
+  /** Gives the function that puts the cursor in the new cell when its editor exists. */
+  prepareFocus: () => (pid: string) => void;
   /** Removes the deleted cell from the notebook. The order is from before the deletion. */
   forget: (pid: string, order: string[]) => void;
 }
 
-/** Adds, copies, splits, joins, moves and deletes cells. */
-export function createCellStructure(notebook: Notebook, { edits, runs, visibility, focusNew, forget }: Options) {
-  const { noteId, api, note, setNote, cells, ids, cell: cellById, editor, select, reload, isDisposed, dropOlderReads } = notebook;
+/** Adds, copies, splits, joins and deletes cells. */
+export function createCellStructure(notebook: Notebook, { edits, runs, visibility, prepareFocus, forget }: Options) {
+  const { noteId, api, note, setNote, cells, ids, cell: cellById, editor, select, reload, isDisposed } = notebook;
   const { drafts } = edits;
   const [inspecting, setInspecting] = createSignal(false);
   const [deleting, setDeleting] = createSignal<ReadonlySet<string>>(new Set());
   let inserting = false;
   let joining = false;
-  let waitingMoves = 0;
-  let lastMove: Promise<unknown> = Promise.resolve();
 
   async function inspect(text: string) {
     if (inspecting() || inserting || runs.isBusy()) {
@@ -75,6 +73,7 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
   async function insertCells(copies: CellCopy[], index?: number) {
     if (inserting || !copies.length) return false;
     inserting = true;
+    const focusNew = prepareFocus();
     let count = 0;
     try {
       for (const cell of copies) {
@@ -111,34 +110,6 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     }
     editor(pid)?.replace(parts.first);
     await edits.editText(pid, parts.first);
-  }
-
-  async function moveCell(pid: string, delta: number) {
-    const n = note();
-    if (!n) return;
-    const index = n.paragraphs.findIndex((p) => p.id === pid);
-    const target = index + delta;
-    if (target < 0 || target >= n.paragraphs.length) return;
-    const reordered = [...n.paragraphs];
-    reordered.splice(target, 0, ...reordered.splice(index, 1));
-    setNote({ ...n, paragraphs: reordered });
-    // A read that started before the move has the old order.
-    dropOlderReads();
-    const send = () => api("zeppelin.paragraph.move", { noteId, paragraphId: pid, index: target }).catch(reportError);
-    // The sidecar runs requests at the same time, so a later move could arrive at the server first.
-    lastMove = waitingMoves ? lastMove.then(send) : send();
-    waitingMoves++;
-    await lastMove;
-    waitingMoves--;
-    if (!waitingMoves && !isDisposed()) reload();
-  }
-
-  /** While moves wait, the order from the server is too old. */
-  function inLocalOrder(serverCells: ZeppelinParagraph[]) {
-    if (!waitingMoves) return serverCells;
-    const places = new Map(ids().map((id, i) => [id, i]));
-    const place = (p: ZeppelinParagraph) => places.get(p.id) ?? places.size;
-    return serverCells.toSorted((a, b) => place(a) - place(b));
   }
 
   async function joinWithNext(pid: string) {
@@ -269,9 +240,6 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     insert: insertCells,
     add: (index?: number) => insertCells([{ text: "", title: "" }], index),
     split: splitCell,
-    move: moveCell,
-    isMoving: () => waitingMoves > 0,
-    inLocalOrder,
     joinWithNext,
     remove: deleteCell,
     isDeleting: (pid: string) => deleting().has(pid),

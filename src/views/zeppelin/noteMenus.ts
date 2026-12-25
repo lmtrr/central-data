@@ -12,11 +12,11 @@ const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3",
 const COPY_LABEL_LENGTH = 64;
 const SEPARATOR: MenuItem = { label: "", separator: true };
 
-type MenuParts = Pick<CellParts, "conn" | "notebook" | "configs" | "visibility" | "structure" | "selection" | "runs" | "interpreterMenu" | "intelligence">;
+type MenuParts = Pick<CellParts, "conn" | "notebook" | "configs" | "visibility" | "structure" | "moves" | "selection" | "runs" | "interpreterMenu" | "intelligence">;
 
 /** The menu of one cell. */
 export function cellMenu(parts: MenuParts, p: ZeppelinParagraph, showHistory: (pid: string) => void): MenuItem[] {
-  const { notebook: { cells, ids, editor }, configs, visibility, structure, selection, runs, interpreterMenu } = parts;
+  const { notebook: { cells, ids, editor }, configs, visibility, structure, moves, selection, runs, interpreterMenu } = parts;
   const { isHidden, hideInNote } = visibility;
   // Another user can remove the cell while its menu is open.
   const atCell = (action: (index: number) => unknown) => () => {
@@ -37,8 +37,8 @@ export function cellMenu(parts: MenuParts, p: ZeppelinParagraph, showHistory: (p
       onClick: () => void structure.split(p.id) },
     { label: copies ? `Paste Below (${copies})` : "Paste Below", disabled: !copies,
       onClick: atCell((index) => structure.insert(selection.copies(), index + 1)) },
-    { label: "Move Up", disabled: isFirst, onClick: () => void structure.move(p.id, -1) },
-    { label: "Move Down", disabled: isLast, onClick: () => void structure.move(p.id, 1) },
+    { label: "Move Up", disabled: isFirst, onClick: () => void moves.move(p.id, -1) },
+    { label: "Move Down", disabled: isLast, onClick: () => void moves.move(p.id, 1) },
     SEPARATOR,
     { label: isHidden(p, "code") ? "Show Code" : "Hide Code", onClick: () => hideInNote(p, "code", !isHidden(p, "code")) },
     { label: isHidden(p, "result") ? "Show Result" : "Hide Result", onClick: () => hideInNote(p, "result", !isHidden(p, "result")) },

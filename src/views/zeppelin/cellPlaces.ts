@@ -9,6 +9,7 @@ const PREFETCH_MARGIN = "1200px 0px";
 // In a view that is not wider than this, each cell has the full width.
 const NARROW_VIEW_PX = 700;
 const LAYOUT_SETTLE_MS = 1500;
+const TEXT_FIELDS = "input, textarea, [contenteditable]";
 
 /** The elements and the editors of the cells, the selected cell, and the scroll position. */
 export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinParagraph) => boolean) {
@@ -19,7 +20,7 @@ export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinPara
   const mountCells = new Map<string, () => void>();
   const recycle = new WeakMap<Element, (height: number) => void>();
   let scroller: HTMLDivElement | undefined;
-  let pendingFocus: string | null = null;
+  let pendingFocus: { pid: string; isWanted: () => boolean } | null = null;
 
   const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -55,13 +56,21 @@ export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinPara
       return;
     }
     handles.set(pid, handle);
-    if (pendingFocus !== pid) return;
+    if (pendingFocus?.pid !== pid) return;
+    const { isWanted } = pendingFocus;
     pendingFocus = null;
-    void handle.focus("end");
+    if (isWanted()) void handle.focus("end");
   }
 
-  function focusNew(pid: string) {
-    pendingFocus = pid;
+  /** Call this before the request for a new cell. The user can go to a different text field before the cell exists. */
+  function prepareFocus() {
+    const atStart = document.activeElement;
+    const isWanted = () => document.activeElement === atStart || !document.activeElement?.matches(TEXT_FIELDS);
+    return (pid: string) => focusNew(pid, isWanted);
+  }
+
+  function focusNew(pid: string, isWanted: () => boolean) {
+    pendingFocus = { pid, isWanted };
     if (!cellById(pid)) return;
     mountCells.get(pid)?.();
     const handle = handles.get(pid);
@@ -155,9 +164,9 @@ export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinPara
 
   return {
     selected, setSelected, select, follow, moveSelection, focusBlock,
-    handles, registerEditor, leaveEditor, focusNew,
+    handles, registerEditor, leaveEditor, prepareFocus,
     /** The cell must show its editor now. */
-    needsEditor: (pid: string) => !observer || pid === pendingFocus,
+    needsEditor: (pid: string) => !observer || pid === pendingFocus?.pid,
     narrow, layout, setBlock, setMount, setScroller, watch,
   };
 }

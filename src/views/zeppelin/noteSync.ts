@@ -7,8 +7,8 @@ import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } fro
 import { learnOffsets, serverKey } from "../../zeppelin/serverClock";
 import type { ZeppelinNote, ZeppelinNoteJobs } from "../../zeppelin/types";
 import type { createCellEdits } from "./cellEdits";
+import type { createCellMoves } from "./cellMoves";
 import type { createCellRuns } from "./cellRuns";
-import type { createCellStructure } from "./cellStructure";
 import type { Notebook } from "./notebook";
 import type { createNoteForms } from "./noteForms";
 import type { createNoteInterpreters } from "./noteInterpreters";
@@ -23,7 +23,7 @@ interface Options {
   isVisible: () => boolean;
   edits: ReturnType<typeof createCellEdits>;
   runs: () => ReturnType<typeof createCellRuns>;
-  structure: () => ReturnType<typeof createCellStructure>;
+  moves: ReturnType<typeof createCellMoves>;
   noteForms: () => ReturnType<typeof createNoteForms>;
   interpreters: ReturnType<typeof createNoteInterpreters>;
   setError: (message: string | null) => void;
@@ -41,7 +41,7 @@ interface Options {
 export function createNoteSync(notebook: Notebook, options: Options) {
   const { noteId, api, note, setNote, cells, isDisposed } = notebook;
   const {
-    conn, isVisible, edits, runs, structure, noteForms, interpreters, setError, isGone, showGone, isMissing, wasRead, selectFirst,
+    conn, isVisible, edits, runs, moves, noteForms, interpreters, setError, isGone, showGone, isMissing, wasRead, selectFirst,
   } = options;
   let live: LiveSession | null = null;
   // Undefined until the first attempt to connect ends.
@@ -122,6 +122,7 @@ export function createNoteSync(notebook: Notebook, options: Options) {
 
   function onLiveEvent(event: LiveEvent) {
     if ((event.op === "NOTE" || event.op === "PARAGRAPH") && event.data.offsets) learnOffsets(serverKey(conn()), event.data.offsets);
+    moves.observe(event);
     switch (event.op) {
       case "CLOSED":
         // A short run can finish before the first REST status check.
@@ -186,14 +187,14 @@ export function createNoteSync(notebook: Notebook, options: Options) {
       const [paragraph] = edits.recoverAdded([event.data.paragraph]);
       event = { ...event, data: { ...event.data, paragraph } };
     }
-    if (event.op === "PARAGRAPH_MOVED" && structure().isMoving()) return;
+    if (event.op === "PARAGRAPH_MOVED" && moves.isMoving()) return;
     const dirty = edits.dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
     runs().notifyWhenRunEnds();
   }
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
-    const received = structure().inLocalOrder(server.paragraphs).map(edits.receiveLive);
+    const received = moves.inLocalOrder(server.paragraphs).map(edits.receiveLive);
     setNote({ ...server, paragraphs: reconcileNote(cells(), edits.recoverAdded(received), keep) });
     wasRead();
   }

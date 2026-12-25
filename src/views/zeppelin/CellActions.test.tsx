@@ -93,6 +93,61 @@ it("sends quick moves of a cell one after the other, and keeps the last place", 
   await waitFor(() => expect(calls("zeppelin.note.get")).toHaveLength(reads + 1));
 });
 
+it.each([[true, "b"], [false, "new"]])("gives the cursor to a new cell only while the user stays in place: %s", async (movesAway, focused) => {
+  const { ui, event } = await open(abc());
+  let answer!: (id: string) => void;
+  const reply = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => method === "zeppelin.paragraph.add"
+    ? new Promise(resolve => { answer = resolve; }) : reply(method, params));
+  const editors = () => [...ui.container.querySelectorAll<HTMLElement>(".cm-content")];
+  editors()[0].focus();
+  fireEvent.keyDown(editors()[0], { code: "KeyB", key: "b", ctrlKey: true, altKey: true });
+  await waitFor(() => expect(answer).toBeDefined());
+  if (movesAway) editors()[1].focus();
+  answer("new");
+  await sleep(20);
+  event("PARAGRAPH_ADDED", { index: 1, paragraph: { id: "new", status: "READY", text: "new" } });
+  await waitFor(() => expect(editors()).toHaveLength(4));
+  await sleep(50);
+  expect(document.activeElement?.textContent).toBe(focused);
+});
+
+async function openWithWaitingMove() {
+  const opened = await open(abc());
+  const { ui } = opened;
+  let settle!: { accept: () => void; refuse: () => void };
+  const reply = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => {
+    if (method === "zeppelin.paragraph.move") return new Promise((resolve, reject) => {
+      settle = { accept: () => resolve(null), refuse: () => reject(new Error("Zeppelin returned HTTP 403")) };
+    });
+    // The read after the move does not end, as if a live event made it too old.
+    return method === "zeppelin.note.get" ? new Promise(() => {}) : reply(method, params);
+  });
+  const title = ui.container.querySelector<HTMLInputElement>(".para-title")!;
+  title.focus();
+  fireEvent.click(title);
+  fireEvent.keyDown(title, { key: "ArrowDown", altKey: true, metaKey: true });
+  await waitFor(() => expect(settle).toBeDefined());
+  const order = () => [...ui.container.querySelectorAll(".cm-content")].map(el => el.textContent);
+  expect(order()).toEqual(["b", "a", "c"]);
+  return { ...opened, settle, order };
+}
+
+it("shows the order of the server again when the server refuses a move", async () => {
+  const { settle, order } = await openWithWaitingMove();
+  settle.refuse();
+  await waitFor(() => expect(order()).toEqual(["a", "b", "c"]));
+});
+
+it("shows the move of another client that arrives during a move of the user", async () => {
+  const { settle, order, event } = await openWithWaitingMove();
+  event("PARAGRAPH_MOVED", { id: "c", index: 0 });
+  event("NOTE", { note: { id: "n", name: "Test", paragraphs: ["c", "a", "b"].map(id => ({ id, status: "READY", text: id })) } });
+  settle.accept();
+  await waitFor(() => expect(order()).toEqual(["c", "a", "b"]));
+});
+
 it("does not offer to show or hide cells in a note without cells", async () => {
   const { ui } = await open([]);
   fireEvent.click(ui.getByTitle("More"));

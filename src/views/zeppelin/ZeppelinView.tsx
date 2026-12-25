@@ -16,6 +16,7 @@ import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
 import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
+import { createCellMoves } from "./cellMoves";
 import { createCellPlaces } from "./cellPlaces";
 import { createCellRuns } from "./cellRuns";
 import { createCellSelection } from "./cellSelection";
@@ -154,9 +155,10 @@ export default function ZeppelinView(props: Props) {
   // The read of the note can start at once, and it uses the edits and the sync.
   const edits = createCellEdits(notebook, historyKey);
   const { drafts } = edits;
+  const moves = createCellMoves(notebook);
   const sync = createNoteSync(notebook, {
     conn, isVisible, edits, interpreters,
-    runs: () => runs, structure: () => structure, noteForms: () => noteForms,
+    runs: () => runs, moves, noteForms: () => noteForms,
     setError, isGone: isNoteGone, showGone: showNoteGone, isMissing: () => !!error()?.startsWith(NOTE_GONE),
     wasRead: () => setReadFromServer(true), selectFirst,
   });
@@ -219,7 +221,7 @@ export default function ZeppelinView(props: Props) {
     conn, isVisible, edits, configs, interpreters, noteForms, forms,
     resync: () => void sync.resync(), sync: () => void sync.tick(),
   });
-  const structure = createCellStructure(notebook, { edits, runs, visibility, focusNew: places.focusNew, forget: forgetDeleted });
+  const structure = createCellStructure(notebook, { edits, runs, visibility, prepareFocus: places.prepareFocus, forget: forgetDeleted });
   const interpreterMenu = createInterpreterMenu(notebook, { edits, runs, structure, interpreters });
   const runTimes = createRunTimes({ tabKey: props.tabKey, cells: paragraphs, loaded, readFromServer, isVisible });
   const [draftRevision, refreshDrafts] = createSignal(0);
@@ -349,7 +351,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   const parts: CellParts = {
-    conn, notebook, places, edits, configs, visibility, structure, selection, runs, runTimes, interpreters, interpreterMenu,
+    conn, notebook, places, edits, configs, visibility, structure, moves, selection, runs, runTimes, interpreters, interpreterMenu,
     forms, intelligence, passwords: pid => passwords().get(pid), wrap,
     isGapVisible: index => gapIndex() === index || selectedIndex() + 1 === index, showGap: setGapIndex,
     dropMark, showDrop: setDropIndex, menuItems: cell => cellMenu(parts, cell, setHistoryCell), openMenu: setCellMenuAt, reveal, editCode,

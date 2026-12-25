@@ -25,6 +25,7 @@ import CellGrip from "./CellGrip";
 import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
 import type { createCellConfigs } from "./cellConfigs";
 import type { createCellEdits } from "./cellEdits";
+import type { createCellMoves } from "./cellMoves";
 import type { createCellPlaces } from "./cellPlaces";
 import type { createCellRuns } from "./cellRuns";
 import type { createCellSelection } from "./cellSelection";
@@ -50,6 +51,7 @@ export interface CellParts {
   configs: ReturnType<typeof createCellConfigs>;
   visibility: ReturnType<typeof createCellVisibility>;
   structure: ReturnType<typeof createCellStructure>;
+  moves: ReturnType<typeof createCellMoves>;
   selection: ReturnType<typeof createCellSelection>;
   runs: ReturnType<typeof createCellRuns>;
   runTimes: ReturnType<typeof createRunTimes>;
@@ -138,7 +140,7 @@ interface ContentProps {
 
 function CellContent(props: ContentProps) {
   const { pid, parts } = props;
-  const { places, edits, configs, visibility, structure, selection, runs, runTimes, interpreters, interpreterMenu, forms, intelligence } = parts;
+  const { places, edits, configs, visibility, moves, selection, runs, runTimes, interpreters, interpreterMenu, forms, intelligence } = parts;
   const { cell, ids } = parts.notebook;
   const { selected, setSelected } = places;
   const { drafts } = edits;
@@ -231,7 +233,7 @@ function CellContent(props: ContentProps) {
               {runInfo()}
               <div class="para-head-row" classList={{ "has-checked": selection.marked().has(pid) }}>
                 <CellGrip cellId={pid} layout={places.layout} showTarget={parts.showDrop}
-                  move={delta => void structure.move(pid, delta)} />
+                  move={delta => void moves.move(pid, delta)} />
                 <input type="checkbox" aria-label={`Select cell ${props.index + 1} for execution`}
                   checked={selection.marked().has(pid)} onChange={e => selection.mark(pid, e.currentTarget.checked)} />
                 <button

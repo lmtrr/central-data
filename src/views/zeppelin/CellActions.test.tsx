@@ -60,6 +60,30 @@ it("moves the cell of the title field with Option+Command+Arrow", async () => {
   expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]);
 });
 
+it("sends quick moves of a cell one after the other, and keeps the last place", async () => {
+  const { ui, calls, event } = await open(abc());
+  const replies: (() => void)[] = [];
+  const reply = api.getMockImplementation()!;
+  api.mockImplementation((method, params) => method === "zeppelin.paragraph.move"
+    ? new Promise(resolve => replies.push(() => resolve(null))) : reply(method, params));
+  const order = () => [...ui.container.querySelectorAll(".cm-content")].map(el => el.textContent);
+  const title = ui.container.querySelector<HTMLInputElement>(".para-title")!;
+  title.focus(); fireEvent.click(title);
+  const reads = calls("zeppelin.note.get").length;
+  for (let i = 0; i < 2; i++) fireEvent.keyDown(title, { key: "ArrowDown", altKey: true, metaKey: true });
+  await sleep(20);
+  expect(calls("zeppelin.paragraph.move").map(p => p.index)).toEqual([1]);
+  event("PARAGRAPH_MOVED", { id: "a", index: 1 });
+  event("NOTE", { note: { id: "n", name: "Test", paragraphs: ["b", "a", "c"].map(id => ({ id, status: "READY", text: id })) } });
+  replies[0]();
+  await waitFor(() => expect(calls("zeppelin.paragraph.move").map(p => p.index)).toEqual([1, 2]));
+  await sleep(20);
+  expect(order()).toEqual(["b", "c", "a"]);
+  expect(calls("zeppelin.note.get")).toHaveLength(reads);
+  replies[1]();
+  await waitFor(() => expect(calls("zeppelin.note.get")).toHaveLength(reads + 1));
+});
+
 it("exports a negative number in scientific notation as a number", async () => {
   invoke.mockResolvedValue(true);
   await exportCsv([["-1.2345678E7"], ["1.2345678E7"], ["-5"]], [{ header: "v", accessor: (r: string[]) => r[0] }]);

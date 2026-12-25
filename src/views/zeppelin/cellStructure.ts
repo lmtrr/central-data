@@ -24,12 +24,14 @@ interface Options {
 
 /** Adds, copies, splits, joins, moves and deletes cells. */
 export function createCellStructure(notebook: Notebook, { edits, runs, visibility, focusNew, forget }: Options) {
-  const { noteId, api, note, setNote, cells, ids, cell: cellById, editor, select, reload, isDisposed } = notebook;
+  const { noteId, api, note, setNote, cells, ids, cell: cellById, editor, select, reload, isDisposed, dropOlderReads } = notebook;
   const { drafts } = edits;
   const [inspecting, setInspecting] = createSignal(false);
   const [deleting, setDeleting] = createSignal<ReadonlySet<string>>(new Set());
   let inserting = false;
   let joining = false;
+  let waitingMoves = 0;
+  let lastMove: Promise<unknown> = Promise.resolve();
 
   async function inspect(text: string) {
     if (inspecting() || inserting || runs.isBusy()) {
@@ -120,12 +122,23 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     const reordered = [...n.paragraphs];
     reordered.splice(target, 0, ...reordered.splice(index, 1));
     setNote({ ...n, paragraphs: reordered });
-    try {
-      await api("zeppelin.paragraph.move", { noteId, paragraphId: pid, index: target });
-    } catch (e) {
-      reportError(e);
-    }
-    reload();
+    // A read that started before the move has the old order.
+    dropOlderReads();
+    const send = () => api("zeppelin.paragraph.move", { noteId, paragraphId: pid, index: target }).catch(reportError);
+    // The sidecar runs requests at the same time, so a later move could arrive at the server first.
+    lastMove = waitingMoves ? lastMove.then(send) : send();
+    waitingMoves++;
+    await lastMove;
+    waitingMoves--;
+    if (!waitingMoves && !isDisposed()) reload();
+  }
+
+  /** While moves wait, the order from the server is too old. */
+  function inLocalOrder(serverCells: ZeppelinParagraph[]) {
+    if (!waitingMoves) return serverCells;
+    const places = new Map(ids().map((id, i) => [id, i]));
+    const place = (p: ZeppelinParagraph) => places.get(p.id) ?? places.size;
+    return serverCells.toSorted((a, b) => place(a) - place(b));
   }
 
   async function joinWithNext(pid: string) {
@@ -257,6 +270,8 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     add: (index?: number) => insertCells([{ text: "", title: "" }], index),
     split: splitCell,
     move: moveCell,
+    isMoving: () => waitingMoves > 0,
+    inLocalOrder,
     joinWithNext,
     remove: deleteCell,
     isDeleting: (pid: string) => deleting().has(pid),

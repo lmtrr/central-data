@@ -562,13 +562,14 @@ export default function ZeppelinView(props: Props) {
       const [paragraph] = edits.recoverAdded([event.data.paragraph]);
       event = { ...event, data: { ...event.data, paragraph } };
     }
+    if (event.op === "PARAGRAPH_MOVED" && structure.isMoving()) return;
     const dirty = edits.dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
     runs.notifyWhenRunEnds();
   }
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
-    const cells = server.paragraphs.map(edits.receiveLive);
+    const cells = structure.inLocalOrder(server.paragraphs).map(edits.receiveLive);
     setNote({ ...server, paragraphs: reconcileNote(paragraphs(), edits.recoverAdded(cells), keep) });
     setReadFromServer(true);
   }

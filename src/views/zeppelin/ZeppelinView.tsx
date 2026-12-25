@@ -1,4 +1,4 @@
-import { batch as inOneUpdate, createEffect, createMemo, createSignal, createUniqueId, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
@@ -17,7 +17,6 @@ import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
 import NotebookNavigator, { registerSymbols, type Mode } from "./NotebookNavigator";
 import { openLink } from "../../links";
-import { sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
@@ -26,21 +25,20 @@ import type { Connection } from "../../connections/types";
 import type {
   ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
-import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, splitParagraph, withOutputHeight } from "../../zeppelin/helpers";
+import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, isTerminal, joinParagraphText, reconcileNote, splitParagraph, withOutputHeight } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
-import { learnFromJobs, learnOffsets, serverKey } from "../../zeppelin/serverClock";
+import { learnOffsets, serverKey } from "../../zeppelin/serverClock";
 import { withSavedChart } from "../../zeppelin/savedChart";
 import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
-import { watchRun } from "../../zeppelin/execution";
 import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, passwordNames, visibleForms, type FormValues } from "../../zeppelin/forms";
+import { formEdits, passwordNames, visibleForms } from "../../zeppelin/forms";
 import { restartInterpreter } from "../../zeppelin/restart";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
-  changesWithDefault, codeStart, fullInterpreterName, hasInterpreter, interpreterChange,
+  codeStart, fullInterpreterName, hasInterpreter, interpreterChange,
   noteDefaultName, resolveInterpreter, usesNoteDefault, withInterpreter,
   type InterpreterGroup,
 } from "../../zeppelin/interpreters";
@@ -52,10 +50,11 @@ import ResultView from "./ResultView";
 import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits, type RevSnapshot } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
+import { createCellRuns } from "./cellRuns";
 import { LIVE_CLOSED } from "./messages";
 import type { Notebook } from "./notebook";
 import { createNoteForms } from "./noteForms";
-import { createNoteInterpreters, type DefaultGroup } from "./noteInterpreters";
+import { createNoteInterpreters } from "./noteInterpreters";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
 import CellGrip, { type CellLayout } from "./CellGrip";
@@ -64,36 +63,24 @@ import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatu
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
-import { counted, formatDuration } from "../../format";
-import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
-import { shouldNotify } from "../../notify";
+import { counted } from "../../format";
+import { reportError, reportInfo } from "../../status";
 import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
 const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
-const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
-const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
-const NOTE_CHANGED_DURING_SAVE = "The notebook changed during save. Check the cells before running again.";
-const QUEUE_CELL_CHANGED = "Queue stopped. A cell changed or could not be saved.";
-const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
 const INITIAL_CELLS = 12;
 const LAYOUT_SETTLE_MS = 1500;
 const NOTE_GONE = "This note is not on the server now.";
 const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
-const QUEUE_ENDS: Record<string, string> = {
-  ERROR: "The cell failed.",
-  ABORT: "The run of the cell was stopped.",
-  UNKNOWN: "The server did not tell how the run ended.",
-};
 type HiddenPart = "code" | "result";
 const HIDE_SETTINGS = { code: "editorHide", result: "tableHide" } as const;
-const SILENT_FAILURE_MS = 1000;
 const COPY_LIMIT = 10;
 
 interface CellCopy { title: string; text: string; config?: ZeppelinParagraphConfig }
@@ -148,8 +135,6 @@ export default function ZeppelinView(props: Props) {
   const interpreters = createNoteInterpreters(notebook);
   const { groups, defaultGroup, resolver } = interpreters;
   const [menuLoading, setMenuLoading] = createSignal<string>();
-  // The cells of Run all that did not finish yet, as they were before the run.
-  const [runAllCells, setRunAllCells] = createSignal<ReadonlyMap<string, ZeppelinParagraph>>(new Map());
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [activity, setActivity] = createSignal(false);
   const [explorer, setExplorer] = createSignal(false);
@@ -184,24 +169,10 @@ export default function ZeppelinView(props: Props) {
   let syncInFlight = false;
   let needsSnapshot = false;
   let resyncing = false;
-  let awaitedRun: { started: number; ids: string[] } | undefined;
-  const [serverRunning, setServerRunning] = createSignal(false);
-  let runningRequests = 0;
-  let runningApplied = 0;
-  let runningRetry: ReturnType<typeof setTimeout> | undefined;
-  const [runProgress, setRunProgress] = createSignal<{ id: string; percent: number } | null>(null);
   const [readFromServer, setReadFromServer] = createSignal(false);
   let fetched = false;
   const removed404 = new Set<string>();
-  const submitting = new Set<string>();
-  const cellPosts = new Map<string, Promise<unknown>>();
-  // The cells that this app started and that did not end yet. Run all has its own list.
-  const ownRuns = new Set<string>();
   const forms = formEdits();
-  const cancelling = new Set<string>();
-  let stoppingAll = false;
-  let submittingAll = false;
-  let stopRevision = 0;
   const [marked, setMarked] = createSignal(new Set<string>());
   const selectionKey = `zeppelin.selection:${props.tabKey}`;
   const [savedSelection, setSavedSelection] = createSignal<string[]>([]);
@@ -216,24 +187,9 @@ export default function ZeppelinView(props: Props) {
       setSavedSelection(ids);
     } catch { reportInfo("Could not save the cell selection."); }
   }
-  const queueKey = `zeppelin.queue:${props.tabKey}`;
-  const [interrupted, setInterrupted] = createSignal<string>();
-  try { setInterrupted(localStorage.getItem(queueKey) ?? undefined); }
-  catch { /* Draft storage reports unavailable local storage. */ }
-  function checkpoint(id?: string) {
-    try {
-      if (id) localStorage.setItem(queueKey, id);
-      else localStorage.removeItem(queueKey);
-    } catch { reportInfo("Could not save the queue status on this device."); }
-    setInterrupted(undefined);
-  }
   const [copies, setCopies] = createSignal<CellCopy[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
   let inserting = false;
-  const [batch, setBatch] = createSignal<{ index: number; total: number; id: string; planned: ReadonlySet<string> }>();
-  let watcher: ReturnType<typeof watchRun> | undefined;
-  let submission: Promise<unknown> | undefined;
-  let stopping = false;
   const SYNC_MS = 3000;
   const LIVE_RETRY_MS = 30000;
   let live: LiveSession | null = null;
@@ -391,11 +347,8 @@ export default function ZeppelinView(props: Props) {
   });
   onCleanup(() => {
     disposed = true;
-    clearTimeout(runningRetry);
     observer?.disconnect();
     widthObserver?.disconnect();
-    stopping = true;
-    watcher?.cancel();
     window.removeEventListener("pagehide", drafts.flush);
     window.removeEventListener("central-data:flush-drafts", drafts.flush);
     document.removeEventListener("visibilitychange", drafts.flush);
@@ -443,26 +396,16 @@ export default function ZeppelinView(props: Props) {
     return loaded() ? drafts.missing(ids()).filter(draft => !deleting().has(draft.id)) : [];
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
-  const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
-  const noteForms = createNoteForms(notebook, { code: noteCode, edits: forms, runningCount });
-
-  function is404(e: unknown): boolean {
-    return /\bHTTP 404\b/i.test(String(e));
-  }
+  const noteForms = createNoteForms(notebook, { code: noteCode, edits: forms, runningCount: () => runs.runningCount() });
+  const runs = createCellRuns(notebook, {
+    conn: () => props.conn, isVisible: () => props.active !== false, edits, configs, interpreters, noteForms, forms,
+    resync: () => void resyncNote(), sync: () => void syncTick(),
+  });
 
   const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
-  /** No event tells the end of the runs of a deleted note. */
-  function endAllRuns() {
-    watcher?.cancel();
-    applyServerRunning(false);
-    const n = note();
-    if (!n?.paragraphs.some((p) => isExecuting(p.status))) return;
-    setNote({ ...n, paragraphs: n.paragraphs.map((p) => (isExecuting(p.status) ? { ...p, status: "ABORT" } : p)) });
-  }
-
   function showNoteGone() {
-    untrack(endAllRuns);
+    untrack(runs.endAll);
     if (untrack(error)?.startsWith(NOTE_GONE)) return;
     announceChange(props.conn);
     setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);
@@ -521,108 +464,6 @@ export default function ZeppelinView(props: Props) {
     edits.retryUnconfirmed();
   }
 
-  type PolledRun = { stamp: string; loading: boolean; needsResult: boolean };
-  const polled = new Map<string, PolledRun>();
-
-  async function fetchResult(pid: string, run: PolledRun) {
-    run.loading = true;
-    const atStart = edits.revs(pid);
-    const revision = liveRevision;
-    try {
-      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
-      if (disposed || revision !== liveRevision || polled.get(pid) !== run || p.id !== pid) return;
-      run.needsResult = false;
-      edits.applyResult(p, atStart);
-    } catch (e) {
-      if (!disposed && revision === liveRevision && polled.get(pid) === run) handleParagraphError(pid, e);
-    } finally {
-      run.loading = false;
-    }
-  }
-
-  function applyJobs(jobs: ZeppelinNoteJobs) {
-    applyServerRunning(jobs.isRunning);
-    learnFromJobs(serverKey(props.conn), jobs);
-    const n = note();
-    if (!n) return;
-    const { progress } = noteStatus(jobs.paragraphs, jobs.isRunning);
-    const localIds = n.paragraphs.map((p) => p.id);
-    const serverIds = jobs.paragraphs.map((j) => j.id);
-    const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);
-    const byId = new Map(jobs.paragraphs.map((j) => [j.id, j]));
-    for (const pid of polled.keys()) if (!byId.has(pid)) polled.delete(pid);
-    const before = new Map(n.paragraphs.map((p) => [p.id, p]));
-    setNote({
-      ...n,
-      paragraphs: n.paragraphs.map((p) => {
-        const j = byId.get(p.id);
-        if (!j || j.status == null || j.status === p.status) return p;
-        return { ...p, status: j.status, dateStarted: null, dateFinished: null };
-      }),
-    });
-    const runningId = jobs.paragraphs.find((j) => j.status === "RUNNING")?.id;
-    setRunProgress(runningId && progress != null ? { id: runningId, percent: progress } : null);
-    if (!same) {
-      void resyncNote();
-      return;
-    }
-    for (const j of jobs.paragraphs) {
-      if (!j.id || !isTerminal(j.status)) {
-        polled.delete(j.id);
-        continue;
-      }
-      // A short run can start and finish between two polls with no status change.
-      const stamp = `${j.status}:${j.started ?? ""}:${j.finished ?? ""}`;
-      let run = polled.get(j.id);
-      const previous = before.get(j.id);
-      const changed = j.status !== previous?.status;
-      if (!run || run.stamp !== stamp || changed) {
-        const last = previous?.dateFinished;
-        const newer = !!last && !!j.finished &&
-          (parseZeppelinDate(j.finished) ?? Date.parse(j.finished)) > (parseZeppelinDate(last) ?? Date.parse(last));
-        run = { stamp, loading: false, needsResult: changed || !!run || newer };
-        polled.set(j.id, run);
-      }
-      if (run.needsResult && !run.loading) void fetchResult(j.id, run);
-    }
-    notifyWhenRunEnds();
-  }
-
-  function notifyWhenRunEnds() {
-    if (!awaitedRun || running()) return;
-    setRunAllCells(new Map());
-    const { started, ids } = awaitedRun;
-    awaitedRun = undefined;
-    if (!ids.some(id => byId().has(id))) return;
-    void notifyRun(noteTitle(), endStatus(ids), Date.now() - started);
-  }
-
-  function endStatus(ids: string[]) {
-    const statuses = ids.map(id => byId().get(id)?.status);
-    return ["ERROR", "ABORT"].find(status => statuses.includes(status)) ?? "FINISHED";
-  }
-
-  // An answer to an older request must not replace a newer status.
-  function applyServerRunning(isRunning: boolean, request = ++runningRequests) {
-    if (request < runningApplied) return;
-    runningApplied = request;
-    setServerRunning(isRunning);
-  }
-
-  async function checkServerRunning() {
-    clearTimeout(runningRetry);
-    const request = ++runningRequests;
-    try {
-      const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      if (disposed) return;
-      applyServerRunning(jobs.isRunning, request);
-      notifyWhenRunEnds();
-    } catch {
-      // A note without a run can send no more events, so the check must start again here.
-      if (!disposed && live && (serverRunning() || awaitedRun)) runningRetry = setTimeout(() => void checkServerRunning(), SYNC_MS);
-    }
-  }
-
   async function connectLive() {
     if (live || liveConnecting) return;
     liveConnecting = true;
@@ -633,46 +474,12 @@ export default function ZeppelinView(props: Props) {
         return;
       }
       setLive(session);
-      // A run can end while there is no live connection.
-      ownRuns.clear();
+      runs.forgetOwnRuns();
       if (session) interpreters.refreshGroups();
       else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
     } finally {
       liveConnecting = false;
     }
-  }
-
-  /** The other client can have changed the default before it started the run. */
-  function checkOtherRun(cell: ZeppelinParagraph) {
-    const { id, status, text } = cell;
-    const starts = isExecuting(status) && !isExecuting(byId().get(id)?.status);
-    const isOwn = ownRuns.has(id) || runAllCells().has(id);
-    if (isTerminal(status)) ownRuns.delete(id);
-    if (starts && !isOwn && usesNoteDefault(text ?? "")) interpreters.checkAfterOtherRun();
-  }
-
-  /** Without a live connection, the app does not know the changes of other clients. */
-  async function showsServerText(read: () => Promise<ZeppelinParagraph[]>, changedDuringRead: string) {
-    if (live) return true;
-    const atStart = edits.snapshot();
-    const changed = (await read()).filter(cell => byId().has(cell.id) && (byId().get(cell.id)!.text ?? "") !== (cell.text ?? ""));
-    if (disposed) return false;
-    if (!changed.length) return true;
-    // The answer can be older than an edit that the app saved during the read.
-    const unseen = changed.filter(cell => edits.isSameAs(atStart, cell.id));
-    if (!unseen.length) {
-      reportInfo(changedDuringRead);
-      return false;
-    }
-    unseen.forEach(edits.takeUnseenText);
-    selectParagraph(unseen[0].id);
-    reportInfo("Another client changed the cell. Check the code and run it again.");
-    return false;
-  }
-
-  async function readCell(pid: string) {
-    const cell = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
-    return cell?.id === pid ? [cell] : [];
   }
 
   function tellRefusedOrigin(origin: string) {
@@ -702,19 +509,12 @@ export default function ZeppelinView(props: Props) {
       case "NOTE":
         if (event.data.note) {
           liveRevision++;
-          polled.clear();
-          const queued = batch();
-          if (queued && watcher) {
-            const current = event.data.note.paragraphs.find(cell => cell.id === queued.id);
-            if (current) watcher.observe(current);
-            else watcher.cancel();
-          }
+          runs.observeNote(event.data.note.paragraphs);
           applyServerNote(event.data.note, edits.dirtyIds());
           snapshotTaken();
           setError(null);
           if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
-          // The run can end while the live connection opens. Then no status event arrives.
-          if (serverRunning() || awaitedRun) void checkServerRunning();
+          runs.confirmRunning();
         }
         return;
       case "NOTE_MISSING":
@@ -723,11 +523,11 @@ export default function ZeppelinView(props: Props) {
         return;
       case "NOTE_RUNNING_STATUS":
         liveRevision++;
-        applyServerRunning(event.data.status);
-        notifyWhenRunEnds();
+        runs.observeServerStatus(event.data.status);
+        runs.notifyWhenRunEnds();
         return;
       case "PROGRESS":
-        setRunProgress({ id: event.data.id, percent: event.data.progress });
+        runs.setProgress({ id: event.data.id, percent: event.data.progress });
         return;
       case "ERROR_INFO":
         if (event.data.info) void showLiveError(event.data.info);
@@ -750,17 +550,16 @@ export default function ZeppelinView(props: Props) {
     if (event.op === "PARAGRAPH") {
       const paragraph = edits.receiveLive(event.data.paragraph);
       event = { ...event, data: { paragraph } };
-      watcher?.observe(paragraph);
-      checkOtherRun(paragraph);
+      runs.observeCell(paragraph);
     }
-    if (event.op === "PARAGRAPH_REMOVED" && event.data.id === batch()?.id) watcher?.cancel();
+    if (event.op === "PARAGRAPH_REMOVED") runs.observeRemoval(event.data.id);
     if (event.op === "PARAGRAPH_ADDED") {
       const [paragraph] = edits.recoverAdded([event.data.paragraph]);
       event = { ...event, data: { ...event.data, paragraph } };
     }
     const dirty = edits.dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
-    notifyWhenRunEnds();
+    runs.notifyWhenRunEnds();
   }
 
   function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
@@ -773,8 +572,7 @@ export default function ZeppelinView(props: Props) {
     // The live connection brings the same data without a request.
     if (disposed || live || syncInFlight) return;
     // A run that can end with a notification is polled also when the user looks at something else.
-    const awaitsNotification = !!awaitedRun && props.conn.zeppelinNotify !== false;
-    if (!awaitsNotification) {
+    if (!runs.awaitsNotification()) {
       if (props.active === false) return;
       try {
         if (!(await getCurrentWindow().isFocused())) return;
@@ -788,7 +586,7 @@ export default function ZeppelinView(props: Props) {
       if (disposed || live) return;
       const revision = liveRevision;
       const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      if (!disposed && revision === liveRevision && !live) applyJobs(jobs);
+      if (!disposed && revision === liveRevision && !live) runs.applyJobs(jobs);
     } catch { /* next tick retries */ }
     finally { syncInFlight = false; }
   }
@@ -836,27 +634,12 @@ export default function ZeppelinView(props: Props) {
     });
   });
 
-  const running = () => serverRunning() || runningCount() > 0;
   const runTimes = createRunTimes({
     tabKey: props.tabKey, cells: paragraphs, loaded, readFromServer, isVisible: () => props.active !== false,
   });
 
-  createEffect(() => {
-    const progress = runProgress();
-    if (progress && !isExecuting(byId().get(progress.id)?.status)) setRunProgress(null);
-  });
-
-  trackTask(() => {
-    if (!running()) return null;
-    const percent = runProgress()?.percent;
-    return {
-      label: `Running ${Math.max(runningCount(), 1)}/${paragraphs().length} · ${note()?.name ?? "note"}`,
-      progress: percent == null ? undefined : percent / PERCENT_MAX,
-    };
-  });
-
   function errorParagraphId(): string | undefined {
-    if (running()) return undefined;
+    if (runs.running()) return undefined;
     const i = firstErrorIndex();
     return i >= 0 ? paragraphs()[i].id : undefined;
   }
@@ -876,8 +659,8 @@ export default function ZeppelinView(props: Props) {
     ));
     registerHeaderActions(props.tabKey, (
       <>
-        <button class="icon-btn run-all" title="Run all" onClick={() => void runAll()}><FastForward /></button>
-        <button class="icon-btn" title="Stop all" onClick={() => void stopAll()}><Square /></button>
+        <button class="icon-btn run-all" title="Run all" onClick={() => void runs.runAll()}><FastForward /></button>
+        <button class="icon-btn" title="Stop all" onClick={() => void runs.stopAll()}><Square /></button>
         <span class="header-sep" />
         <button class="icon-btn" title="Previous code location" disabled={!locations.canGoBack()} onClick={() => locations.travel(true)}><ArrowLeft /></button>
         <button class="icon-btn" title="Next code location" disabled={!locations.canGoForward()} onClick={() => locations.travel(false)}><ArrowRight /></button>
@@ -911,156 +694,12 @@ export default function ZeppelinView(props: Props) {
     setNote({ ...n, paragraphs: n.paragraphs.map((x) => (x.id === p.id ? { ...x, ...p } : x)) });
   }
 
-  async function notifyRun(title: string, status: string, durationMs: number) {
-    const settings = {
-      enabled: props.conn.zeppelinNotify !== false,
-      thresholdSec: props.conn.zeppelinNotifySec ?? 60,
-    };
-    let focused = true;
-    try {
-      focused = await getCurrentWindow().isFocused();
-    } catch { /* not in tauri */ }
-    if (!shouldNotify(durationMs, settings, focused, props.active !== false)) return;
-    try {
-      sendNotification({
-        title: `Cell finished: ${title}`,
-        body: `${status} in ${formatDuration(durationMs)}`,
-      });
-    } catch { /* notifications unavailable */ }
-  }
-
-  function preview(p: ZeppelinParagraph): string {
-    const lines = (p.text ?? "").split("\n").map(line => line.trim()).filter(Boolean);
-    const code = lines.find(line => !DIRECTIVE_LINE.test(line)) ?? lines[0] ?? "";
-    return p.title || code.slice(0, 60);
-  }
-
-  const noteTitle = () => note()?.name ?? "note";
-  const cellTitle = (p: ZeppelinParagraph) => preview(p) || "Empty cell";
-
-  function postRun(pid: string): Promise<unknown> {
-    const cell = byId().get(pid);
-    const params = cell && forms.params(cell);
-    ownRuns.add(pid);
-    const post = api("zeppelin.paragraph.run", { noteId: props.noteId, paragraphId: pid, ...(params && { params }) });
-    return post.then(() => { if (params) takeSentForms(pid, params); }, (e) => {
-      ownRuns.delete(pid);
-      throw e;
-    });
-  }
-
-  function takeSentForms(pid: string, params: FormValues) {
-    const cell = byId().get(pid);
-    if (!cell) return;
-    // A read that started before the run can have the old values.
-    liveRevision++;
-    inOneUpdate(() => {
-      patchParagraph({ id: pid, settings: { ...cell.settings, params } });
-      forms.accepted(cell, params);
-    });
-  }
-
-  async function runParagraph(pid: string) {
-    const p = paragraphs().find((x) => x.id === pid);
-    if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
-    if (isDisabled(p)) return reportInfo(DISABLED_CELL);
-    const requested = handles.get(pid)?.text() ?? p.text ?? "";
-    if (!hasCode(requested, p.config)) return reportInfo("The cell is empty.");
-    const beforeStop = stopRevision;
-    submitting.add(pid);
-    const started = Date.now();
-    let sent = false;
-    try {
-      // Zeppelin refuses the run if it gets the run before the change that enables the cell.
-      await configs.settled(pid);
-      if (!await interpreters.isSettled([requested]) || !await noteForms.save()) return;
-      if (!await edits.flush(pid) || !await showsServerText(() => readCell(pid), CELL_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
-      const current = byId().get(pid);
-      if (!current || isExecuting(current.status)) return;
-      if (isDisabled(current)) return reportInfo(DISABLED_CELL);
-      if (drafts.has(pid) || (current.text ?? "") !== requested || (handles.get(pid)?.text() ?? requested) !== requested) {
-        return reportInfo(CELL_CHANGED_DURING_SAVE);
-      }
-      polled.delete(pid);
-      patchParagraph({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
-      // A reply to a request from before the run must not bring back the old status.
-      liveRevision++;
-      sent = true;
-      const post = postRun(pid);
-      cellPosts.set(pid, post);
-      void interpreters.checkDefault([requested], post);
-      await post;
-      liveRevision++;
-      // Runs that overlap give one notification.
-      awaitedRun = { started: awaitedRun?.started ?? started, ids: [...(awaitedRun?.ids ?? []), pid] };
-      notifyWhenRunEnds();
-      if (live) void readSilentFailure(pid);
-      void syncTick();
-    } catch (e) {
-      if (handleParagraphError(pid, e)) return notifyWhenRunEnds();
-      if (!sent) return reportError(`The run did not start. ${e}`);
-      patchParagraph({ id: pid, status: "ERROR", results: { code: "ERROR", msg: [{ type: "TEXT", data: String(e) }] } });
-      void notifyRun(cellTitle(p), "ERROR", Date.now() - started);
-      notifyWhenRunEnds();
-    } finally {
-      cellPosts.delete(pid);
-      submitting.delete(pid);
-    }
-  }
-
-  /** Zeppelin sends no event when the run of a failed cell fails before it starts. */
-  async function readSilentFailure(pid: string) {
-    const isWaiting = () => !disposed && byId().get(pid)?.status === "PENDING";
-    await new Promise(resolve => setTimeout(resolve, SILENT_FAILURE_MS));
-    if (!isWaiting()) return;
-    try {
-      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
-      if (!isWaiting() || p?.id !== pid || p.status !== "ERROR") return;
-      patchParagraph({ id: pid, status: p.status, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
-      notifyWhenRunEnds();
-    } catch (e) {
-      if (!disposed) handleParagraphError(pid, e);
-    }
-  }
-
-  function toggleRun(p: ZeppelinParagraph) {
-    if (isExecuting(p.status)) void cancelParagraph(p.id);
-    else void runParagraph(p.id);
-  }
-
-  async function cancelParagraph(pid: string) {
-    if (cancelling.has(pid) || stoppingAll) return;
-    cancelling.add(pid);
-    // The end of the run can arrive before the reply, and then the queue is gone.
-    const stopsQueue = batch()?.id === pid;
-    try {
-      const post = cellPosts.get(pid);
-      if (post) await post.catch(() => undefined);
-      if (stoppingAll) return;
-      if (batch()?.id === pid) {
-        stopping = true;
-        if (!watcher) return;
-        await submission?.catch(() => undefined);
-        if (stoppingAll) return;
-      }
-      await api("zeppelin.paragraph.cancel", { noteId: props.noteId, paragraphId: pid });
-      if (stopsQueue) checkpoint();
-      void load();
-    } catch (e) {
-      if (handleParagraphError(pid, e)) return;
-      reportError(e);
-    } finally {
-      cancelling.delete(pid);
-      if (batch()?.id === pid) watcher?.cancel();
-    }
-  }
-
   async function addParagraph(index?: number) {
     await insertCells([{ text: "", title: "" }], index);
   }
 
   async function inspect(text: string) {
-    if (inspecting() || inserting || batch() || running() || submittingAll || submitting.size) {
+    if (inspecting() || inserting || runs.isBusy()) {
       return reportInfo("Wait for the current operation to finish.");
     }
     if (text.includes("${") || text.includes(";")) return reportError("This name cannot be used in a generated cell.");
@@ -1077,11 +716,11 @@ export default function ZeppelinView(props: Props) {
       }
       const n = note();
       if (n && !byId().has(id)) setNote({ ...n, paragraphs: [...n.paragraphs, drafts.recover(cell)] });
-      if (byId().get(id)?.text !== text || edits.dirtyIds().has(id) || running() || batch()) {
+      if (byId().get(id)?.text !== text || edits.dirtyIds().has(id) || runs.running() || runs.queue()) {
         throw new Error("The notebook changed. Check the inspection cell before running.");
       }
       selectParagraph(id);
-      await runParagraph(id);
+      await runs.run(id);
     } catch (error) {
       reportError(error);
       if (!disposed) load();
@@ -1132,7 +771,7 @@ export default function ZeppelinView(props: Props) {
   async function splitCell(pid: string) {
     const cell = byId().get(pid);
     const cursor = handles.get(pid)?.cursor();
-    if (!cell || cursor === undefined || isExecuting(cell.status) || batch()) return;
+    if (!cell || cursor === undefined || isExecuting(cell.status) || runs.queue()) return;
     const original = copyCell(cell).text;
     const parts = splitParagraph(original, cursor);
     if (!parts) return reportInfo("Place the cursor between two non-empty parts of the code.");
@@ -1323,158 +962,6 @@ export default function ZeppelinView(props: Props) {
     configs.change(ids(), collapse(collapsed));
   }
 
-  async function runCells(cells: ZeppelinParagraph[]) {
-    if (batch() || submittingAll || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
-    const plan = cells.filter(p => p.config?.enabled !== false).map(p => ({
-      id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", config: p.config,
-    })).filter(p => hasCode(p.text, p.config));
-    if (!plan.length) return reportInfo("No enabled cells with code to run.");
-    if (plan.some(p => drafts.reviews().has(p.id))) return reportInfo("Resolve the selected drafts first.");
-    const layout = ids();
-    const planned = new Set(plan.map(p => p.id));
-    const started = Date.now();
-    const notifyEnd = (status: string) => void notifyRun(noteTitle(), status, Date.now() - started);
-    stopping = false;
-    try {
-      setBatch({ index: 0, total: plan.length, id: plan[0].id, planned });
-      if (!await interpreters.isSettled(plan.map(p => p.text)) || !await noteForms.save()) return;
-      const startDefault = defaultGroup();
-      for (const [index, { id, text }] of plan.entries()) {
-        if (ids() !== layout) {
-          notifyEnd("ABORT");
-          return reportInfo("Queue stopped. The notebook order changed.");
-        }
-        setBatch({ index, total: plan.length, id, planned });
-        await configs.settled(id);
-        const saved = await edits.flush(id);
-        if (saved && !await showsServerText(() => readCell(id), QUEUE_CELL_CHANGED)) return notifyEnd("ABORT");
-        if (saved && !stopping && startDefault && usesNoteDefault(text)) await interpreters.updateDefault();
-        if (stopping || disposed) return;
-        if (plan.slice(index).some(p => changesWithDefault(p.text, startDefault, defaultGroup(), groups()))) {
-          notifyEnd("ABORT");
-          return reportInfo(`Queue stopped. The default interpreter of the note changed to ${defaultGroup()}.`);
-        }
-        const cell = byId().get(id);
-        if (ids() !== layout || !saved || !cell || drafts.has(id) || (cell.text ?? "") !== text || cell.config?.enabled === false || isExecuting(cell.status)) {
-          notifyEnd("ABORT");
-          return reportInfo(QUEUE_CELL_CHANGED);
-        }
-        watcher = watchRun(cell, async () => {
-          const current = watcher;
-          const revision = liveRevision;
-          const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: id });
-          if (p.id !== id) throw new Error("The server returned another cell.");
-          if (current === watcher && !stopping && revision === liveRevision) {
-            patchParagraph({ id, status: p.status, settings: p.settings, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
-          }
-          return p;
-        });
-        checkpoint(id);
-        submission = postRun(id);
-        await submission;
-        submission = undefined;
-        watcher.accepted();
-        const status = await watcher.promise;
-        if (stopping || disposed) return;
-        if (status !== "UNKNOWN") checkpoint();
-        if (status !== "FINISHED") {
-          // The watcher also stops when another user removes the cell.
-          if (byId().has(id)) notifyEnd(status);
-          return reportError(`Queue stopped at cell ${ids().indexOf(id) + 1}. ${QUEUE_ENDS[status] ?? QUEUE_ENDS.UNKNOWN}`);
-        }
-        watcher = undefined;
-      }
-      reportSuccess(`Finished ${counted(plan.length, "cell")}`);
-      notifyEnd("FINISHED");
-    } catch (error) {
-      if (!stopping && !disposed && !is404(error)) notifyEnd("ERROR");
-      reportError(error);
-    } finally {
-      watcher?.cancel();
-      watcher = undefined;
-      submission = undefined;
-      setBatch(undefined);
-    }
-  }
-
-  async function runAll() {
-    if (submittingAll) return;
-    if (batch() || submitting.size || stoppingAll || cancelling.size || running()) return reportInfo("Wait for the current run to finish.");
-    submittingAll = true;
-    try {
-      const beforeStop = stopRevision;
-      const plan = paragraphs().map(p => ({
-        id: p.id, text: handles.get(p.id)?.text() ?? p.text ?? "", disabled: p.config?.enabled === false,
-      }));
-      setRunAllCells(new Map(paragraphs().filter((p, i) => !isDisabled(p) && hasCode(plan[i].text, p.config)).map(p => [p.id, p])));
-      await configs.settled();
-      const texts = plan.filter(p => !p.disabled).map(p => p.text);
-      if (!await interpreters.isSettled(texts) || !await noteForms.save()) return;
-      const saved = await Promise.all(plan.map(p => edits.flush(p.id)));
-      if (disposed || beforeStop !== stopRevision) return;
-      if (running()) return reportInfo("Wait for the current run to finish.");
-      if (!saved.every(Boolean) || edits.dirtyIds().size) {
-        return reportInfo("Run all did not start. Save or resolve the edited cells first.");
-      }
-      const before = defaultGroup();
-      const known = groups();
-      let serverDefault: DefaultGroup;
-      const readCells = async () => {
-        const { cells, group } = await interpreters.readNote();
-        serverDefault = group;
-        return cells;
-      };
-      if (!await showsServerText(readCells, NOTE_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
-      const current = paragraphs();
-      if (current.length !== plan.length || plan.some(({ id, text, disabled }, i) =>
-        current[i].id !== id || (current[i].text ?? "") !== text || (handles.get(id)?.text() ?? text) !== text ||
-        (current[i].config?.enabled === false) !== disabled)) {
-        return reportInfo(NOTE_CHANGED_DURING_SAVE);
-      }
-      // The run of a note cannot send form values. The server would use the saved values.
-      const changedForms = current.findIndex(p => !isDisabled(p) && forms.isChanged(p));
-      if (changedForms >= 0) {
-        selectParagraph(current[changedForms].id);
-        return reportInfo(`Run all did not start. Cell ${changedForms + 1} has changed form values. ` +
-          "Run this cell first, or set the old values again.");
-      }
-      const started = Date.now();
-      submission = api("zeppelin.note.runAll", { noteId: props.noteId });
-      if (!serverDefault) void interpreters.checkDefault(texts, submission);
-      await submission;
-      submission = undefined;
-      interpreters.tellChangedDefault(texts, before, serverDefault, known);
-      if (disposed || beforeStop !== stopRevision) return;
-      awaitedRun = { started, ids: plan.filter(p => !p.disabled).map(p => p.id) };
-      await readFirstJobs();
-    } catch (e) {
-      reportError(e);
-    } finally {
-      submission = undefined;
-      submittingAll = false;
-      if (!awaitedRun) setRunAllCells(new Map());
-    }
-  }
-
-  /** The reply to the run request can arrive before the first running event. */
-  async function readFirstJobs() {
-    const revision = liveRevision;
-    try {
-      const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      if (disposed) return;
-      if (revision === liveRevision) {
-        applyJobs(jobs);
-        // An answer with other cells does not end the run.
-        if (!awaitedRun || running()) return;
-      }
-    } catch (e) {
-      if (disposed) return;
-      if (!live) throw e;
-    }
-    // Without a live connection, the sync tick reads the status again.
-    if (live) await checkServerRunning();
-  }
-
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
     // Another user can remove the cell while its menu is open.
     const atCell = (action: (index: number) => unknown) => () => {
@@ -1484,13 +971,13 @@ export default function ZeppelinView(props: Props) {
     const isFirst = ids()[0] === p.id;
     const isLast = ids().at(-1) === p.id;
     return [
-      { label: "Run Above", disabled: isFirst, onClick: atCell(index => runCells(paragraphs().slice(0, index))) },
-      { label: "Run Through This Cell", onClick: atCell(index => runCells(paragraphs().slice(0, index + 1))) },
-      { label: "Run Below", disabled: isLast, onClick: atCell(index => runCells(paragraphs().slice(index + 1))) },
+      { label: "Run Above", disabled: isFirst, onClick: atCell(index => runs.runCells(paragraphs().slice(0, index))) },
+      { label: "Run Through This Cell", onClick: atCell(index => runs.runCells(paragraphs().slice(0, index + 1))) },
+      { label: "Run Below", disabled: isLast, onClick: atCell(index => runs.runCells(paragraphs().slice(index + 1))) },
       { label: "Restart Interpreter…", onClick: () => void restartCellInterpreter(p.id) },
       { label: "", separator: true },
       { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
-      { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!batch(),
+      { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!runs.queue(),
         onClick: () => void splitCell(p.id) },
       { label: copies().length ? `Paste Below (${copies().length})` : "Paste Below", disabled: !copies().length,
         onClick: atCell(index => insertCells(copies(), index + 1)) },
@@ -1538,26 +1025,9 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  const interpreterLocked = (p: ZeppelinParagraph) => isExecuting(p.status) || !!batch()?.planned.has(p.id) || runAllCells().has(p.id);
-
-  createEffect<ReadonlySet<string>>(active => {
-    const waiting = runAllCells();
-    if (!waiting.size) return new Set();
-    const next = new Set(active);
-    const finished = paragraphs().filter(p => {
-      const before = waiting.get(p.id);
-      if (!before) return false;
-      if (isExecuting(p.status)) next.add(p.id);
-      return isTerminal(p.status) &&
-        (next.has(p.id) || p.dateStarted !== before.dateStarted || p.dateFinished !== before.dateFinished);
-    });
-    if (finished.length) setRunAllCells(new Map([...waiting].filter(([id]) => !finished.some(p => p.id === id))));
-    return next;
-  }, new Set<string>());
-
   function defaultChangeBlock(): string | undefined {
     if (!live) return LIVE_CLOSED;
-    if (batch() || submittingAll || submitting.size || running()) return WAIT_FOR_RUN;
+    if (runs.isBusy()) return WAIT_FOR_RUN;
     return interpreters.isChanging() ? WAIT_FOR_DEFAULT : undefined;
   }
 
@@ -1571,7 +1041,7 @@ export default function ZeppelinView(props: Props) {
     try {
       const available = await interpreters.knownGroups();
       const p = byId().get(pid);
-      if (disposed || !p || menuLoading() !== pid || interpreterLocked(p)) return;
+      if (disposed || !p || menuLoading() !== pid || runs.isLocked(p)) return;
       const shownDefault = defaultGroup();
       const menu = { x: left, y: bottom + 2, items: interpreterItems(p, available) };
       setInterpreterMenu(menu);
@@ -1617,7 +1087,7 @@ export default function ZeppelinView(props: Props) {
   async function switchInterpreter(pid: string, choice: string | null) {
     const p = byId().get(pid);
     if (!p) return;
-    if (interpreterLocked(p)) return reportInfo("Wait for the cell to finish before you change its interpreter.");
+    if (runs.isLocked(p)) return reportInfo("Wait for the cell to finish before you change its interpreter.");
     const { text } = copyCell(p);
     const name = choice ?? noteDefaultName(text, defaultGroup() ?? "");
     const next = withInterpreter(text, name);
@@ -1675,27 +1145,6 @@ export default function ZeppelinView(props: Props) {
     // Removing the cell closes its editor, which can write the draft again. Discard it last.
     drafts.discard(pid);
     refreshDrafts(count => count + 1);
-  }
-
-  async function stopAll() {
-    if (stoppingAll) return;
-    stoppingAll = true;
-    stopRevision++;
-    const stopsQueue = batch() !== undefined;
-    if (stopsQueue) stopping = true;
-    try {
-      if (submission) await submission.catch(() => undefined);
-      if (cellPosts.size) await Promise.allSettled(cellPosts.values());
-      await api("zeppelin.note.stopAll", { noteId: props.noteId });
-      if (stopsQueue) checkpoint();
-      void syncTick();
-      void load();
-    } catch (e) {
-      reportError(e);
-    } finally {
-      stoppingAll = false;
-      if (stopping) watcher?.cancel();
-    }
   }
 
   function moreMenu(): MenuItem[] {
@@ -1784,7 +1233,7 @@ export default function ZeppelinView(props: Props) {
     const delta = e.key === "ArrowDown" ? 1 : -1;
     if (e.key === "Enter" && (e.shiftKey || (onBlock && (e.metaKey || e.ctrlKey)))) {
       e.preventDefault();
-      if (pid) void runParagraph(pid);
+      if (pid) void runs.run(pid);
       return;
     }
     if (e.code === "KeyB" && e.ctrlKey && e.altKey) {
@@ -1846,12 +1295,12 @@ export default function ZeppelinView(props: Props) {
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
-      <Show when={interrupted() && note()}><div class="note-nav-controls run-queue">
+      <Show when={runs.interrupted() && note()}><div class="note-nav-controls run-queue">
         A previous queue lost confirmation. Check the last submission before running again.
-        <Show when={byId().has(interrupted()!)}>
-          <button onClick={() => selectParagraph(interrupted()!)}>Review last submission</button>
+        <Show when={byId().has(runs.interrupted()!)}>
+          <button onClick={() => selectParagraph(runs.interrupted()!)}>Review last submission</button>
         </Show>
-        <button onClick={() => checkpoint()}>Dismiss queue warning</button>
+        <button onClick={runs.forgetInterrupted}>Dismiss queue warning</button>
       </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
@@ -1859,32 +1308,29 @@ export default function ZeppelinView(props: Props) {
           keep={runTimes.keep()} toggle={runTimes.toggleKeep} />
       </Show>
       <Show when={explorer() && note()}>{current =>
-        <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
+        <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || runs.running() || !!runs.queue()} run={inspect} close={() => setExplorer(false)} />
       }</Show>
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
       </Show>
-      <Show when={batch() || checkedCells().length || (note() && savedSelection().length)}>
+      <Show when={runs.queue() || checkedCells().length || (note() && savedSelection().length)}>
         <div class="note-nav-controls run-queue">
-          <Show when={!batch() && savedSelection().length}>
+          <Show when={!runs.queue() && savedSelection().length}>
             <button onClick={() => {
               if (!savedSelection().every(id => byId().has(id))) return reportInfo("A saved cell is missing. Choose a new selection.");
               setMarked(new Set(savedSelection()));
             }}>Restore selection ({savedSelection().length})</button>
             <button onClick={() => saveSelection([])}>Forget selection</button>
           </Show>
-          <Show when={batch()} fallback={
+          <Show when={runs.queue()} fallback={
             <Show when={checkedCells().length}>
-              <button onClick={() => void runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
+              <button onClick={() => void runs.runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
               <button onClick={() => saveSelection(checkedCells().map(cell => cell.id))}>Save selection</button>
             </Show>
           }>{job => <>
             <span role="status">Queue {job().index + 1} / {job().total}</span>
             <button onClick={() => selectParagraph(job().id)}>Go to cell</button>
-            <button onClick={() => {
-              stopping = true;
-              if (watcher) void cancelParagraph(job().id);
-            }}>Stop queue</button>
+            <button onClick={runs.stopQueue}>Stop queue</button>
           </>}</Show>
           <Show when={marked().size}>
             <button onClick={() => {
@@ -2030,7 +1476,7 @@ export default function ZeppelinView(props: Props) {
                   // The server reports the progress of one cell at a time.
                   const progress = createMemo<number>(last => {
                     if (p().status !== "RUNNING") return 0;
-                    const reported = runProgress();
+                    const reported = runs.progress();
                     return reported?.id === pid ? reported.percent : last;
                   }, 0);
                   // Another client can disable a cell that runs. Its button must still cancel the run.
@@ -2043,7 +1489,7 @@ export default function ZeppelinView(props: Props) {
                   };
                   const runInfo = () => <RunInfo cell={p()} server={serverKey(props.conn)} elapsed={runTimes.elapsed(pid)}
                     interpreter={resolveInterpreter(p().text ?? "", defaultGroup(), groups())}
-                    busy={menuLoading() === pid && !groups()} locked={interpreterLocked(p())} chooseInterpreter={button => void openInterpreterMenu(pid, button)} />;
+                    busy={menuLoading() === pid && !groups()} locked={runs.isLocked(p())} chooseInterpreter={button => void openInterpreterMenu(pid, button)} />;
                   return (
                   <>
                     <div class={`pg-gap ${gapVisible(i()) ? "visible" : ""}`}
@@ -2162,7 +1608,7 @@ export default function ZeppelinView(props: Props) {
                                 title={runBlocked() ? "This cell is disabled" : isExecuting(p().status) ? "Cancel" : "Run cell"}
                                 disabled={runBlocked()}
                                 aria-label={`${isExecuting(p().status) ? "Cancel" : "Run"} cell ${i() + 1}`}
-                                onClick={(e) => { e.stopPropagation(); toggleRun(p()); }}
+                                onClick={(e) => { e.stopPropagation(); runs.toggle(p()); }}
                               >
                                 <Show when={glyph(p()) === "finished"}><Check size={14} class="i-state" /><Play size={14} class="i-hover" /></Show>
                                 <Show when={glyph(p()) === "error"}><X size={14} class="i-state" /><Play size={14} class="i-hover" /></Show>
@@ -2188,7 +1634,7 @@ export default function ZeppelinView(props: Props) {
                                   wrap={wrap()}
                                   onSave={(text) => edits.editText(pid, text)}
                                   handleRef={(handle) => registerEditor(pid, handle)}
-                                  onRun={() => void runParagraph(pid)}
+                                  onRun={() => void runs.run(pid)}
                                   onFocus={() => {
                                     setSelected(pid);
                                     setRecent(prev => [pid, ...prev.filter(id => id !== pid)].slice(0, 20));
@@ -2203,7 +1649,7 @@ export default function ZeppelinView(props: Props) {
                               </Show>
                               <CellForms cell={p()} passwords={passwords().get(pid)} value={name => forms.value(p(), name)}
                                 edit={(name, value) => forms.edit(p(), name, value)}
-                                disabled={interpreterLocked(p())} run={() => void runParagraph(pid)}
+                                disabled={runs.isLocked(p())} run={() => void runs.run(pid)}
                                 onFocus={() => setSelected(pid)} />
                               <Show when={!isHidden(p(), "result") && (p().results?.msg?.length ?? 0) > 0} fallback={
                                 <Show when={!isHidden(p(), "result") && awaitsOutput(p()) && resultHeight}>

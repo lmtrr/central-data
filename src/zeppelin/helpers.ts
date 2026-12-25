@@ -163,6 +163,20 @@ export function splitParagraph(text: string, cursor: number) {
   };
 }
 
+const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
+const TITLE_CHARS = 60;
+
+/** The title of the cell, or the start of its code. */
+export function cellTitle(cell: ZeppelinParagraph): string {
+  const lines = (cell.text ?? "").split("\n").map(line => line.trim()).filter(Boolean);
+  const code = lines.find(line => !DIRECTIVE_LINE.test(line)) ?? lines[0] ?? "";
+  return cell.title || code.slice(0, TITLE_CHARS) || "Empty cell";
+}
+
+export function is404(error: unknown): boolean {
+  return /\bHTTP 404\b/i.test(String(error));
+}
+
 export function isCollapsed(config: { editorHide?: boolean; tableHide?: boolean } | undefined): boolean {
   return config?.editorHide === true && config?.tableHide === true;
 }

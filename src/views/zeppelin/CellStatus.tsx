@@ -4,7 +4,7 @@ import Check from "lucide-solid/icons/check";
 import Clock from "lucide-solid/icons/clock";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
 import X from "lucide-solid/icons/x";
-import { formatServerClock, SERVER_CLOCK_HINT } from "../../format";
+import { serverTime } from "../../zeppelin/serverClock";
 import { executionTime, formatElapsed, formatRunTime } from "../../zeppelin/execution";
 import { isTerminal, parseZeppelinDate } from "../../zeppelin/helpers";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
@@ -29,7 +29,7 @@ const END_LABELS: Record<string, string> = { ERROR: "Failed", ABORT: "Stopped" }
 
 interface Part { text: string; class?: string; hint?: string }
 
-function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
+function runParts(p: ZeppelinParagraph, elapsed: number | null, server?: string): Part[] {
   if (p.status === "PENDING") return [{ text: "Waiting to run" }];
   if (p.status === "RUNNING") return [{ text: elapsed === null ? "Running" : `Running ${formatElapsed(elapsed)}` }];
   if (isDisabled(p)) return [{ text: "Disabled" }];
@@ -37,15 +37,16 @@ function runParts(p: ZeppelinParagraph, elapsed: number | null): Part[] {
   const time = parseZeppelinDate(duration == null ? p.dateUpdated : p.dateFinished);
   const neverRan = !isTerminal(p.status) && !p.dateFinished;
   if (neverRan) return [];
+  const shown = time ? serverTime(server, time) : undefined;
   return [
     { text: END_LABELS[p.status ?? ""] ?? "", class: p.status === "ERROR" ? "run-failed" : undefined },
     { text: duration == null ? "" : formatRunTime(duration) },
-    { text: [p.user, time ? formatServerClock(time) : ""].filter(Boolean).join(" · "), class: "run-extra", hint: time ? SERVER_CLOCK_HINT : undefined },
+    { text: [p.user, shown?.text].filter(Boolean).join(" · "), class: "run-extra", hint: shown?.hint },
   ].filter(part => part.text);
 }
 
 export function RunInfo(props: {
-  cell: ZeppelinParagraph; interpreter: string | null; elapsed: number | null;
+  cell: ZeppelinParagraph; server?: string; interpreter: string | null; elapsed: number | null;
   locked: boolean; busy: boolean; chooseInterpreter: (button: HTMLElement) => void;
 }) {
   const hint = () => props.interpreter ? `Interpreter: ${props.interpreter}. Click to change.` : "Interpreter. Click to choose.";
@@ -56,7 +57,7 @@ export function RunInfo(props: {
       <Show when={props.busy}><LoaderCircle size={BUSY_ICON_SIZE} class="spin" /></Show>
     </button>
     <span class="run-state">
-      <Index each={runParts(props.cell, props.elapsed)}>{(part, i) =>
+      <Index each={runParts(props.cell, props.elapsed, props.server)}>{(part, i) =>
         <span class={part().class} title={[part().text, part().hint].filter(Boolean).join("\n")}>{i > 0 ? " · " : ""}{part().text}</span>
       }</Index>
     </span>

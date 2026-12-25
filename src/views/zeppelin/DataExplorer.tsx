@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
 import { copyOrReport } from "../../clipboard";
-import { counted, formatDuration, formatServerClock, formatTime, SERVER_CLOCK_HINT } from "../../format";
+import { counted, formatDuration, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
 import { parseTsv } from "../../zeppelin/helpers";
 import { interpreterResolver, type InterpreterResolver, type ResultInterpreter } from "../../zeppelin/interpreters";
@@ -10,8 +10,10 @@ import type { SparkWorkspace } from "../../zeppelin/workspace";
 import FrameInspector from "./FrameInspector";
 import FilterInput from "../../components/FilterInput";
 import PanelHeader from "../../components/PanelHeader";
+import ServerTime from "./ServerTime";
 
 interface Props {
+  server?: string;
   note: ZeppelinNote;
   workspace?: SparkWorkspace;
   resolve?: InterpreterResolver;
@@ -137,7 +139,7 @@ function Compare(props: { workspace: SparkWorkspace }) {
   </>;
 }
 
-function Queries(props: { workspace: SparkWorkspace }) {
+function Queries(props: { workspace: SparkWorkspace; server?: string }) {
   const [filter, setFilter] = createSignal("");
   const changes = createMemo(() => {
     const last = new Map<string, number>();
@@ -161,7 +163,7 @@ function Queries(props: { workspace: SparkWorkspace }) {
       <For each={matches()} fallback="No matching runs.">{q =>
         <details>
           <summary>
-            <span class="query-time" title={SERVER_CLOCK_HINT}>{formatServerClock(q.finished)}</span>
+            <ServerTime class="query-time" server={props.server} clock={q.finished} />
             <span class="query-duration">{changes().get(q.id)}</span>
             <span class="query-sql">{q.sql.trim().slice(0, 80)}</span>
           </summary>
@@ -269,7 +271,7 @@ export default function DataExplorer(props: Props) {
         <span class="panel-note">Queries add and run a new Spark cell.</span>
       </PanelHeader>
       <Show when={tab() === "Compare" && props.workspace}>{workspace => <Compare workspace={workspace()} />}</Show>
-      <Show when={tab() === "Queries" && props.workspace}>{workspace => <Queries workspace={workspace()} />}</Show>
+      <Show when={tab() === "Queries" && props.workspace}>{workspace => <Queries workspace={workspace()} server={props.server} />}</Show>
       <Show when={tab() === "Plans" && props.workspace}>{workspace => <Plans workspace={workspace()} note={props.note} />}</Show>
       <Show when={tab() === "Workspace" && props.workspace}>{workspace =>
         <Workspace {...props} workspace={workspace()} />

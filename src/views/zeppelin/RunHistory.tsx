@@ -1,9 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
 import StatusIcon from "../../components/StatusIcon";
-import { counted, formatDuration, formatServerClock, SERVER_CLOCK_HINT, statusLabel } from "../../format";
+import { counted, formatDuration, statusLabel } from "../../format";
 import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
 import { parseZeppelinDate } from "../../zeppelin/helpers";
+import ServerTime from "./ServerTime";
 
 const MIN_PRIOR_SUCCESSES = 3;
 // Zeppelin gives whole seconds.
@@ -21,10 +22,10 @@ function median(values: number[]) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-const serverTime = (value: string) => parseZeppelinDate(value) ?? Date.parse(value);
+const clockOf = (value: string) => parseZeppelinDate(value) ?? Date.parse(value);
 
 function interval(run: RunRecord) {
-  const start = serverTime(run.started);
+  const start = clockOf(run.started);
   return { run, start, end: start + run.duration };
 }
 
@@ -46,12 +47,9 @@ function RunStatus(props: { status: string }) {
   </span>;
 }
 
-function RunTime(props: { value: string }) {
-  return <span class="run-time" title={SERVER_CLOCK_HINT}>{formatServerClock(serverTime(props.value))}</span>;
-}
-
 export default function RunHistory(props: {
   runs: RunRecord[];
+  server?: string;
   ids: string[];
   label?: (id: string) => string;
   select: (id: string) => void;
@@ -139,7 +137,7 @@ export default function RunHistory(props: {
               <span class="run-track" aria-hidden="true"><i style={{ "margin-left": bar.offset, width: bar.width }} /></span>
               <span class="run-number">{formatRunTime(bar.run.duration)}</span>
               <span class="run-number">Overlaps: {bar.overlaps}</span>
-              <RunTime value={bar.run.started} />
+              <ServerTime class="run-time" server={props.server} clock={clockOf(bar.run.started)} />
             </button>
           }</For>
         </>}</Show>
@@ -164,7 +162,7 @@ export default function RunHistory(props: {
               {cellName(run.id)}
               <span class="run-number">{formatRunTime(run.duration)}</span>
               <span class="run-number">{mode() === "Above median" ? slower().get(run) : changes().get(run)}</span>
-              <RunTime value={run.finished} />
+              <ServerTime class="run-time" server={props.server} clock={clockOf(run.finished)} />
             </button>
           }</For>
         </Show>

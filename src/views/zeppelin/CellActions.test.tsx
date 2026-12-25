@@ -25,7 +25,7 @@ afterEach(() => { vi.unstubAllEnvs(); cleanup(); queryClient.clear(); localStora
 const connection = { id: "local", name: "Test", type: "zeppelin", url: "http://localhost" } as Connection;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function open(cells: Record<string, unknown>[], live = true, editors = cells.length) {
+async function open(cells: Record<string, unknown>[], live = true, editors = cells.length, conn = connection) {
   const calls = (method: string) => api.mock.calls.filter(([m]) => m === method).map(([, p]) => p);
   api.mockImplementation(async (method, params) => {
     if (method === "zeppelin.note.get") return { id: "n", name: "Test", paragraphs: cells };
@@ -34,7 +34,7 @@ async function open(cells: Record<string, unknown>[], live = true, editors = cel
     return null;
   });
   setState({ activeTab: "test:n" });
-  const ui = render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
+  const ui = render(() => <><ZeppelinView conn={conn} noteId="n" tabKey="test:n" />{headerActions()}</>);
   await waitFor(() => expect(ui.container.querySelectorAll(".cm-content")).toHaveLength(editors));
   const event = (op: string, data: unknown) => dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "s", op, data } });
   return { ui, calls, event };
@@ -122,6 +122,30 @@ it.each(["Run Below", "Run Above"])("%s runs nothing when the cell of the open m
   expect(calls("zeppelin.paragraph.run").map(p => p.paragraphId)).toEqual([]);
 });
 
+it("shows the time of a cell in the time zone of the settings when a live event gives the offset of the server", async () => {
+  setSetting("timeZone", "utc");
+  const cell = (time: string) => ({ id: "a", status: "FINISHED", text: "a", dateStarted: `2026-12-23T${time}`, dateFinished: `2026-12-23T${time}` });
+  const { ui, event } = await open([cell("14:03:54")], true, 1, { ...connection, id: "live-offset" });
+  const shown = () => ui.container.querySelector(".run-extra")!.textContent;
+  expect(shown()).toContain("2026-12-23 14:03:54");
+  event("PARAGRAPH", { paragraph: cell("14:03:54"), offsets: { "2026-12-23T14:03:54": 540 } });
+  await waitFor(() => expect(shown()).toContain("2026-12-23 05:03:54"));
+  expect(ui.getByTitle("The clock of the Zeppelin server shows 2026-12-23 14:03:54.", { exact: false })).toBeTruthy();
+  event("PARAGRAPH", { paragraph: cell("15:03:54") });
+  await waitFor(() => expect(shown()).toContain("2026-12-23 06:03:54"));
+});
+
+it("takes the offset from the jobs of a server in UTC when there is no live connection", async () => {
+  setSetting("timeZone", "utc");
+  const cell = { id: "a", status: "FINISHED", text: "a", dateStarted: "2026-12-23T14:03:54", dateFinished: "2026-12-23T14:03:55" };
+  const { ui } = await open([cell], false, 1, { ...connection, id: "job-offset" });
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) => method === "zeppelin.note.jobs"
+    ? { isRunning: false, paragraphs: [{ id: "a", status: "FINISHED", started: "Wed Dec 23 14:03:54 UTC 2026", finished: "Wed Dec 23 14:03:55 UTC 2026" }] }
+    : answer(method, params));
+  await waitFor(() => expect(ui.getByTitle("The clock of the Zeppelin server shows 2026-12-23 14:03:55.", { exact: false })).toBeTruthy(), { timeout: 8000 });
+}, 10000);
+
 it("shows the clock of the server in the title row when the setting is UTC", async () => {
   setSetting("timeZone", "utc");
   vi.stubEnv("TZ", "Asia/Ho_Chi_Minh");
@@ -194,6 +218,22 @@ it("replaces all matches of the note with one change for each cell, but not the 
   expect(texts()[0]).toBe("df2 df x df");
 });
 
+it("keeps the width and the disabled state of a cell in its duplicate and in the second part of a split", async () => {
+  const config = { colWidth: 6, enabled: false };
+  const { ui, calls } = await open([{ id: "a", status: "READY", text: "one\ntwo", config }]);
+  const choose = (label: string) => {
+    fireEvent.contextMenu(ui.container.querySelector(".para-menu-btn")!);
+    fallbackMenu()?.items.find(item => item.label === label)?.onClick?.();
+  };
+  choose("Duplicate Cell");
+  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toMatchObject([{ text: "one\ntwo", config }]));
+  await waitFor(() => expect(calls("zeppelin.note.get").length).toBeGreaterThan(1));
+  EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!.dispatch({ selection: { anchor: 4 } });
+  choose("Split at Cursor");
+  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toHaveLength(2));
+  expect(calls("zeppelin.paragraph.add")[1]).toMatchObject({ text: "two", config });
+});
+
 it("opens the cell menu on a collapsed cell", async () => {
   const collapsed = { editorHide: true, tableHide: true };
   const cells = abc().map(cell => cell.id === "b" ? { ...cell, config: collapsed } : cell);
@@ -211,19 +251,3 @@ it("disables the menu items that need a cell above or below", async () => {
   };
   expect([0, 1, 2].map(disabled)).toEqual([["Run Above", "Move Up"], [], ["Run Below", "Move Down"]]);
 });
-it("keeps the width and the disabled state of a cell in its duplicate and in the second part of a split", async () => {
-  const config = { colWidth: 6, enabled: false };
-  const { ui, calls } = await open([{ id: "a", status: "READY", text: "one\ntwo", config }]);
-  const choose = (label: string) => {
-    fireEvent.contextMenu(ui.container.querySelector(".para-menu-btn")!);
-    fallbackMenu()?.items.find(item => item.label === label)?.onClick?.();
-  };
-  choose("Duplicate Cell");
-  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toMatchObject([{ text: "one\ntwo", config }]));
-  await waitFor(() => expect(calls("zeppelin.note.get").length).toBeGreaterThan(1));
-  EditorView.findFromDOM(ui.container.querySelector<HTMLElement>(".cm-content")!)!.dispatch({ selection: { anchor: 4 } });
-  choose("Split at Cursor");
-  await waitFor(() => expect(calls("zeppelin.paragraph.add")).toHaveLength(2));
-  expect(calls("zeppelin.paragraph.add")[1]).toMatchObject({ text: "two", config });
-});
-

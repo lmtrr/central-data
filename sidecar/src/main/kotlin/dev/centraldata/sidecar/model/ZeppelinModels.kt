@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import com.fasterxml.jackson.databind.util.StdConverter
 import java.time.DateTimeException
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -20,6 +21,7 @@ data class ZeppelinResults(val code: String? = null, val msg: List<ZeppelinMsg>?
 // WebSocket events write "2026-12-24T14:25:19+0000". REST answers write "Dec 24, 2026, 2:25:19 PM", and JDK 8 has no comma after the year.
 private val ZEPPELIN_DATE = DateTimeFormatter.ofPattern("[uuuu-MM-dd'T'HH:mm:ssZ][MMM d, uuuu[,] h:mm:ss a]", Locale.ENGLISH)
 private const val NARROW_NO_BREAK_SPACE = '\u202f'
+private const val SECONDS_PER_MINUTE = 60
 
 /** Gives the clock of the server without a zone, because REST answers have no zone. */
 private class ServerClock : StdConverter<String, String>() {
@@ -30,6 +32,16 @@ private class ServerClock : StdConverter<String, String>() {
     } catch (_: DateTimeException) {
         value
     }
+}
+
+val PARAGRAPH_DATES = listOf("dateUpdated", "dateStarted", "dateFinished")
+
+/** The clock of the server and its offset from UTC in minutes. REST answers have no offset. */
+fun serverOffset(value: String): Pair<String, Int>? = try {
+    val date = OffsetDateTime.parse(value, ZEPPELIN_DATE)
+    DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(date) to date.offset.totalSeconds / SECONDS_PER_MINUTE
+} catch (_: DateTimeException) {
+    null
 }
 
 data class ZeppelinParagraph(

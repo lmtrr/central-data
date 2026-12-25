@@ -24,6 +24,7 @@ import org.eclipse.jetty.websocket.api.Session
 import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -231,6 +232,16 @@ class ZeppelinLiveTest {
         assertEquals("RUNNING", paragraph.get("status").asText())
         assertEquals("1", paragraph.get("results").get("msg").get(0).get("data").asText())
         assertEquals(false, paragraph.has("jobName"))
+    }
+
+    @Test
+    fun `an event gives the offsets of the dates that have a zone`() {
+        open()
+        push("""{"op":"PARAGRAPH","data":{"paragraph":{"id":"p1","dateStarted":"2026-12-04T23:06:27+0900","dateFinished":"2026-07-04T23:06:27-0330"}}}""")
+        val offsets = nextEvent("PARAGRAPH")["data"]["offsets"]
+        assertEquals("""{"2026-12-04T23:06:27":540,"2026-07-04T23:06:27":-210}""", offsets.toString())
+        push("""{"op":"PARAGRAPH","data":{"paragraph":{"id":"p1","dateStarted":"Dec 4, 2026, 11:06:27 PM"}}}""")
+        assertFalse(nextEvent("PARAGRAPH")["data"].has("offsets"))
     }
 
     @Test

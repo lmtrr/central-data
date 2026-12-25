@@ -10,9 +10,12 @@ const OUTPUT_INTERVAL_MS = 32;
 const MAX_OUTPUT_BLOCKS = 10_000;
 const DEFAULT_OUTPUT_TYPE = "TEXT";
 
+/** The offsets of the server from UTC in minutes, for the dates of the cells. */
+type ServerOffsets = Record<string, number>;
+
 export type LiveEvent =
-  | { op: "NOTE"; data: { note: ZeppelinNote | null } }
-  | { op: "PARAGRAPH"; data: { paragraph: ZeppelinParagraph } }
+  | { op: "NOTE"; data: { note: ZeppelinNote | null; offsets?: ServerOffsets } }
+  | { op: "PARAGRAPH"; data: { paragraph: ZeppelinParagraph; offsets?: ServerOffsets } }
   | { op: "PARAGRAPH_ADDED"; data: { paragraph: ZeppelinParagraph; index: number } }
   | { op: "PARAGRAPH_REMOVED"; data: { id: string } }
   | { op: "PARAGRAPH_MOVED"; data: { id: string; index: number } }

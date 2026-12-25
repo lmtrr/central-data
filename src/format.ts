@@ -93,9 +93,7 @@ const localClock = (date: Date) =>
   `${padYear(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
   `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 
-export const SERVER_CLOCK_HINT = "The clock of the Zeppelin server shows this time.";
-
-/** Shows a time of parseZeppelinDate as the server wrote it. Its time zone is not known. */
+/** Shows a time of parseZeppelinDate as the server wrote it. */
 export const formatServerClock = (ms: number) => localClock(new Date(ms));
 
 /** The value of a datetime-local input in the time zone of the settings. */

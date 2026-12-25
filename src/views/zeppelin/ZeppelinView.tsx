@@ -28,6 +28,7 @@ import type {
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
+import { learnFromJobs, learnOffsets, serverKey } from "../../zeppelin/serverClock";
 import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
@@ -938,6 +939,7 @@ export default function ZeppelinView(props: Props) {
 
   function applyJobs(jobs: ZeppelinNoteJobs) {
     applyServerRunning(jobs.isRunning);
+    learnFromJobs(serverKey(props.conn), jobs);
     const n = note();
     if (!n) return;
     const { progress } = noteStatus(jobs.paragraphs, jobs.isRunning);
@@ -1227,6 +1229,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function onLiveEvent(event: LiveEvent) {
+    if ((event.op === "NOTE" || event.op === "PARAGRAPH") && event.data.offsets) learnOffsets(serverKey(props.conn), event.data.offsets);
     switch (event.op) {
       case "CLOSED":
         // A short run can finish before the first REST status check.
@@ -2572,11 +2575,11 @@ export default function ZeppelinView(props: Props) {
       </div></Show>
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
-        <RunHistory runs={runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
+        <RunHistory server={serverKey(props.conn)} runs={runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
           keep={keepTimes()} toggle={toggleTimes} />
       </Show>
       <Show when={explorer() && note()}>{current =>
-        <DataExplorer note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
+        <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || running() || !!batch()} run={inspect} close={() => setExplorer(false)} />
       }</Show>
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
@@ -2758,7 +2761,7 @@ export default function ZeppelinView(props: Props) {
                     setSelected(pid);
                     openContextMenu(e, paragraphItems(p()));
                   };
-                  const runInfo = () => <RunInfo cell={p()} elapsed={elapsedTime(pid)}
+                  const runInfo = () => <RunInfo cell={p()} server={serverKey(props.conn)} elapsed={elapsedTime(pid)}
                     interpreter={resolveInterpreter(p().text ?? "", defaultGroup(), groups())}
                     busy={menuLoading() === pid && !groups()} locked={interpreterLocked(p())} chooseInterpreter={button => void openInterpreterMenu(pid, button)} />;
                   return (

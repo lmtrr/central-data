@@ -363,6 +363,7 @@ Use **Removed only** to read reported removal reasons. A removal does not always
 Storage use is the share of Spark storage capacity, not total JVM heap use.
 
 Open **More > Run History** to see recent, slow or failed runs. Select a run to go to the cell.
+The times of cells and runs use the time zone of the settings. The hint of a time shows the clock of the server. If the app does not know the time zone of the server, it shows the clock of the server.
 **Timeline** shows overlapping runs. **By cell** shows success counts and durations.
 **Above median** compares each success with at least three earlier successes in that cell.
 Enter a cell number to filter the list. Select **Stopped** to see cancelled attempts.

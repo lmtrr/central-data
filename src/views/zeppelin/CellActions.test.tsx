@@ -60,6 +60,15 @@ it("moves the cell of the title field with Option+Command+Arrow", async () => {
   expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]);
 });
 
+it.each(["ArrowDown", "ArrowUp"])("keeps the focus in a cell that moves with the keyboard: %s", async key => {
+  const { ui } = await open(abc());
+  const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[1];
+  title.focus();
+  fireEvent.keyDown(title, { key, altKey: true, metaKey: true });
+  expect([...ui.container.querySelectorAll(".para-title")].indexOf(title)).toBe(key === "ArrowUp" ? 0 : 2);
+  expect(document.activeElement).toBe(title);
+});
+
 it("sends quick moves of a cell one after the other, and keeps the last place", async () => {
   const { ui, calls, event } = await open(abc());
   const replies: (() => void)[] = [];

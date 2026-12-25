@@ -34,7 +34,7 @@ import { createCellSelection } from "./cellSelection";
 import { createCellStructure } from "./cellStructure";
 import { createCellVisibility } from "./cellVisibility";
 import { createInterpreterMenu } from "./interpreterMenu";
-import type { Notebook } from "./notebook";
+import type { Notebook, NoteChange } from "./notebook";
 import { createNoteForms } from "./noteForms";
 import { createNoteInterpreters } from "./noteInterpreters";
 import { createNoteSync } from "./noteSync";
@@ -66,6 +66,14 @@ const DataExplorer = lazy(() => import("./DataExplorer"));
 const TemplatePanel = lazy(() => import("./TemplatePanel"));
 const RunHistory = lazy(() => import("./RunHistory"));
 
+/** An element loses the focus when a new order of the cells moves it in the page. */
+function keepFocus(change: () => void) {
+  const focused = document.activeElement;
+  change();
+  const isLost = document.activeElement === document.body;
+  if (isLost && focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+}
+
 interface Props {
   conn: Connection;
   noteId: string;
@@ -74,7 +82,8 @@ interface Props {
 }
 
 export default function ZeppelinView(props: Props) {
-  const [note, setNote] = createSignal<ZeppelinNote | null>(null);
+  const [note, updateNote] = createSignal<ZeppelinNote | null>(null);
+  const setNote = (next: NoteChange) => keepFocus(() => updateNote(next));
   const [error, setError] = createSignal<string | null>(null);
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
@@ -537,7 +546,9 @@ export default function ZeppelinView(props: Props) {
     }
     if (e.altKey && e.metaKey && arrow) {
       e.preventDefault();
-      if (pid) void structure.move(pid, delta);
+      if (!pid) return;
+      void structure.move(pid, delta);
+      places.select(pid);
       return;
     }
     if (e.altKey && !e.metaKey && arrow) {

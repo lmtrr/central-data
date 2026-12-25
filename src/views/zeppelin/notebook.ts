@@ -1,7 +1,9 @@
-import type { Accessor, Setter } from "solid-js";
+import type { Accessor } from "solid-js";
 import type { EditorHandle } from "../../components/CodeEditor";
 import type { LiveSession } from "../../zeppelin/live";
 import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
+
+export type NoteChange = ZeppelinNote | null | ((current: ZeppelinNote | null) => ZeppelinNote | null);
 
 /** The open note, for the modules that handle one part of its behavior. */
 export interface Notebook {
@@ -10,7 +12,7 @@ export interface Notebook {
   connectionId: string;
   api: <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
   note: Accessor<ZeppelinNote | null>;
-  setNote: Setter<ZeppelinNote | null>;
+  setNote: (next: NoteChange) => void;
   /** The cells with the changes of their settings that are not saved yet. */
   cells: Accessor<ZeppelinParagraph[]>;
   ids: Accessor<string[]>;

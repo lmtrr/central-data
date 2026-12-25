@@ -1943,7 +1943,8 @@ img.menu-icon { object-fit: contain; }
 .pbody { flex: 1; min-width: 0; padding: 0 0 var(--s-1); }
 .para-title, .para-title:hover, .para-title:focus {
   flex: 1;
-  min-width: min(160px, 40%);
+  /* The last value keeps space for the interpreter label in a narrow cell. */
+  min-width: min(160px, 40%, 100% - 172px);
   text-overflow: ellipsis;
   height: auto;
   background: none;

@@ -363,13 +363,25 @@ fn ssh_args(
 
 /// Starts a program that ends when the app ends. The result is the process of the program itself.
 fn spawn_with_app(program: &str, args: &[String]) -> std::io::Result<Child> {
-    Command::new("/bin/sh")
+    let mut command = Command::new("/bin/sh");
+    command
         .args(["-c", RUN_WITH_APP, "sh", program])
         .args(args)
-        .process_group(0)
         .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    // SAFETY: the closure runs between fork and exec. It only calls setsid, which is async-signal-safe, and reads errno.
+    unsafe { command.pre_exec(start_session) };
+    command.spawn()
+}
+
+// The system stops a background process that reads the terminal, for example the ssh of a jump host that asks for a
+// passphrase. Without a terminal, ssh fails at once with its own error. A new session also has a new process group.
+fn start_session() -> std::io::Result<()> {
+    // SAFETY: setsid has no arguments and does not use memory of this process.
+    if unsafe { libc::setsid() } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 // A process that a ProxyCommand started can keep the pipe open after the end of ssh.
@@ -830,6 +842,19 @@ mod tests {
         let mut child = spawn_with_app("sh", &args).unwrap();
         assert_eq!(error_output(&mut child), argument);
         assert_eq!(child.wait().unwrap().code(), Some(7));
+    }
+
+    #[test]
+    fn ssh_starts_in_its_own_session_without_a_terminal() {
+        let script = "(: </dev/tty) 2>/dev/null && echo terminal >&2; sleep 1";
+        let mut child = spawn_with_app("sh", &["-c".to_string(), script.to_string()]).unwrap();
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: getsid only reads the session ID of a process.
+        let session = unsafe { libc::getsid(pid) };
+        let output = error_output(&mut child);
+        child.wait().unwrap();
+        assert_eq!(output, "", "ssh can open the terminal");
+        assert_eq!(session, pid);
     }
 
     #[test]

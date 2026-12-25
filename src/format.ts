@@ -183,7 +183,7 @@ export interface SparkApplication {
   attempts: AppAttempt[];
 }
 
-export interface TimeBounds {
+interface TimeBounds {
   from: number | null;
   to: number | null;
 }

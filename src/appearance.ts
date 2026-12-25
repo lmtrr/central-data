@@ -13,7 +13,7 @@ export interface Appearance {
   codeFontSize: number;
 }
 
-export const APPEARANCE_DEFAULTS: Appearance = {
+const APPEARANCE_DEFAULTS: Appearance = {
   theme: "dark",
   uiFont: "",
   uiScale: 100,
@@ -76,7 +76,7 @@ async function applyToWindow(choice: ThemeChoice, zoom: number): Promise<void> {
   }
 }
 
-export function applyAppearance(a: Appearance): void {
+function applyAppearance(a: Appearance): void {
   const root = document.documentElement;
   const theme = resolveTheme(a.theme);
   const zoom = a.uiScale / PERCENT;

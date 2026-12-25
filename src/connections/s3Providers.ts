@@ -11,7 +11,7 @@ export interface S3Provider {
   bucketInHost?: boolean;
 }
 
-export const S3_PROVIDERS: Record<S3ProviderId, S3Provider> = {
+const S3_PROVIDERS: Record<S3ProviderId, S3Provider> = {
   cos: {
     label: "Tencent COS", region: "ap-guangzhou", endpointExample: "https://cos.ap-guangzhou.myqcloud.com",
     hint: "The address of the region. The bucket name includes the APPID.", bucketInHost: true,

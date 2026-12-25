@@ -47,7 +47,7 @@ const SKELETON_ROWS = 6;
 // Different widths make the bars look like text.
 const SKELETON_WIDTHS = ["72%", "48%", "60%", "36%", "54%"];
 
-export type CellKind =
+type CellKind =
   | "text" | "number" | "count" | "date" | "duration" | "bytes" | "status" | "progress" | "usage" | "link";
 
 export interface Col<T> {
@@ -134,7 +134,7 @@ function withRowCommands(copyItems: MenuItem[], commands: MenuItem[]): MenuItem[
     .flatMap((group, i) => (i > 0 ? [{ label: "", separator: true }, ...group] : group));
 }
 
-export function columnWidth<T>(c: Col<T>): number {
+function columnWidth<T>(c: Col<T>): number {
   return c.kind === "status" ? Math.max(c.width ?? 140, 120) : c.width ?? 140;
 }
 

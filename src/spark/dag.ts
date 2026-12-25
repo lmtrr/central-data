@@ -1,4 +1,4 @@
-export interface DagStageGraph {
+interface DagStageGraph {
   stageId: number;
   skipped: boolean;
   dot: string;

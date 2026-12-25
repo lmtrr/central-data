@@ -1,7 +1,7 @@
 import type { MenuItem } from "./components/PopupMenu";
 import { savedPins, setPins, setSetting, setting, TREE_EXPANDED_KEY } from "./store";
 
-export const PIN_LABEL = "Pin Folder";
+const PIN_LABEL = "Pin Folder";
 export const UNPIN_LABEL = "Unpin Folder";
 
 /** The pinned folders of a connection, in the order in which the user pinned them. */

@@ -90,7 +90,7 @@ export interface ZeppelinParagraphConfig {
   [key: string]: unknown;
 }
 
-export interface ZeppelinInterpreterRef {
+interface ZeppelinInterpreterRef {
   name: string;
   class?: string;
   [key: string]: unknown;
@@ -114,7 +114,7 @@ export interface ZeppelinDependency {
   [key: string]: unknown;
 }
 
-export interface ZeppelinSettingOption {
+interface ZeppelinSettingOption {
   remote?: boolean;
   port?: number;
   host?: string;

@@ -28,7 +28,7 @@ interface YarnLogFiles { source: "NODE" | "HISTORY"; files: { name: string; size
 const OUTPUT_FILES = ["stderr", "stdout", "syslog"];
 
 /** The address of the NodeManager. Old versions of YARN give a link without "http:". */
-export function nodeAddress(link: string | null | undefined): string | undefined {
+function nodeAddress(link: string | null | undefined): string | undefined {
   if (!link) return undefined;
   try {
     return new URL(link.startsWith("//") ? `http:${link}` : link).origin;

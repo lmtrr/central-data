@@ -44,7 +44,7 @@ const REVEAL_LABEL = "Show in Finder";
 
 interface HdfsSummary { directoryCount?: number; fileCount?: number; length?: number; spaceConsumed?: number }
 
-export function normalizePath(raw: string): string {
+function normalizePath(raw: string): string {
   const parts = raw.split("/").filter(Boolean);
   return ROOT + parts.join("/");
 }

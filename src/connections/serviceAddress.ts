@@ -1,6 +1,6 @@
 import type { Connection, ConnectionType } from "./types";
 
-export type AddressField =
+type AddressField =
   | "url" | "masterUrl" | "nodeManagerUrl" | "jobHistoryUrl" | "dataNodeUrl" | "standbyUrl" | "registryUrl" | "bootstrapServers" | "hiveUri";
 type WebScheme = "http" | "https";
 

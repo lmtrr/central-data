@@ -26,7 +26,7 @@ function sectionRows(env: EnvironmentInfo, key: keyof EnvironmentInfo): Row[] {
 }
 
 /** Keeps only the names that have a different value in the other application, or that only one application has. */
-export function differentRows(rows: Row[], others: Row[]): Row[] {
+function differentRows(rows: Row[], others: Row[]): Row[] {
   const mine = new Map(rows.map(([name, value]) => [name, value]));
   const theirs = new Map(others.map(([name, value]) => [name, value]));
   return [...new Set([...mine.keys(), ...theirs.keys()])]

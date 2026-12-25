@@ -8,7 +8,7 @@ import { queryClient } from "./queryClient";
 import { reportError, reportInfo } from "./status";
 import { forgetWorkspaces } from "./zeppelin/workspace";
 
-export type TabKind = "connection" | "file" | "settings" | "note";
+type TabKind = "connection" | "file" | "settings" | "note";
 
 export interface OpenTab {
   key: string;
@@ -213,7 +213,7 @@ export async function flushState() {
   }
 }
 
-export function migrateConnection(c: Connection): Connection {
+function migrateConnection(c: Connection): Connection {
   const out = { ...c, enabled: c.enabled !== false };
   if (c.type === "zeppelin") {
     if (c.zeppelinAnonymous === undefined) out.zeppelinAnonymous = true;

@@ -12,7 +12,7 @@ export type SaslMechanism = (typeof SASL_MECHANISMS)[number];
 
 export type S3ProviderId = "cos" | "oss" | "r2" | "spaces" | "gcs" | "linode" | "minio" | "yandex";
 
-export interface AwsSettings { region: string; endpoint?: string; profile?: string }
+interface AwsSettings { region: string; endpoint?: string; profile?: string }
 
 export interface Connection {
   id: string;

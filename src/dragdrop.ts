@@ -222,7 +222,7 @@ export async function pickAndUploadFolder(target: DropTarget): Promise<void> {
 
 interface Point { x: number; y: number }
 
-export type FileDragEvent =
+type FileDragEvent =
   | { type: "enter"; paths: string[]; position: Point }
   | { type: "over"; position: Point }
   | { type: "drop"; paths: string[]; position: Point }
@@ -264,7 +264,7 @@ function finishDrop(paths: string[], position: Point): void {
   void uploadDroppedFiles(paths, { ...target, hidesDotFiles: zone?.dataset.dropHidesDotFiles === "true" });
 }
 
-export function handleFileDragEvent(payload: FileDragEvent): void {
+function handleFileDragEvent(payload: FileDragEvent): void {
   if (payload.type === "leave") { dragHasFiles = false; mark(null); return; }
   if (payload.type === "drop") { finishDrop(payload.paths, payload.position); return; }
   if (payload.type === "enter") dragHasFiles = payload.paths.length > 0;

@@ -44,7 +44,7 @@ export interface MenuItem {
   submenu?: MenuItem[];
 }
 
-export function formatAccelerator(accel: string): string {
+function formatAccelerator(accel: string): string {
   return accel.split("+").map((part) => {
     switch (part) {
       case "CmdOrCtrl": case "Cmd": case "Command": return "⌘";

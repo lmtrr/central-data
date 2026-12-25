@@ -141,6 +141,8 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
   const conn = () => props.conn;
   const [tab, setTab] = createSignal<Tab>("Applications");
   const [filter, setFilter] = createSignal("");
+  const [driverFilter, setDriverFilter] = createSignal("");
+  const [workerFilter, setWorkerFilter] = createSignal("");
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedAppId, setSelectedAppId] = createServerSignal<string | null>(conn, null);
   const [selectedDriverId, setSelectedDriverId] = createServerSignal<string | null>(conn, null);
@@ -258,6 +260,9 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
         </Show>
       </Show>
       <Show when={tab() === "Drivers"}>
+        <div class="toolbar">
+          <FilterInput placeholder="Filter" label="Filter drivers" value={driverFilter()} onChange={setDriverFilter} />
+        </div>
         <DataTable
           tableKey={`spark-master-drivers:${conn().id}`}
           data={drivers()}
@@ -268,6 +273,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           error={master.error()}
           onRetry={master.reload}
           emptyText="No drivers. Only applications in cluster mode have a driver here."
+          filter={driverFilter()}
           selectedKey={selectedDriverId()}
           onSelect={(d) => setSelectedDriverId(d.id)}
         />
@@ -279,6 +285,9 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
         </Show>
       </Show>
       <Show when={tab() === "Workers"}>
+        <div class="toolbar">
+          <FilterInput placeholder="Filter" label="Filter workers" value={workerFilter()} onChange={setWorkerFilter} />
+        </div>
         <DataTable
           tableKey={`spark-master-workers:${conn().id}`}
           data={master.data()?.workers ?? []}
@@ -288,6 +297,7 @@ export default function SparkMasterView(props: { conn: Connection; tabKey: strin
           error={master.error()}
           onRetry={master.reload}
           emptyText="No workers"
+          filter={workerFilter()}
           selectedKey={selectedWorkerId()}
           onSelect={(w) => setSelectedWorkerId(w.id)}
         />

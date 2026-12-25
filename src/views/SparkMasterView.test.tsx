@@ -218,3 +218,16 @@ it("closes the application after an edit of the URL, but not after a rename", as
   setEdited({ ...conn, url: "http://new:8080" });
   expect(document.querySelector(".detail-header")).toBeNull();
 });
+
+it("filters the drivers and the workers, each with its own text", async () => {
+  results["sparkMaster.state"] = { ...master, workers: [master.workers[0], { ...master.workers[0], id: "worker-2", host: "10.0.0.2" }] };
+  show();
+  await openTab("Drivers");
+  await screen.findByText("main.d-run");
+  fireEvent.input(screen.getByLabelText("Filter drivers"), { target: { value: "d-bad" } });
+  await waitFor(() => expect(rows()).toEqual(["d-bad"]));
+  await openTab("Workers");
+  await waitFor(() => expect(rows()).toEqual(["worker-1", "worker-2"]));
+  fireEvent.input(screen.getByLabelText("Filter workers"), { target: { value: "0.2:" } });
+  await waitFor(() => expect(rows()).toEqual(["worker-2"]));
+});

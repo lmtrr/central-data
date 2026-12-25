@@ -75,6 +75,7 @@ it("adds the next page of clusters", async () => {
     ? { clusters: [cluster("j-2")], marker: null }
     : { clusters: [cluster("j-1")], marker: "next" };
   show();
+  await screen.findByText(/^This list is partial\. The app loaded 1 cluster\./);
   await click("Load more");
   await screen.findByText("name of j-2");
   expect(screen.getByText("name of j-1")).toBeTruthy();

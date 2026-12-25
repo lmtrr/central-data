@@ -14,7 +14,7 @@ import Tabs from "../components/Tabs";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { copyOrReport } from "../clipboard";
-import { formatTime, statusLabel } from "../format";
+import { counted, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { callSidecar } from "../sidecar";
 import { reportInfo, trackLoading } from "../status";
@@ -179,7 +179,7 @@ function PartialNote(props: { list: ReturnType<typeof emrPages>; loaded: string 
   return (
     <Show when={props.list.hasMore()}>
       <div class="console-note info">
-        <span>This list is partial. {props.loaded} are loaded. The filter and the sort use only these items.</span>
+        <span>This list is partial. The app loaded {props.loaded}. The filter and the sort use only the loaded items.</span>
         <button disabled={props.list.fetching()} onClick={props.list.loadMore}>Load more</button>
       </div>
     </Show>
@@ -283,7 +283,7 @@ export default function EmrView(props: { conn: Connection; tabKey: string }) {
           </For>
         </div>
       </div>
-      <PartialNote list={list} loaded={`${clusters().length} clusters`} />
+      <PartialNote list={list} loaded={counted(clusters().length, "cluster")} />
       <SplitPane
         direction="vertical"
         persistKey={`emr-clusters:${conn().id}`}
@@ -369,7 +369,7 @@ function StepsTab(props: { conn: () => Connection; clusterId: string; clusterLog
       <div class="toolbar">
         <FilterInput placeholder="Filter" label="Filter steps" value={filter()} onChange={setFilter} />
       </div>
-      <PartialNote list={list} loaded={`${steps().length} steps`} />
+      <PartialNote list={list} loaded={counted(steps().length, "step")} />
       <SplitPane
         direction="horizontal"
         persistKey={`emr-steps:${props.conn().id}`}

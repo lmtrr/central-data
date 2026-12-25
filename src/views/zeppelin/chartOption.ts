@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { ThemeName } from "../../appearance";
+import { counted } from "../../format";
 
 export type ChartType = "bar" | "line" | "pie";
 type Value = number | null;
@@ -42,7 +43,7 @@ function pieSlices(labels: string[], values: Value[], limit: number): { slices: 
   const others = slices.slice(limit);
   return {
     slices: slices.slice(0, limit),
-    rest: { name: `${others.length} others`, value: others.reduce((sum, slice) => add(sum, slice.value), 0) },
+    rest: { name: counted(others.length, "other"), value: others.reduce((sum, slice) => add(sum, slice.value), 0) },
   };
 }
 
@@ -85,7 +86,7 @@ function splitSeries(rows: { labels: string[]; values: Value[]; groups: string[]
   for (const { sums } of others) for (const [position, value] of sums) addTo(rest, position, value);
   return {
     labels,
-    series: [...all.filter((group) => largest.has(group)).map(toSeries), { name: `${others.length} others`, values: toValues(rest), isRest: true }],
+    series: [...all.filter((group) => largest.has(group)).map(toSeries), { name: counted(others.length, "other"), values: toValues(rest), isRest: true }],
   };
 }
 

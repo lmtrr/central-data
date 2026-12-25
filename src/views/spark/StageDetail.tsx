@@ -5,7 +5,7 @@ import DetailGrid from "../../components/DetailGrid";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
-import { formatBytes, formatDuration, formatDurationNs, formatTime, type SparkApplication } from "../../format";
+import { counted, formatBytes, formatDuration, formatDurationNs, formatTime, type SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
 import { LABELS } from "../../spark/labels";
 import type { ExecutorSummary, StageData, TaskData, TaskSummary } from "../../spark/types";
@@ -49,8 +49,6 @@ type TaskChoice = keyof typeof TASK_CHOICES;
 // The sidecar asks for this number of tasks. See TASK_LIST_LENGTH.
 const TASK_LIST_LENGTH = 500;
 
-const taskCount = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
-
 function StageTasks(props: StageQueryProps & { app: SparkApplication; total: number; onLogOpen: PaneProps["onLogOpen"] }) {
   const [choice, setChoice] = createSignal<TaskChoice>("first");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
@@ -67,7 +65,7 @@ function StageTasks(props: StageQueryProps & { app: SparkApplication; total: num
           <For each={Object.entries(TASK_CHOICES)}>{([value, label]) => <option value={value}>{label}</option>}</For>
         </select>
         <span class="pane-title">
-          {isCut() ? `${TASK_LIST_LENGTH} of ${Math.max(props.total, TASK_LIST_LENGTH)} tasks` : taskCount(tasks.data()?.length ?? 0)}
+          {isCut() ? `${TASK_LIST_LENGTH} of ${Math.max(props.total, TASK_LIST_LENGTH)} tasks` : counted(tasks.data()?.length ?? 0, "task")}
         </span>
       </div>
       <Show when={selected()?.errorMessage}>

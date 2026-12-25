@@ -12,6 +12,12 @@ it("shows the seven largest parts of a pie and one slice for the rest", () => {
   expect(new Set(series.data.map((slice: any) => slice.itemStyle.color)).size).toBe(8);
 });
 
+it("names the rest of a pie correctly when it has one part", () => {
+  const values = [8, 7, 6, 5, 4, 3, 2, 1];
+  const [series] = option("pie", values.map(String), values).series;
+  expect(series.data.at(-1).name).toBe("1 other");
+});
+
 it("shortens the numbers of the axis only when they are large", () => {
   const label = (values: number[], tick: number) => option("bar", ["a"], values).yAxis.axisLabel.formatter(tick);
   expect(label([9000], 5000)).toBe((5000).toLocaleString());

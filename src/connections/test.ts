@@ -1,6 +1,6 @@
 import { callSidecar } from "../sidecar";
 import { connExtras } from "./params";
-import { statusLabel } from "../format";
+import { counted, statusLabel } from "../format";
 import type { Connection } from "./types";
 
 export interface TestResult {
@@ -63,7 +63,7 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     case "hive":
     case "glue": {
       const dbs = await callSidecar<string[]>(`${conn.type}.databases`, extras, conn.id);
-      return { text: `Connected. ${dbs.length} databases` };
+      return { text: `Connected. ${counted(dbs.length, "database")}` };
     }
     case "emr": {
       await callSidecar("emr.clusters", extras, conn.id);
@@ -71,11 +71,11 @@ export async function testConnection(conn: Connection, typed: TypedSecrets = {})
     }
     case "kafka": {
       const topics = await callSidecar<unknown[]>("kafka.topics", extras, conn.id);
-      if (!conn.kafka?.schemaRegistryUrl) return { text: `Connected. ${topics.length} topics` };
+      if (!conn.kafka?.schemaRegistryUrl) return { text: `Connected. ${counted(topics.length, "topic")}` };
       const subjects = await callSidecar<string[]>("kafka.subjects", extras, conn.id).catch((e) => {
         throw new Error(`Kafka is connected, but the schema registry is not. ${e}`);
       });
-      return { text: `Connected. ${topics.length} topics, ${subjects.length} schema subjects` };
+      return { text: `Connected. ${counted(topics.length, "topic")}, ${counted(subjects.length, "schema subject")}` };
     }
     case "zeppelin": {
       const v = await callSidecar<{ version: string }>(

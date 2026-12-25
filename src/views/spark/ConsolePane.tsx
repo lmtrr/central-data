@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For } from "solid-js";
 import LogViewer from "../../components/LogViewer";
-import { connExtras } from "../../connections/params";
+import { connExtras, sparkLogServers } from "../../connections/params";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import { callSidecar } from "../../sidecar";
@@ -38,6 +38,7 @@ export default function ConsolePane(props: Props) {
       read={(range) => callSidecar<LogChunk>("spark.logs", {
         baseUrl: props.conn().url,
         ...connExtras(props.conn()),
+        ...sparkLogServers(props.conn()),
         ...appParams(props.app),
         executorId: effectiveExecutor(),
         logType: logType(),

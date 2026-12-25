@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dispatchSidecarNotification } from "../sidecarEvents";
 import { openLiveSession } from "./live";
 
+const callSidecar = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("../sidecar", () => ({ callSidecar }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const sendNote = (id: string) => dispatchSidecarNotification({
@@ -10,17 +12,15 @@ const sendNote = (id: string) => dispatchSidecarNotification({
 });
 
 function sidecar(onOpen?: () => void) {
-  const close = vi.fn();
   async function call<T>(method: string) {
     if (method === "zeppelin.live.open") onOpen?.();
-    if (method === "zeppelin.live.close") close();
     return { sessionId: "session" } as T;
   }
-  return { call, close };
+  return { call };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); callSidecar.mockClear(); });
 
 it("delivers a refusal that arrives before the answer of open", async () => {
   const refusal = { op: "CLOSED", data: { refusedOrigin: "http://10.0.0.5:8080" } };
@@ -41,7 +41,7 @@ it("releases listeners and stops the handshake timer when the server closes firs
   vi.advanceTimersByTime(16000);
   session?.close();
   expect(event.mock.calls.map(([e]) => e.op)).toEqual(["CLOSED"]);
-  expect(api.close).toHaveBeenCalledOnce();
+  expect(callSidecar).toHaveBeenCalledExactlyOnceWith("zeppelin.live.close", { sessionId: "session" });
 });
 
 it("merges a burst of output before the final status without mixing blocks", async () => {
@@ -94,7 +94,7 @@ it("returns to polling when the socket opens but the requested note never arrive
   vi.advanceTimersByTime(15_000);
   expect(event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: "CLOSED" }));
   session?.close();
-  expect(api.close).toHaveBeenCalledOnce();
+  expect(callSidecar).toHaveBeenCalledExactlyOnceWith("zeppelin.live.close", { sessionId: "session" });
   sendNote("n");
   expect(event).toHaveBeenCalledOnce();
 });
@@ -105,7 +105,7 @@ it("keeps a quiet session open if its note arrived before the open response", as
   const session = await openLiveSession(api.call, "n", event);
   vi.advanceTimersByTime(60_000);
   expect(event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: "NOTE" }));
-  expect(api.close).not.toHaveBeenCalled();
+  expect(callSidecar).not.toHaveBeenCalled();
   session?.close();
 });
 
@@ -116,7 +116,7 @@ it("cancels the timeout when the tab closes during startup", async () => {
   session?.close();
   vi.advanceTimersByTime(60_000);
   expect(event).not.toHaveBeenCalled();
-  expect(api.close).toHaveBeenCalledOnce();
+  expect(callSidecar).toHaveBeenCalledExactlyOnceWith("zeppelin.live.close", { sessionId: "session" });
 });
 
 it("drops a session when the sidecar stops before the open response arrives", async () => {

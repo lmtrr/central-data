@@ -53,6 +53,7 @@ import { focusFirstRow, moveInTree, treeKeyHandler } from "./treeKeys";
 import RenameInput from "./RenameInput";
 import { createTreeDrag, type DragItem } from "./treeDrag";
 import { callSidecar } from "../sidecar";
+import { savesEnded } from "../zeppelin/runningSaves";
 import { connExtras, tunnelTarget } from "../connections/params";
 import { serverAddress } from "../views/serverSignal";
 import { APPS_STALE_MS, cachedQuery, invalidateConnection, queryClient, sparkUiUrl } from "../views/spark/query";
@@ -214,12 +215,21 @@ export default function ToolWindow() {
       danger: true,
     });
     if (!confirmed) return;
+    try {
+      removeConnection(conn.id);
+    } finally {
+      void closeUnusedTunnel(conn.id);
+      void deletePasswords(conn);
+    }
+  }
+
+  /** The last save of a closed note needs the login. */
+  async function deletePasswords(conn: Connection) {
+    await savesEnded(conn.id);
     for (const account of accountsToDelete(conn)) {
       void invoke("secret_delete", { connectionId: account }).catch((e) =>
         reportError(`The password of "${conn.name}" is still in the keychain: ${String(e)}`));
     }
-    closeTunnelFor(conn.id);
-    removeConnection(conn.id);
   }
 
   const SEPARATOR: MenuItem = { label: "", separator: true };
@@ -235,8 +245,8 @@ export default function ToolWindow() {
   }
 
   function setEnabled(conn: Connection, enabled: boolean) {
-    if (!enabled) closeTunnelFor(conn.id);
     upsertConnection({ ...conn, enabled });
+    if (!enabled) void closeUnusedTunnel(conn.id);
   }
 
   const containerOfConn = (conn: Connection) => containerOf(conn, state.groups);
@@ -510,6 +520,14 @@ export default function ToolWindow() {
   function closeTunnelFor(id: string) {
     void invoke("tunnel_close", { connectionId: id }).catch(() => {});
     setTunnelInfo((t) => { const n = { ...t }; delete n[id]; return n; });
+  }
+
+  /** A view sends its last save when it closes. That save needs the tunnel, or opens it again. */
+  async function closeUnusedTunnel(id: string) {
+    await savesEnded(id);
+    const conn = connectionById(id);
+    if (conn && conn.enabled !== false) return;
+    closeTunnelFor(id);
   }
 
   function forgetNotes(connId: string) {
@@ -1064,7 +1082,8 @@ export default function ToolWindow() {
           isNew={dialogIsNew()}
           onClose={() => setDialog("closed")}
           onSaved={(conn) => {
-            closeTunnelFor(conn.id);
+            if (conn.enabled === false) void closeUnusedTunnel(conn.id);
+            else closeTunnelFor(conn.id);
             void queryClient.resetQueries({ queryKey: [conn.id] });
             if (conn.type === "zeppelin") void loadNotes(conn);
             // A new password does not change the connection, so a test with the old password can still run.

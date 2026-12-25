@@ -269,7 +269,7 @@ it.each<[Partial<Connection>, object, object]>([
   [
     { type: "spark-history", url: "spark", masterUrl: "master", nodeManagerUrl: "nm:8044", jobHistoryUrl: "jh" },
     { url: "http://spark:18080", masterUrl: "http://master:8080", nodeManagerUrl: "https://nm:8044", jobHistoryUrl: "http://jh:19888" },
-    { baseUrl: "http://spark:18080", masterUrl: "http://master:8080", nodeManagerUrl: "https://nm:8044", jobHistoryUrl: "http://jh:19888" },
+    { baseUrl: "http://spark:18080" },
   ],
   [
     { type: "kafka", kafka: { bootstrapServers: "b1, b2:9093", schemaRegistryUrl: "registry" } },

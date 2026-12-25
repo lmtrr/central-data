@@ -1,3 +1,4 @@
+import { callSidecar } from "../sidecar";
 import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
 import { isTerminal } from "./helpers";
 import type { InterpreterGroup } from "./interpreters";
@@ -199,7 +200,8 @@ export async function openLiveSession(
       output.clear();
       clearTimeout(firstNoteTimer);
       stopListening();
-      void api("zeppelin.live.close", { sessionId }).catch(() => undefined);
+      // The address of the server would open the SSH tunnel of a removed connection again.
+      void callSidecar("zeppelin.live.close", { sessionId }).catch(() => undefined);
     },
     async complete(paragraphId, buffer, cursor) {
       if (closed) return [];

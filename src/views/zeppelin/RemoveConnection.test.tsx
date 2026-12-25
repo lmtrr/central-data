@@ -4,7 +4,8 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../../App";
 import type { Connection } from "../../connections/types";
-import { flushState, removeConnection, state, upsertConnection } from "../../store";
+import { flushState, removeConnection, state } from "../../store";
+import { savesEnded } from "../../zeppelin/runningSaves";
 import { queryClient } from "../spark/query";
 
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), save: vi.fn() }));
@@ -50,15 +51,13 @@ it("closes the open live note of a removed connection and saves the removal", as
   const stop = vi.spyOn(globalThis, "clearInterval");
   await openNote();
   const timer = start.mock.results[start.mock.calls.findIndex(([, delay]) => delay === SYNC_MS)].value;
-  upsertConnection({ ...connection, url: "http://new", username: "ann" });
 
   expect(() => removeConnection("local")).not.toThrow();
 
   expect(state.tabs).toEqual([]);
   expect(stop).toHaveBeenCalledWith(timer);
-  expect(callsOf("zeppelin.live.close")).toEqual([
-    ["zeppelin.live.close", expect.objectContaining({ sessionId: "live", url: "http://new", username: "ann" }), "local"],
-  ]);
+  // An address in this call would open the SSH tunnel of the removed connection again.
+  expect(callsOf("zeppelin.live.close")).toEqual([["zeppelin.live.close", { sessionId: "live" }]]);
   await flushState();
   expect(store.set).toHaveBeenLastCalledWith("state", expect.objectContaining({ connections: [], tabs: [] }));
 });
@@ -70,4 +69,27 @@ it("sends the last edit of an open note when its connection is removed", async (
   await waitFor(() => expect(callsOf("zeppelin.paragraph.update")).toEqual([
     ["zeppelin.paragraph.update", expect.objectContaining({ url: "http://old", text: "new original" }), "local"],
   ]));
+});
+
+it("tells when the last saves of a removed connection have ended", async () => {
+  const saves = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const editor = await openNote();
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation(async (method, ...rest) => {
+    if (method !== "zeppelin.paragraph.update") return answer(method, ...rest);
+    await saves[callsOf(method).length - 1].promise;
+    return { saved: true };
+  });
+  editor.dispatch({ changes: { from: 0, insert: "first " } });
+  editor.contentDOM.dispatchEvent(new FocusEvent("blur"));
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.update")).toHaveLength(1));
+  editor.dispatch({ changes: { from: 0, insert: "second " } });
+  removeConnection("local");
+  const ended = vi.fn();
+  const waiting = savesEnded("local").then(ended);
+  saves[0].resolve();
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.update")).toHaveLength(2));
+  expect(ended).not.toHaveBeenCalled();
+  saves[1].resolve();
+  await waiting;
 });

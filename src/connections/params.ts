@@ -19,9 +19,6 @@ export function tunnelTarget(conn: Connection): { host: string; port: number } |
 export function connExtras(conn: Connection): Record<string, unknown> {
   return {
     ...(conn.username !== undefined ? { username: conn.username } : {}),
-    ...(conn.masterUrl ? { masterUrl: conn.masterUrl } : {}),
-    ...(conn.nodeManagerUrl ? { nodeManagerUrl: conn.nodeManagerUrl } : {}),
-    ...(conn.jobHistoryUrl ? { jobHistoryUrl: conn.jobHistoryUrl } : {}),
     ...(conn.tunnel ? { tunnel: conn.tunnel } : {}),
     ...(conn.proxy ? { proxy: conn.proxy } : {}),
     ...(conn.timeoutSec ? { timeoutSec: conn.timeoutSec } : {}),
@@ -39,5 +36,14 @@ export function connExtras(conn: Connection): Record<string, unknown> {
     ...(s3Provider(conn.s3?.provider)?.bucketInHost ? { bucketInHost: true } : {}),
     ...(conn.dataNodeUrl ? { dataNodeUrl: conn.dataNodeUrl } : {}),
     ...(conn.standbyUrl ? { standbyUrl: conn.standbyUrl } : {}),
+  };
+}
+
+/** The other servers that can have the log of a Spark executor. Each address opens an SSH tunnel, so only spark.logs sends them. */
+export function sparkLogServers({ masterUrl, nodeManagerUrl, jobHistoryUrl }: Connection): Record<string, string> {
+  return {
+    ...(masterUrl ? { masterUrl } : {}),
+    ...(nodeManagerUrl ? { nodeManagerUrl } : {}),
+    ...(jobHistoryUrl ? { jobHistoryUrl } : {}),
   };
 }

@@ -70,6 +70,17 @@ it("follows a log without a second request while the first one is open", async (
   expect(most).toBe(1);
 });
 
+it("sends the addresses of the log servers only with the request for a log", async () => {
+  const urls = { masterUrl: "http://m:8080", nodeManagerUrl: "http://n:8042", jobHistoryUrl: "http://h:19888" };
+  call.mockImplementation(async (method: string) => (method === "spark.executors"
+    ? [{ id: "1", executorLogs: { stderr: "x" } }] : { start: 0, end: 3, total: 3, text: "abc" }));
+  render(() => <ConsolePane conn={() => ({ ...conn, ...urls })} app={app} />);
+  await waitFor(() => expect(call.mock.calls.map(([method]) => method)).toEqual(["spark.executors", "spark.logs"]));
+  const [[, executors], [, logs]] = call.mock.calls;
+  expect(Object.keys(executors).filter((key) => key in urls)).toEqual([]);
+  expect(logs).toMatchObject(urls);
+});
+
 it("closes the pane of a job that is gone after a refresh", async () => {
   let jobs = [{ id: 3, name: "count", status: "RUNNING", stageIds: [], numTasks: 1, numCompletedTasks: 0 }];
   call.mockImplementation(async (method: string) => (method === "spark.jobs" ? jobs : []));

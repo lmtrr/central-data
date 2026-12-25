@@ -68,11 +68,16 @@ it("writes no secret to the file", () => {
     ...spark, type: "azure", url: undefined, azure: { container: "data", endpoint: "http://me:hidden@azurite:10000/me" },
   };
   const yarn: Connection = { ...spark, type: "yarn", standbyUrl: "http://me:hidden@rm2:8088" };
-  const file = serializeConnections({ connections: [leaky, kafka, azure, yarn], groups: [] });
+  const aws = { region: "r", endpoint: "https://me:hidden@aws:4566" };
+  const s3: Connection = { ...spark, type: "s3", url: undefined, s3: { ...aws, bucket: "logs" } };
+  const glue: Connection = { ...spark, type: "glue", url: undefined, glue: aws };
+  const emr: Connection = { ...spark, type: "emr", url: undefined, emr: aws };
+  const file = serializeConnections({ connections: [leaky, kafka, azure, yarn, s3, glue, emr], groups: [] });
   expect(file).not.toContain("hidden");
   expect(file).toContain("rm2:8088");
   expect(file).toContain("azurite:10000/me");
   expect(file).toContain("registry:8081");
+  expect(file.match(/aws:4566/g)).toHaveLength(3);
 });
 
 const fileWith = (change: object) => JSON.stringify({

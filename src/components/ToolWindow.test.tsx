@@ -10,6 +10,7 @@ import { resolveDialog } from "../dialogs";
 import { dropTargetOf } from "../dragdrop";
 import { messages, clearMessages } from "../status";
 import { queryClient } from "../views/spark/query";
+import { trackSave } from "../zeppelin/runningSaves";
 import DialogHost from "./DialogHost";
 import ToolWindow from "./ToolWindow";
 
@@ -811,4 +812,63 @@ it("removes the selection of the tree when the user goes to a tab outside the tr
   first.blur();
   setState({ activeTab: "conn:b" });
   expect(selected()).toEqual([]);
+});
+
+it.each([
+  ["removal", "Remove…", () => state.connections.length === 0],
+  ["disable", "Disable Connection", () => state.connections[0].enabled === false],
+])("closes the tunnel after the %s of the connection and after its last save", async (_, action, isDone) => {
+  const save = Promise.withResolvers<void>();
+  const closed = () => invoke.mock.calls.filter(([command]) => command === "tunnel_close").map(([, args]) => args);
+  setState("connections", [{ ...zeppelin("lab"), tunnel: { sshHost: "jump" } }]);
+  zeppelinServer();
+  void trackSave("lab", save.promise);
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("lab", action);
+  if (action === "Remove…") await answer("", "Remove");
+  await waitFor(() => expect(isDone()).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(closed()).toEqual([]);
+  save.resolve();
+  await waitFor(() => expect(closed()).toEqual([{ connectionId: "lab" }]));
+});
+
+it("keeps the tunnel of a connection that the user enables again before its last save ends", async () => {
+  const save = Promise.withResolvers<void>();
+  setState("connections", [{ ...zeppelin("lab"), tunnel: { sshHost: "jump" } }]);
+  zeppelinServer();
+  void trackSave("lab", save.promise);
+  render(() => <ToolWindow />);
+  await choose("lab", "Disable Connection");
+  await choose("lab", "Enable Connection");
+  save.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(invoke.mock.calls.map(([command]) => command)).not.toContain("tunnel_close");
+});
+
+it("changes nothing when the user keeps the path of a note with a space at its end", async () => {
+  call.mockImplementation(async (method: string) => (method === "zeppelin.notes" ? [{ id: "1", path: "/first " }] : null));
+  setState("connections", [zeppelin("lab")]);
+  setSetting("treeExpanded", { lab: true });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("first", "Rename or Move…");
+  await answer("/first ", "Rename");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(call.mock.calls.map(([method]) => method)).not.toContain("zeppelin.note.rename");
+});
+
+it("deletes the password of a removed connection only after its last save, which needs the login", async () => {
+  const save = Promise.withResolvers<void>();
+  const deleted = () => invoke.mock.calls.filter(([command]) => command === "secret_delete").map(([, args]) => args);
+  setState("connections", [{ ...zeppelin("lab"), zeppelinAnonymous: false }]);
+  zeppelinServer();
+  void trackSave("lab", save.promise);
+  render(() => <><ToolWindow /><DialogHost /></>);
+  await choose("lab", "Remove…");
+  await answer("", "Remove");
+  await waitFor(() => expect(state.connections).toHaveLength(0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(deleted()).toEqual([]);
+  save.resolve();
+  await waitFor(() => expect(deleted().length).toBeGreaterThan(0));
 });

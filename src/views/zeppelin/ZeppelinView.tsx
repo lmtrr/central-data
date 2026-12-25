@@ -36,6 +36,7 @@ import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, serverValue, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { restartInterpreter } from "../../zeppelin/restart";
+import { trackSave } from "../../zeppelin/runningSaves";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
   changesWithDefault, codeStart, fullInterpreterName, groupsFromSettings, hasInterpreter, interpreterChange, interpreterResolver,
@@ -356,6 +357,8 @@ export default function ZeppelinView(props: Props) {
     return saveParagraph(pid);
   }
 
+  const connectionId = props.conn.id;
+
   // The title and the text go out in one request. A queue for each paragraph keeps the requests in order.
   function saveParagraph(pid: string): Promise<void> {
     let request = saveQueues.get(pid);
@@ -363,7 +366,7 @@ export default function ZeppelinView(props: Props) {
       request = createSaveQueue(() => sendParagraph(pid));
       saveQueues.set(pid, request);
     }
-    return request();
+    return trackSave(connectionId, request());
   }
 
   async function sendParagraph(pid: string) {
@@ -1856,7 +1859,8 @@ export default function ZeppelinView(props: Props) {
   function queueConfigSave(change: ConfigChange) {
     // Each request has the full config, so the requests of one cell must arrive in order.
     const previous = configSaves.get(change.pid);
-    configSaves.set(change.pid, previous ? previous.then(() => saveConfigChange(change)) : saveConfigChange(change));
+    const save = previous ? previous.then(() => saveConfigChange(change)) : saveConfigChange(change);
+    configSaves.set(change.pid, trackSave(connectionId, save));
   }
 
   async function saveConfigChange(change: ConfigChange) {

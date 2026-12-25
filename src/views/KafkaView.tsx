@@ -109,13 +109,18 @@ const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
   { id: "underReplicated", header: "Under-replicated", kind: "number", accessor: (t) => t.underReplicated, width: 130 },
 ];
 
+const offsetRange = ({ beginOffset, endOffset }: KafkaPartition) =>
+  (beginOffset === null || endOffset === null ? null : endOffset - beginOffset);
+
 const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
   { id: "partition", header: "Partition", kind: "number", accessor: (p) => p.partition, width: 80 },
-  { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 70 },
-  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 90 },
-  { id: "isr", header: "In sync", accessor: (p) => p.isr.join(", "), width: 90 },
-  { id: "begin", header: "Begin offset", kind: "number", accessor: (p) => p.beginOffset, width: 105 },
-  { id: "end", header: "End offset", kind: "number", accessor: (p) => p.endOffset, width: 100 },
+  { id: "leader", header: "Leader", kind: "number", accessor: (p) => p.leader, width: 65 },
+  { id: "replicas", header: "Replicas", accessor: (p) => p.replicas.join(", "), width: 80 },
+  { id: "isr", header: "In sync", accessor: (p) => p.isr.join(", "), width: 75 },
+  { id: "begin", header: "Begin offset", kind: "number", accessor: (p) => p.beginOffset, width: 95 },
+  { id: "end", header: "End offset", kind: "number", accessor: (p) => p.endOffset, width: 90 },
+  // A compaction or a transaction leaves gaps in the offsets.
+  { id: "messages", header: "Messages (max.)", kind: "count", accessor: offsetRange, width: 115 },
 ];
 
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
@@ -272,6 +277,7 @@ interface TopicsTabProps {
 function TopicsTab(props: TopicsTabProps) {
   const [showInternal, setShowInternal] = createSignal(false);
   const [createOpen, setCreateOpen] = createSignal(false);
+  const [topicTab, setTopicTab] = createSignal<TopicTab>("Partitions");
   const [growing, setGrowing] = createServerSignal<KafkaTopic | null>(props.conn, null);
   const topics = sparkQuery<KafkaTopic[]>(props.conn, "kafka.topics", () => connectionParams(props.conn()), undefined, () => props.open);
   const isInternal = (name: string) => topics.data()?.find((t) => t.name === name)?.internal !== false;
@@ -352,7 +358,7 @@ function TopicsTab(props: TopicsTabProps) {
         second={
           <Show when={props.selected} keyed fallback={<Nothing>Select a topic to see its details</Nothing>}>
             {(topic) => (
-              <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)}
+              <TopicDetail conn={props.conn} topic={topic} internal={isInternal(topic)} tab={topicTab()} onTab={setTopicTab}
                 open={props.open} visible={props.visible} onOpenGroup={props.onOpenGroup} />
             )}
           </Show>
@@ -366,6 +372,8 @@ interface TopicDetailProps {
   conn: () => Connection;
   topic: string;
   internal: boolean;
+  tab: TopicTab;
+  onTab: (tab: TopicTab) => void;
   open: boolean;
   visible: boolean;
   onOpenGroup: (groupId: string) => void;
@@ -373,12 +381,18 @@ interface TopicDetailProps {
 
 function TopicDetail(props: TopicDetailProps) {
   const [sendOpen, setSendOpen] = createSignal(false);
-  const [tab, setTab] = createSignal<TopicTab>("Partitions");
+  const [copied, setCopied] = createSignal<KafkaMessage | null>(null);
   const detail = sparkQuery<KafkaTopicDetail>(props.conn, "kafka.topic", () => ({
     ...connectionParams(props.conn()), topic: props.topic,
   }), undefined, () => props.open);
   const partitions = () => detail.data()?.partitions ?? [];
   const partitionIds = () => partitions().map((p) => p.partition);
+  let loadPartition: (partition: number) => void = () => {};
+
+  function showMessages({ partition }: KafkaPartition) {
+    props.onTab("Messages");
+    loadPartition(partition);
+  }
 
   return (
     <div class="pane">
@@ -391,8 +405,13 @@ function TopicDetail(props: TopicDetailProps) {
       <Show when={sendOpen()}>
         <KafkaSendDialog conn={props.conn()} topic={props.topic} partitions={partitionIds()} onClose={() => setSendOpen(false)} />
       </Show>
-      <Tabs tabs={TOPIC_TABS} active={tab()} onSelect={setTab} />
-      <Show when={tab() === "Partitions"}>
+      <Show when={copied()} keyed>
+        {(message) => (
+          <KafkaSendDialog conn={props.conn()} topic={props.topic} partitions={partitionIds()} copyOf={message} onClose={() => setCopied(null)} />
+        )}
+      </Show>
+      <Tabs tabs={TOPIC_TABS} active={props.tab} onSelect={props.onTab} />
+      <Show when={props.tab === "Partitions"}>
         <DataTable
           tableKey={`kafka-partitions:${props.conn().id}`}
           data={partitions()}
@@ -402,21 +421,25 @@ function TopicDetail(props: TopicDetailProps) {
           error={detail.error()}
           onRetry={detail.reload}
           emptyText="No partitions"
+          onOpen={showMessages}
+          rowMenu={(p) => [{ label: "Show Messages", onClick: () => showMessages(p) }]}
         />
       </Show>
       {/* This pane stays mounted, so the loaded messages stay when the user opens another tab. */}
-      <div class="table-host" style={{ display: tab() === "Messages" ? undefined : "none" }}>
+      <div class="table-host" style={{ display: props.tab === "Messages" ? undefined : "none" }}>
         <MessagesPane
           conn={props.conn}
           topic={props.topic}
           partitions={partitionIds()}
-          visible={props.visible && tab() === "Messages"}
+          visible={props.visible && props.tab === "Messages"}
+          onReady={(load) => { loadPartition = load; }}
+          onSendCopy={props.internal ? undefined : setCopied}
         />
       </div>
-      <Show when={tab() === "Consumers"}>
+      <Show when={props.tab === "Consumers"}>
         <TopicConsumers conn={props.conn} topic={props.topic} open={props.open} onOpenGroup={props.onOpenGroup} />
       </Show>
-      <Show when={tab() === "Config"}>
+      <Show when={props.tab === "Config"}>
         <ConfigPane conn={props.conn} topic={props.topic} internal={props.internal} detail={detail} />
       </Show>
     </div>
@@ -534,7 +557,22 @@ function createDocumentVisible(): () => boolean {
   return visible;
 }
 
-function MessagesPane(props: { conn: () => Connection; topic: string; partitions: number[]; visible: boolean }) {
+/** The send dialog sends text only, so a copy of a different message would not be the same message. */
+function canSendCopy(m: KafkaMessage): boolean {
+  if (m.truncated || m.keyBinary || m.valueBinary || m.keySchema || m.valueSchema || m.key === "") return false;
+  return m.headers.every((h) => !h.binary && h.value !== null);
+}
+
+interface MessagesPaneProps {
+  conn: () => Connection;
+  topic: string;
+  partitions: number[];
+  visible: boolean;
+  onReady: (loadPartition: (partition: number) => void) => void;
+  onSendCopy?: (message: KafkaMessage) => void;
+}
+
+function MessagesPane(props: MessagesPaneProps) {
   const [partition, setPartition] = createSignal(ALL_PARTITIONS);
   const [from, setFrom] = createSignal<StartPosition>("latest");
   const [offset, setOffset] = createSignal("0");
@@ -644,6 +682,11 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
     stopFollowing();
   }, { defer: true }));
   onCleanup(stopFollowing);
+  props.onReady((id) => {
+    setPartition(String(id));
+    if (!startValid()) setFrom("latest");
+    load();
+  });
 
   return (
     <>
@@ -697,6 +740,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
             rowMenu={(m) => [
               { label: "Copy Message as JSON", onClick: () => copyMessages([m]) },
               { label: "Copy All Messages as JSON Lines", onClick: () => copyMessages(messages()) },
+              ...(props.onSendCopy && canSendCopy(m) ? [{ label: "Send Copy…", onClick: () => props.onSendCopy?.(m) }] : []),
             ]}
           />
         }

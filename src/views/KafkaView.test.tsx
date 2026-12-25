@@ -1307,3 +1307,43 @@ it("gives the first focus of the send dialog to the key, not to the partition li
   await openSendDialog();
   expect(document.activeElement).toBe(screen.getByLabelText("Key", { selector: ".modal input" }));
 });
+
+it("keeps the open tab when the user selects a different topic", async () => {
+  await openTopic("Config");
+  await screen.findByText("cleanup.policy");
+  fireEvent.click(await topicCell("payments"));
+  await waitFor(() => expect(callsOf("kafka.topic").at(-1)).toMatchObject({ topic: "payments" }));
+  expect(await screen.findByText("cleanup.policy")).toBeTruthy();
+});
+
+it("loads the messages of a partition from the list of partitions", async () => {
+  await openTopic("Partitions");
+  fireEvent.dblClick(await screen.findByText("42"));
+  await screen.findByText("key-41");
+  expect(callsOf("kafka.messages")).toEqual([expect.objectContaining({ topic: "orders", partition: 0, from: "latest" })]);
+  expect(screen.getByLabelText<HTMLSelectElement>("Partition").value).toBe("0");
+});
+
+it("starts the send dialog with the content of a message, and offers this only for text", async () => {
+  overrides["kafka.produce"] = { partition: 0, offset: 42 };
+  overrides["kafka.messages"] = { complete: true, messages: [
+    message(41, "hello", { headers: [{ key: "source", value: "test", binary: false }] }),
+    message(40, "00 01", { valueBinary: true }),
+    message(39, '{"id":1}', { valueSchema: "Avro, ID 5" }),
+    message(38, null),
+  ] };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  const cell = await screen.findByText("key-41");
+  for (const other of ["key-40", "key-39"]) expect(menuItem(screen.getByText(other), "Send Copy…")).toBeUndefined();
+
+  menuItem(cell, "Send Copy…")!.onClick!();
+  fireEvent.click(dialogButton("Send"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  menuItem(screen.getByText("key-38"), "Send Copy…")!.onClick!();
+  fireEvent.click(dialogButton("Send"));
+  await waitFor(() => expect(callsOf("kafka.produce")).toEqual([
+    expect.objectContaining({ topic: "orders", key: "key-41", value: "hello", headers: [{ key: "source", value: "test" }] }),
+    expect.objectContaining({ topic: "orders", key: "key-38", value: null, headers: [] }),
+  ]));
+});

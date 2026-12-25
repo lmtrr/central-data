@@ -13,17 +13,23 @@ interface Props {
   conn: Connection;
   topic: string;
   partitions: number[];
+  /** The dialog starts with the content of this message. */
+  copyOf?: { key: string | null; value: string | null; headers: { key: string; value: string | null }[] };
   onClose: () => void;
 }
 
 export default function KafkaSendDialog(props: Props) {
   const [partition, setPartition] = createSignal(AUTOMATIC_PARTITION);
-  const [key, setKey] = createSignal("");
-  const [value, setValue] = createSignal("");
-  const [tombstone, setTombstone] = createSignal(false);
-  const [headers, setHeaders] = createSignal<KafkaPair[]>([]);
+  const [key, setKey] = createSignal(props.copyOf?.key ?? "");
+  const [value, setValue] = createSignal(props.copyOf?.value ?? "");
+  const [tombstone, setTombstone] = createSignal(props.copyOf?.value === null);
+  const [headers, setHeaders] = createSignal<KafkaPair[]>(
+    (props.copyOf?.headers ?? []).map((h) => ({ key: h.key, value: h.value ?? "" })));
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+
+  const content = () => JSON.stringify([key(), value(), headers()]);
+  const firstContent = content();
 
   // A closed dialog cannot show the error of a message that is on its way.
   const close = () => { if (!sending()) props.onClose(); };
@@ -56,7 +62,7 @@ export default function KafkaSendDialog(props: Props) {
 
   return (
     <Modal class="conn-form" label="Send message" onClose={close} busy={sending()}
-      hasChanges={() => key() !== "" || value() !== "" || headers().length > 0}>
+      hasChanges={() => content() !== firstContent}>
       <div class="modal-title">Send a message to {props.topic}</div>
       <div class="modal-body">
         <label class="cf-row">

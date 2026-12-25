@@ -1,5 +1,6 @@
 import { createComputed, createContext, createSignal, Show, untrack, useContext, type JSX } from "solid-js";
 import { setSetting, setting } from "../store";
+import { followPointer } from "./pointer";
 
 interface SplitPaneProps {
   direction: "horizontal" | "vertical";
@@ -69,26 +70,19 @@ export default function SplitPane(props: SplitPaneProps) {
     save(inLimits(ratio() + direction * KEY_STEP));
   }
 
-  function onPointerDown(e: PointerEvent) {
+  function onPointerDown(e: PointerEvent & { currentTarget: HTMLElement }) {
     if (!container) return;
-    e.preventDefault();
-    setDragging(true);
-    const rect = container.getBoundingClientRect();
-    const move = (ev: PointerEvent) => {
-      const pos = vertical() ? ev.clientY - rect.top : ev.clientX - rect.left;
-      const size = vertical() ? rect.height : rect.width;
-      setRatio(inLimits(pos / size));
-    };
-    const up = () => {
-      setDragging(false);
-      save(ratio());
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    const { left, top, width, height } = container.getBoundingClientRect();
+    followPointer(e, {
+      onMove: ({ clientX, clientY }) => {
+        setDragging(true);
+        setRatio(inLimits(vertical() ? (clientY - top) / height : (clientX - left) / width));
+      },
+      onEnd: () => {
+        setDragging(false);
+        save(ratio());
+      },
+    });
   }
 
   return (

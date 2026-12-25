@@ -135,7 +135,7 @@ describe("window frame", () => {
 describe("sizes that TypeScript repeats", () => {
   it.each([
     ["--table-row-h", "./components/table/rowScroll.ts", "ROW_HEIGHT"],
-    ["--rail-w", "./App.tsx", "RAIL_WIDTH"],
+    ["--rail-w", "./app/SidebarPanel.tsx", "RAIL_WIDTH"],
   ])("%s is equal to the constant in %s", (token, file, constant) => {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     const px = css.match(new RegExp(`${token}:\\s*(\\d+)px`))![1];

@@ -2,13 +2,6 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, lazy, on, 
 import FastForward from "lucide-solid/icons/fast-forward";
 import Square from "lucide-solid/icons/square";
 import Paintbrush from "lucide-solid/icons/paintbrush";
-import Play from "lucide-solid/icons/play";
-import Check from "lucide-solid/icons/check";
-import X from "lucide-solid/icons/x";
-import Clock from "lucide-solid/icons/clock";
-import LoaderCircle from "lucide-solid/icons/loader-circle";
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import ChevronRight from "lucide-solid/icons/chevron-right";
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import ArrowRight from "lucide-solid/icons/arrow-right";
 import Ellipsis from "lucide-solid/icons/ellipsis";
@@ -21,27 +14,21 @@ import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { cachedQuery, queryClient } from "../spark/query";
 import type { Connection } from "../../connections/types";
-import type {
-  ZeppelinNote, ZeppelinParagraph,
-} from "../../zeppelin/types";
-import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, withOutputHeight } from "../../zeppelin/helpers";
+import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
+import { cellTitle, columnWidth, is404, isCollapsed, isExecuting } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { serverKey } from "../../zeppelin/serverClock";
-import { withSavedChart } from "../../zeppelin/savedChart";
 import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { isComposingKey } from "../../composition";
-import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, passwordNames, visibleForms } from "../../zeppelin/forms";
-import { resolveInterpreter } from "../../zeppelin/interpreters";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
-import { openContextMenu } from "../../contextmenu";
-import ResultView from "./ResultView";
 import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits, type RevSnapshot } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
+import { createCellPlaces } from "./cellPlaces";
 import { createCellRuns } from "./cellRuns";
 import { createCellSelection } from "./cellSelection";
 import { createCellStructure } from "./cellStructure";
@@ -53,32 +40,24 @@ import { createNoteInterpreters } from "./noteInterpreters";
 import { createNoteSync } from "./noteSync";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
+import NotebookCell, { CellGap, type CellParts } from "./NotebookCell";
 import DraftNotices from "./DraftNotices";
-import CellGrip, { type CellLayout } from "./CellGrip";
 import QueueBar, { QueueWarning } from "./QueueBar";
-import ResizeHandle from "./ResizeHandle";
-import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
+import { isDisabled } from "./CellStatus";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
 import { reportInfo } from "../../status";
 import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
 
-const PERCENT_MAX = 100;
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
-const INITIAL_CELLS = 12;
-const LAYOUT_SETTLE_MS = 1500;
 const NOTE_GONE = "This note is not on the server now.";
 const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
 const COPY_LIMIT = 10;
-
+const RECENT_LIMIT = 20;
 const MAX_COPY_LENGTH = 32768;
-const RECYCLE_THRESHOLD = 100;
-const PREFETCH_MARGIN = "1200px 0px";
-// In a view that is not wider than this, each cell has the full width.
-const NARROW_VIEW_PX = 700;
 const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3", 4], ["1/4", 3]] as const;
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
@@ -97,7 +76,6 @@ interface Props {
 export default function ZeppelinView(props: Props) {
   const [note, setNote] = createSignal<ZeppelinNote | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const [selected, setSelected] = createSignal<string | null>(null);
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
@@ -105,12 +83,14 @@ export default function ZeppelinView(props: Props) {
   const notebook: Notebook = {
     noteId: props.noteId, tabKey: props.tabKey, connectionId: props.conn.id,
     api, note, setNote,
-    cells: () => paragraphs(), ids: () => ids(), cell: pid => byId().get(pid), editor: pid => handles.get(pid),
-    patchCell: patchParagraph, select: selectParagraph, reload: load,
+    cells: () => paragraphs(), ids: () => ids(), cell: pid => byId().get(pid), editor: pid => places.handles.get(pid),
+    patchCell: patchParagraph, select: pid => places.select(pid), reload: load,
     session: () => sync.session(), isDisposed: () => disposed,
     readRevision: () => sync.revision(), dropOlderReads: () => sync.dropOlderReads(),
     handleError: handleParagraphError,
   };
+  const places = createCellPlaces(notebook, p => visibility.isOpen(p));
+  const { selected, setSelected, handles, focusBlock } = places;
   const interpreters = createNoteInterpreters(notebook);
   const { groups, defaultGroup, resolver } = interpreters;
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -124,31 +104,12 @@ export default function ZeppelinView(props: Props) {
   }
   const [historyOpen, setHistoryOpen] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
-  let scrollEl: HTMLDivElement | undefined;
-  const blockEls = new Map<string, HTMLDivElement>();
-  const mountCells = new Map<string, () => void>();
-  const recycle = new WeakMap<Element, (height: number) => void>();
-  const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.target.isConnected) continue;
-      if (entry.isIntersecting) mountCells.get((entry.target as HTMLElement).dataset.cell!)?.();
-      else if (entry.boundingClientRect.height) recycle.get(entry.target)?.(entry.boundingClientRect.height);
-    }
-  }, { rootMargin: PREFETCH_MARGIN });
-  // A container query needs layout containment in older WebKit. Then the completion list of an editor is cut off.
-  const [narrow, setNarrow] = createSignal(false);
-  const widthObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([entry]) => {
-    const { width } = entry.contentRect;
-    // A hidden tab has no width.
-    if (width) setNarrow(width <= NARROW_VIEW_PX);
-  });
   const [readFromServer, setReadFromServer] = createSignal(false);
   let fetched = false;
   const removed404 = new Set<string>();
   const forms = formEdits();
   const [dropIndex, setDropIndex] = createSignal<number>();
   let disposed = false;
-  const handles = new Map<string, EditorHandle>();
   const historyKey = `zeppelin.history:${props.tabKey}`;
   const [historyCell, setHistoryCell] = createSignal<string>();
   const [navigator, setNavigator] = createSignal<Mode>();
@@ -167,13 +128,12 @@ export default function ZeppelinView(props: Props) {
     if (record) locations.remember();
     if (isCollapsed(p.config ?? undefined)) visibility.setCollapsed(p, false);
     visibility.showCode(id);
-    selectParagraph(id);
+    places.select(id);
   }
   const intelligence = notebookIntelligence(props.tabKey, note, () => sync.session(), (pid, text) => edits.editText(pid, text), async (id) => {
     reveal(id);
     await handles.get(id)?.focus("start");
   }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
-  let pendingFocus: string | null = null;
 
   // The read of the note can start at once, and it uses the edits and the sync.
   const edits = createCellEdits(notebook, historyKey);
@@ -186,25 +146,6 @@ export default function ZeppelinView(props: Props) {
   const visibility = createCellVisibility(notebook, () => configs);
   const { isHidden } = visibility;
   const { drafts } = edits;
-
-  function registerEditor(pid: string, handle: EditorHandle | null) {
-    if (!handle) {
-      handles.delete(pid);
-      return;
-    }
-    handles.set(pid, handle);
-    if (pendingFocus !== pid) return;
-    pendingFocus = null;
-    void handle.focus("end");
-  }
-
-  function focusNew(pid: string) {
-    pendingFocus = pid;
-    if (!byId().has(pid)) return;
-    mountCells.get(pid)?.();
-    const handle = handles.get(pid);
-    if (pendingFocus && handle) registerEditor(pid, handle);
-  }
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
     const connection = props.conn.id;
@@ -302,8 +243,6 @@ export default function ZeppelinView(props: Props) {
   });
   onCleanup(() => {
     disposed = true;
-    observer?.disconnect();
-    widthObserver?.disconnect();
     window.removeEventListener("pagehide", drafts.flush);
     window.removeEventListener("central-data:flush-drafts", drafts.flush);
     document.removeEventListener("visibilitychange", drafts.flush);
@@ -347,7 +286,7 @@ export default function ZeppelinView(props: Props) {
     conn: () => props.conn, isVisible: () => props.active !== false, edits, configs, interpreters, noteForms, forms,
     resync: () => void sync.resync(), sync: () => void sync.tick(),
   });
-  const structure = createCellStructure(notebook, { edits, runs, visibility, focusNew, forget: forgetDeleted });
+  const structure = createCellStructure(notebook, { edits, runs, visibility, focusNew: places.focusNew, forget: forgetDeleted });
   const interpreterMenu = createInterpreterMenu(notebook, { edits, runs, structure, interpreters });
   const [draftRevision, refreshDrafts] = createSignal(0);
   const missingDrafts = createMemo(() => {
@@ -389,46 +328,14 @@ export default function ZeppelinView(props: Props) {
     return false;
   }
 
-  function scrollToParagraph(pid: string) {
-    const el = blockEls.get(pid);
-    const scroller = scrollEl;
-    if (!el || !scroller) return;
-    const top = el.offsetTop - scroller.scrollTop;
-    const view = scroller.clientHeight;
-    const visible = top >= 0 && (el.offsetHeight > view ? top < view / 2 : top + el.offsetHeight <= view);
-    if (visible) return;
-    scroller.scrollTop = Math.max(0, el.offsetTop - view / 3);
-  }
-
-  function selectParagraph(pid: string) {
-    mountCells.get(pid)?.();
-    setSelected(pid);
-    scrollToParagraph(pid);
-  }
-
-  /** A cell gets its real height only near the visible part, so the cells above the target can still move it. */
-  function revealInMovingLayout(id: string) {
-    reveal(id);
-    const end = performance.now() + LAYOUT_SETTLE_MS;
-    const userActs = new AbortController();
-    for (const event of ["wheel", "pointerdown", "keydown"]) {
-      scrollEl?.addEventListener(event, () => userActs.abort(), { passive: true, signal: userActs.signal });
-    }
-    const follow = () => {
-      if (disposed || userActs.signal.aborted) return;
-      if (selected() !== id || performance.now() > end) return userActs.abort();
-      scrollToParagraph(id);
-      requestAnimationFrame(follow);
-    };
-    requestAnimationFrame(follow);
-  }
-
   // A search result names a cell by its position in the note.
   createEffect(() => {
     if (!loaded()) return;
     onAppSelection(props.tabKey, (position) => {
       const id = ids()[Number(position) - 1];
-      if (id) revealInMovingLayout(id);
+      if (!id) return;
+      reveal(id);
+      places.follow(id);
     });
   });
 
@@ -448,7 +355,7 @@ export default function ZeppelinView(props: Props) {
         {(pid) => (
           <span class="note-status">
             {"Error in "}
-            <a href="#" class="note-status-link" onClick={(e) => { e.preventDefault(); selectParagraph(pid()); }}>
+            <a href="#" class="note-status-link" onClick={(e) => { e.preventDefault(); places.select(pid()); }}>
               cell {paragraphs().findIndex((x) => x.id === pid()) + 1}
             </a>
           </span>
@@ -498,20 +405,8 @@ export default function ZeppelinView(props: Props) {
     return dropIndex() === index + 1 && index === ids().length - 1 ? "drop-after" : "";
   };
 
-  const cellLayout: CellLayout = {
-    ids: () => ids(),
-    element: pid => blockEls.get(pid),
-    beside: pid => !narrow() && columnWidth(byId().get(pid)?.config) < FULL_WIDTH_COLUMNS,
-    scroller: () => scrollEl,
-  };
-
   function setEnabled(pid: string, enabled: boolean) {
     configs.change([pid], config => ({ ...config, enabled }));
-  }
-
-  function setColumns(pid: string, columns: number) {
-    if (columnWidth(byId().get(pid)?.config) === columns) return;
-    configs.change([pid], config => ({ ...config, colWidth: columns }));
   }
 
   async function editCode(pid: string) {
@@ -546,7 +441,7 @@ export default function ZeppelinView(props: Props) {
       { label: isDisabled(p) ? "Enable Cell" : "Disable Cell", disabled: isExecuting(p.status),
         onClick: () => setEnabled(p.id, isDisabled(p)) },
       { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
-        label, checked: columnWidth(p.config) === columns, onClick: () => setColumns(p.id, columns),
+        label, checked: columnWidth(p.config) === columns, onClick: () => configs.setColumns(p.id, columns),
       })) },
       { label: "Local History", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
@@ -599,33 +494,6 @@ export default function ZeppelinView(props: Props) {
     ];
   }
 
-  function moveSelection(delta: number, focus: "editor" | "block" | "none") {
-    const ps = paragraphs();
-    if (ps.length === 0) return;
-    const i = selectedIndex();
-    const next = ps[Math.min(ps.length - 1, Math.max(0, (i === -1 ? 0 : i) + delta))];
-    selectParagraph(next.id);
-    if (focus === "editor" && visibility.isOpen(next)) void handles.get(next.id)?.focus(delta > 0 ? "start" : "end");
-    else if (focus !== "none") blockEls.get(next.id)?.focus();
-  }
-
-  function leaveEditor(pid: string, direction: -1 | 1): boolean {
-    const ps = paragraphs();
-    let i = ps.findIndex((p) => p.id === pid) + direction;
-    while (i >= 0 && i < ps.length && !visibility.isOpen(ps[i])) i += direction;
-    const next = ps[i];
-    if (!next) return false;
-    mountCells.get(next.id)?.();
-    setSelected(next.id);
-    void handles.get(next.id)?.focus(direction > 0 ? "start" : "end");
-    return true;
-  }
-
-  function focusBlock(pid: string) {
-    setSelected(pid);
-    blockEls.get(pid)?.focus();
-  }
-
   function onKeyDown(e: KeyboardEvent) {
     // An editor that handled the key marks the event.
     if (e.defaultPrevented || isComposingKey(e)) return;
@@ -674,13 +542,13 @@ export default function ZeppelinView(props: Props) {
     }
     if (e.altKey && !e.metaKey && arrow) {
       e.preventDefault();
-      moveSelection(delta, inEditor ? "editor" : onBlock ? "block" : "none");
+      places.moveSelection(delta, inEditor ? "editor" : onBlock ? "block" : "none");
       return;
     }
     if (!onBlock || e.altKey || e.metaKey || e.ctrlKey) return;
     if (arrow) {
       e.preventDefault();
-      moveSelection(delta, "block");
+      places.moveSelection(delta, "block");
       return;
     }
     if (e.key === "Enter" && pid) {
@@ -692,16 +560,6 @@ export default function ZeppelinView(props: Props) {
     }
   }
 
-  // Polling reports the end of a run before the app reads its output and finish time.
-  function awaitsOutput(p: ZeppelinParagraph): boolean {
-    return isExecuting(p.status) || (!p.results && !p.dateFinished);
-  }
-
-  function blockState(p: ZeppelinParagraph): string {
-    if (p.status === "ERROR") return "failed";
-    return isExecuting(p.status) ? "running" : "";
-  }
-
   function rulerMarks() {
     const ps = paragraphs();
     return ps.map((p, i) => ({
@@ -711,21 +569,28 @@ export default function ZeppelinView(props: Props) {
     })).filter((m) => m.cls !== "");
   }
 
-  const gapVisible = (i: number) => gapIndex() === i || (selectedIndex() + 1 === i);
+  const parts: CellParts = {
+    conn: () => props.conn, notebook, places, edits, configs, visibility, structure, selection, runs, runTimes, interpreters, interpreterMenu,
+    forms, intelligence, passwords: pid => passwords().get(pid), wrap,
+    isGapVisible: index => gapIndex() === index || selectedIndex() + 1 === index, showGap: setGapIndex,
+    dropMark, showDrop: setDropIndex, menuItems: paragraphItems, openMenu: setParaMenu, reveal, editCode,
+    edited: refreshNavigator, copied: rememberCopy,
+    focused: pid => setRecent(previous => [pid, ...previous.filter(id => id !== pid)].slice(0, RECENT_LIMIT)),
+  };
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       <QueueWarning notebook={notebook} runs={runs} />
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
-        <RunHistory server={serverKey(props.conn)} runs={runTimes.runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
+        <RunHistory server={serverKey(props.conn)} runs={runTimes.runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={places.select} close={() => setHistoryOpen(false)}
           keep={runTimes.keep()} toggle={runTimes.toggleKeep} />
       </Show>
       <Show when={explorer() && note()}>{current =>
         <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={structure.inspecting() || runs.running() || !!runs.queue()} run={structure.inspect} close={() => setExplorer(false)} />
       }</Show>
       <Show when={activity()}>
-        <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
+        <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={places.select} close={() => setActivity(false)} />
       </Show>
       <QueueBar notebook={notebook} runs={runs} selection={selection} copy={structure.copy} />
       <Show when={historyCell()} keyed>{pid =>
@@ -766,284 +631,40 @@ export default function ZeppelinView(props: Props) {
       <DraftNotices notebook={notebook} edits={edits} missing={missingDrafts()} restore={draft => structure.insert([draft])}
         discard={id => { drafts.discard(id); refreshDrafts(n => n + 1); }} />
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
-        {(n) => (
-          <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
-            <div class="pblocks">
-              <Show when={visibleForms(noteForms.cell()).length}>
-                <div class="note-forms" role="group" aria-labelledby={noteFormsLabel} onFocusOut={() => void noteForms.save()}>
-                  <span id={noteFormsLabel}>Values for all cells</span>
-                  <CellForms cell={noteForms.cell()} passwords={noteForms.passwords()} value={name => forms.value(noteForms.cell(), name)}
-                    edit={(name, value) => forms.edit(noteForms.cell(), name, value)}
-                    disabled={!sync.hasLive()} run={() => void noteForms.save()} />
-                  <span role="status">{sync.hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
-                  <Show when={sync.hasLive() === false && forms.isChanged(noteForms.cell())}>
-                    {/* A click must not move the focus, because a field without focus starts a save. */}
-                    <button onMouseDown={(e) => e.preventDefault()} onClick={noteForms.discard}>Discard changes</button>
-                  </Show>
-                </div>
-              </Show>
-              <For each={ids()}>
-                {(pid, i) => {
-                  const initial = ids().length >= RECYCLE_THRESHOLD ? 1 : INITIAL_CELLS;
-                  const [mounted, setMounted] = createSignal(!observer || i() < initial || pid === pendingFocus);
-                  let height: string | undefined;
-                  let interacted = false;
-                  const mount = () => setMounted(true);
-                  mountCells.set(pid, mount);
-                  onCleanup(() => { mountCells.delete(pid); blockEls.delete(pid); });
-                  const [previewColumns, setPreviewColumns] = createSignal<number>();
-                  const columns = createMemo(() => previewColumns() ?? columnWidth(byId().get(pid)?.config));
-                  const shownColumns = () => narrow() ? FULL_WIDTH_COLUMNS : columns();
-                  const beside = () => shownColumns() < FULL_WIDTH_COLUMNS;
-                  let wrapper!: HTMLDivElement;
-                  const widthHandle = () => <Show when={!narrow()}>
-                    <ResizeHandle orientation="vertical" label={`Width of cell ${i() + 1}`}
-                      value={columns()} min={1} max={FULL_WIDTH_COLUMNS} step={1}
-                      measure={() => ({ value: columns(), pxPerUnit: wrapper.getBoundingClientRect().width / columns() })}
-                      preview={setPreviewColumns} save={value => setColumns(pid, value)} />
-                  </Show>;
-                  return <div class="pcell" classList={{ beside: beside() }} ref={wrapper}
-                    style={{ width: `${shownColumns() / FULL_WIDTH_COLUMNS * PERCENT_MAX}%` }}>
-                  <Show when={mounted()} fallback={
-                    <div data-cell={pid} class="cell-placeholder" style={{ height }} ref={el => {
-                      observer?.observe(el);
-                      onCleanup(() => observer?.unobserve(el));
-                    }} />
-                  }>{_visible => {
-                  const editor = intelligence.editor(pid);
-                  let resultHeight = 0;
-                  const p = createMemo<ZeppelinParagraph>(last => byId().get(pid) ?? last, byId().get(pid)!);
-                  // The server reports the progress of one cell at a time.
-                  const progress = createMemo<number>(last => {
-                    if (p().status !== "RUNNING") return 0;
-                    const reported = runs.progress();
-                    return reported?.id === pid ? reported.percent : last;
-                  }, 0);
-                  // Another client can disable a cell that runs. Its button must still cancel the run.
-                  const runBlocked = () => isDisabled(p()) && !isExecuting(p().status);
-                  const openCellMenu = (e: MouseEvent) => {
-                    const el = e.target as HTMLElement;
-                    if (el.closest(".cm-editor") || window.getSelection()?.toString()) return;
-                    setSelected(pid);
-                    openContextMenu(e, paragraphItems(p()));
-                  };
-                  const runInfo = () => <RunInfo cell={p()} server={serverKey(props.conn)} elapsed={runTimes.elapsed(pid)}
-                    interpreter={resolveInterpreter(p().text ?? "", defaultGroup(), groups())}
-                    busy={interpreterMenu.loading() === pid && !groups()} locked={runs.isLocked(p())} chooseInterpreter={button => { setSelected(pid); void interpreterMenu.open(pid, button); }} />;
-                  return (
-                  <>
-                    <div class={`pg-gap ${gapVisible(i()) ? "visible" : ""}`}
-                      onMouseEnter={() => setGapIndex(i())}
-                      onMouseLeave={() => setGapIndex(null)}
-                    >
-                      <Show when={gapVisible(i())}>
-                        <div class="pg-pill">
-                          <button onClick={() => void structure.add(i())}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
-                          <Show when={i() > 0}>
-                            <button
-                              onClick={() => void structure.joinWithNext(n().paragraphs[i() - 1].id)}
-                            >Join cells <span class="kbd">⇧⌘M</span></button>
-                          </Show>
-                        </div>
-                      </Show>
-                    </div>
-                    <Show
-                      when={!isCollapsed(p().config ?? undefined)}
-                      fallback={
-                        <div class={`pcollapsed-row ${selected() === p().id ? "selected" : ""} ${blockState(p())} ${dropMark(i())}`} tabindex="-1"
-                          onContextMenu={openCellMenu}
-                          role="group" aria-label={`Collapsed cell ${i() + 1}: ${cellTitle(p())}`} ref={el => {
-                          blockEls.set(pid, el);
-                          onCleanup(() => blockEls.delete(pid));
-                        }}>
-                          <div class="gcell">
-                            <button
-                              class="pg-chevron"
-                              title="Expand"
-                              aria-label={`Expand cell ${i() + 1}`}
-                              onClick={() => { setSelected(p().id); visibility.setCollapsed(p(), false); }}
-                            ><ChevronRight size={12} /></button>
-                          </div>
-                          <div
-                            class="pg-collapsed"
-                            onClick={() => { setSelected(p().id); visibility.setCollapsed(p(), false); }}
-                          >
-                            <StateIcon cell={p()} />
-                            <span class="pg-preview">{cellTitle(p())}</span>
-                            {runInfo()}
-                          </div>
-                          {widthHandle()}
-                        </div>
-                      }
-                    >
-                      <div
-                        class={`pblock ${selected() === p().id ? "selected" : ""} ${blockState(p())} ${dropMark(i())}`}
-                        ref={el => {
-                          blockEls.set(pid, el);
-                          observer?.observe(el);
-                          recycle.set(el, measured => {
-                            if (interacted || selected() === pid || ids().length < RECYCLE_THRESHOLD || drafts.has(pid) ||
-                              edits.rev(pid) || isExecuting(p().status) || el.contains(document.activeElement) ||
-                              p().results?.msg?.some(m => m.type !== "TEXT")) return;
-                            height = `calc(${measured}px + var(--s-6))`;
-                            setMounted(false);
-                          });
-                          onCleanup(() => {
-                            observer?.unobserve(el);
-                            recycle.delete(el);
-                            blockEls.delete(pid);
-                          });
-                        }}
-                        onFocusIn={() => { interacted = true; }}
-                        onPointerDown={() => { interacted = true; }}
-                        tabindex="-1"
-                        onClick={() => setSelected(p().id)}
-                        onContextMenu={openCellMenu}
-                      >
-                        <div class="pbody">
-                          <div class="ptitle-row">
-                            <div class="gcell">
-                              <button
-                                class="pg-chevron"
-                                title="Collapse"
-                                onClick={(e) => { e.stopPropagation(); visibility.setCollapsed(p(), true); }}
-                              ><ChevronDown size={12} /></button>
-                            </div>
-                            <input
-                              class="para-title"
-                              value={p().title ?? ""}
-                              placeholder="Add title"
-                              onInput={(e) => edits.editTitle(pid, e.currentTarget.value)}
-                              onBlur={() => void edits.flushTitle(pid)}
-                              onFocus={() => setSelected(pid)}
-                              onClick={(e) => { e.stopPropagation(); setSelected(pid); }}
-                            />
-                            {runInfo()}
-                            <div class="para-head-row" classList={{ "has-checked": selection.marked().has(pid) }}>
-                              <CellGrip cellId={pid} layout={cellLayout} showTarget={setDropIndex}
-                                move={delta => void structure.move(pid, delta)} />
-                              <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
-                                checked={selection.marked().has(pid)} onChange={e => selection.mark(pid, e.currentTarget.checked)} />
-                              <button
-                                class="icon-btn para-menu-btn"
-                                title="Cell actions"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                                  setParaMenu({ x: r.left, y: r.bottom + 2, pid: p().id });
-                                }}
-                              ><Ellipsis size={13} /></button>
-                            </div>
-                          </div>
-                          <div class="pcode-row">
-                            <div class={`pgutter ${glyph(p())}`}>
-                              <div class="pg-line1">
-                              <button
-                                class="pg-glyph"
-                                title={runBlocked() ? "This cell is disabled" : isExecuting(p().status) ? "Cancel" : "Run cell"}
-                                disabled={runBlocked()}
-                                aria-label={`${isExecuting(p().status) ? "Cancel" : "Run"} cell ${i() + 1}`}
-                                onClick={(e) => { e.stopPropagation(); runs.toggle(p()); }}
-                              >
-                                <Show when={glyph(p()) === "finished"}><Check size={14} class="i-state" /><Play size={14} class="i-hover" /></Show>
-                                <Show when={glyph(p()) === "error"}><X size={14} class="i-state" /><Play size={14} class="i-hover" /></Show>
-                                <Show when={glyph(p()) === "running"}><LoaderCircle size={14} class="spin i-state" /><Square size={14} class="i-hover" /></Show>
-                                <Show when={glyph(p()) === "pending"}><Clock size={14} /></Show>
-                                <Show when={glyph(p()) === "ready"}><Play size={14} /></Show>
-                              </button>
-                              </div>
-                            </div>
-                            <div class="pcode">
-                              <Show when={p().status === "RUNNING"}>
-                                <CellProgress label={`Progress of cell ${i() + 1}`} percent={progress()} />
-                              </Show>
-                              <Show when={!isHidden(p(), "code")}>
-                                <CodeEditor
-                                  value={p().text ?? ""}
-                                  interpreter={editor.interpreter()}
-                                  resolve={text => resolver()(text)}
-                                  extensions={editor.extensions()}
-                                  onEdit={(text, original) => { interacted = true; drafts.edit(p(), { text }, original); refreshNavigator(); }}
-                                  onDiagnostics={refreshNavigator}
-                                  onCopySelection={rememberCopy}
-                                  wrap={wrap()}
-                                  onSave={(text) => edits.editText(pid, text)}
-                                  handleRef={(handle) => registerEditor(pid, handle)}
-                                  onRun={() => void runs.run(pid)}
-                                  onFocus={() => {
-                                    setSelected(pid);
-                                    setRecent(prev => [pid, ...prev.filter(id => id !== pid)].slice(0, 20));
-                                    editor.focus();
-                                  }}
-                                  onEscape={() => focusBlock(pid)}
-                                  onLeave={(direction) => leaveEditor(pid, direction)}
-                                />
-                              </Show>
-                              <Show when={visibility.isEmptyCell(p())}>
-                                <button class="show-code" onClick={() => void editCode(pid)}>Show code</button>
-                              </Show>
-                              <CellForms cell={p()} passwords={passwords().get(pid)} value={name => forms.value(p(), name)}
-                                edit={(name, value) => forms.edit(p(), name, value)}
-                                disabled={runs.isLocked(p())} run={() => void runs.run(pid)}
-                                onFocus={() => setSelected(pid)} />
-                              <Show when={!isHidden(p(), "result") && (p().results?.msg?.length ?? 0) > 0} fallback={
-                                <Show when={!isHidden(p(), "result") && awaitsOutput(p()) && resultHeight}>
-                                  <div class="result-pending" style={{ "min-height": `${resultHeight}px` }}
-                                    ref={() => onCleanup(() => { resultHeight = 0; })} />
-                                </Show>
-                              }>
-                                {/* The cleanup runs before the old output leaves the page, so its height is still correct. */}
-                                <div onDblClick={() => { if (isHidden(p(), "code")) void editCode(pid); }} ref={el => onCleanup(() => {
-                                  resultHeight = untrack(() => isExecuting(p().status)) ? el.offsetHeight : 0;
-                                })}>
-                                  <ResultView results={p().results} noteKey={props.tabKey} paragraphId={p().id}
-                                    config={p().config}
-                                    setHeight={(index, height, type) => configs.change([pid], config => withOutputHeight(config, index, height, type))}
-                                    setChart={(index, chart) => configs.change([pid], config => withSavedChart(config, index, chart), true)}
-                                    source={p().text ?? ""} select={async (from, to, source) => {
-                                      reveal(pid);
-                                      if (!await handles.get(pid)?.select(from, to, source)) reportInfo("The code changed. Run the cell again.");
-                                    }} />
-                                </div>
-                              </Show>
-                            </div>
-                          </div>
-                        </div>
-                        {widthHandle()}
-                      </div>
-                    </Show>
-                  </>
-                );
-                }}</Show>
-                  </div>;
-                }}
-              </For>
-              <div class={`pg-gap ${gapVisible(n().paragraphs.length) ? "visible" : ""}`}
-                onMouseEnter={() => setGapIndex(n().paragraphs.length)}
-                onMouseLeave={() => setGapIndex(null)}
-              >
-                <Show when={gapVisible(n().paragraphs.length)}>
-                  <div class="pg-pill">
-                    <button onClick={() => void structure.add()}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
-                  </div>
+        <div class="pg-scroll" ref={places.setScroller}>
+          <div class="pblocks">
+            <Show when={visibleForms(noteForms.cell()).length}>
+              <div class="note-forms" role="group" aria-labelledby={noteFormsLabel} onFocusOut={() => void noteForms.save()}>
+                <span id={noteFormsLabel}>Values for all cells</span>
+                <CellForms cell={noteForms.cell()} passwords={noteForms.passwords()} value={name => forms.value(noteForms.cell(), name)}
+                  edit={(name, value) => forms.edit(noteForms.cell(), name, value)}
+                  disabled={!sync.hasLive()} run={() => void noteForms.save()} />
+                <span role="status">{sync.hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
+                <Show when={sync.hasLive() === false && forms.isChanged(noteForms.cell())}>
+                  {/* A click must not move the focus, because a field without focus starts a save. */}
+                  <button onMouseDown={(e) => e.preventDefault()} onClick={noteForms.discard}>Discard changes</button>
                 </Show>
               </div>
-            </div>
-            <Show when={rulerMarks().length > 0}>
-              <div class="pg-ruler">
-                <For each={rulerMarks()}>
-                  {(m) => (
-                    <div
-                      class={`pg-mark ${m.cls}`}
-                      style={{ top: `${m.top}%` }}
-                      onClick={() => selectParagraph(m.pid)}
-                    />
-                  )}
-                </For>
-              </div>
             </Show>
+            <For each={ids()}>
+              {(pid, i) => <NotebookCell pid={pid} index={i()} parts={parts} />}
+            </For>
+            <CellGap index={ids().length} parts={parts} />
           </div>
-        )}
+          <Show when={rulerMarks().length > 0}>
+            <div class="pg-ruler">
+              <For each={rulerMarks()}>
+                {(m) => (
+                  <div
+                    class={`pg-mark ${m.cls}`}
+                    style={{ top: `${m.top}%` }}
+                    onClick={() => places.select(m.pid)}
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
       </Show>
       <Show when={moreAt()}>
         {(m) => <PopupMenu x={m().x} y={m().y} items={moreMenu()} onClose={() => setMoreAt(null)} />}

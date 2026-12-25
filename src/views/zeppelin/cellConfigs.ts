@@ -1,5 +1,6 @@
 import { batch, createMemo, createSignal } from "solid-js";
 import { reportError } from "../../status";
+import { columnWidth } from "../../zeppelin/helpers";
 import { trackSave } from "../../zeppelin/runningSaves";
 import type { ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
 import type { Notebook } from "./notebook";
@@ -14,7 +15,7 @@ interface ConfigChange {
 }
 
 /** The changes of cell settings show at once. A server copy that arrives before their save ends must not hide them. */
-export function createCellConfigs({ connectionId, noteId, api, note, patchCell, dropOlderReads, handleError }: Notebook) {
+export function createCellConfigs({ connectionId, noteId, api, note, cell: cellById, patchCell, dropOlderReads, handleError }: Notebook) {
   const [changes, setChanges] = createSignal<ConfigChange[]>([]);
   const saves = new Map<string, Promise<void>>();
   const changesByCell = createMemo(() => {
@@ -67,16 +68,21 @@ export function createCellConfigs({ connectionId, noteId, api, note, patchCell, 
     }
   }
 
+  function change(pids: string[], apply: ApplyConfig, isOptional = false) {
+    const added = pids.map(pid => ({ pid, apply, isOptional }));
+    setChanges(all => [...all, ...added]);
+    added.forEach(queueSave);
+  }
+
   return {
     /** The cells of the note with the changes that are not saved yet. */
     cells: createMemo(() => {
       const cells = note()?.paragraphs ?? [];
       return changesByCell().size ? cells.map(withChanges) : cells;
     }),
-    change(pids: string[], apply: ApplyConfig, isOptional = false) {
-      const added = pids.map(pid => ({ pid, apply, isOptional }));
-      setChanges(all => [...all, ...added]);
-      added.forEach(queueSave);
+    change,
+    setColumns(pid: string, columns: number) {
+      if (columnWidth(cellById(pid)?.config) !== columns) change([pid], config => ({ ...config, colWidth: columns }));
     },
     /** Ends when the changes of the cell, or of all cells, have an answer. */
     settled: (pid?: string): Promise<unknown> => (pid === undefined ? Promise.all(saves.values()) : saves.get(pid) ?? Promise.resolve()),

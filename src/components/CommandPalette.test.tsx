@@ -8,7 +8,8 @@ import { setState, state } from "../store";
 import { onFolderRequest, onTableSelection, pendingAppSelection } from "../viewRequests";
 import EmrView from "../views/EmrView";
 import { queryClient, sparkQuery } from "../views/spark/query";
-import CommandPalette, { rankItems, setPaletteOpen } from "./CommandPalette";
+import CommandPalette, { setPaletteOpen } from "./CommandPalette";
+import { rankItems } from "./palette/rank";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("../sidecar", () => ({ callSidecar: call }));
@@ -531,4 +532,10 @@ it("does not take a file name for a table when no catalog has this database", ()
   openPalette();
   search("notes.txt");
   expect(labels()).toEqual([]);
+});
+
+it("keeps the focus in the search field when the user presses Tab", () => {
+  openPalette();
+  // An event that is not cancelled moves the focus to the window behind the palette.
+  expect(fireEvent.keyDown(screen.getByRole("combobox"), { key: "Tab" })).toBe(false);
 });

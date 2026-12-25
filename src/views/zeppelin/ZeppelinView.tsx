@@ -23,9 +23,9 @@ import { connExtras } from "../../connections/params";
 import { cachedQuery, queryClient } from "../spark/query";
 import type { Connection } from "../../connections/types";
 import type {
-  ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
+  ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph,
 } from "../../zeppelin/types";
-import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, isTerminal, joinParagraphText, reconcileNote, splitParagraph, withOutputHeight } from "../../zeppelin/helpers";
+import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, reconcileNote, withOutputHeight } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { learnOffsets, serverKey } from "../../zeppelin/serverClock";
 import { withSavedChart } from "../../zeppelin/savedChart";
@@ -51,6 +51,8 @@ import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits, type RevSnapshot } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
 import { createCellRuns } from "./cellRuns";
+import { type CellCopy, createCellStructure } from "./cellStructure";
+import { createCellVisibility } from "./cellVisibility";
 import { LIVE_CLOSED } from "./messages";
 import type { Notebook } from "./notebook";
 import { createNoteForms } from "./noteForms";
@@ -69,7 +71,6 @@ import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from ".
 import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
-const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
@@ -79,11 +80,8 @@ const INITIAL_CELLS = 12;
 const LAYOUT_SETTLE_MS = 1500;
 const NOTE_GONE = "This note is not on the server now.";
 const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
-type HiddenPart = "code" | "result";
-const HIDE_SETTINGS = { code: "editorHide", result: "tableHide" } as const;
 const COPY_LIMIT = 10;
 
-interface CellCopy { title: string; text: string; config?: ZeppelinParagraphConfig }
 const MAX_COPY_LENGTH = 32768;
 const RECYCLE_THRESHOLD = 100;
 const PREFETCH_MARGIN = "1200px 0px";
@@ -116,8 +114,6 @@ export default function ZeppelinView(props: Props) {
   const [note, setNote] = createSignal<ZeppelinNote | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [selected, setSelected] = createSignal<string | null>(null);
-  // The choices in this tab. Without a choice, the settings of the note apply.
-  const [hidden, setHidden] = createSignal<Record<string, Partial<Record<HiddenPart, boolean>>>>({});
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
@@ -145,7 +141,6 @@ export default function ZeppelinView(props: Props) {
     setClips(previous => [text, ...previous.filter(item => item !== text)].slice(0, COPY_LIMIT));
   }
   const [historyOpen, setHistoryOpen] = createSignal(false);
-  const [inspecting, setInspecting] = createSignal(false);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   let scrollEl: HTMLDivElement | undefined;
   const blockEls = new Map<string, HTMLDivElement>();
@@ -189,7 +184,6 @@ export default function ZeppelinView(props: Props) {
   }
   const [copies, setCopies] = createSignal<CellCopy[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
-  let inserting = false;
   const SYNC_MS = 3000;
   const LIVE_RETRY_MS = 30000;
   let live: LiveSession | null = null;
@@ -220,8 +214,8 @@ export default function ZeppelinView(props: Props) {
     const p = paragraphs().find(cell => cell.id === id);
     if (!p) return;
     if (record) locations.remember();
-    if (isCollapsed(p.config ?? undefined)) setCollapsed(p, false);
-    showCode(id);
+    if (isCollapsed(p.config ?? undefined)) visibility.setCollapsed(p, false);
+    visibility.showCode(id);
     selectParagraph(id);
   }
   const intelligence = notebookIntelligence(props.tabKey, note, () => live, (pid, text) => edits.editText(pid, text), async (id) => {
@@ -232,6 +226,8 @@ export default function ZeppelinView(props: Props) {
 
   // The read of the note can start at once, and it uses the edits.
   const edits = createCellEdits(notebook, historyKey);
+  const visibility = createCellVisibility(notebook, () => configs);
+  const { isHidden } = visibility;
   const { drafts } = edits;
 
   function registerEditor(pid: string, handle: EditorHandle | null) {
@@ -243,6 +239,14 @@ export default function ZeppelinView(props: Props) {
     if (pendingFocus !== pid) return;
     pendingFocus = null;
     void handle.focus("end");
+  }
+
+  function focusNew(pid: string) {
+    pendingFocus = pid;
+    if (!byId().has(pid)) return;
+    mountCells.get(pid)?.();
+    const handle = handles.get(pid);
+    if (pendingFocus && handle) registerEditor(pid, handle);
   }
 
   function api<T>(method: string, extra: Record<string, unknown> = {}): Promise<T> {
@@ -389,18 +393,19 @@ export default function ZeppelinView(props: Props) {
   });
   const selectedIndex = createMemo(() => ids().indexOf(selected() ?? ""));
   const loaded = createMemo(() => !!note());
-  const [draftRevision, refreshDrafts] = createSignal(0);
-  const [deleting, setDeleting] = createSignal<ReadonlySet<string>>(new Set());
-  const missingDrafts = createMemo(() => {
-    draftRevision();
-    return loaded() ? drafts.missing(ids()).filter(draft => !deleting().has(draft.id)) : [];
-  });
-  const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const noteForms = createNoteForms(notebook, { code: noteCode, edits: forms, runningCount: () => runs.runningCount() });
   const runs = createCellRuns(notebook, {
     conn: () => props.conn, isVisible: () => props.active !== false, edits, configs, interpreters, noteForms, forms,
     resync: () => void resyncNote(), sync: () => void syncTick(),
   });
+  const structure = createCellStructure(notebook, { edits, runs, visibility, focusNew, forget: forgetDeleted });
+  const [draftRevision, refreshDrafts] = createSignal(0);
+  const missingDrafts = createMemo(() => {
+    draftRevision();
+    return loaded() ? drafts.missing(ids()).filter(draft => !structure.isDeleting(draft.id)) : [];
+  });
+  const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
+
 
   const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
@@ -422,7 +427,7 @@ export default function ZeppelinView(props: Props) {
     if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((x) => x.id !== pid) });
     if (!removed404.has(pid)) {
       removed404.add(pid);
-      if (!deleting().has(pid)) reportInfo("Cell was removed on the server");
+      if (!structure.isDeleting(pid)) reportInfo("Cell was removed on the server");
     }
     void resyncNote();
   }
@@ -671,7 +676,7 @@ export default function ZeppelinView(props: Props) {
           title="Soft wrap"
           onClick={() => { const v = !wrap(); setWrap(v); setSetting("zeppelin.wrap", v); }}
         ><WrapText /></button>
-        <button class="icon-btn" title="Clear all outputs" onClick={() => void clearOutputs()}><Paintbrush /></button>
+        <button class="icon-btn" title="Clear all outputs" onClick={() => void structure.clearOutputs()}><Paintbrush /></button>
         <button class="icon-btn" title="Dependencies and interpreter settings"
           onClick={() => setSettingsOpen(true)}><SettingsIcon /></button>
         <button
@@ -694,97 +699,6 @@ export default function ZeppelinView(props: Props) {
     setNote({ ...n, paragraphs: n.paragraphs.map((x) => (x.id === p.id ? { ...x, ...p } : x)) });
   }
 
-  async function addParagraph(index?: number) {
-    await insertCells([{ text: "", title: "" }], index);
-  }
-
-  async function inspect(text: string) {
-    if (inspecting() || inserting || runs.isBusy()) {
-      return reportInfo("Wait for the current operation to finish.");
-    }
-    if (text.includes("${") || text.includes(";")) return reportError("This name cannot be used in a generated cell.");
-    setInspecting(true);
-    try {
-      const noteId = props.noteId;
-      const id = await api<string>("zeppelin.paragraph.add", { noteId, title: "Data explorer", text });
-      if (disposed) return;
-      if (!id || typeof id !== "string") throw new Error("Zeppelin did not confirm the new cell.");
-      const cell = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id });
-      if (disposed) return;
-      if (cell.id !== id || cell.text !== text || isExecuting(cell.status) || isTerminal(cell.status)) {
-        throw new Error("The inspection cell changed. Check it before running.");
-      }
-      const n = note();
-      if (n && !byId().has(id)) setNote({ ...n, paragraphs: [...n.paragraphs, drafts.recover(cell)] });
-      if (byId().get(id)?.text !== text || edits.dirtyIds().has(id) || runs.running() || runs.queue()) {
-        throw new Error("The notebook changed. Check the inspection cell before running.");
-      }
-      selectParagraph(id);
-      await runs.run(id);
-    } catch (error) {
-      reportError(error);
-      if (!disposed) load();
-    } finally {
-      setInspecting(false);
-    }
-  }
-
-  function copyCell(p: ZeppelinParagraph) {
-    return { title: p.title ?? "", text: handles.get(p.id)?.text() ?? p.text ?? "", config: copyConfig(p) };
-  }
-
-  function copyConfig(p: ZeppelinParagraph) {
-    if (!p.config?.editorHide || isHidden(p, "code")) return p.config ?? undefined;
-    return { ...p.config, editorHide: false };
-  }
-
-  async function insertCells(cells: CellCopy[], index?: number) {
-    if (inserting || !cells.length) return false;
-    inserting = true;
-    let count = 0;
-    try {
-      for (const cell of cells) {
-        if (disposed) return false;
-        const added = await api<unknown>("zeppelin.paragraph.add", {
-          noteId: props.noteId, ...cell, ...(index === undefined ? {} : { index: index + count }),
-        });
-        if (typeof added !== "string" || !added) throw new Error("Zeppelin did not return a new cell ID.");
-        if (!count) {
-          pendingFocus = added;
-          if (byId().has(added)) {
-            mountCells.get(added)?.();
-            if (pendingFocus && handles.has(added)) registerEditor(added, handles.get(added)!);
-          }
-        }
-        count++;
-      }
-      return true;
-    } catch (e) {
-      reportError(`Confirmed ${count} of ${cells.length} inserts. Check the notebook before retrying. ${e}`);
-      return false;
-    } finally {
-      inserting = false;
-      if (!disposed) void load();
-    }
-  }
-
-  async function splitCell(pid: string) {
-    const cell = byId().get(pid);
-    const cursor = handles.get(pid)?.cursor();
-    if (!cell || cursor === undefined || isExecuting(cell.status) || runs.queue()) return;
-    const original = copyCell(cell).text;
-    const parts = splitParagraph(original, cursor);
-    if (!parts) return reportInfo("Place the cursor between two non-empty parts of the code.");
-    if (!await edits.flush(pid) || disposed || edits.dirtyIds().has(pid) || byId().get(pid)?.text !== original) return;
-    // Insert first. A failed insert must never cut code from the original cell.
-    if (!await insertCells([{ title: "", text: parts.second, config: copyConfig(cell) }], ids().indexOf(pid) + 1)) return;
-    if (disposed || edits.dirtyIds().has(pid) || byId().get(pid)?.text !== original || isExecuting(byId().get(pid)?.status)) {
-      return reportInfo("The original changed during the split. Both copies were kept.");
-    }
-    handles.get(pid)?.replace(parts.first);
-    await edits.editText(pid, parts.first);
-  }
-
   // Two adjacent cells share a place, so only the last cell has a mark after it.
   const dropMark = (index: number) => {
     if (dropIndex() === index) return "drop-before";
@@ -798,94 +712,6 @@ export default function ZeppelinView(props: Props) {
     scroller: () => scrollEl,
   };
 
-  async function moveParagraph(pid: string, delta: number) {
-    const n = note();
-    if (!n) return;
-    const index = n.paragraphs.findIndex((p) => p.id === pid);
-    const target = index + delta;
-    if (target < 0 || target >= n.paragraphs.length) return;
-    const reordered = [...n.paragraphs];
-    reordered.splice(target, 0, ...reordered.splice(index, 1));
-    setNote({ ...n, paragraphs: reordered });
-    try {
-      await api("zeppelin.paragraph.move", { noteId: props.noteId, paragraphId: pid, index: target });
-    } catch (e) {
-      reportError(e);
-    }
-    void load();
-  }
-
-  let joining = false;
-  async function joinWithNext(pid: string) {
-    if (joining) return;
-    joining = true;
-    try {
-      await joinCells(pid);
-    } finally {
-      joining = false;
-    }
-  }
-
-  async function joinCells(pid: string) {
-    const ps = paragraphs();
-    const i = ps.findIndex((p) => p.id === pid);
-    if (i < 0 || i + 1 >= ps.length) return;
-    const [first, second] = [ps[i], ps[i + 1]].map(p => copyCell(p).text);
-    if (joinParagraphText(first, second, note()?.defaultInterpreterGroup) === null) return reportInfo(JOIN_REFUSED);
-    const hasResults = (ps[i + 1].results?.msg?.length ?? 0) > 0;
-    if (hasResults && !(await confirmDialog({
-      title: "Join cells?",
-      message: "The next cell has results. The join deletes that cell and its results.",
-      confirmLabel: "Join",
-      danger: true,
-    }))) return;
-    const saved = await Promise.all([edits.flush(ps[i].id), edits.flush(ps[i + 1].id)]);
-    if (disposed || !saved.every(Boolean)) return;
-    const a = byId().get(pid);
-    const b = byId().get(ps[i + 1].id);
-    if (!a || !b || ids()[ids().indexOf(pid) + 1] !== b.id) return;
-    const pending = edits.dirtyIds();
-    if (pending.has(a.id) || pending.has(b.id) || isExecuting(a.status) || isExecuting(b.status)) {
-      return reportInfo("Wait for both cells to finish saving and running before joining.");
-    }
-    const merged = joinParagraphText(a.text ?? "", b.text ?? "", note()?.defaultInterpreterGroup);
-    if (merged === null) return reportInfo(JOIN_REFUSED);
-    const joinedRev = edits.rev(a.id) + 1;
-    const secondRev = edits.rev(b.id);
-    const unchanged = (cell: ZeppelinParagraph | undefined, expected: ZeppelinParagraph) =>
-      cell?.id === expected.id && (cell.text ?? "") === (expected.text ?? "") &&
-      (cell.title ?? "") === (expected.title ?? "") && !isExecuting(cell.status);
-    const joined = { ...a, text: merged };
-    const canDelete = () => {
-      const dirty = edits.dirtyIds();
-      return !disposed && ids()[ids().indexOf(pid) + 1] === b.id &&
-        !dirty.has(pid) && !dirty.has(b.id) && edits.rev(pid) === joinedRev && edits.rev(b.id) === secondRev &&
-        unchanged(byId().get(pid), joined) && unchanged(byId().get(b.id), b);
-    };
-    const stopped = "The join stopped. Check both cells. The app did not delete the second cell.";
-    try {
-      handles.get(a.id)?.replace(merged);
-      await edits.editText(a.id, merged);
-      if (!canDelete()) return reportInfo(stopped);
-      // REST polling can miss another writer's edits until the next notebook refresh.
-      const [first, second] = await Promise.all([a.id, b.id].map(paragraphId =>
-        api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId })));
-      if (!canDelete() || !unchanged(first, joined) || !unchanged(second, b)) return reportInfo(stopped);
-      await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: b.id });
-    } catch (e) {
-      reportError(e);
-    } finally {
-      if (!disposed) load();
-    }
-  }
-
-  const collapse = (collapsed: boolean) =>
-    (config: ZeppelinParagraphConfig) => ({ ...config, editorHide: collapsed, tableHide: collapsed });
-
-  function setCollapsed(p: ZeppelinParagraph, collapsed: boolean) {
-    configs.change([p.id], collapse(collapsed));
-  }
-
   function setEnabled(pid: string, enabled: boolean) {
     configs.change([pid], config => ({ ...config, enabled }));
   }
@@ -895,71 +721,9 @@ export default function ZeppelinView(props: Props) {
     configs.change([pid], config => ({ ...config, colWidth: columns }));
   }
 
-  async function clearOutputs() {
-    const n = note();
-    if (!n) return;
-    const confirmed = await confirmDialog({
-      title: "Clear all outputs?",
-      message: "The results of all cells in this note are removed.",
-      confirmLabel: "Clear",
-      danger: true,
-    });
-    if (!confirmed || disposed) return;
-    const original = new Map(n.paragraphs.map(p => [p.id, p]));
-    function sameOutput(cell: ZeppelinParagraph) {
-      const prior = original.get(cell.id);
-      if (!prior || prior.dateStarted !== cell.dateStarted || prior.dateFinished !== cell.dateFinished) return false;
-      if (prior.results === cell.results) return true;
-      const before = prior.results?.msg ?? [];
-      const after = cell.results?.msg ?? [];
-      return prior.results?.code === cell.results?.code && before.length === after.length &&
-        before.every((msg, i) => msg.type === after[i].type && msg.data === after[i].data);
-    }
-    if (paragraphs().length !== original.size || !paragraphs().every(sameOutput)) {
-      return reportInfo("The notebook changed. Check the outputs before clearing them.");
-    }
-    try {
-      await api("zeppelin.note.clear", { noteId: props.noteId });
-      if (disposed) return;
-      setNote(current => current && { ...current, paragraphs: current.paragraphs.map(p =>
-        sameOutput(p) ? { ...p, results: null } : p) });
-    } catch (e) {
-      reportError(e);
-    }
-  }
-
-  const isHidden = (p: ZeppelinParagraph, part: HiddenPart) =>
-    hidden()[p.id]?.[part] ?? p.config?.[HIDE_SETTINGS[part]] === true;
-
-  const isEmptyCell = (p: ZeppelinParagraph) =>
-    isHidden(p, "code") && (isHidden(p, "result") || !p.results?.msg?.length) && !isExecuting(p.status);
-
-  function hideHere(pids: string[], part: HiddenPart, hide: boolean) {
-    setHidden(all => ({ ...all, ...Object.fromEntries(pids.map(pid => [pid, { ...all[pid], [part]: hide }])) }));
-  }
-
-  /** The note keeps its setting. */
-  function showCode(pid: string) {
-    const p = byId().get(pid);
-    if (p && isHidden(p, "code")) hideHere([pid], "code", false);
-  }
-
   async function editCode(pid: string) {
-    showCode(pid);
+    visibility.showCode(pid);
     await handles.get(pid)?.focus("end");
-  }
-
-  function hideInNote(p: ZeppelinParagraph, part: HiddenPart, hide: boolean) {
-    hideHere([p.id], part, hide);
-    const setting = HIDE_SETTINGS[part];
-    const changed = { ...p.config, [setting]: hide };
-    // A cell with the two settings is collapsed, and then its form fields are not visible.
-    if ((p.config?.[setting] === true) === hide || isCollapsed(changed)) return;
-    configs.change([p.id], config => ({ ...config, [setting]: hide }));
-  }
-
-  function collapseAll(collapsed: boolean) {
-    configs.change(ids(), collapse(collapsed));
   }
 
   function paragraphItems(p: ZeppelinParagraph): MenuItem[] {
@@ -976,16 +740,16 @@ export default function ZeppelinView(props: Props) {
       { label: "Run Below", disabled: isLast, onClick: atCell(index => runs.runCells(paragraphs().slice(index + 1))) },
       { label: "Restart Interpreter…", onClick: () => void restartCellInterpreter(p.id) },
       { label: "", separator: true },
-      { label: "Duplicate Cell", onClick: atCell(index => insertCells([copyCell(p)], index + 1)) },
+      { label: "Duplicate Cell", onClick: atCell(index => structure.insert([structure.copy(p)], index + 1)) },
       { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!runs.queue(),
-        onClick: () => void splitCell(p.id) },
+        onClick: () => void structure.split(p.id) },
       { label: copies().length ? `Paste Below (${copies().length})` : "Paste Below", disabled: !copies().length,
-        onClick: atCell(index => insertCells(copies(), index + 1)) },
-      { label: "Move Up", disabled: isFirst, onClick: () => void moveParagraph(p.id, -1) },
-      { label: "Move Down", disabled: isLast, onClick: () => void moveParagraph(p.id, 1) },
+        onClick: atCell(index => structure.insert(copies(), index + 1)) },
+      { label: "Move Up", disabled: isFirst, onClick: () => void structure.move(p.id, -1) },
+      { label: "Move Down", disabled: isLast, onClick: () => void structure.move(p.id, 1) },
       { label: "", separator: true },
-      { label: isHidden(p, "code") ? "Show Code" : "Hide Code", onClick: () => hideInNote(p, "code", !isHidden(p, "code")) },
-      { label: isHidden(p, "result") ? "Show Result" : "Hide Result", onClick: () => hideInNote(p, "result", !isHidden(p, "result")) },
+      { label: isHidden(p, "code") ? "Show Code" : "Hide Code", onClick: () => visibility.hideInNote(p, "code", !isHidden(p, "code")) },
+      { label: isHidden(p, "result") ? "Show Result" : "Hide Result", onClick: () => visibility.hideInNote(p, "result", !isHidden(p, "result")) },
       { label: isDisabled(p) ? "Enable Cell" : "Disable Cell", disabled: isExecuting(p.status),
         onClick: () => setEnabled(p.id, isDisabled(p)) },
       { label: "Width", submenu: WIDTH_CHOICES.map(([label, columns]) => ({
@@ -993,13 +757,13 @@ export default function ZeppelinView(props: Props) {
       })) },
       { label: "Local History", onClick: () => setHistoryCell(p.id) },
       { label: "", separator: true },
-      { label: "Delete…", danger: true, onClick: () => void deleteParagraph(p.id) },
+      { label: "Delete…", danger: true, onClick: () => void structure.remove(p.id) },
     ];
   }
 
   async function settleDefault(pid: string) {
     const p = byId().get(pid);
-    if (disposed || !p || !defaultGroup() || !usesNoteDefault(copyCell(p).text)) return;
+    if (disposed || !p || !defaultGroup() || !usesNoteDefault(structure.copy(p).text)) return;
     await interpreters.settle();
   }
 
@@ -1009,7 +773,7 @@ export default function ZeppelinView(props: Props) {
       await settleDefault(pid);
       const p = byId().get(pid);
       if (disposed || !p) return;
-      const interpreter = resolveInterpreter(copyCell(p).text, defaultGroup(), available);
+      const interpreter = resolveInterpreter(structure.copy(p).text, defaultGroup(), available);
       if (!interpreter) return reportError("Zeppelin did not give the default interpreter of the note.");
       const setting = available.find(({ name }) => name === interpreter.split(".")[0]);
       if (!setting) return reportError(`Zeppelin does not have the interpreter "${interpreter}".`);
@@ -1059,7 +823,7 @@ export default function ZeppelinView(props: Props) {
   }
 
   function interpreterItems(p: ZeppelinParagraph, available: InterpreterGroup[]): MenuItem[] {
-    const { text } = copyCell(p);
+    const { text } = structure.copy(p);
     const noteDefault = defaultGroup();
     const current = fullInterpreterName(resolveInterpreter(text, noteDefault, available), available);
     const choices = available.map((group): MenuItem => {
@@ -1088,7 +852,7 @@ export default function ZeppelinView(props: Props) {
     const p = byId().get(pid);
     if (!p) return;
     if (runs.isLocked(p)) return reportInfo("Wait for the cell to finish before you change its interpreter.");
-    const { text } = copyCell(p);
+    const { text } = structure.copy(p);
     const name = choice ?? noteDefaultName(text, defaultGroup() ?? "");
     const next = withInterpreter(text, name);
     if (next === text) return;
@@ -1105,31 +869,6 @@ export default function ZeppelinView(props: Props) {
     const blocked = defaultChangeBlock();
     if (!live || blocked) return reportInfo(blocked ?? LIVE_CLOSED);
     interpreters.changeDefault(live, group);
-  }
-
-  function markDeleting(pid: string, pending: boolean) {
-    const next = new Set(deleting());
-    if (pending) next.add(pid);
-    else next.delete(pid);
-    setDeleting(next);
-  }
-
-  async function deleteParagraph(pid: string) {
-    if (deleting().has(pid)) return;
-    const confirmed = await confirmDialog({ title: `Delete cell ${ids().indexOf(pid) + 1}?`, confirmLabel: "Delete", danger: true });
-    if (!confirmed || disposed || deleting().has(pid) || !byId().has(pid)) return;
-    // The live event can remove the cell before the response, so keep the order from before.
-    const order = ids();
-    markDeleting(pid, true);
-    try {
-      await api("zeppelin.paragraph.delete", { noteId: props.noteId, paragraphId: pid });
-      forgetDeleted(pid, order);
-    } catch (e) {
-      reportError(e);
-    } finally {
-      markDeleting(pid, false);
-      if (!disposed) load();
-    }
   }
 
   function forgetDeleted(pid: string, order: string[]) {
@@ -1156,9 +895,9 @@ export default function ZeppelinView(props: Props) {
       { label: "Run History", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark Activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "", separator: true },
-      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => hideHere(ids(), "code", !allCode) },
-      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => hideHere(ids(), "result", !allResult) },
-      { label: allCollapsed ? "Expand All" : "Collapse All", onClick: () => collapseAll(!allCollapsed) },
+      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => visibility.hideInTab(ids(), "code", !allCode) },
+      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => visibility.hideInTab(ids(), "result", !allResult) },
+      { label: allCollapsed ? "Expand All" : "Collapse All", onClick: () => visibility.collapseAll(!allCollapsed) },
       { label: "", separator: true },
       { label: "Cell Templates", checked: templates(), onClick: () => setTemplates(!templates()) },
       { label: "Copied Text", disabled: !clips().length, submenu: [
@@ -1175,24 +914,20 @@ export default function ZeppelinView(props: Props) {
     ];
   }
 
-  function isOpen(p: ZeppelinParagraph): boolean {
-    return !isCollapsed(p.config ?? undefined) && !isHidden(p, "code");
-  }
-
   function moveSelection(delta: number, focus: "editor" | "block" | "none") {
     const ps = paragraphs();
     if (ps.length === 0) return;
     const i = selectedIndex();
     const next = ps[Math.min(ps.length - 1, Math.max(0, (i === -1 ? 0 : i) + delta))];
     selectParagraph(next.id);
-    if (focus === "editor" && isOpen(next)) void handles.get(next.id)?.focus(delta > 0 ? "start" : "end");
+    if (focus === "editor" && visibility.isOpen(next)) void handles.get(next.id)?.focus(delta > 0 ? "start" : "end");
     else if (focus !== "none") blockEls.get(next.id)?.focus();
   }
 
   function leaveEditor(pid: string, direction: -1 | 1): boolean {
     const ps = paragraphs();
     let i = ps.findIndex((p) => p.id === pid) + direction;
-    while (i >= 0 && i < ps.length && !isOpen(ps[i])) i += direction;
+    while (i >= 0 && i < ps.length && !visibility.isOpen(ps[i])) i += direction;
     const next = ps[i];
     if (!next) return false;
     mountCells.get(next.id)?.();
@@ -1239,17 +974,17 @@ export default function ZeppelinView(props: Props) {
     if (e.code === "KeyB" && e.ctrlKey && e.altKey) {
       e.preventDefault();
       const i = selectedIndex();
-      void addParagraph(i === -1 ? undefined : i + 1);
+      void structure.add(i === -1 ? undefined : i + 1);
       return;
     }
     if (e.key.toLowerCase() === "m" && e.shiftKey && e.metaKey) {
       e.preventDefault();
-      if (pid) void joinWithNext(pid);
+      if (pid) void structure.joinWithNext(pid);
       return;
     }
     if (e.altKey && e.metaKey && arrow) {
       e.preventDefault();
-      if (pid) void moveParagraph(pid, delta);
+      if (pid) void structure.move(pid, delta);
       return;
     }
     if (e.altKey && !e.metaKey && arrow) {
@@ -1267,7 +1002,7 @@ export default function ZeppelinView(props: Props) {
       e.preventDefault();
       if (!onCollapsed) return void editCode(pid);
       const cell = byId().get(pid);
-      if (cell) setCollapsed(cell, false);
+      if (cell) visibility.setCollapsed(cell, false);
       focusBlock(pid);
     }
   }
@@ -1308,7 +1043,7 @@ export default function ZeppelinView(props: Props) {
           keep={runTimes.keep()} toggle={runTimes.toggleKeep} />
       </Show>
       <Show when={explorer() && note()}>{current =>
-        <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={inspecting() || runs.running() || !!runs.queue()} run={inspect} close={() => setExplorer(false)} />
+        <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()} busy={structure.inspecting() || runs.running() || !!runs.queue()} run={structure.inspect} close={() => setExplorer(false)} />
       }</Show>
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
@@ -1334,7 +1069,7 @@ export default function ZeppelinView(props: Props) {
           </>}</Show>
           <Show when={marked().size}>
             <button onClick={() => {
-              setCopies(checkedCells().map(copyCell));
+              setCopies(checkedCells().map(structure.copy));
               reportInfo(`Copied ${counted(copies().length, "cell")}. Choose Paste Below in this notebook.`);
             }}>Copy selected</button>
             <button onClick={() => setMarked(new Set<string>())}>Clear selection</button>
@@ -1386,7 +1121,7 @@ export default function ZeppelinView(props: Props) {
           <button onClick={async () => {
             if (!await confirmDialog({ title: "Add this draft as a new cell?", confirmLabel: "Add cell" })) return;
             if (disposed || !missingDrafts().includes(draft)) return;
-            if (await insertCells([{ title: draft.title, text: draft.text }])) {
+            if (await structure.insert([{ title: draft.title, text: draft.text }])) {
               reportInfo("Cell added. Check it before discarding the local draft.");
             }
           }}>Restore as new cell</button>
@@ -1498,10 +1233,10 @@ export default function ZeppelinView(props: Props) {
                     >
                       <Show when={gapVisible(i())}>
                         <div class="pg-pill">
-                          <button onClick={() => void addParagraph(i())}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
+                          <button onClick={() => void structure.add(i())}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
                           <Show when={i() > 0}>
                             <button
-                              onClick={() => void joinWithNext(n().paragraphs[i() - 1].id)}
+                              onClick={() => void structure.joinWithNext(n().paragraphs[i() - 1].id)}
                             >Join cells <span class="kbd">⇧⌘M</span></button>
                           </Show>
                         </div>
@@ -1521,12 +1256,12 @@ export default function ZeppelinView(props: Props) {
                               class="pg-chevron"
                               title="Expand"
                               aria-label={`Expand cell ${i() + 1}`}
-                              onClick={() => { setSelected(p().id); setCollapsed(p(), false); }}
+                              onClick={() => { setSelected(p().id); visibility.setCollapsed(p(), false); }}
                             ><ChevronRight size={12} /></button>
                           </div>
                           <div
                             class="pg-collapsed"
-                            onClick={() => { setSelected(p().id); setCollapsed(p(), false); }}
+                            onClick={() => { setSelected(p().id); visibility.setCollapsed(p(), false); }}
                           >
                             <StateIcon cell={p()} />
                             <span class="pg-preview">{cellTitle(p())}</span>
@@ -1566,7 +1301,7 @@ export default function ZeppelinView(props: Props) {
                               <button
                                 class="pg-chevron"
                                 title="Collapse"
-                                onClick={(e) => { e.stopPropagation(); setCollapsed(p(), true); }}
+                                onClick={(e) => { e.stopPropagation(); visibility.setCollapsed(p(), true); }}
                               ><ChevronDown size={12} /></button>
                             </div>
                             <input
@@ -1581,7 +1316,7 @@ export default function ZeppelinView(props: Props) {
                             {runInfo()}
                             <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>
                               <CellGrip cellId={pid} layout={cellLayout} showTarget={setDropIndex}
-                                move={delta => void moveParagraph(pid, delta)} />
+                                move={delta => void structure.move(pid, delta)} />
                               <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
                                 checked={marked().has(pid)} onChange={e => {
                                   const next = new Set(marked());
@@ -1644,7 +1379,7 @@ export default function ZeppelinView(props: Props) {
                                   onLeave={(direction) => leaveEditor(pid, direction)}
                                 />
                               </Show>
-                              <Show when={isEmptyCell(p())}>
+                              <Show when={visibility.isEmptyCell(p())}>
                                 <button class="show-code" onClick={() => void editCode(pid)}>Show code</button>
                               </Show>
                               <CellForms cell={p()} passwords={passwords().get(pid)} value={name => forms.value(p(), name)}
@@ -1689,7 +1424,7 @@ export default function ZeppelinView(props: Props) {
               >
                 <Show when={gapVisible(n().paragraphs.length)}>
                   <div class="pg-pill">
-                    <button onClick={() => void addParagraph()}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
+                    <button onClick={() => void structure.add()}>+ Insert cell <span class="kbd">⌃⌥B</span></button>
                   </div>
                 </Show>
               </div>

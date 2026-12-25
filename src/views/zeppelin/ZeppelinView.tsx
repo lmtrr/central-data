@@ -58,7 +58,7 @@ import { onRefreshRequest } from "../../refresh";
 import { counted, formatDuration } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { shouldNotify } from "../../notify";
-import { activateTab, onAppSelection, setting, setSetting } from "../../store";
+import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
 import { confirmDialog } from "../../dialogs";
 import { errorText } from "../../errorText";
 
@@ -81,6 +81,7 @@ const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
 const INITIAL_CELLS = 12;
 const LAYOUT_SETTLE_MS = 1500;
+const NOTE_GONE = "This note is not on the server now. The cells show the last copy, and the app keeps your unsaved text.";
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
 const REPLACED_LIMIT = 5;
@@ -632,7 +633,7 @@ export default function ZeppelinView(props: Props) {
     if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
   });
   createEffect(() => {
-    if (noteQuery.error()) setError(noteQuery.error());
+    if (noteQuery.error()) setError(isNoteGone(noteQuery.reason()) ? NOTE_GONE : noteQuery.error());
   });
 
   function load() {
@@ -642,6 +643,10 @@ export default function ZeppelinView(props: Props) {
   onMount(load);
 
   const pathParts = () => (note()?.path ?? note()?.name ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  createEffect(() => {
+    const title = pathParts().at(-1);
+    if (title) setTabTitle(props.tabKey, title);
+  });
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
   const [findRequests, setFindRequests] = createSignal(0);
   function openNavigator(mode: "Find" | "Symbols") {
@@ -773,6 +778,8 @@ export default function ZeppelinView(props: Props) {
     return /\bHTTP 404\b/i.test(String(e));
   }
 
+  const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
+
   function dropRemoved(pid: string) {
     const n = note();
     if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((x) => x.id !== pid) });
@@ -784,6 +791,10 @@ export default function ZeppelinView(props: Props) {
   }
 
   function handleParagraphError(pid: string, e: unknown): boolean {
+    if (isNoteGone(e)) {
+      setError(NOTE_GONE);
+      return true;
+    }
     if (is404(e)) {
       dropRemoved(pid);
       return true;
@@ -804,8 +815,10 @@ export default function ZeppelinView(props: Props) {
       setNote({ ...fresh, paragraphs: applyFetchedNote(fresh.paragraphs, snap) });
       setReadFromServer(true);
       snapshotTaken();
-    } catch { /* transient; the next sync tick retries */ }
-    finally { resyncing = false; }
+    } catch (e) {
+      // The next sync tick retries after a different error.
+      if (isNoteGone(e)) setError(NOTE_GONE);
+    } finally { resyncing = false; }
   }
 
   /** A save that failed without a connection gets one new attempt. A save that the server refuses does not loop. */
@@ -1215,6 +1228,10 @@ export default function ZeppelinView(props: Props) {
           // The run can end while the live connection opens. Then no status event arrives.
           if (serverRunning() || awaitedRun) void checkServerRunning();
         }
+        return;
+      case "NOTE_MISSING":
+        // The list depends on the permissions of the user, so the read of the note decides.
+        void resyncNote();
         return;
       case "NOTE_RUNNING_STATUS":
         liveRevision++;

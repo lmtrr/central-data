@@ -7,8 +7,8 @@ import type { Connection } from "../../connections/types";
 import { requestFind } from "../../find";
 import { headerActions } from "../../breadcrumb";
 import { dialogRequest, resolveDialog } from "../../dialogs";
-import { messages } from "../../status";
-import { requestAppSelection, setState } from "../../store";
+import { clearMessages, messages } from "../../status";
+import { requestAppSelection, setState, state } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { notebookDrafts } from "../../zeppelin/drafts";
 import { watchIndex } from "../../zeppelin/indexEvents";
@@ -1629,4 +1629,42 @@ it("keeps the requested cell in view while the cells above it get their height, 
   top = 9000;
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(container.querySelector(".pg-scroll")?.scrollTop).toBe(4800);
+});
+
+const deleteOnServer = () => {
+  const previous = api.getMockImplementation()!;
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.live.open") return previous(method, params);
+    throw new Error("No such note: n (HTTP 404)");
+  });
+};
+const NOTE_IS_GONE = /This note is not on the server now/;
+
+it("keeps the cells and the unsaved text when a save finds that the note is gone", async () => {
+  clearMessages();
+  const { editor, container, findByText } = await draftNote();
+  deleteOnServer();
+  editor.dispatch({ changes: { from: 0, insert: "my " } });
+  fireEvent.blur(editor.contentDOM);
+  await findByText(NOTE_IS_GONE);
+  const current = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+  expect(current.state.doc.toString()).toBe("my original");
+  expect(messages().some(({ text }) => text.includes("Cell was removed"))).toBe(false);
+});
+
+it("tells that the note is gone when the server sends a list without it", async () => {
+  const { container, findByText } = await draftNote();
+  deleteOnServer();
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "NOTE_MISSING", data: {} } });
+  await findByText(NOTE_IS_GONE);
+  expect(container.querySelector(".cm-content")).toBeTruthy();
+});
+
+it("changes the title of the tab when a different user renames the note", async () => {
+  setState({ tabs: [{ key: "test:n", kind: "note", title: "Test", connectionId: "local", noteId: "n" }] });
+  onTestFinished(() => setState({ tabs: [] }));
+  await draftNote();
+  const note = { id: "n", name: "New name", path: "/team/New name", paragraphs: [{ id: "a", text: "original" }] };
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "NOTE", data: { note } } });
+  await waitFor(() => expect(state.tabs[0].title).toBe("New name"));
 });

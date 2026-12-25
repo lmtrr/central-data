@@ -40,6 +40,8 @@ private const val COMPLETION_REPLY = "COMPLETION_LIST"
 private const val SETTINGS_REPLY = "INTERPRETER_SETTINGS"
 private const val BINDINGS_REPLY = "INTERPRETER_BINDINGS"
 private const val NOTE_FORMS_OP = "SAVE_NOTE_FORMS"
+private const val NOTE_LIST_OP = "NOTES_INFO"
+private const val NOTE_MISSING_OP = "NOTE_MISSING"
 private val MAX_REQUEST_AGE_NANOS = TimeUnit.SECONDS.toNanos(30)
 
 private val FORWARDED_OPS = setOf(
@@ -256,8 +258,15 @@ class ZeppelinLiveSession(
             takeOldest(op)?.answer?.complete(data)
             return
         }
+        if (op == NOTE_LIST_OP) return checkNoteList(data.path("notes"))
         if (op in FORWARDED_OPS) emit(op, normalize(op, data))
         if (op == NOTE_FORMS_OP) confirmNoteParams(data.at("/formsData/params"))
+    }
+
+    /** Zeppelin has no event for the delete of a note. It sends the new list, and an empty list while it starts. */
+    private fun checkNoteList(notes: JsonNode) {
+        if (notes.isEmpty || notes.any { it.path("id").asText() == noteId }) return
+        emit(NOTE_MISSING_OP, mapper.createObjectNode())
     }
 
     /** Zeppelin sends the same event during a run and after a change by another client. Only the params show whose event it is. */

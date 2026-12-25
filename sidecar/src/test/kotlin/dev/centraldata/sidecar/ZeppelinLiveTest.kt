@@ -391,6 +391,17 @@ class ZeppelinLiveTest {
     }
 
     @Test
+    fun `a new note list without the open note tells that the note is missing`() {
+        open()
+        push("""{"op":"NOTES_INFO","data":{"notes":[]}}""")
+        push("""{"op":"NOTES_INFO","data":{"notes":[{"id":"2N9M2K968"},{"id":"other"}]}}""")
+        push("""{"op":"NOTE_RUNNING_STATUS","data":{"status":false}}""")
+        push("""{"op":"NOTES_INFO","data":{"notes":[{"id":"other"}]}}""")
+        assertEquals("NOTE_RUNNING_STATUS", notifications.poll(WAIT_SECONDS, TimeUnit.SECONDS)?.get("params")?.get("op")?.asText())
+        nextEvent("NOTE_MISSING")
+    }
+
+    @Test
     fun `close ends the session without a CLOSED event`() {
         val sessionId = open()
         val response = call("zeppelin.live.close", mapOf("sessionId" to sessionId))

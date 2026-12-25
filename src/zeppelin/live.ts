@@ -20,6 +20,8 @@ export type LiveEvent =
   | { op: "PARAGRAPH_UPDATE_OUTPUT"; data: { paragraphId: string; index: number; type: string; data: string } }
   | { op: "PROGRESS"; data: { id: string; progress: number } }
   | { op: "SAVE_NOTE_FORMS"; data: { formsData: ZeppelinParagraphSettings } }
+  /** The new list of the server does not have the note. */
+  | { op: "NOTE_MISSING"; data: object }
   | { op: "NOTE_RUNNING_STATUS"; data: { status: boolean } }
   | { op: "ERROR_INFO" | "AUTH_INFO" | "SESSION_LOGOUT"; data: { info?: string } }
   | { op: "CLOSED"; data: { reason?: string; refusedOrigin?: string } };

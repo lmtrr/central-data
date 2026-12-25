@@ -211,6 +211,8 @@ export default function PopupMenu(props: Props) {
         // mouseenter comes before the mousemove at the same position.
         onMouseMove={(e) => trackPointer(e.clientX)}
         onMouseLeave={leaveMenu}
+        // The app shows its general menu for a right-click that nothing handles.
+        onContextMenu={(e) => e.preventDefault()}
         style={{ position: "fixed", left: `${pos().x}px`, top: `${pos().y}px` }}
       >
         <For each={props.items}>

@@ -229,3 +229,9 @@ it("scrolls a long menu to the item that an arrow key selects", () => {
   expect(scrolled).toEqual([container.querySelector(".popup .item")]);
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
+
+it("a right-click on an item opens no other menu", () => {
+  const { container } = mount();
+  const opensMenu = fireEvent.contextMenu(container.querySelector(".popup .item")!);
+  expect(opensMenu).toBe(false);
+});

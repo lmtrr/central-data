@@ -417,24 +417,24 @@ fn source_lines(mut note: Value) -> Vec<String> {
 
 #[tauri::command]
 pub async fn notebook_sources(
-    client: tauri::State<'_, super::SidecarState>,
+    client: tauri::State<'_, crate::backend::SidecarState>,
     params: Value,
     connection_id: String,
 ) -> Result<Vec<String>, String> {
     let note =
-        super::call_sidecar(&client, "zeppelin.note.get", params, Some(&connection_id)).await?;
+        crate::backend::call_sidecar(&client, "zeppelin.note.get", params, Some(&connection_id)).await?;
     Ok(source_lines(note))
 }
 
 #[tauri::command]
 pub async fn inspect_tables(
     state: tauri::State<'_, Pages>,
-    client: tauri::State<'_, super::SidecarState>,
+    client: tauri::State<'_, crate::backend::SidecarState>,
     params: Value,
     connection_id: String,
 ) -> Result<Vec<Table>, String> {
     let note =
-        super::call_sidecar(&client, "zeppelin.note.get", params, Some(&connection_id)).await?;
+        crate::backend::call_sidecar(&client, "zeppelin.note.get", params, Some(&connection_id)).await?;
     let results = tokio::task::spawn_blocking(move || tables(note))
         .await
         .map_err(|e| e.to_string())?
@@ -517,7 +517,7 @@ pub async fn export_saved_csv(
     };
     tokio::task::spawn_blocking(move || {
         let mut snapshot = handle.snapshot.lock().unwrap();
-        super::write_export(&path, |file| {
+        crate::result_files::write_export(&path, |file| {
             snapshot.export(&headers, file, &handle.closed)
         })
     })
@@ -642,7 +642,7 @@ mod tests {
         let path = dir.path().join("result.csv");
         std::fs::write(&path, "old").unwrap();
         let mut snapshot = Snapshot::create("row").unwrap();
-        let result = crate::write_export(&path, |file| {
+        let result = crate::result_files::write_export(&path, |file| {
             snapshot.export(&["id".into()], file, &AtomicBool::new(true))
         });
         assert!(result.is_err());

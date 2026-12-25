@@ -1,7 +1,7 @@
 //! Protects the file with the connections and settings. The store plugin reads a damaged file as an empty one,
 //! and then the next save would remove all connections.
 
-use crate::write_export;
+use crate::result_files::write_export;
 use serde::Serialize;
 use serde_json::Value;
 use std::io::{self, Write};

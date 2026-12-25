@@ -1,7 +1,7 @@
 use crate::chosen_files::draft_of;
 use std::collections::HashMap;
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use tauri::Wry;
@@ -20,6 +20,29 @@ async fn ask(dialog: FileDialogBuilder<Wry>) -> Result<Option<PathBuf>, String> 
 pub async fn destination(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
     let dialog = app.dialog().file();
     ask(dialog.add_filter("CSV", &["csv"]).set_file_name("result.csv")).await
+}
+
+pub fn write_export(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut file = draft_of(path)?;
+    write(file.as_file_mut())?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn export_result_csv(app: tauri::AppHandle, csv: String) -> Result<bool, String> {
+    let Some(path) = destination(&app).await? else {
+        return Ok(false);
+    };
+    tokio::task::spawn_blocking(move || write_export(&path, |file| file.write_all(csv.as_bytes())))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 #[derive(Default)]
@@ -104,6 +127,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_export_keeps_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("result.csv");
+        std::fs::write(&path, "previous").unwrap();
+        let result = write_export(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("out of space"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "previous");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn successful_export_replaces_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("result.csv");
+        std::fs::write(&path, "previous").unwrap();
+        write_export(&path, |file| file.write_all(b"id\r\n001")).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "id\r\n001");
+    }
+
+    #[test]
     fn an_export_that_is_open_at_the_exit_leaves_no_file() {
         let dir = tempfile::tempdir().unwrap();
         let state = Exports::default();
@@ -124,7 +170,7 @@ mod tests {
             let id = state.open(dir.path().join(name)).unwrap();
             state.finish(id, true).unwrap();
         };
-        let at_once = |name: &str| crate::write_export(&dir.path().join(name), |_| Ok(())).unwrap();
+        let at_once = |name: &str| write_export(&dir.path().join(name), |_| Ok(())).unwrap();
         for (name, export) in [("batches.csv", &batches as &dyn Fn(&str)), ("at_once.csv", &at_once)] {
             export(name);
             assert_eq!(mode(name), mode("usual"), "{name}");

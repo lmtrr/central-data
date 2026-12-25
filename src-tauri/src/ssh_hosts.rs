@@ -6,6 +6,7 @@ const CONFIG_FILE: &str = "config";
 /// The same limit as in OpenSSH. A file can include itself.
 const MAX_INCLUDE_DEPTH: usize = 16;
 
+#[tauri::command]
 pub fn ssh_hosts() -> Vec<String> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();

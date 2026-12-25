@@ -247,6 +247,19 @@ it("reads the log of the JobManager first, and the log of a task manager after a
   await waitFor(() => expect(calls("flink.log").at(-1)).toMatchObject({ taskManagerId: "host:1-a", file: "flink.log" }));
 });
 
+it("opens the newest log of the server, and not the log before a restart or the log of the command line", async () => {
+  results["flink.log.files"] = [
+    { name: "flink-me-standalonesession-0-host.log", size: 9, modifiedAt: 10 },
+    { name: "flink-me-client-host.log", size: 9, modifiedAt: 30 },
+    { name: "flink-me-standalonesession-1-host.log", size: 5, modifiedAt: 20 },
+  ];
+  results["flink.log"] = { start: 0, end: 5, total: 5, text: "ready" };
+  open();
+  await click("Logs");
+  await screen.findByText("ready");
+  expect(calls("flink.log")[0]).toMatchObject({ file: "flink-me-standalonesession-1-host.log" });
+});
+
 it("opens the logs of a task manager from its row, and keeps this choice when the tab changes", async () => {
   results["flink.taskmanagers"] = [{ id: "host:1-a" }, { id: "host:2-b" }];
   results["flink.log.files"] = [{ name: "flink.log", size: 5 }];

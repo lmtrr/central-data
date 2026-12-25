@@ -218,8 +218,8 @@ class FlinkHandlersTest {
 
     @Test
     fun `the log files of the job manager need no task manager`() {
-        answers = mapOf("/jobmanager/logs" to """{"logs":[{"name":"jm.log","size":5,"mtime":1}]}""")
-        assertEquals("""[{"name":"jm.log","size":5}]""", call("flink.log.files")["result"].toString())
+        answers = mapOf("/jobmanager/logs" to """{"logs":[{"name":"jm.log","size":5,"mtime":1},{"name":"old.log","size":6}]}""")
+        assertEquals("""[{"name":"jm.log","size":5,"modifiedAt":1},{"name":"old.log","size":6,"modifiedAt":null}]""", call("flink.log.files")["result"].toString())
     }
 
     @Test

@@ -7,7 +7,17 @@ import { callSidecar } from "../sidecar";
 import type { LogChunk } from "../spark/logstate";
 import { APPS_STALE_MS, sparkQuery } from "./spark/query";
 
-interface FlinkLogFile { name: string; size: number }
+// Older versions of Flink do not give the time.
+interface FlinkLogFile { name: string; size: number; modifiedAt?: number | null }
+
+const CLIENT_LOG = /-client-/;
+
+/** Each restart of Flink in the same folder starts a new log, and the old logs stay. */
+function currentLog(files: FlinkLogFile[]): string | undefined {
+  const logs = files.filter((f) => f.size > 0 && f.name.endsWith(".log"));
+  const ofServer = logs.filter((f) => !CLIENT_LOG.test(f.name));
+  return (ofServer.length ? ofServer : logs).sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0))[0]?.name;
+}
 
 // The JobManager has no ID in the log requests.
 export const JOB_MANAGER = "";
@@ -27,8 +37,7 @@ export default function FlinkLogs(props: Props) {
   const names = () => files.data()?.map((f) => f.name) ?? [];
   const file = () => {
     if (names().includes(chosenFile() ?? "")) return chosenFile();
-    const filled = files.data()?.filter((f) => f.size > 0).map((f) => f.name) ?? [];
-    return filled.find((name) => name.endsWith(".log")) ?? names()[0] ?? null;
+    return currentLog(files.data() ?? []) ?? names()[0] ?? null;
   };
   const target = createMemo(() => (file() === null ? null : `${manager()}|${file()}`));
 

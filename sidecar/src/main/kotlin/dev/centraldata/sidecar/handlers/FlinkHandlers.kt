@@ -77,7 +77,7 @@ data class FlinkSavepointStatus(val completed: Boolean, val location: String?, v
 data class FlinkTaskManager(val id: String, val slots: Int?, val freeSlots: Int?, val cpuCores: Int?, val memory: Long?,
     val managedMemory: Long?, val lastHeartbeat: Long?)
 
-data class FlinkLogFile(val name: String, val size: Long)
+data class FlinkLogFile(val name: String, val size: Long, val modifiedAt: Long?)
 
 /** Reads the REST API of a JobManager. */
 internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler.(JsonNode?) -> Any) : HttpGetHandler(mapper) {
@@ -158,7 +158,9 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     }
 
     fun logFiles(params: JsonNode?): List<FlinkLogFile> =
-        get(params, logsPath(params)).path("logs").map { FlinkLogFile(it.path("name").asText(), it.path("size").asLong()) }
+        get(params, logsPath(params)).path("logs").map {
+            FlinkLogFile(it.path("name").asText(), it.path("size").asLong(), it.long("mtime"))
+        }
 
     fun log(params: JsonNode?): LogChunk {
         val file = params.requireText("file")

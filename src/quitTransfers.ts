@@ -1,3 +1,5 @@
+import { createEffect, createMemo, on } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { confirmAtOnce, dismissDialogs } from "./dialogs";
 import { stopTask, tasks } from "./status";
 
@@ -6,6 +8,13 @@ const CHECK_MS = 50;
 
 const runningTransfers = () => tasks().filter((task) => task.stop);
 export const hasRunningTransfers = (): boolean => runningTransfers().length > 0;
+
+/** The shell asks before a quit from the Dock, a logout or a shutdown only while a transfer runs. */
+export function tellShellAboutTransfers(): void {
+  createEffect(on(createMemo(hasRunningTransfers), (running) => {
+    invoke("set_transfers_running", { running }).catch((e) => console.warn("the shell does not know about the transfers", e));
+  }, { defer: true }));
+}
 
 // The sidecar removes the partial file of a stopped transfer before the transfer ends.
 async function transfersEnded(): Promise<void> {

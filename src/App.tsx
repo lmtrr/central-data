@@ -15,7 +15,7 @@ import X from "lucide-solid/icons/x";
 import { openLink } from "./links";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmAtOnce, confirmDialog } from "./dialogs";
-import { hasRunningTransfers, stopTransfersBeforeQuit } from "./quitTransfers";
+import { hasRunningTransfers, stopTransfersBeforeQuit, tellShellAboutTransfers } from "./quitTransfers";
 import { callSidecar } from "./sidecar";
 import ToolWindow from "./components/ToolWindow";
 import TypeIcon from "./components/TypeIcon";
@@ -163,6 +163,7 @@ function PanelButton(props: { mode: SidebarMode; label: string; children: JSX.El
 export default function App() {
   const [fullscreen, setFullscreen] = createSignal(false);
 
+  tellShellAboutTransfers();
   onMount(async () => {
     const listeners: (() => void)[] = [];
     let disposed = false;

@@ -13,6 +13,7 @@ mod result_pages;
 #[cfg(target_os = "macos")]
 mod typed_text;
 mod saved_state;
+mod quit;
 mod secrets;
 mod sidecar;
 mod ssh_hosts;
@@ -769,6 +770,8 @@ pub fn run() {
         .setup(|app| {
             logs::start(app.handle());
             saved_state::prepare(app);
+            #[cfg(target_os = "macos")]
+            quit::ask_during_transfers(app.handle());
             if let Err(e) = open_files {
                 log::warn!("cannot raise the limit of open files: {e}");
             }
@@ -815,6 +818,7 @@ pub fn run() {
             tunnel_info,
             ssh_hosts,
             drag_file_promise,
+            quit::set_transfers_running,
             logs::reveal_logs,
             lsp::lsp_status,
             lsp::lsp_install,

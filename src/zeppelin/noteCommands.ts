@@ -26,7 +26,8 @@ const lastName = (note: ZeppelinNoteInfo) => absolutePath(note).split("/").pop()
 
 const noteParams = (conn: Connection, note: ZeppelinNoteInfo) => ({ url: conn.url, ...connExtras(conn), noteId: note.id });
 
-const announceChange = (conn: Connection) =>
+/** Makes the tree and the list of notes load again. */
+export const announceChange = (conn: Connection) =>
   window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: conn.id }));
 
 function savedNoteMessage(dest: string, removedValues: number): string {

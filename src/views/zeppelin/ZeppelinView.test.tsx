@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Connection } from "../../connections/types";
+import { NOTES_CHANGED_EVENT } from "../../dragdrop";
 import { requestFind } from "../../find";
 import { headerActions } from "../../breadcrumb";
 import { dialogRequest, resolveDialog } from "../../dialogs";
@@ -1679,4 +1680,23 @@ it("shows one short message for a note that the server never had", async () => {
   dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "ERROR_INFO", data: { info: "HTTP 404 Not Found" } } });
   await new Promise(resolve => setTimeout(resolve, 50));
   expect(messages().some(({ text }) => text.includes("404"))).toBe(false);
+});
+
+it("tells the lists of notes when a different user renames or deletes the open note", async () => {
+  const changed = vi.fn();
+  window.addEventListener(NOTES_CHANGED_EVENT, changed);
+  onTestFinished(() => window.removeEventListener(NOTES_CHANGED_EVENT, changed));
+  const { findByText } = await draftNote();
+  const emit = (op: string, data: object) =>
+    dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op, data } });
+  const paragraphs = [{ id: "a", text: "original" }];
+  emit("NOTE", { note: { id: "n", name: "Test", paragraphs } });
+  expect(changed).not.toHaveBeenCalled();
+  emit("NOTE", { note: { id: "n", name: "Renamed", paragraphs } });
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  deleteOnServer();
+  emit("NOTE_MISSING", {});
+  await findByText(NOTE_IS_GONE);
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(changed.mock.lastCall![0].detail).toBe("local");
 });

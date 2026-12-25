@@ -28,6 +28,7 @@ import type {
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
+import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink } from "../../zeppelin/noteList";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
@@ -651,6 +652,8 @@ export default function ZeppelinView(props: Props) {
     const title = pathParts().at(-1);
     if (title) setTabTitle(props.tabKey, title);
   });
+  const notePath = createMemo(() => pathParts().join("/"));
+  createEffect(on(notePath, (_, previous) => { if (previous) announceChange(props.conn); }));
   const offRefresh = onRefreshRequest(props.tabKey, () => void load());
   const [findRequests, setFindRequests] = createSignal(0);
   function openNavigator(mode: "Find" | "Symbols") {
@@ -785,6 +788,8 @@ export default function ZeppelinView(props: Props) {
   const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
   function showNoteGone() {
+    if (untrack(error)?.startsWith(NOTE_GONE)) return;
+    announceChange(props.conn);
     setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);
   }
 

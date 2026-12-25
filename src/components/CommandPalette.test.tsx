@@ -465,3 +465,13 @@ it.each([
   fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
   expect(state.tabs.map((tab) => [tab.kind, tab.title])).toEqual([["note", expected[0]]]);
 });
+
+it("selects the application of a pasted ResourceManager link", () => {
+  setState({ connections: [yarn, spark] });
+  openPalette();
+  search("http://y/cluster/app/application_1_0042");
+  expect(labels()).toEqual(["application_1_0042"]);
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+  expect(pendingAppSelection("y")).toBe("application_1_0042");
+  expect(state.activeTab).toBe("conn:y");
+});

@@ -42,15 +42,6 @@ export function updateNoteTabs(connId: string, notes: ZeppelinNoteInfo[]): void 
   keepRecentNotes(connId, new Set(notes.map(({ id }) => id)));
 }
 
-const NOTE_LINK = /^\/(?:\?[^#]*)?#\/notebook\/([^/?]+)/;
-
-/** Finds the id of the note in a link of the Zeppelin web page, for example http://zeppelin:8080/#/notebook/2ABC. */
-export function noteIdOfLink(conn: Connection, link: string): string | undefined {
-  const base = conn.url?.replace(/\/+$/, "").toLowerCase();
-  if (!base || !link.toLowerCase().startsWith(base)) return undefined;
-  return link.slice(base.length).match(NOTE_LINK)?.[1];
-}
-
 export function openNote(conn: Connection, note: ZeppelinNoteInfo): void {
   openTab({
     key: noteTabKey(conn.id, note.id),

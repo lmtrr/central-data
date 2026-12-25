@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Connection } from "../connections/types";
+import { queryClient } from "./spark/query";
+import YarnView from "./YarnView";
+
+const call = vi.hoisted(() => vi.fn());
+const openUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+vi.mock("../sidecar", () => ({ callSidecar: call }));
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  call.mockReset();
+});
+
+const conn = { id: "c", name: "c", type: "yarn", url: "http://localhost", authType: "none" } as Connection;
+const app = (id: string, queue: string) =>
+  ({ id: `id-${id}`, name: id, queue, state: "RUNNING", finalStatus: "UNDEFINED", progress: 1, startedTime: 1, elapsedTime: 1 });
+
+function open(results: Record<string, unknown>) {
+  call.mockImplementation(async (method: string) => ({ "yarn.applications": [], ...results })[method] ?? {});
+  render(() => <YarnView conn={conn} tabKey="conn:c" />);
+}
+
+const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(`^${name}`) });
+
+it("shows the applications of a queue and of the queues below it", async () => {
+  open({
+    // The capacity scheduler of old versions gives the short name of the queue.
+    "yarn.applications": [app("short", "daily"), app("full", "root.prod.daily"), app("other", "root.product")],
+    "yarn.scheduler": { queues: [{ path: "root" }, { path: "root.prod" }, { path: "root.prod.daily" }, { path: "root.product" }] },
+  });
+  await screen.findByText("other");
+  fireEvent.click(tab("Queues"));
+  fireEvent.dblClick(await screen.findByText("root.prod"));
+
+  await screen.findByText("short");
+  expect(screen.getByText("full")).toBeTruthy();
+  expect(screen.queryByText("other")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Queue: root.prod" }));
+  await screen.findByText("other");
+});
+
+it("filters the nodes and the queues, each with its own text", async () => {
+  open({
+    "yarn.nodes": [{ id: "node-1:8041" }, { id: "node-2:8041" }],
+    "yarn.scheduler": { queues: [{ path: "root.prod" }, { path: "root.dev" }] },
+  });
+  fireEvent.click(tab("Nodes"));
+  await screen.findByText("node-1:8041");
+  fireEvent.input(screen.getByLabelText("Filter nodes"), { target: { value: "node-2" } });
+  await waitFor(() => expect(screen.queryByText("node-1:8041")).toBeNull());
+  expect(screen.getByText("node-2:8041")).toBeTruthy();
+
+  fireEvent.click(tab("Queues"));
+  await screen.findByText("root.prod");
+  fireEvent.input(screen.getByLabelText("Filter queues"), { target: { value: "dev" } });
+  await waitFor(() => expect(screen.queryByText("root.prod")).toBeNull());
+});
+
+it("opens the web page of a node", async () => {
+  open({ "yarn.nodes": [{ id: "node-1:8041", nodeHTTPAddress: "node-1:8042" }] });
+  fireEvent.click(tab("Nodes"));
+  fireEvent.click(await screen.findByText("node-1:8042"));
+  expect(openUrl).toHaveBeenCalledWith("http://node-1:8042");
+});

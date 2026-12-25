@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
+import X from "lucide-solid/icons/x";
 import { openLink } from "../links";
 import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
@@ -109,6 +110,14 @@ interface YarnQueue {
   usedVCores?: number | null;
 }
 
+interface PickedQueue { path: string; names: Set<string> }
+
+/** The applications give the full path of their queue, or only its last part in old versions of YARN. */
+function pickQueue(path: string, queues: YarnQueue[]): PickedQueue {
+  const inside = queues.map((q) => q.path).filter((p) => p === path || p.startsWith(`${path}.`));
+  return { path, names: new Set(inside.flatMap((p) => [p, p.slice(p.lastIndexOf(".") + 1)])) };
+}
+
 const megabytes = (mb: number | null | undefined) => (mb == null ? null : mb * BYTES_PER_MB);
 const percent = (value: number | null | undefined) => (value == null ? null : `${value.toFixed(1)} %`);
 const count = (value: number | undefined) => (value == null || value < 0 ? null : value);
@@ -145,7 +154,7 @@ const NODE_COLUMNS: Col<YarnNode>[] = [
   usageColumn("memUsed", "Memory used", 185, nodeMemory, formatBytes),
   usageColumn("coresUsed", "VCores used", 125, nodeCores),
   { id: "rack", header: "Rack", accessor: (n) => n.rack, width: 130 },
-  { id: "http", header: "HTTP address", accessor: (n) => n.nodeHTTPAddress, width: 160 },
+  { id: "http", header: "HTTP address", kind: "link", accessor: (n) => n.nodeHTTPAddress, href: (n) => n.nodeHTTPAddress, width: 160 },
   { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
   { id: "health", header: "Last health update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
 ];
@@ -223,6 +232,9 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const [tab, setTab] = createSignal<Tab>("Applications");
   const [detailTab, setDetailTab] = createSignal<DetailTab>("Details");
   const [filter, setFilter] = createSignal("");
+  const [nodeFilter, setNodeFilter] = createSignal("");
+  const [queueFilter, setQueueFilter] = createSignal("");
+  const [queue, setQueue] = createServerSignal<PickedQueue | null>(conn, null);
   const [stateFilter, setStateFilter] = createSignal<AppStateFilter>("All");
   const [selectedId, setSelectedId] = createServerSignal<string | null>(conn, null);
 
@@ -230,7 +242,8 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const metrics = sparkQuery<YarnMetrics>(conn, "yarn.metrics", () => ({}), APPS_STALE_MS);
   const nodes = sparkQuery<YarnNode[]>(conn, "yarn.nodes", () => ({}), APPS_STALE_MS, () => tab() === "Nodes");
   const scheduler = sparkQuery<{ queues: YarnQueue[] }>(conn, "yarn.scheduler", () => ({}), APPS_STALE_MS, () => tab() === "Queues");
-  const shownApps = createMemo(() => (apps.data() ?? []).filter((a) => inState(a, stateFilter())));
+  const shownApps = createMemo(() => (apps.data() ?? []).filter((a) =>
+    inState(a, stateFilter()) && (!queue() || queue()!.names.has(a.queue ?? ""))));
   const selected = createMemo(() => (apps.data() ?? []).find((a) => a.id === selectedId()) ?? null);
   forgetMissingRow({ list: apps.data, selectedId, row: selected, clear: () => setSelectedId(null) });
 
@@ -243,6 +256,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       setStateFilter("All");
       setTab("Applications");
       setFilter("");
+      setQueue(null);
       setSelectedId(id);
     },
   });
@@ -265,6 +279,13 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       { label: "Nodes", value: `${m.activeNodes ?? 0} / ${m.totalNodes ?? 0}` },
     ];
   });
+
+  function showApplications(path: string) {
+    setQueue(pickQueue(path, scheduler.data()?.queues ?? []));
+    setStateFilter("All");
+    setFilter("");
+    setTab("Applications");
+  }
 
   function refresh() {
     invalidateConnection(conn().id);
@@ -317,6 +338,13 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
               {(s) => <button class={stateFilter() === s ? "active" : ""} onClick={() => setStateFilter(s)}>{s}</button>}
             </For>
           </div>
+          <Show when={queue()}>
+            {(picked) => (
+              <button title="Show the applications of all queues" onClick={() => setQueue(null)}>
+                Queue: {picked().path} <X size={13} />
+              </button>
+            )}
+          </Show>
         </div>
         <SplitPane
           direction="vertical"
@@ -366,6 +394,9 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
         />
       </Show>
       <Show when={tab() === "Nodes"}>
+        <div class="toolbar">
+          <FilterInput placeholder="Filter" label="Filter nodes" value={nodeFilter()} onChange={setNodeFilter} />
+        </div>
         <DataTable
           tableKey={`yarn-nodes:${conn().id}`}
           data={nodes.data() ?? []}
@@ -375,9 +406,13 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           error={nodes.error()}
           onRetry={nodes.reload}
           emptyText="No nodes"
+          filter={nodeFilter()}
         />
       </Show>
       <Show when={tab() === "Queues"}>
+        <div class="toolbar">
+          <FilterInput placeholder="Filter" label="Filter queues" value={queueFilter()} onChange={setQueueFilter} />
+        </div>
         <DataTable
           tableKey={`yarn-queues:${conn().id}`}
           data={scheduler.data()?.queues ?? []}
@@ -387,6 +422,9 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
           error={scheduler.error()}
           onRetry={scheduler.reload}
           emptyText="No queues"
+          filter={queueFilter()}
+          onOpen={(q) => showApplications(q.path)}
+          rowMenu={(q) => [{ label: "Show Applications", onClick: () => showApplications(q.path) }]}
         />
       </Show>
     </div>

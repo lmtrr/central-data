@@ -18,7 +18,7 @@ import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { discardTab } from "../store";
 import { queryClient } from "../queryClient";
-import { noteLink, noteListQuery, noteTabKey, openNote } from "./noteList";
+import { noteLink, noteListQuery, noteTabKey, openNote, sharedNoteLink } from "./noteList";
 import type { ZeppelinNoteInfo } from "./types";
 
 /** The full path with one slash at the start. Some servers give a path without it. */
@@ -123,7 +123,7 @@ export function noteCommands(conn: Connection, note: ZeppelinNoteInfo): MenuItem
     { label: "", separator: true },
     { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, note) },
     { label: "Duplicate…", icon: Files, onClick: () => void duplicateNote(conn, note) },
-    { label: "Copy Link", icon: Link, onClick: () => copyOrReport(noteLink(conn, note.id)) },
+    { label: "Copy Link", icon: Link, onClick: () => copyOrReport(sharedNoteLink(conn, note.id)) },
     { label: "Copy Note Path", icon: CopyIcon, onClick: () => copyOrReport(absolutePath(note)) },
     { label: "Copy Note ID", icon: Hash, onClick: () => copyOrReport(note.id) },
     { label: "", separator: true },

@@ -23,7 +23,7 @@ export function shortAddress(conn: Connection): string {
   }
 }
 
-function withoutLogin(address: string): string {
+export function withoutLogin(address: string): string {
   try {
     const url = new URL(address);
     if (!url.username && !url.password) return address;

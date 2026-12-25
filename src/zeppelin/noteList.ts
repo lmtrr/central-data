@@ -1,4 +1,4 @@
-import { trimmedUrl } from "../connections/address";
+import { trimmedUrl, withoutLogin } from "../connections/address";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
 import { callSidecar } from "../sidecar";
@@ -31,6 +31,8 @@ export function loadedNoteTitle(conn: () => Connection, noteId: () => string): (
 }
 
 export const noteLink = (conn: Connection, noteId: string) => `${trimmedUrl(conn)}/#/notebook/${noteId}`;
+/** The user sends this link to other persons, and an old saved address can have a login. */
+export const sharedNoteLink = (conn: Connection, noteId: string) => withoutLogin(noteLink(conn, noteId));
 export const noteTabKey = (connId: string, noteId: string) => `note:${connId}:${noteId}`;
 
 /**

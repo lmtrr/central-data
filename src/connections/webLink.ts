@@ -1,3 +1,4 @@
+import { withoutLogin } from "./address";
 import type { Connection, ConnectionType } from "./types";
 
 /** The part of a link after the address of the server. The first group is the id of the item. */
@@ -24,7 +25,7 @@ export function linkedId(conn: Connection, link: string): string | undefined {
   const pattern = LINKED_ITEMS[conn.type];
   if (!pattern) return undefined;
   for (const url of [conn.url, conn.standbyUrl]) {
-    const base = url?.replace(/\/+$/, "").toLowerCase();
+    const base = withoutLogin(url ?? "").replace(/\/+$/, "").toLowerCase();
     const id = base && link.toLowerCase().startsWith(base) ? link.slice(base.length).match(pattern)?.[1] : undefined;
     if (id) return decoded(id);
   }

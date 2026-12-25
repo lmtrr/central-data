@@ -7,6 +7,7 @@ const FLINK_JOB = "0123456789abcdef0123456789abcdef";
 
 it.each([
   [conn("zeppelin", "http://z:8080/"), "http://z:8080/#/notebook/2ABC/paragraph/p_1?asIframe", "2ABC"],
+  [conn("zeppelin", "http://ann:secret@z:8080"), "http://z:8080/#/notebook/2ABC", "2ABC"],
   [conn("zeppelin", "https://gate/zeppelin"), "https://gate/zeppelin/#/notebook/2ABC", "2ABC"],
   [conn("yarn", "http://rm:8088"), "http://RM:8088/cluster/app/application_1700000000000_0042", "application_1700000000000_0042"],
   [conn("yarn", "http://rm:8088"), "http://rm:8088/proxy/application_1700000000000_0042/jobs/", "application_1700000000000_0042"],

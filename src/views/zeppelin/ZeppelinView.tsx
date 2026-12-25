@@ -17,17 +17,16 @@ import WrapText from "lucide-solid/icons/text-wrap";
 import Search from "lucide-solid/icons/search";
 import NotebookNavigator, { registerSymbols, type Mode } from "./NotebookNavigator";
 import { openLink } from "../../links";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { cachedQuery, queryClient } from "../spark/query";
 import type { Connection } from "../../connections/types";
 import type {
-  ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph,
+  ZeppelinNote, ZeppelinParagraph,
 } from "../../zeppelin/types";
-import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, reconcileNote, withOutputHeight } from "../../zeppelin/helpers";
+import { cellTitle, columnWidth, FULL_WIDTH_COLUMNS, is404, isCollapsed, isExecuting, withOutputHeight } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
-import { learnOffsets, serverKey } from "../../zeppelin/serverClock";
+import { serverKey } from "../../zeppelin/serverClock";
 import { withSavedChart } from "../../zeppelin/savedChart";
 import { announceChange } from "../../zeppelin/noteCommands";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
@@ -35,7 +34,6 @@ import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, passwordNames, visibleForms } from "../../zeppelin/forms";
-import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import { resolveInterpreter } from "../../zeppelin/interpreters";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
@@ -52,6 +50,7 @@ import { createInterpreterMenu } from "./interpreterMenu";
 import type { Notebook } from "./notebook";
 import { createNoteForms } from "./noteForms";
 import { createNoteInterpreters } from "./noteInterpreters";
+import { createNoteSync } from "./noteSync";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
 import DraftNotices from "./DraftNotices";
@@ -62,7 +61,7 @@ import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatu
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
-import { reportError, reportInfo } from "../../status";
+import { reportInfo } from "../../status";
 import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
 
 const PERCENT_MAX = 100;
@@ -81,8 +80,6 @@ const PREFETCH_MARGIN = "1200px 0px";
 // In a view that is not wider than this, each cell has the full width.
 const NARROW_VIEW_PX = 700;
 const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3", 4], ["1/4", 3]] as const;
-// Each notebook tab gets the same refusal. One message for each address is enough.
-const toldOrigins = new Set<string>();
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 const SparkActivity = lazy(() => import("./SparkActivity"));
@@ -110,8 +107,8 @@ export default function ZeppelinView(props: Props) {
     api, note, setNote,
     cells: () => paragraphs(), ids: () => ids(), cell: pid => byId().get(pid), editor: pid => handles.get(pid),
     patchCell: patchParagraph, select: selectParagraph, reload: load,
-    session: () => live, isDisposed: () => disposed,
-    readRevision: () => liveRevision, dropOlderReads: () => { liveRevision++; },
+    session: () => sync.session(), isDisposed: () => disposed,
+    readRevision: () => sync.revision(), dropOlderReads: () => sync.dropOlderReads(),
     handleError: handleParagraphError,
   };
   const interpreters = createNoteInterpreters(notebook);
@@ -145,27 +142,11 @@ export default function ZeppelinView(props: Props) {
     // A hidden tab has no width.
     if (width) setNarrow(width <= NARROW_VIEW_PX);
   });
-  let syncTimer: ReturnType<typeof setInterval> | undefined;
-  let syncInFlight = false;
-  let needsSnapshot = false;
-  let resyncing = false;
   const [readFromServer, setReadFromServer] = createSignal(false);
   let fetched = false;
   const removed404 = new Set<string>();
   const forms = formEdits();
   const [dropIndex, setDropIndex] = createSignal<number>();
-  const SYNC_MS = 3000;
-  const LIVE_RETRY_MS = 30000;
-  let live: LiveSession | null = null;
-  // Undefined until the first attempt to connect ends.
-  const [hasLive, setHasLive] = createSignal<boolean>();
-  function setLive(session: LiveSession | null) {
-    live = session;
-    setHasLive(session !== null);
-  }
-  let liveRevision = 0;
-  let liveConnecting = false;
-  let liveRetryAt = 0;
   let disposed = false;
   const handles = new Map<string, EditorHandle>();
   const historyKey = `zeppelin.history:${props.tabKey}`;
@@ -188,14 +169,20 @@ export default function ZeppelinView(props: Props) {
     visibility.showCode(id);
     selectParagraph(id);
   }
-  const intelligence = notebookIntelligence(props.tabKey, note, () => live, (pid, text) => edits.editText(pid, text), async (id) => {
+  const intelligence = notebookIntelligence(props.tabKey, note, () => sync.session(), (pid, text) => edits.editText(pid, text), async (id) => {
     reveal(id);
     await handles.get(id)?.focus("start");
   }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
   let pendingFocus: string | null = null;
 
-  // The read of the note can start at once, and it uses the edits.
+  // The read of the note can start at once, and it uses the edits and the sync.
   const edits = createCellEdits(notebook, historyKey);
+  const sync = createNoteSync(notebook, {
+    conn: () => props.conn, isVisible: () => props.active !== false, edits, interpreters,
+    runs: () => runs, structure: () => structure, noteForms: () => noteForms,
+    setError, isGone: isNoteGone, showGone: showNoteGone, isMissing: () => !!error()?.startsWith(NOTE_GONE), wasRead: () => setReadFromServer(true),
+    selectFirst: pid => { if (!selected()) setSelected(pid ?? null); },
+  });
   const visibility = createCellVisibility(notebook, () => configs);
   const { isHidden } = visibility;
   const { drafts } = edits;
@@ -256,7 +243,7 @@ export default function ZeppelinView(props: Props) {
     () => noteKey,
     async () => {
       const snap = edits.snapshot();
-      const revision = liveRevision;
+      const revision = sync.revision();
       const d = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
       fetched = true;
       return { d, snap, revision };
@@ -274,12 +261,7 @@ export default function ZeppelinView(props: Props) {
     }
     setError(null);
     const n = untrack(note);
-    if (n && res.revision !== liveRevision) {
-      // The next sync tick reads the note again. With a live connection, the events bring the changes.
-      needsSnapshot = true;
-      if (live) untrack(edits.verifyReviews);
-      return;
-    }
+    if (n && res.revision !== sync.revision()) return untrack(sync.dropRead);
     const next = untrack(() => n ? edits.applyRead(d.paragraphs, res.snap) : d.paragraphs.map(drafts.recover));
     setNote({ ...d, paragraphs: next });
     if (fetched) setReadFromServer(true);
@@ -316,8 +298,7 @@ export default function ZeppelinView(props: Props) {
     window.addEventListener("pagehide", drafts.flush);
     window.addEventListener("central-data:flush-drafts", drafts.flush);
     document.addEventListener("visibilitychange", drafts.flush);
-    syncTimer = setInterval(() => void syncTick(), SYNC_MS);
-    void connectLive();
+    sync.start();
   });
   onCleanup(() => {
     disposed = true;
@@ -327,10 +308,8 @@ export default function ZeppelinView(props: Props) {
     window.removeEventListener("central-data:flush-drafts", drafts.flush);
     document.removeEventListener("visibilitychange", drafts.flush);
     drafts.flush();
-    live?.close();
-    setLive(null);
+    sync.stop();
     offRefresh();
-    clearInterval(syncTimer);
     unregisterHeaderChrome(props.tabKey);
   });
 
@@ -366,7 +345,7 @@ export default function ZeppelinView(props: Props) {
   const noteForms = createNoteForms(notebook, { code: noteCode, edits: forms, runningCount: () => runs.runningCount() });
   const runs = createCellRuns(notebook, {
     conn: () => props.conn, isVisible: () => props.active !== false, edits, configs, interpreters, noteForms, forms,
-    resync: () => void resyncNote(), sync: () => void syncTick(),
+    resync: () => void sync.resync(), sync: () => void sync.tick(),
   });
   const structure = createCellStructure(notebook, { edits, runs, visibility, focusNew, forget: forgetDeleted });
   const interpreterMenu = createInterpreterMenu(notebook, { edits, runs, structure, interpreters });
@@ -377,20 +356,15 @@ export default function ZeppelinView(props: Props) {
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
 
-
-  const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
+  function isNoteGone(e: unknown) {
+    return is404(e) && /No such note/i.test(String(e));
+  }
 
   function showNoteGone() {
     untrack(runs.endAll);
     if (untrack(error)?.startsWith(NOTE_GONE)) return;
     announceChange(props.conn);
     setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);
-  }
-
-  /** The live connection tells only "404" for a missing note. */
-  async function showLiveError(info: string) {
-    if (is404(info)) await resyncNote();
-    if (!error()?.startsWith(NOTE_GONE)) reportError(info);
   }
 
   function dropRemoved(pid: string) {
@@ -400,7 +374,7 @@ export default function ZeppelinView(props: Props) {
       removed404.add(pid);
       if (!structure.isDeleting(pid)) reportInfo("Cell was removed on the server");
     }
-    void resyncNote();
+    void sync.resync();
   }
 
   function handleParagraphError(pid: string, e: unknown): boolean {
@@ -413,159 +387,6 @@ export default function ZeppelinView(props: Props) {
       return true;
     }
     return false;
-  }
-
-  async function resyncNote() {
-    if (resyncing) return;
-    resyncing = true;
-    try {
-      const snap = edits.snapshot();
-      const revision = liveRevision;
-      const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
-      if (disposed || fresh.id !== props.noteId || !note()) return;
-      setError(null);
-      if (revision !== liveRevision) return;
-      setNote({ ...fresh, paragraphs: edits.applyRead(fresh.paragraphs, snap) });
-      setReadFromServer(true);
-      snapshotTaken();
-    } catch (e) {
-      // The next sync tick retries after a different error.
-      if (isNoteGone(e)) showNoteGone();
-    } finally { resyncing = false; }
-  }
-
-  function snapshotTaken() {
-    if (!needsSnapshot) return;
-    needsSnapshot = false;
-    edits.retryUnconfirmed();
-  }
-
-  async function connectLive() {
-    if (live || liveConnecting) return;
-    liveConnecting = true;
-    try {
-      const session = await openLiveSession(api, props.noteId, onLiveEvent);
-      if (disposed) {
-        session?.close();
-        return;
-      }
-      setLive(session);
-      runs.forgetOwnRuns();
-      if (session) interpreters.refreshGroups();
-      else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
-    } finally {
-      liveConnecting = false;
-    }
-  }
-
-  function tellRefusedOrigin(origin: string) {
-    if (toldOrigins.has(origin)) return;
-    toldOrigins.add(origin);
-    reportInfo(`Zeppelin closed the live connection from ${origin}. Cell output comes every ${SYNC_MS / 1000} seconds. ` +
-      "For live output, ask the administrator to add this address to zeppelin.server.allowed.origins.");
-  }
-
-  function onLiveEvent(event: LiveEvent) {
-    if ((event.op === "NOTE" || event.op === "PARAGRAPH") && event.data.offsets) learnOffsets(serverKey(props.conn), event.data.offsets);
-    switch (event.op) {
-      case "CLOSED":
-        // A short run can finish before the first REST status check.
-        liveRevision++;
-        needsSnapshot = true;
-        live?.close();
-        setLive(null);
-        liveRetryAt = Date.now() + LIVE_RETRY_MS;
-        if (event.data?.refusedOrigin) {
-          // The answer stays the same until an administrator changes the server.
-          liveRetryAt = Infinity;
-          tellRefusedOrigin(event.data.refusedOrigin);
-        }
-        void syncTick();
-        return;
-      case "NOTE":
-        if (event.data.note) {
-          liveRevision++;
-          runs.observeNote(event.data.note.paragraphs);
-          applyServerNote(event.data.note, edits.dirtyIds());
-          snapshotTaken();
-          setError(null);
-          if (!selected()) setSelected(event.data.note.paragraphs[0]?.id ?? null);
-          runs.confirmRunning();
-        }
-        return;
-      case "NOTE_MISSING":
-        // The list depends on the permissions of the user, so the read of the note decides.
-        void resyncNote();
-        return;
-      case "NOTE_RUNNING_STATUS":
-        liveRevision++;
-        runs.observeServerStatus(event.data.status);
-        runs.notifyWhenRunEnds();
-        return;
-      case "PROGRESS":
-        runs.setProgress({ id: event.data.id, percent: event.data.progress });
-        return;
-      case "ERROR_INFO":
-        if (event.data.info) void showLiveError(event.data.info);
-        return;
-      case "AUTH_INFO":
-      case "SESSION_LOGOUT":
-        if (event.data.info) reportError(event.data.info);
-        live?.close();
-        setLive(null);
-        liveRetryAt = Date.now() + LIVE_RETRY_MS;
-        return;
-    }
-    const n = note();
-    if (!n) return;
-    if (event.op === "SAVE_NOTE_FORMS") {
-      const { params, forms: changed } = event.data.formsData;
-      return noteForms.takeChange({ noteParams: params, noteForms: changed });
-    }
-    liveRevision++;
-    if (event.op === "PARAGRAPH") {
-      const paragraph = edits.receiveLive(event.data.paragraph);
-      event = { ...event, data: { paragraph } };
-      runs.observeCell(paragraph);
-    }
-    if (event.op === "PARAGRAPH_REMOVED") runs.observeRemoval(event.data.id);
-    if (event.op === "PARAGRAPH_ADDED") {
-      const [paragraph] = edits.recoverAdded([event.data.paragraph]);
-      event = { ...event, data: { ...event.data, paragraph } };
-    }
-    if (event.op === "PARAGRAPH_MOVED" && structure.isMoving()) return;
-    const dirty = edits.dirtyIds();
-    setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
-    runs.notifyWhenRunEnds();
-  }
-
-  function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
-    const cells = structure.inLocalOrder(server.paragraphs).map(edits.receiveLive);
-    setNote({ ...server, paragraphs: reconcileNote(paragraphs(), edits.recoverAdded(cells), keep) });
-    setReadFromServer(true);
-  }
-
-  async function syncTick() {
-    // The live connection brings the same data without a request.
-    if (disposed || live || syncInFlight) return;
-    // A run that can end with a notification is polled also when the user looks at something else.
-    if (!runs.awaitsNotification()) {
-      if (props.active === false) return;
-      try {
-        if (!(await getCurrentWindow().isFocused())) return;
-      } catch { /* browser: treat as focused */ }
-    }
-    if (disposed || live || syncInFlight) return;
-    if (Date.now() >= liveRetryAt) void connectLive();
-    syncInFlight = true;
-    try {
-      if (needsSnapshot) await resyncNote();
-      if (disposed || live) return;
-      const revision = liveRevision;
-      const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId: props.noteId });
-      if (!disposed && revision === liveRevision && !live) runs.applyJobs(jobs);
-    } catch { /* next tick retries */ }
-    finally { syncInFlight = false; }
   }
 
   function scrollToParagraph(pid: string) {
@@ -953,9 +774,9 @@ export default function ZeppelinView(props: Props) {
                   <span id={noteFormsLabel}>Values for all cells</span>
                   <CellForms cell={noteForms.cell()} passwords={noteForms.passwords()} value={name => forms.value(noteForms.cell(), name)}
                     edit={(name, value) => forms.edit(noteForms.cell(), name, value)}
-                    disabled={!hasLive()} run={() => void noteForms.save()} />
-                  <span role="status">{hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
-                  <Show when={hasLive() === false && forms.isChanged(noteForms.cell())}>
+                    disabled={!sync.hasLive()} run={() => void noteForms.save()} />
+                  <span role="status">{sync.hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
+                  <Show when={sync.hasLive() === false && forms.isChanged(noteForms.cell())}>
                     {/* A click must not move the focus, because a field without focus starts a save. */}
                     <button onMouseDown={(e) => e.preventDefault()} onClick={noteForms.discard}>Discard changes</button>
                   </Show>

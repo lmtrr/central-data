@@ -1,0 +1,245 @@
+import { createSignal } from "solid-js";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Connection } from "../../connections/types";
+import { reportError, reportInfo } from "../../status";
+import { is404, reconcileNote } from "../../zeppelin/helpers";
+import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
+import { learnOffsets, serverKey } from "../../zeppelin/serverClock";
+import type { ZeppelinNote, ZeppelinNoteJobs } from "../../zeppelin/types";
+import type { createCellEdits } from "./cellEdits";
+import type { createCellRuns } from "./cellRuns";
+import type { createCellStructure } from "./cellStructure";
+import type { Notebook } from "./notebook";
+import type { createNoteForms } from "./noteForms";
+import type { createNoteInterpreters } from "./noteInterpreters";
+
+const SYNC_MS = 3000;
+const LIVE_RETRY_MS = 30000;
+// Each notebook tab gets the same refusal. One message for each address is enough.
+const toldOrigins = new Set<string>();
+
+interface Options {
+  conn: () => Connection;
+  isVisible: () => boolean;
+  edits: ReturnType<typeof createCellEdits>;
+  runs: () => ReturnType<typeof createCellRuns>;
+  structure: () => ReturnType<typeof createCellStructure>;
+  noteForms: () => ReturnType<typeof createNoteForms>;
+  interpreters: ReturnType<typeof createNoteInterpreters>;
+  setError: (message: string | null) => void;
+  /** The error tells that the server does not have the note. */
+  isGone: (error: unknown) => boolean;
+  showGone: () => void;
+  /** The view tells the user that the server does not have the note. */
+  isMissing: () => boolean;
+  wasRead: () => void;
+  /** Selects the cell if no cell is selected. */
+  selectFirst: (pid: string | undefined) => void;
+}
+
+/** Keeps the note equal to the server, with the live connection or with regular reads. */
+export function createNoteSync(notebook: Notebook, options: Options) {
+  const { noteId, api, note, setNote, cells, isDisposed } = notebook;
+  const {
+    conn, isVisible, edits, runs, structure, noteForms, interpreters, setError, isGone, showGone, isMissing, wasRead, selectFirst,
+  } = options;
+  let live: LiveSession | null = null;
+  // Undefined until the first attempt to connect ends.
+  const [hasLive, setHasLive] = createSignal<boolean>();
+  let revision = 0;
+  let liveConnecting = false;
+  let liveRetryAt = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let syncInFlight = false;
+  let needsSnapshot = false;
+  let resyncing = false;
+
+  function setLive(session: LiveSession | null) {
+    live = session;
+    setHasLive(session !== null);
+  }
+
+  function closeLive() {
+    live?.close();
+    setLive(null);
+  }
+
+  /** The live connection tells only "404" for a missing note. */
+  async function showLiveError(info: string) {
+    if (is404(info)) await resync();
+    if (!isMissing()) reportError(info);
+  }
+
+  async function resync() {
+    if (resyncing) return;
+    resyncing = true;
+    try {
+      const snap = edits.snapshot();
+      const atStart = revision;
+      const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId });
+      if (isDisposed() || fresh.id !== noteId || !note()) return;
+      setError(null);
+      if (atStart !== revision) return;
+      setNote({ ...fresh, paragraphs: edits.applyRead(fresh.paragraphs, snap) });
+      wasRead();
+      snapshotTaken();
+    } catch (e) {
+      // The next sync tick retries after a different error.
+      if (isGone(e)) showGone();
+    } finally { resyncing = false; }
+  }
+
+  function snapshotTaken() {
+    if (!needsSnapshot) return;
+    needsSnapshot = false;
+    edits.retryUnconfirmed();
+  }
+
+  async function connectLive() {
+    if (live || liveConnecting) return;
+    liveConnecting = true;
+    try {
+      const session = await openLiveSession(api, noteId, onLiveEvent);
+      if (isDisposed()) {
+        session?.close();
+        return;
+      }
+      setLive(session);
+      runs().forgetOwnRuns();
+      if (session) interpreters.refreshGroups();
+      else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
+    } finally {
+      liveConnecting = false;
+    }
+  }
+
+  function tellRefusedOrigin(origin: string) {
+    if (toldOrigins.has(origin)) return;
+    toldOrigins.add(origin);
+    reportInfo(`Zeppelin closed the live connection from ${origin}. Cell output comes every ${SYNC_MS / 1000} seconds. ` +
+      "For live output, ask the administrator to add this address to zeppelin.server.allowed.origins.");
+  }
+
+  function onLiveEvent(event: LiveEvent) {
+    if ((event.op === "NOTE" || event.op === "PARAGRAPH") && event.data.offsets) learnOffsets(serverKey(conn()), event.data.offsets);
+    switch (event.op) {
+      case "CLOSED":
+        // A short run can finish before the first REST status check.
+        revision++;
+        needsSnapshot = true;
+        closeLive();
+        liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        if (event.data?.refusedOrigin) {
+          // The answer stays the same until an administrator changes the server.
+          liveRetryAt = Infinity;
+          tellRefusedOrigin(event.data.refusedOrigin);
+        }
+        void tick();
+        return;
+      case "NOTE":
+        if (event.data.note) {
+          revision++;
+          runs().observeNote(event.data.note.paragraphs);
+          applyServerNote(event.data.note, edits.dirtyIds());
+          snapshotTaken();
+          setError(null);
+          selectFirst(event.data.note.paragraphs[0]?.id);
+          runs().confirmRunning();
+        }
+        return;
+      case "NOTE_MISSING":
+        // The list depends on the permissions of the user, so the read of the note decides.
+        void resync();
+        return;
+      case "NOTE_RUNNING_STATUS":
+        revision++;
+        runs().observeServerStatus(event.data.status);
+        runs().notifyWhenRunEnds();
+        return;
+      case "PROGRESS":
+        runs().setProgress({ id: event.data.id, percent: event.data.progress });
+        return;
+      case "ERROR_INFO":
+        if (event.data.info) void showLiveError(event.data.info);
+        return;
+      case "AUTH_INFO":
+      case "SESSION_LOGOUT":
+        if (event.data.info) reportError(event.data.info);
+        closeLive();
+        liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        return;
+    }
+    const n = note();
+    if (!n) return;
+    if (event.op === "SAVE_NOTE_FORMS") {
+      const { params, forms: changed } = event.data.formsData;
+      return noteForms().takeChange({ noteParams: params, noteForms: changed });
+    }
+    revision++;
+    if (event.op === "PARAGRAPH") {
+      const paragraph = edits.receiveLive(event.data.paragraph);
+      event = { ...event, data: { paragraph } };
+      runs().observeCell(paragraph);
+    }
+    if (event.op === "PARAGRAPH_REMOVED") runs().observeRemoval(event.data.id);
+    if (event.op === "PARAGRAPH_ADDED") {
+      const [paragraph] = edits.recoverAdded([event.data.paragraph]);
+      event = { ...event, data: { ...event.data, paragraph } };
+    }
+    if (event.op === "PARAGRAPH_MOVED" && structure().isMoving()) return;
+    const dirty = edits.dirtyIds();
+    setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });
+    runs().notifyWhenRunEnds();
+  }
+
+  function applyServerNote(server: ZeppelinNote, keep: ReadonlySet<string>) {
+    const received = structure().inLocalOrder(server.paragraphs).map(edits.receiveLive);
+    setNote({ ...server, paragraphs: reconcileNote(cells(), edits.recoverAdded(received), keep) });
+    wasRead();
+  }
+
+  async function tick() {
+    // The live connection brings the same data without a request.
+    if (isDisposed() || live || syncInFlight) return;
+    // A run that can end with a notification is polled also when the user looks at something else.
+    if (!runs().awaitsNotification()) {
+      if (!isVisible()) return;
+      try {
+        if (!(await getCurrentWindow().isFocused())) return;
+      } catch { /* browser: treat as focused */ }
+    }
+    if (isDisposed() || live || syncInFlight) return;
+    if (Date.now() >= liveRetryAt) void connectLive();
+    syncInFlight = true;
+    try {
+      if (needsSnapshot) await resync();
+      if (isDisposed() || live) return;
+      const atStart = revision;
+      const jobs = await api<ZeppelinNoteJobs>("zeppelin.note.jobs", { noteId });
+      if (!isDisposed() && atStart === revision && !live) runs().applyJobs(jobs);
+    } catch { /* next tick retries */ }
+    finally { syncInFlight = false; }
+  }
+
+  return {
+    session: () => live,
+    hasLive,
+    revision: () => revision,
+    dropOlderReads: () => { revision++; },
+    /** The next tick reads the note again. With a live connection, the events bring the changes. */
+    dropRead() {
+      needsSnapshot = true;
+      if (live) void edits.verifyReviews();
+    },
+    resync,
+    tick,
+    start() {
+      timer = setInterval(() => void tick(), SYNC_MS);
+      void connectLive();
+    },
+    stop() {
+      clearInterval(timer);
+      closeLive();
+    },
+  };
+}

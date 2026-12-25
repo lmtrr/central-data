@@ -11,14 +11,15 @@ import PaneHeader from "../components/PaneHeader";
 import { registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import type { Connection } from "../connections/types";
 import { copyOrReport } from "../clipboard";
-import { counted, formatTime, statusLabel } from "../format";
+import { counted, formatBytes, formatTime, statusLabel } from "../format";
 import { onRefreshRequest } from "../refresh";
 import { trackLoading } from "../status";
 import { sortByName } from "../sortOrder";
 import { onTableSelection } from "../store";
 import { createServerSignal } from "./serverSignal";
 import { invalidateConnection, sparkQuery } from "./spark/query";
-import { createTable, ddlGap, type DdlTable, quoted } from "./tableDdl";
+import { createTable, ddlGap, type DdlTable, partitionCondition, quoted } from "./tableDdl";
+import { tableStatistics } from "./tableStatistics";
 
 interface HiveColumn { name: string; type: string | null; comment: string | null }
 
@@ -63,8 +64,8 @@ const COLUMN_COLUMNS: Col<ColumnRow>[] = [
 const method = (conn: () => Connection, name: string) => `${conn().type}.${name}`;
 const toRow = (name: string): Named => ({ name });
 const isView = (table: HiveTable) => table.type?.includes("VIEW") ?? false;
-const sampleQuery = (table: HiveTable) =>
-  `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)} LIMIT ${SAMPLE_ROWS}`;
+const sampleQuery = (table: HiveTable, condition?: string) =>
+  `SELECT * FROM ${quoted(table.database)}.${quoted(table.name)}${condition ? ` WHERE ${condition}` : ""} LIMIT ${SAMPLE_ROWS}`;
 
 /** The error of one list, or null when the banner of the view shows the same error. */
 const ownError = (error: string | null, serverError: string | null) => (error === serverError ? null : error);
@@ -343,6 +344,10 @@ function PartitionsTab(props: { conn: () => Connection; table: HiveTable; server
         error={ownError(partitions.error(), props.serverError)}
         onRetry={partitions.reload}
         noMatchText="No partition has this text"
+        rowMenu={(p) => [{
+          label: "Copy SELECT",
+          onClick: () => copyOrReport(sampleQuery(props.table, partitionCondition(props.table.partitionKeys, p.name))),
+        }]}
         emptyText={emptyText()}
         pageSize={LIST_PAGE_SIZE}
         filter={filter()}
@@ -362,11 +367,22 @@ function DdlTab(props: { table: HiveTable }) {
 }
 
 function PropertiesTab(props: { table: HiveTable }) {
+  const statistics = createMemo(() => tableStatistics(props.table.parameters, props.table.partitionKeys.length > 0));
+  const statisticRows = (): Detail[] => {
+    const { rows: rowCount, bytes, files } = statistics();
+    const known: [string, string | undefined][] = [
+      ["Rows", rowCount?.toLocaleString()],
+      ["Size", bytes === undefined ? undefined : formatBytes(bytes)],
+      ["Files", files?.toLocaleString()],
+    ];
+    return known.flatMap(([label, value]) => (value === undefined ? [] : [[`${label} (last statistics)`, value] satisfies Detail]));
+  };
   const rows = createMemo<Detail[]>(() => [
     ["Type", props.table.type ?? "—"],
     ["Owner", props.table.owner ?? "—"],
     ["Created", formatTime(props.table.createdAt)],
     ["Location", props.table.location ?? "—", { wide: true }],
+    ...statisticRows(),
     ["Format", props.table.format ?? "—"],
     ["Input format", props.table.inputFormat ?? "—"],
     ["Output format", props.table.outputFormat ?? "—"],

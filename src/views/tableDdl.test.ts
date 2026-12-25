@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createTable, ddlGap, type DdlTable } from "./tableDdl";
+import { createTable, ddlGap, type DdlTable, partitionCondition } from "./tableDdl";
 
 const table: DdlTable = {
   name: "orders", database: "sales", type: "EXTERNAL_TABLE", location: "hdfs://nn/sales/orders", format: "Text",
@@ -86,4 +86,10 @@ it("has no gap for a normal table", () => expect(ddlGap(table)).toBeNull());
 
 it("makes no statement for a table without columns", () => {
   expect(ddlGap({ ...table, columns: [] })).toBe("The catalog has no columns for this table, so the app cannot make a complete statement.");
+});
+
+it("makes a condition with the type of each partition key", () => {
+  const keys = [["day", "date"], ["hour", "int"], ["shop", "string"]].map(([name, type]) => ({ name, type, comment: null }));
+  expect(partitionCondition(keys, "day=2025-12-21/hour=07/shop=a%2Fb'c=d")).toBe("`day` = DATE '2025-12-21' AND `hour` = 07 AND `shop` = 'a/b\\'c=d'");
+  expect(partitionCondition(keys, "day=__HIVE_DEFAULT_PARTITION__/hour=x/shop=1")).toBe("`day` IS NULL AND `hour` = 'x' AND `shop` = '1'");
 });

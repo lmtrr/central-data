@@ -2,16 +2,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import type { MenuItem } from "../components/PopupMenu";
 import type { Connection } from "../connections/types";
 import HiveView from "./HiveView";
 import { requestRefresh } from "../refresh";
 import { requestTableSelection, setState, state } from "../store";
 import { queryClient } from "./spark/query";
 
-const { call, copy } = vi.hoisted(() => ({ call: vi.fn(), copy: vi.fn(async (_text: string) => {}) }));
+const { call, copy, menus } = vi.hoisted(() => ({
+  call: vi.fn(), copy: vi.fn(async (_text: string) => {}), menus: { items: [] as MenuItem[] },
+}));
 vi.mock("../sidecar", () => ({ callSidecar: call }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-vi.mock("../contextmenu", () => ({ copyText: copy, openContextMenu: vi.fn() }));
+vi.mock("../contextmenu", () => ({ copyText: copy, openContextMenu: (_event: Event, items: MenuItem[]) => { menus.items = items; } }));
 
 const conn = {
   id: "c", name: "c", type: "hive", url: "", authType: "none", hive: { uri: "thrift://localhost:9083" },
@@ -356,4 +359,13 @@ it("shows the table 2 before the table 10", async () => {
   await click("sales");
   await screen.findByText("raw_10");
   expect(screen.getAllByText(/^raw_/).map((cell) => cell.textContent)).toEqual(["raw_1", "raw_2", "raw_10"]);
+});
+
+it("copies a SELECT statement for one partition", async () => {
+  partitions = { names: ["day=2025-12-21"], total: 1 };
+  await openTable("orders");
+  await click("Partitions");
+  fireEvent.contextMenu(await screen.findByText("day=2025-12-21"));
+  menus.items.find((item) => item.label === "Copy SELECT")!.onClick!();
+  expect(copy).toHaveBeenCalledWith("SELECT * FROM `sales`.`orders` WHERE `day` = DATE '2025-12-21' LIMIT 100");
 });

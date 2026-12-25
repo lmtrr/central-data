@@ -44,6 +44,25 @@ function text(value: string): string {
   return `'${escaped}'`;
 }
 
+const NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__";
+const NUMBER_TYPE = /^(tinyint|smallint|int|integer|bigint|float|double|decimal)\b/i;
+const NUMBER = /^-?\d+(\.\d+)?$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function partitionLiteral(type: string | null, value: string): string {
+  if (NUMBER_TYPE.test(type ?? "") && NUMBER.test(value)) return value;
+  return type?.toLowerCase() === "date" && DATE.test(value) ? `DATE ${text(value)}` : text(value);
+}
+
+/** Makes the condition for a partition name such as "day=2025-12-21/shop=a%2Fb". */
+export function partitionCondition(keys: Column[], partition: string): string {
+  const values = partition.split("/").map((part) =>
+    part.slice(part.indexOf("=") + 1).replace(/%([0-9a-f]{2})/gi, (_all, code) => String.fromCharCode(parseInt(code, 16))));
+  return keys.map(({ name, type }, i) => (values[i] === NULL_PARTITION
+    ? `${quoted(name)} IS NULL`
+    : `${quoted(name)} = ${partitionLiteral(type, values[i] ?? "")}`)).join(" AND ");
+}
+
 const list = (lines: string[]) => `(\n${lines.map((line) => `  ${line}`).join(",\n")}\n)`;
 const properties = (all: Property[]) => list(all.map(({ name, value }) => `${text(name)} = ${text(value ?? "")}`));
 

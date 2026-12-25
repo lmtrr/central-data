@@ -1,11 +1,11 @@
 import { createSignal, Show } from "solid-js";
-import Modal from "../components/Modal";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { callSidecar } from "../sidecar";
-import { reportSuccess, runTask } from "../status";
-import { settingMeaning } from "./kafkaSettingMeaning";
-import { queryClient } from "./spark/query";
+import Modal from "../../components/Modal";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { callSidecar } from "../../sidecar";
+import { reportSuccess, runTask } from "../../status";
+import { settingMeaning } from "./settingMeaning";
+import { queryClient } from "../spark/query";
 
 // The sidecar sends this text in place of a sensitive value.
 const HIDDEN_VALUE = "[hidden]";

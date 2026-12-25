@@ -1,11 +1,11 @@
 import { createSignal, For, Show } from "solid-js";
-import Modal from "../components/Modal";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { parseDateTimeInput, showsUtc } from "../format";
-import { callSidecar } from "../sidecar";
-import { reportSuccess, runTask } from "../status";
-import { queryClient } from "./spark/query";
+import Modal from "../../components/Modal";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { parseDateTimeInput, showsUtc } from "../../format";
+import { callSidecar } from "../../sidecar";
+import { reportSuccess, runTask } from "../../status";
+import { queryClient } from "../spark/query";
 
 const POSITIONS = [
   { value: "earliest", label: "Earliest" },

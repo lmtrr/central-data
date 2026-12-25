@@ -1,4 +1,4 @@
-import { formatBytes, formatDuration } from "../format";
+import { formatBytes, formatDuration } from "../../format";
 
 const WHOLE_NUMBER = /^\d+$/;
 const NO_LIMIT = "No limit";

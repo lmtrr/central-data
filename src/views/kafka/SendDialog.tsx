@@ -1,11 +1,11 @@
 import { createSignal, For, Show } from "solid-js";
-import Modal from "../components/Modal";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { callSidecar } from "../sidecar";
-import { reportSuccess, runTask } from "../status";
-import KafkaPairRows, { type KafkaPair } from "./KafkaPairRows";
-import { queryClient } from "./spark/query";
+import Modal from "../../components/Modal";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { callSidecar } from "../../sidecar";
+import { reportSuccess, runTask } from "../../status";
+import KafkaPairRows, { type KafkaPair } from "./PairRows";
+import { queryClient } from "../spark/query";
 
 const AUTOMATIC_PARTITION = "";
 

@@ -1,11 +1,11 @@
 import { createSignal, Show } from "solid-js";
-import Modal from "../components/Modal";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { callSidecar } from "../sidecar";
-import { reportSuccess, runTask } from "../status";
-import { MAX_PARTITIONS } from "./KafkaTopicDialog";
-import { queryClient } from "./spark/query";
+import Modal from "../../components/Modal";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { callSidecar } from "../../sidecar";
+import { reportSuccess, runTask } from "../../status";
+import { MAX_PARTITIONS } from "./TopicDialog";
+import { queryClient } from "../spark/query";
 
 interface Props {
   conn: Connection;

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { settingMeaning } from "./kafkaSettingMeaning";
+import { settingMeaning } from "./settingMeaning";
 
 it("tells a time and a size in units that a person reads", () => {
   expect(settingMeaning("retention.ms", "604800000")).toBe("7 d");

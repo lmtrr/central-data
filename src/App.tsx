@@ -43,6 +43,7 @@ import BreadcrumbTrail from "./components/BreadcrumbTrail";
 import HomeView from "./views/HomeView";
 import StatusBar from "./components/StatusBar";
 import { reportError } from "./status";
+import { deleteLeftPasswords } from "./connections/passwordRemoval";
 import { shortAddress } from "./connections/address";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./connections/types";
 import { isObjectStore } from "./views/objectStores";
@@ -210,6 +211,7 @@ export default function App() {
       await resetUnreadableState().catch(reportError);
     }
     if (disposed) return;
+    deleteLeftPasswords();
     callSidecar("system.ping", {})
       .catch((e) => reportError(`Sidecar is not available: ${String(e)}`));
   });

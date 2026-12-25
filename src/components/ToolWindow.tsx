@@ -31,7 +31,8 @@ import { NOTES_CHANGED_EVENT, pickAndUpload } from "../dragdrop";
 import { dragOut } from "../dragout";
 import { fullAddress, trimmedUrl } from "../connections/address";
 import { s3Defaults } from "../connections/s3Providers";
-import { accountsToDelete, allAccounts } from "../connections/secrets";
+import { removeWithPasswords } from "../connections/passwordRemoval";
+import { allAccounts } from "../connections/secrets";
 import { openLocalFile } from "../openFile";
 import { openLink } from "../links";
 import { OPEN_CONNECTION_MENU_EVENT, type AddConnectionRequest } from "../addConnection";
@@ -40,7 +41,7 @@ import TypeIcon from "./TypeIcon";
 import { CONNECTION_TYPE_LABELS, type Connection, type ConnectionType } from "../connections/types";
 import { checkConnection, checkConnections, connectionCheck, forgetCheck, markReachable } from "../connections/status";
 import {
-  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeConnection, removeGroup,
+  addGroup, connectionById, connectionLoads, connectionTabKey, duplicateConnection, moveConnection, moveGroup, openConnectionTab, openFolder, removeGroup,
   renameConnection, renameGroup, requestAppSelection, setSetting, setting, sidebarMode, state, TREE_EXPANDED_KEY, upsertConnection,
 } from "../store";
 import { folderLabel, pinnedFolders, togglePin, UNPIN_LABEL } from "../pinnedFolders";
@@ -216,19 +217,9 @@ export default function ToolWindow() {
     });
     if (!confirmed) return;
     try {
-      removeConnection(conn.id);
+      removeWithPasswords(conn);
     } finally {
       void closeUnusedTunnel(conn.id);
-      void deletePasswords(conn);
-    }
-  }
-
-  /** The last save of a closed note needs the login. */
-  async function deletePasswords(conn: Connection) {
-    await savesEnded(conn.id);
-    for (const account of accountsToDelete(conn)) {
-      void invoke("secret_delete", { connectionId: account }).catch((e) =>
-        reportError(`The password of "${conn.name}" is still in the keychain: ${String(e)}`));
     }
   }
 

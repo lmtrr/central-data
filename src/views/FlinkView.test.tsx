@@ -98,6 +98,15 @@ it("filters the jobs by state", async () => {
   screen.getByText("Payments");
 });
 
+it("has a filter for canceled jobs", async () => {
+  results["flink.jobs"] = [job, { ...failed, name: "Refunds", state: "CANCELED" }];
+  open();
+  await screen.findByText("Refunds");
+  fireEvent.click(screen.getByText("Canceled", { selector: ".segmented button" }));
+  await waitFor(() => expect(screen.queryByText("Orders")).toBeNull());
+  expect(screen.getByText("Refunds")).toBeTruthy();
+});
+
 it("stops only an active job, and only after a confirmation", async () => {
   open();
   await click("Payments");
@@ -124,7 +133,7 @@ it("reads the jobs again after a stop until the job ends", async () => {
   screen.getByText("Cancelling");
   results["flink.jobs"] = [{ ...job, state: "CANCELED" }];
   await vi.advanceTimersByTimeAsync(5_000);
-  screen.getByText("Canceled");
+  screen.getByText("Canceled", { selector: "td *" });
   const reads = calls("flink.jobs").length;
   await vi.advanceTimersByTimeAsync(120_000);
   expect(calls("flink.jobs")).toHaveLength(reads);

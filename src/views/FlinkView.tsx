@@ -28,7 +28,7 @@ const TABS = ["Jobs", "Task managers", "Logs"] as const;
 type Tab = (typeof TABS)[number];
 const DETAIL_TABS = ["Vertices", "Exceptions", "Checkpoints"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
-const JOB_STATES = ["All", "Active", "Finished", "Failed"] as const;
+const JOB_STATES = ["All", "Active", "Finished", "Canceled", "Failed"] as const;
 type JobStateFilter = (typeof JOB_STATES)[number];
 const ENDED_STATES = new Set(["FINISHED", "FAILED", "CANCELED"]);
 
@@ -67,7 +67,7 @@ const isActive = (job: FlinkJob) => !ENDED_STATES.has(job.state ?? "");
 function inState(job: FlinkJob, filter: JobStateFilter): boolean {
   if (filter === "All") return true;
   if (filter === "Active") return isActive(job);
-  return job.state === (filter === "Failed" ? "FAILED" : "FINISHED");
+  return job.state === filter.toUpperCase();
 }
 
 const JOB_COLUMNS: Col<FlinkJob>[] = [

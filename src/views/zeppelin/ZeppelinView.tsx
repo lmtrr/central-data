@@ -37,7 +37,6 @@ import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
 import { formEdits, passwordNames, visibleForms } from "../../zeppelin/forms";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import { resolveInterpreter } from "../../zeppelin/interpreters";
-import TextDiff from "../../components/TextDiff";
 import PopupMenu, { type MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
@@ -46,7 +45,8 @@ import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits, type RevSnapshot } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
 import { createCellRuns } from "./cellRuns";
-import { type CellCopy, createCellStructure } from "./cellStructure";
+import { createCellSelection } from "./cellSelection";
+import { createCellStructure } from "./cellStructure";
 import { createCellVisibility } from "./cellVisibility";
 import { createInterpreterMenu } from "./interpreterMenu";
 import type { Notebook } from "./notebook";
@@ -54,16 +54,16 @@ import { createNoteForms } from "./noteForms";
 import { createNoteInterpreters } from "./noteInterpreters";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
+import DraftNotices from "./DraftNotices";
 import CellGrip, { type CellLayout } from "./CellGrip";
+import QueueBar, { QueueWarning } from "./QueueBar";
 import ResizeHandle from "./ResizeHandle";
 import { CellProgress, glyph, isDisabled, RunInfo, StateIcon } from "./CellStatus";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
 import { onFindRequest } from "../../find";
 import { onRefreshRequest } from "../../refresh";
-import { counted } from "../../format";
 import { reportError, reportInfo } from "../../status";
 import { activateTab, onAppSelection, setSetting, setTabTitle, setting } from "../../store";
-import { confirmDialog } from "../../dialogs";
 
 const PERCENT_MAX = 100;
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
@@ -153,21 +153,6 @@ export default function ZeppelinView(props: Props) {
   let fetched = false;
   const removed404 = new Set<string>();
   const forms = formEdits();
-  const [marked, setMarked] = createSignal(new Set<string>());
-  const selectionKey = `zeppelin.selection:${props.tabKey}`;
-  const [savedSelection, setSavedSelection] = createSignal<string[]>([]);
-  try {
-    const saved = JSON.parse(localStorage.getItem(selectionKey) ?? "[]");
-    if (Array.isArray(saved) && saved.every(id => typeof id === "string")) setSavedSelection(saved);
-  } catch { reportInfo("Could not restore the saved cell selection."); }
-  function saveSelection(ids: string[]) {
-    try {
-      if (ids.length) localStorage.setItem(selectionKey, JSON.stringify(ids));
-      else localStorage.removeItem(selectionKey);
-      setSavedSelection(ids);
-    } catch { reportInfo("Could not save the cell selection."); }
-  }
-  const [copies, setCopies] = createSignal<CellCopy[]>([]);
   const [dropIndex, setDropIndex] = createSignal<number>();
   const SYNC_MS = 3000;
   const LIVE_RETRY_MS = 30000;
@@ -372,7 +357,7 @@ export default function ZeppelinView(props: Props) {
   const noteCode = createMemo(() => paragraphs()
     .flatMap(p => [p.text ?? "", drafts.reviews().get(p.id)?.remote.text ?? ""]).join("\n"));
   const noteFormsLabel = createUniqueId();
-  const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
+  const selection = createCellSelection(notebook);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
@@ -730,8 +715,8 @@ export default function ZeppelinView(props: Props) {
       { label: "Duplicate Cell", onClick: atCell(index => structure.insert([structure.copy(p)], index + 1)) },
       { label: "Split at Cursor", disabled: handles.get(p.id)?.cursor() === undefined || isExecuting(p.status) || !!runs.queue(),
         onClick: () => void structure.split(p.id) },
-      { label: copies().length ? `Paste Below (${copies().length})` : "Paste Below", disabled: !copies().length,
-        onClick: atCell(index => structure.insert(copies(), index + 1)) },
+      { label: selection.copies().length ? `Paste Below (${selection.copies().length})` : "Paste Below", disabled: !selection.copies().length,
+        onClick: atCell(index => structure.insert(selection.copies(), index + 1)) },
       { label: "Move Up", disabled: isFirst, onClick: () => void structure.move(p.id, -1) },
       { label: "Move Down", disabled: isLast, onClick: () => void structure.move(p.id, 1) },
       { label: "", separator: true },
@@ -909,13 +894,7 @@ export default function ZeppelinView(props: Props) {
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
-      <Show when={runs.interrupted() && note()}><div class="note-nav-controls run-queue">
-        A previous queue lost confirmation. Check the last submission before running again.
-        <Show when={byId().has(runs.interrupted()!)}>
-          <button onClick={() => selectParagraph(runs.interrupted()!)}>Review last submission</button>
-        </Show>
-        <button onClick={runs.forgetInterrupted}>Dismiss queue warning</button>
-      </div></Show>
+      <QueueWarning notebook={notebook} runs={runs} />
       <Show when={templates()}><TemplatePanel close={() => setTemplates(false)} /></Show>
       <Show when={historyOpen()}>
         <RunHistory server={serverKey(props.conn)} runs={runTimes.runs()} ids={ids()} label={id => { const p = byId().get(id); return p ? cellTitle(p) : ""; }} select={selectParagraph} close={() => setHistoryOpen(false)}
@@ -927,34 +906,7 @@ export default function ZeppelinView(props: Props) {
       <Show when={activity()}>
         <SparkActivity active={props.active !== false} noteId={props.noteId} ids={ids()} select={selectParagraph} close={() => setActivity(false)} />
       </Show>
-      <Show when={runs.queue() || checkedCells().length || (note() && savedSelection().length)}>
-        <div class="note-nav-controls run-queue">
-          <Show when={!runs.queue() && savedSelection().length}>
-            <button onClick={() => {
-              if (!savedSelection().every(id => byId().has(id))) return reportInfo("A saved cell is missing. Choose a new selection.");
-              setMarked(new Set(savedSelection()));
-            }}>Restore selection ({savedSelection().length})</button>
-            <button onClick={() => saveSelection([])}>Forget selection</button>
-          </Show>
-          <Show when={runs.queue()} fallback={
-            <Show when={checkedCells().length}>
-              <button onClick={() => void runs.runCells(checkedCells())}>Run selected ({checkedCells().length})</button>
-              <button onClick={() => saveSelection(checkedCells().map(cell => cell.id))}>Save selection</button>
-            </Show>
-          }>{job => <>
-            <span role="status">Queue {job().index + 1} / {job().total}</span>
-            <button onClick={() => selectParagraph(job().id)}>Go to cell</button>
-            <button onClick={runs.stopQueue}>Stop queue</button>
-          </>}</Show>
-          <Show when={marked().size}>
-            <button onClick={() => {
-              setCopies(checkedCells().map(structure.copy));
-              reportInfo(`Copied ${counted(copies().length, "cell")}. Choose Paste Below in this notebook.`);
-            }}>Copy selected</button>
-            <button onClick={() => setMarked(new Set<string>())}>Clear selection</button>
-          </Show>
-        </div>
-      </Show>
+      <QueueBar notebook={notebook} runs={runs} selection={selection} copy={structure.copy} />
       <Show when={historyCell()} keyed>{pid =>
         <Show when={byId().get(pid)}>{cell =>
           <CellHistory note={props.tabKey} cell={cell()} enabled={setting(historyKey, false)}
@@ -990,55 +942,8 @@ export default function ZeppelinView(props: Props) {
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
       </Show>
-      <For each={missingDrafts()}>{draft =>
-        <div class="error-banner draft-review">
-          <details class="msg">
-            <summary>Cell no longer in this note. Local draft: {draft.title || draft.id}</summary>
-            <pre>{draft.text}</pre>
-          </details>
-          <button onClick={() => copyOrReport(draft.text)}>Copy draft</button>
-          <button onClick={async () => {
-            if (!await confirmDialog({ title: "Add this draft as a new cell?", confirmLabel: "Add cell" })) return;
-            if (disposed || !missingDrafts().includes(draft)) return;
-            if (await structure.insert([{ title: draft.title, text: draft.text }])) {
-              reportInfo("Cell added. Check it before discarding the local draft.");
-            }
-          }}>Restore as new cell</button>
-          <button onClick={async () => {
-            if (!await confirmDialog({ title: "Discard this local draft?", confirmLabel: "Discard", danger: true })) return;
-            if (disposed || !missingDrafts().includes(draft)) return;
-            drafts.discard(draft.id);
-            refreshDrafts(n => n + 1);
-          }}>Discard draft</button>
-        </div>
-      }</For>
-      <For each={[...drafts.unconfirmed().keys()].filter(id => ids().includes(id) && !drafts.reviews().has(id))}>
-        {pid => <div class="error-banner draft-review">
-          <span class="msg save-reason">Cell {ids().indexOf(pid) + 1} is not saved. {drafts.unconfirmed().get(pid)}</span>
-          <button onClick={() => selectParagraph(pid)}>Go to cell</button>
-          <button onClick={() => { edits.retry(pid); }}>Retry save</button>
-          <button onClick={() => void edits.discardUnconfirmed(pid)}>Use server</button>
-        </div>}
-      </For>
-      <For each={[...drafts.reviews().keys()].filter(id => ids().includes(id))}>
-        {pid => <Show when={drafts.reviews().get(pid)}>{review => {
-          let details!: HTMLDetailsElement;
-          return <div class="error-banner draft-review">
-            <details class="msg" ref={details}>
-              <summary>Cell {ids().indexOf(pid) + 1}: {review().recovered ? "Recovered local draft" : "Server text changed"}. Compare before saving.</summary>
-              <div class="draft-legend">- Server copy, + Local draft</div>
-              <pre class="text-diff"><Show when={review().remote.title !== review().local.title}>
-                <del>- Title: {review().remote.title}</del><ins>+ Title: {review().local.title}</ins>
-              </Show>
-              <TextDiff before={review().remote.text} after={review().local.text} /></pre>
-            </details>
-            <button onClick={() => selectParagraph(pid)}>Go to cell</button>
-            <Show when={review().base}><button onClick={() => void edits.merge(pid, () => { details.open = true; }).catch(reportError)}>Combine edits</button></Show>
-            <button onClick={() => edits.useServer(pid)}>Use server</button>
-            <button onClick={() => edits.keepLocal(pid)}>Save local</button>
-          </div>;
-        }}</Show>}
-      </For>
+      <DraftNotices notebook={notebook} edits={edits} missing={missingDrafts()} restore={draft => structure.insert([draft])}
+        discard={id => { drafts.discard(id); refreshDrafts(n => n + 1); }} />
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         {(n) => (
           <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
@@ -1193,16 +1098,11 @@ export default function ZeppelinView(props: Props) {
                               onClick={(e) => { e.stopPropagation(); setSelected(pid); }}
                             />
                             {runInfo()}
-                            <div class="para-head-row" classList={{ "has-checked": marked().has(pid) }}>
+                            <div class="para-head-row" classList={{ "has-checked": selection.marked().has(pid) }}>
                               <CellGrip cellId={pid} layout={cellLayout} showTarget={setDropIndex}
                                 move={delta => void structure.move(pid, delta)} />
                               <input type="checkbox" aria-label={`Select cell ${i() + 1} for execution`}
-                                checked={marked().has(pid)} onChange={e => {
-                                  const next = new Set(marked());
-                                  if (e.currentTarget.checked) next.add(pid);
-                                  else next.delete(pid);
-                                  setMarked(next);
-                                }} />
+                                checked={selection.marked().has(pid)} onChange={e => selection.mark(pid, e.currentTarget.checked)} />
                               <button
                                 class="icon-btn para-menu-btn"
                                 title="Cell actions"

@@ -92,6 +92,17 @@ it("does not offer to show or hide cells in a note without cells", async () => {
     .toEqual([["Hide All Code", "true"], ["Hide All Output", "true"], ["Collapse All", "true"]]);
 });
 
+it("does not offer to copy marked cells that another client removed", async () => {
+  localStorage.setItem("zeppelin.selection:test:n", '["a"]');
+  const { ui, event } = await open(abc());
+  await sleep(20);
+  fireEvent.click(ui.getByLabelText("Select cell 2 for execution"));
+  await ui.findByText("Copy selected");
+  event("PARAGRAPH_REMOVED", { id: "b" });
+  await waitFor(() => expect(ui.queryByText("Copy selected")).toBeNull());
+  expect(ui.getByText("Restore selection (1)")).toBeTruthy();
+});
+
 it("exports a negative number in scientific notation as a number", async () => {
   invoke.mockResolvedValue(true);
   await exportCsv([["-1.2345678E7"], ["1.2345678E7"], ["-5"]], [{ header: "v", accessor: (r: string[]) => r[0] }]);

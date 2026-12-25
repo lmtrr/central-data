@@ -105,7 +105,20 @@ interface KafkaMessage {
   valueSchema?: string | null;
 }
 
-interface KafkaMessagePage { messages: KafkaMessage[]; complete: boolean; scanned: number; registryError?: string | null }
+interface KafkaMessagePage {
+  messages: KafkaMessage[];
+  complete: boolean;
+  scanned: number;
+  leaderless?: number[];
+  registryError?: string | null;
+}
+
+function missingReason({ complete, leaderless = [] }: KafkaMessagePage): string {
+  const reasons = complete ? [] : ["The time limit ended."];
+  if (leaderless.length === 1) reasons.push(`Partition ${leaderless[0]} has no leader.`);
+  if (leaderless.length > 1) reasons.push(`Partitions ${leaderless.join(", ")} have no leader.`);
+  return reasons.join(" ");
+}
 
 function replicaState({ leaderless, underReplicated }: KafkaTopic): { text: string; tone: StatusTone } {
   if (leaderless > 0) return { text: `${leaderless} without a leader`, tone: "error" };
@@ -114,8 +127,8 @@ function replicaState({ leaderless, underReplicated }: KafkaTopic): { text: stri
 }
 
 const TOPIC_COLUMNS: Col<KafkaTopic>[] = [
-  { id: "name", header: "Name", accessor: (t) => t.name, width: 190 },
-  { id: "replicas", header: "Replicas", kind: "status", accessor: (t) => replicaState(t).text, tone: (t) => replicaState(t).tone, width: 170 },
+  { id: "name", header: "Name", accessor: (t) => t.name, width: 150 },
+  { id: "replicas", header: "Replicas", kind: "status", accessor: (t) => replicaState(t).text, tone: (t) => replicaState(t).tone, width: 160 },
   { id: "partitions", header: "Partitions", kind: "number", accessor: (t) => t.partitions, width: 90 },
   { id: "replication", header: "Replication", kind: "number", accessor: (t) => t.replication, width: 100 },
 ];
@@ -650,10 +663,10 @@ function MessagesPane(props: MessagesPaneProps) {
   const note = () => {
     const loaded = page();
     if (!loaded) return null;
-    const reason = "The time limit ended, or a partition has no leader.";
-    if (!searched()) return loaded.complete ? null : `Some messages are missing. ${reason}`;
+    const reason = missingReason(loaded);
+    if (!searched()) return reason ? `Some messages are missing. ${reason}` : null;
     const read = `Read ${counted(loaded.scanned, "message")} to find "${searched()}".`;
-    return loaded.complete ? read : `${read} The search is not complete. ${reason}`;
+    return !reason ? read : `${read} The search is not complete. ${reason}`;
   };
 
   function requestMessages(text: string) {

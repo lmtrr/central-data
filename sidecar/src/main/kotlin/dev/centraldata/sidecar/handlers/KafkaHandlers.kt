@@ -488,8 +488,9 @@ internal data class KafkaMessage(
 
 internal data class KafkaHeader(val key: String, val value: String?, val binary: Boolean)
 
+/** The page is complete when it has all messages of the partitions that have a leader. */
 internal data class MessagePage(val messages: List<KafkaMessage>, val complete: Boolean, val scanned: Int,
-    val registryError: String? = null)
+    val leaderless: List<Int>, val registryError: String? = null)
 
 internal fun readMessages(
     consumer: Consumer<ByteArray, ByteArray>,
@@ -504,7 +505,8 @@ internal fun readMessages(
     if (wanted.isEmpty()) {
         throw InvalidParamsException("The topic ${request.topic} has no partition ${request.partition}")
     }
-    val readable = wanted.filter { it.leader().isAvailable() }.map { TopicPartition(it.topic(), it.partition()) }
+    val (led, leaderless) = wanted.partition { it.leader().isAvailable() }
+    val readable = led.map { TopicPartition(it.topic(), it.partition()) }
     if (readable.isEmpty()) throw RuntimeException("No partition of ${request.topic} that you selected has a leader")
 
     val begin = consumer.beginningOffsets(readable, connectTimeout)
@@ -518,7 +520,8 @@ internal fun readMessages(
         val start = startOffsets(consumer, request, begin, end, connectTimeout)
         reader().readForward(readable.associateWith { start.getValue(it) until end.getValue(it) })
     }
-    return MessagePage(collector.messages(), finished && readable.size == wanted.size, collector.scanned, decoder?.error)
+    return MessagePage(collector.messages(), finished, collector.scanned,
+        leaderless.map { it.partition() }.sorted(), decoder?.error)
 }
 
 private fun startOffsets(

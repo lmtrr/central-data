@@ -154,6 +154,18 @@ it("sends the selected partition, start offset and limit", async () => {
   ]));
 });
 
+it.each([
+  [{ complete: true, leaderless: [2] }, "Some messages are missing. Partition 2 has no leader."],
+  [{ complete: true, leaderless: [0, 2] }, "Some messages are missing. Partitions 0, 2 have no leader."],
+  [{ complete: false, leaderless: [] }, "Some messages are missing. The time limit ended."],
+  [{ complete: false, leaderless: [2] }, "Some messages are missing. The time limit ended. Partition 2 has no leader."],
+])("tells why messages are missing: %j", async (state, text) => {
+  overrides["kafka.messages"] = { messages: [message(3, "v")], scanned: 1, ...state };
+  await openMessages();
+  fireEvent.click(screen.getByText("Load"));
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+
 it("sends the start time and the search text, and tells how many messages it read", async () => {
   overrides["kafka.messages"] = { messages: [], complete: false, scanned: 12000 };
   await openMessages();

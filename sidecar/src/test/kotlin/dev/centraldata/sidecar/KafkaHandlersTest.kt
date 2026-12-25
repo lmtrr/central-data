@@ -369,6 +369,19 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `a read names the partitions without a leader and reads the others`() {
+        val mock = consumer(mapOf(0 to 1L), listOf(record(0, 0, "a".toByteArray())))
+        mock.updatePartitions(TOPIC, listOf(
+            PartitionInfo(TOPIC, 0, node1, arrayOf(node1), arrayOf(node1)),
+            PartitionInfo(TOPIC, 2, null, arrayOf(node2), emptyArray()),
+            PartitionInfo(TOPIC, 1, Node.noNode(), arrayOf(node2), emptyArray())))
+        val page = read(mock, "from" to "latest")
+        assertEquals(listOf(1, 2), page.leaderless)
+        assertEquals(1, page.messages.size)
+        assertTrue(page.complete)
+    }
+
+    @Test
     fun `a read that reaches the time limit ends and is not complete`() {
         val silent = object : MockConsumer<ByteArray, ByteArray>(OffsetResetStrategy.EARLIEST) {}.apply {
             val key = TopicPartition(TOPIC, 0)

@@ -250,8 +250,8 @@ it("copies the S3 URI and the key", async () => {
 });
 
 it("changes a typed path to a folder prefix", () => {
-  expect(["", "/", "s3://b", "s3://b/x", "/x/y", "x/"].map((p) => normalizePrefix(p, "s3://b/")))
-    .toEqual(["", "", "", "x/", "x/y/", "x/"]);
+  expect(["", "/", "/x/y", "x/"].map(normalizePrefix))
+    .toEqual(["", "", "x/y/", "x/"]);
 });
 
 it("finds the parent of a prefix", () => {
@@ -824,4 +824,14 @@ it("keeps an empty folder open when no object has its address", async () => {
   await waitFor(() => expect(callsOf("s3.list").map((p) => p.prefix)).toContain("sales/"));
   await screen.findByText("This folder is empty");
   expect(pathInput().value).toBe("sales/none/");
+});
+
+it("opens the folder of a Hadoop address, and refuses the address of a different bucket", async () => {
+  show();
+  enterPath("s3a://b/data");
+  expect(pathInput().value).toBe("data/");
+  enterPath("s3a://other/data");
+  expect(messages()[0].text).toContain("s3a://other/data");
+  expect(pathInput().value).toBe("s3a://other/data");
+  await screen.findByText("inner.txt");
 });

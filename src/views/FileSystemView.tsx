@@ -23,6 +23,7 @@ import SplitPane from "../components/SplitPane";
 import UploadButton from "../components/UploadButton";
 import type { Connection, FileSystemType } from "../connections/types";
 import { connExtras } from "../connections/params";
+import { otherStorageError, pathInConnection } from "../connections/location";
 import { copyOrReport } from "../clipboard";
 import { formatBytes, formatTime } from "../format";
 import { pinMenuItem } from "../pinnedFolders";
@@ -132,7 +133,9 @@ export default function FileSystemView(props: { conn: Connection; service: FileS
   }
 
   function enter(address: string) {
-    go(address);
+    const entered = pathInConnection(address, conn());
+    if (entered === null) return reportError(otherStorageError(address, conn()));
+    go(entered);
     setEnteredPath(path());
   }
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { storagePlaces } from "./location";
+import { pathInConnection, storagePlaces } from "./location";
 import type { Connection } from "./types";
 
 const conn = (id: string, type: string, extra = {}) => ({ id, type, name: id, ...extra }) as Connection;
@@ -32,4 +32,13 @@ it("offers only the connection with the container and the account of an Azure lo
 it("offers nothing for a different storage or no location", () => {
   expect(places("abfss://data@x.net/orders")).toEqual([]);
   expect(places(null)).toEqual([]);
+});
+
+it.each([
+  ["cluster-a", "hdfs://nn:8020/warehouse/orders", "/warehouse/orders"], ["cluster-a", "swebhdfs://nn/a", "/a"],
+  ["cluster-a", "hdfs:///tmp", "/tmp"], ["cluster-a", "/data/a.csv", "/data/a.csv"], ["cluster-a", "s3a://lake/db", null],
+  ["lake", "s3a://lake/db/orders", "/db/orders"], ["lake", "db/orders", "db/orders"], ["lake", "s3://other/db", null],
+  ["blobs", "abfss://data@acct.dfs.core.windows.net/db", "/db"], ["blobs", "abfss://data@other.dfs.core.windows.net/db", null],
+])("finds the path in %s for the address %s", (id, address, path) => {
+  expect(pathInConnection(address, connections.find((c) => c.id === id)!)).toBe(path);
 });

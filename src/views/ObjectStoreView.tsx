@@ -20,6 +20,7 @@ import UploadButton from "../components/UploadButton";
 import type { Connection, ObjectStoreType } from "../connections/types";
 import { remoteName, renamedTo } from "../fileNames";
 import { connExtras } from "../connections/params";
+import { otherStorageError, pathInConnection } from "../connections/location";
 import { callSidecar } from "../sidecar";
 import { copyOrReport } from "../clipboard";
 import { copyText } from "../contextmenu";
@@ -61,12 +62,9 @@ const columns = (classLabel: string): Col<ObjectEntry>[] => [
   { id: "storageClass", header: classLabel, accessor: (e) => e.storageClass, width: 130 },
 ];
 
-// Accepts a prefix or a URI that starts with the URI of the bucket. A folder prefix ends with a slash.
-export function normalizePrefix(raw: string, rootUri: string): string {
-  const text = raw.trim();
-  const root = rootUri.replace(/\/$/, "");
-  const inBucket = text === root || text.startsWith(`${root}/`);
-  const path = (inBucket ? text.slice(root.length) : text).replace(/^\/+/, "");
+/** A folder prefix ends with a slash. */
+export function normalizePrefix(raw: string): string {
+  const path = raw.replace(/^\/+/, "");
   return path === ROOT || path.endsWith("/") ? path : `${path}/`;
 }
 
@@ -204,8 +202,11 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
 
   function submitPath() {
     if (draft() === prefix()) return refresh();
-    const isFolder = draft().trim().endsWith("/");
-    go(normalizePrefix(draft(), uri(ROOT)));
+    const text = draft().trim();
+    const path = pathInConnection(text, conn());
+    if (path === null) return reportError(otherStorageError(text, conn()));
+    const isFolder = path.endsWith("/");
+    go(normalizePrefix(path));
     if (!isFolder && prefix() !== ROOT) setEnteredKey(prefix().slice(0, -1));
   }
 

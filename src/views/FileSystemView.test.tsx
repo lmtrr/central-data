@@ -264,3 +264,10 @@ it("keeps the address and shows the error when no file has the address", async (
   await screen.findByText(/no such file or folder/);
   expect((screen.getByLabelText("Path") as HTMLInputElement).value).toBe("/data/x");
 });
+
+it("opens the folder of a full HDFS address", async () => {
+  call.mockResolvedValue([]);
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  enterPath("hdfs://nn:8020/warehouse/orders");
+  await waitFor(() => expect(pathsOf("hdfs.list")).toContain("/warehouse/orders"));
+});

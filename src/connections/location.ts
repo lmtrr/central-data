@@ -1,10 +1,22 @@
 import type { Connection } from "./types";
 
-const HDFS_SCHEMES = new Set(["hdfs", "viewfs", "webhdfs"]);
+const HDFS_SCHEMES = new Set(["hdfs", "viewfs", "webhdfs", "swebhdfs"]);
 // Hadoop has its own schemes for Google Cloud Storage, Alibaba OSS and Tencent COS.
 const S3_SCHEMES = new Set(["s3", "s3a", "s3n", "gs", "oss", "cosn"]);
 const AZURE_SCHEMES = new Set(["abfs", "abfss", "wasb", "wasbs"]);
 const LOCATION = /^([a-z0-9]+):\/\/([^/]*)(\/.*)?$/i;
+
+/** Gives the path for a path or a full address that the user enters. The result is null for an address in a different storage. */
+export function pathInConnection(text: string, conn: Connection): string | null {
+  const address = text.match(LOCATION);
+  if (!address) return text;
+  const [, scheme, authority, path = "/"] = address;
+  const isHere = conn.type === "hdfs" ? HDFS_SCHEMES.has(scheme.toLowerCase()) : holdsObjects(conn, scheme.toLowerCase(), authority);
+  return isHere ? path : null;
+}
+
+export const otherStorageError = (address: string, conn: Connection) =>
+  `The connection "${conn.name}" cannot open ${address}. The address is in a different storage.`;
 
 export interface StoragePlace { conn: Connection; folder: string }
 

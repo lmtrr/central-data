@@ -96,6 +96,44 @@ it("warns about unhealthy and lost nodes in the summary, and only then", async (
   expect(screen.queryByText("Unhealthy nodes")).toBeNull();
 });
 
+it("moves an active application to a queue that has no queues below it", async () => {
+  open({
+    "yarn.applications": [app("etl", "root.dev"), { ...app("old", "root.dev"), state: "FINISHED" }],
+    "yarn.scheduler": { queues: ["root", "root.dev", "root.prod", "root.prod.daily"].map((path) => ({ path })) },
+  });
+  const move = async (name: string) => {
+    fireEvent.contextMenu(await screen.findByText(name, { selector: "td" }));
+    return fallbackMenu()!.items.find((item) => item.label === "Move to Queue…")!;
+  };
+  expect((await move("old")).disabled).toBe(true);
+  (await move("etl")).onClick!();
+  await screen.findByRole("option", { name: "root.prod.daily" });
+  const queue = screen.getByLabelText("New queue");
+  expect([...queue.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["root.prod.daily"]);
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  await waitFor(() => expect(screen.queryByLabelText("New queue")).toBeNull());
+  expect(call.mock.calls.find(([method]) => method === "yarn.application.move")![1])
+    .toMatchObject({ appId: "id-etl", queue: "root.prod.daily" });
+});
+
+it("sends the short name of the queue to a YARN that gives short names, and keeps the dialog after an error", async () => {
+  open({
+    "yarn.applications": [app("etl", "dev")],
+    "yarn.scheduler": { queues: ["root", "root.dev", "root.prod"].map((path) => ({ path })) },
+  });
+  const answer = call.getMockImplementation()!;
+  call.mockImplementation(async (method: string) => {
+    if (method === "yarn.application.move") throw new Error("the queue is full");
+    return answer(method);
+  });
+  fireEvent.contextMenu(await screen.findByText("etl", { selector: "td" }));
+  fallbackMenu()!.items.find((item) => item.label === "Move to Queue…")!.onClick!();
+  await screen.findByRole("option", { name: "root.prod" });
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  await screen.findByText(/the queue is full/);
+  expect(call.mock.calls.find(([method]) => method === "yarn.application.move")![1]).toMatchObject({ queue: "prod" });
+});
+
 it("offers the logs and a stop in the menu of an application, and a stop only for an active one", async () => {
   open({
     "yarn.applications": [app("etl", "daily"), { ...app("old", "daily"), state: "FINISHED" }],

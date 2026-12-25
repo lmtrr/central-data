@@ -86,6 +86,12 @@ const INITIAL_CELLS = 12;
 const LAYOUT_SETTLE_MS = 1500;
 const NOTE_GONE = "This note is not on the server now.";
 const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
+const QUEUE_ENDS: Record<string, string> = {
+  ERROR: "The cell failed.",
+  ABORT: "The run of the cell was stopped.",
+  UNKNOWN: "The server did not tell how the run ended.",
+};
+const SILENT_FAILURE_MS = 1000;
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
 
@@ -1687,6 +1693,7 @@ export default function ZeppelinView(props: Props) {
       // Runs that overlap give one notification.
       awaitedRun = { started: awaitedRun?.started ?? started, ids: [...(awaitedRun?.ids ?? []), pid] };
       notifyWhenRunEnds();
+      if (live) void readSilentFailure(pid);
       void syncTick();
     } catch (e) {
       if (handleParagraphError(pid, e)) return notifyWhenRunEnds();
@@ -1697,6 +1704,21 @@ export default function ZeppelinView(props: Props) {
     } finally {
       cellPosts.delete(pid);
       submitting.delete(pid);
+    }
+  }
+
+  /** Zeppelin sends no event when the run of a failed cell fails before it starts. */
+  async function readSilentFailure(pid: string) {
+    const isWaiting = () => !disposed && byId().get(pid)?.status === "PENDING";
+    await new Promise(resolve => setTimeout(resolve, SILENT_FAILURE_MS));
+    if (!isWaiting()) return;
+    try {
+      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: pid });
+      if (!isWaiting() || p?.id !== pid || p.status !== "ERROR") return;
+      patchParagraph({ id: pid, status: p.status, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+      notifyWhenRunEnds();
+    } catch (e) {
+      if (!disposed) handleParagraphError(pid, e);
     }
   }
 
@@ -2051,7 +2073,7 @@ export default function ZeppelinView(props: Props) {
           const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId: props.noteId, paragraphId: id });
           if (p.id !== id) throw new Error("The server returned another cell.");
           if (current === watcher && !stopping && revision === liveRevision) {
-            patchParagraph({ id, status: p.status, settings: p.settings, results: p.results, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+            patchParagraph({ id, status: p.status, settings: p.settings, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
           }
           return p;
         });
@@ -2059,13 +2081,14 @@ export default function ZeppelinView(props: Props) {
         submission = postRun(id);
         await submission;
         submission = undefined;
+        watcher.accepted();
         const status = await watcher.promise;
         if (stopping || disposed) return;
         if (status !== "UNKNOWN") checkpoint();
         if (status !== "FINISHED") {
           // The watcher also stops when another user removes the cell.
           if (byId().has(id)) notifyEnd(status);
-          return reportError(`Queue stopped at cell ${ids().indexOf(id) + 1}: ${status}`);
+          return reportError(`Queue stopped at cell ${ids().indexOf(id) + 1}. ${QUEUE_ENDS[status] ?? QUEUE_ENDS.UNKNOWN}`);
         }
         watcher = undefined;
       }

@@ -251,3 +251,13 @@ it("disables the menu items that need a cell above or below", async () => {
   };
   expect([0, 1, 2].map(disabled)).toEqual([["Run Above", "Move Up"], [], ["Run Below", "Move Down"]]);
 });
+
+it("shows the error of a run that could not start two times, for which Zeppelin sends no event", async () => {
+  const cells = [{ id: "a", status: "ERROR", text: "%nosuch\nx", results: { code: "ERROR", msg: [{ type: "TEXT", data: "Interpreter nosuch not found" }] } }];
+  const { ui, calls } = await open(cells);
+  await waitFor(() => expect(calls("zeppelin.live.open")).toHaveLength(1));
+  fireEvent.keyDown(ui.container.querySelector(".cm-content")!, { key: "Enter", shiftKey: true });
+  await waitFor(() => expect(calls("zeppelin.paragraph.run")).toHaveLength(1));
+  expect(ui.container.querySelector(".run-state")!.textContent).toBe("Waiting to run");
+  await waitFor(() => expect(ui.container.querySelector(".run-state")!.textContent).toContain("Failed"), { timeout: 2500 });
+});

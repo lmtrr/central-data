@@ -85,6 +85,7 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
   let resolve!: (status: string) => void;
   const promise = new Promise<string>(done => { resolve = done; });
   let active = false;
+  let isAccepted = false;
   let latestStart = timestamp(before.dateStarted);
   let newerStart = false;
   let failedChecks = 0;
@@ -114,7 +115,9 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     if (newerStart && cell.dateStarted === before.dateStarted) return;
     const changed = (cell.dateStarted && cell.dateStarted !== before.dateStarted) ||
       (cell.dateFinished && cell.dateFinished !== before.dateFinished);
-    if (active || changed || !isTerminal(before.status)) finish(cell.status!);
+    // A run that cannot start gets no start date. For example, its interpreter is not on the server.
+    const couldNotStart = isAccepted && cell.status === "ERROR" && timestamp(cell.dateUpdated) > timestamp(before.dateUpdated);
+    if (active || changed || couldNotStart || !isTerminal(before.status)) finish(cell.status!);
   }
   async function poll() {
     const requested = revision;
@@ -128,5 +131,5 @@ export function watchRun(before: ZeppelinParagraph, check: () => Promise<Zeppeli
     if (done) return;
     timer = setTimeout(poll, CHECK_MS);
   }
-  return { promise, observe, cancel: () => finish("ABORT") };
+  return { promise, observe, accepted: () => { isAccepted = true; }, cancel: () => finish("ABORT") };
 }

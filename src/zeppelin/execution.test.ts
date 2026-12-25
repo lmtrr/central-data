@@ -103,6 +103,18 @@ it("stops waiting for a start when the first status call stalls", async () => {
   expect(await run.promise).toBe("UNKNOWN");
 });
 
+it("ends a run that could not start, although only the date of the change is new", async () => {
+  vi.useFakeTimers();
+  const old = { id: "a", status: "ERROR", dateUpdated: "2026-12-01T00:00:00" };
+  const check = vi.fn().mockResolvedValue({ ...old, dateUpdated: "2026-12-01T00:00:10" });
+  const run = watchRun(old, check);
+  await vi.advanceTimersByTimeAsync(3100);
+  run.accepted();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await Promise.race([run.promise, "waiting"])).toBe("ERROR");
+  expect(check).toHaveBeenCalledTimes(2);
+});
+
 it("shows elapsed time only for finished attempts with valid dates", () => {
   const cell = { id: "a", status: "FINISHED", dateStarted: "2026-12-12 20:08:37.311", dateFinished: "2026-12-12 20:08:44.568" };
   expect(executionTime(cell)).toBe(7257);

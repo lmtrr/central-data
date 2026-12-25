@@ -4,7 +4,7 @@ import { isComposingKey } from "../../composition";
 import type { usageFilter } from "../../editor/usageFilter";
 import type { EditorHandle } from "../../components/CodeEditor";
 import { confirmDialog } from "../../dialogs";
-import { reportSuccess } from "../../status";
+import { reportInfo, reportSuccess } from "../../status";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import PanelHeader from "../../components/PanelHeader";
 import { failureDetails, failureLine } from "../../zeppelin/failure";
@@ -44,8 +44,8 @@ interface Props {
   recent: string[];
   revision: number;
   handles: Map<string, EditorHandle>;
-  /** Tells if the cell still had the text of the hit. */
-  navigate: (hit: Hit, replacement?: string) => Promise<boolean>;
+  /** Tells if the cell still had the text of the hit. Without a record, the button to the previous location ignores the step. */
+  navigate: (hit: Hit, replacement?: string, record?: boolean) => Promise<boolean>;
   close: () => void;
 }
 
@@ -212,14 +212,18 @@ export default function NotebookNavigator(props: Props) {
     const pattern = searchPattern(query(), whole(), matchCase());
     const insert = replacement();
     const changes = props.paragraphs.flatMap((p, index) => changeOf(p, index, pattern, insert) ?? []);
-    const label = `${counted(changes.reduce((sum, c) => sum + c.count, 0), "match", "matches")} in ${counted(changes.length, "cell")}`;
+    const matchCount = (list: typeof changes) => counted(list.reduce((sum, c) => sum + c.count, 0), "match", "matches");
+    const label = `${matchCount(changes)} in ${counted(changes.length, "cell")}`;
     const confirmed = await confirmDialog({
-      title: `Replace ${label}?`, message: "Each cell gets one change, and you can undo it in its editor.", confirmLabel: "Replace all",
+      title: `Replace ${label}?`, message: "Each cell gets one change, and you can undo it in its editor. Collapsed cells with a match open.", confirmLabel: "Replace all",
     });
     if (!confirmed) return;
-    for (const change of changes) {
+    for (const [done, change] of changes.entries()) {
       // The view tells why it did not change a cell.
-      if (!await props.navigate(change.hit, change.middle)) return;
+      if (!await props.navigate(change.hit, change.middle, done === 0)) {
+        if (done) reportInfo(`Replaced ${matchCount(changes.slice(0, done))} in ${done} of ${counted(changes.length, "cell")}, and then stopped at cell ${change.hit.index + 1}.`);
+        return;
+      }
       setReplaced(new Map(replaced()).set(change.hit.id, change.result));
     }
     setSelected(0);

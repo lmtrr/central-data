@@ -2630,12 +2630,12 @@ export default function ZeppelinView(props: Props) {
         <NotebookNavigator mode={mode} findRequests={findRequests()} connection={props.conn.id} defaultInterpreter={note()?.defaultInterpreterGroup}
           symbol={symbol()} handles={handles} recent={recent()} revision={revision()} paragraphs={paragraphs()}
           close={() => { setNavigator(undefined); const pid = selected(); if (pid) focusBlock(pid); }}
-          navigate={async (hit, replacement) => {
+          navigate={async (hit, replacement, record) => {
             if (replacement !== undefined && drafts.reviews().has(hit.id)) {
               reportInfo("Resolve the draft before replacing text.");
               return false;
             }
-            reveal(hit.id);
+            reveal(hit.id, record);
             const ok = await handles.get(hit.id)?.select(hit.from, hit.to, hit.text, replacement);
             if (!ok) reportInfo("The cell changed. Search again.");
             else if (replacement === undefined) setNavigator(undefined);

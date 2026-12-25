@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
 import type { EditorHandle } from "../../components/CodeEditor";
 import DialogHost from "../../components/DialogHost";
+import { clearMessages, messages } from "../../status";
 import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
 
 it.each([
@@ -164,6 +165,19 @@ it("replaces all matches with the same options as the search, also the matches t
   await nav.findByText("Replace 300 matches in 1 cell?");
   fireEvent.click(nav.getByText("Replace all", { selector: ".modal button" }));
   await waitFor(() => expect(text()).toBe("DF dfx " + Array(300).fill("$&").join("\n")));
+});
+
+it("tells how many cells changed when it cannot replace all, and records one step for the Back button", async () => {
+  clearMessages();
+  const navigate = vi.fn(async (hit: { id: string }) => hit.id !== "c");
+  const nav = render(() => <><NotebookNavigator mode="Find" recent={[]} revision={0} close={vi.fn()} handles={new Map()}
+    paragraphs={["a", "b", "c", "d"].map(id => ({ id, text: "df df" }))} navigate={navigate} /><DialogHost /></>);
+  fireEvent.input(nav.getByLabelText("Search notebook"), { target: { value: "df" } });
+  fireEvent.click(nav.getByText("Replace all…"));
+  await nav.findByText("Replace 8 matches in 4 cells?");
+  fireEvent.click(nav.getByText("Replace all", { selector: ".modal button" }));
+  await waitFor(() => expect(messages().map(m => m.text)).toEqual(["Replaced 4 matches in 2 of 4 cells, and then stopped at cell 3."]));
+  expect(navigate.mock.calls.map(([hit, , record]: unknown[]) => [(hit as { id: string }).id, record])).toEqual([["a", true], ["b", false], ["c", false]]);
 });
 
 it("closes with Escape, but not while the user composes text", () => {

@@ -99,7 +99,7 @@ internal class KafkaSettings(
 
     /** Runs [call], which starts a Kafka client. */
     fun <T> connect(call: () -> T): T {
-        requireOpenPort(bootstrapServers)
+        requireKafkaServer(bootstrapServers, tls)
         return translateErrors(call)
     }
 

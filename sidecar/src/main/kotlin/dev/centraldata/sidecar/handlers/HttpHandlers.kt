@@ -47,7 +47,7 @@ private val CONNECTION_URL_PARAMS =
     listOf("baseUrl", "url", REGISTRY_URL, "masterUrl", "nodeManagerUrl", "jobHistoryUrl", LogSource.HISTORY.urlParam, "dataNodeUrl")
 private val GATEWAY_FAILURES = 502..504
 private val PROXY_TUNNEL_FAILURE = Regex("Tunnel failed, got: (\\d+)")
-private const val TLS_CONNECTION_CLOSED = "Remote host terminated the handshake"
+internal const val TLS_CONNECTION_CLOSED = "Remote host terminated the handshake"
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()

@@ -48,9 +48,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.time.Duration
 import java.util.Optional
+import kotlin.concurrent.thread
 
 private const val TOPIC = "orders"
 private const val SECRET = "s3cret-value"
+private const val FIRST_REQUEST_BYTES = 14
 
 class KafkaHandlersTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -108,6 +110,49 @@ class KafkaHandlersTest {
         assertTimeout(Duration.ofSeconds(3)) {
             val response = call("kafka.topics", "bootstrapServers" to "127.0.0.1:$port,localhost:$port", "timeoutSec" to 30)
             assertEquals("Cannot connect to Kafka at 127.0.0.1:$port,localhost:$port (Connection refused)", response["error"]["message"].asText())
+        }
+    }
+
+    @Test
+    fun `a server that is not Kafka gives its error before the time limit`() {
+        val answers = mapOf(
+            "HTTP/1.1 400 Bad Request\r\n\r\n" to "is a web server, not Kafka. Check the port of the connection.",
+            "\u0015\u0003\u0003\u0000\u0002\u0002\u0046" to "uses TLS. Enable TLS in the connection.",
+            "SSH-2.0-OpenSSH_9.9\r\n" to "is not Kafka. Check the port of the connection.",
+        )
+        for ((answer, message) in answers) answeringServer(answer.toByteArray(Charsets.ISO_8859_1)).use { server ->
+            val address = "127.0.0.1:${server.localPort}"
+            assertTimeout(Duration.ofSeconds(3)) {
+                val response = call("kafka.topics", "bootstrapServers" to address, "timeoutSec" to 30)
+                assertEquals("$address $message", response["error"]["message"].asText())
+            }
+        }
+    }
+
+    @Test
+    fun `a server without TLS gives its error before the time limit`() {
+        // A Kafka broker without TLS closes the connection.
+        for (answer in listOf("", "HTTP/1.1 400 Bad Request\r\n\r\n")) answeringServer(answer.toByteArray()).use { server ->
+            val address = "127.0.0.1:${server.localPort}"
+            assertTimeout(Duration.ofSeconds(3)) {
+                val response = call("kafka.topics", "bootstrapServers" to address, "tls" to true, "timeoutSec" to 30)
+                assertEquals("$address does not accept a TLS connection. Check the port, or disable TLS in the connection.",
+                    response["error"]["message"].asText())
+            }
+        }
+    }
+
+    /** Sends the same bytes after the first bytes of each client, and closes the connection. */
+    private fun answeringServer(answer: ByteArray) = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).also { server ->
+        thread(isDaemon = true) {
+            while (!server.isClosed) runCatching {
+                server.accept().use { client ->
+                    client.getInputStream().readNBytes(FIRST_REQUEST_BYTES)
+                    client.getOutputStream().write(answer)
+                    client.shutdownOutput()
+                    client.getInputStream().readAllBytes()
+                }
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { callSidecar } from "../sidecar";
 import { reportSuccess, runTask } from "../status";
+import { settingMeaning } from "./kafkaSettingMeaning";
 import { queryClient } from "./spark/query";
 
 // The sidecar sends this text in place of a sensitive value.
@@ -85,6 +86,9 @@ export default function KafkaSettingDialog(props: Props) {
             <input ref={valueField} autofocus={!!props.setting} spellcheck={false} value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
           </span>
         </label>
+        <Show when={settingMeaning(name().trim(), value())}>
+          {(meaning) => <p class="dialog-message">= {meaning()}</p>}
+        </Show>
         <Show when={isHidden()}>
           <p class="dialog-message">Kafka does not show the present value of this setting. Enter the new value.</p>
         </Show>

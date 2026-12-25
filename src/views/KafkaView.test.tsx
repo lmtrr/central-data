@@ -1361,3 +1361,12 @@ it("marks the topics and the partitions with missing replicas or without a leade
   expect(["1 without a leader", "2 under-replicated", "In sync"].map(tone)).toEqual(["error", "pending", "success"]);
   await waitFor(() => expect(["1", "None"].map(tone)).toEqual(["pending", "error"]));
 });
+
+it("shows the meaning of a setting in its list, and of the new value in the dialog", async () => {
+  overrides["kafka.topic"] = { partitions: [], configs: [{ name: "retention.ms", value: "604800000", ofTopic: true }] };
+  await openTopic("Config");
+  await screen.findByText("7 d");
+  fireEvent.dblClick(screen.getByText("retention.ms"));
+  fireEvent.input(await screen.findByLabelText("Value"), { target: { value: "3600000" } });
+  expect(screen.getByText("= 1 h")).toBeTruthy();
+});

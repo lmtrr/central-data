@@ -22,6 +22,7 @@ import KafkaResetDialog from "./KafkaResetDialog";
 import KafkaSendDialog from "./KafkaSendDialog";
 import KafkaSettingDialog, { type KafkaConfig } from "./KafkaSettingDialog";
 import KafkaTopicDialog from "./KafkaTopicDialog";
+import { settingMeaning } from "./kafkaSettingMeaning";
 import { createServerSignal, serverAddress } from "./serverSignal";
 import { type Query, queryClient, sparkQuery } from "./spark/query";
 
@@ -138,6 +139,7 @@ const PARTITION_COLUMNS: Col<KafkaPartition>[] = [
 const CONFIG_COLUMNS: Col<KafkaConfig>[] = [
   { id: "name", header: "Name", accessor: (c) => c.name, width: 220 },
   { id: "value", header: "Value", accessor: (c) => c.value, width: 200, flexible: true },
+  { id: "meaning", header: "Meaning", accessor: (c) => settingMeaning(c.name, c.value) ?? "", width: 100 },
   { id: "origin", header: "Set by", accessor: (c) => (c.ofTopic ? "Topic" : "Broker"), width: 90 },
 ];
 

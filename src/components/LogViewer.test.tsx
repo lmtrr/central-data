@@ -148,3 +148,17 @@ it("reads one part only when the user loads earlier lines during a follow", asyn
   await vi.advanceTimersByTimeAsync(10);
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it("goes from one error to the next, and then to the first one again", async () => {
+  mount(async () => chunk(0, "INFO a\nERROR one\nINFO b\njava.io.IOException: two\nINFO c"));
+  const next = await screen.findByRole("button", { name: "Next error" });
+  expect(next.textContent).toBe("2 errors");
+  const visited = [1, 2, 3].map(() => { fireEvent.click(next); return current(); });
+  expect(visited).toEqual(["ERROR one", "java.io.IOException: two", "ERROR one"]);
+});
+
+it("has no button for the next error in a log without errors", async () => {
+  mount(async () => chunk(0, "INFO a"));
+  await screen.findByText("INFO a");
+  expect(screen.queryByRole("button", { name: "Next error" })).toBeNull();
+});

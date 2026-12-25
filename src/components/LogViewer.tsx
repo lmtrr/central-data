@@ -5,6 +5,7 @@ import Copy from "lucide-solid/icons/copy";
 import FilterInput from "./FilterInput";
 import { lastState, withoutColorCodes } from "../colorCodes";
 import { copyText } from "../contextmenu";
+import { counted } from "../format";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
@@ -33,6 +34,7 @@ export default function LogViewer(props: Props) {
   const [wrap, setWrap] = createSignal(true);
   const [search, setSearch] = createSignal("");
   const [matchIndex, setMatchIndex] = createSignal(0);
+  const [errorLine, setErrorLine] = createSignal<number | null>(null);
   const [log, setLog] = createSignal<LogState>(EMPTY_LOG);
   const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
@@ -64,7 +66,10 @@ export default function LogViewer(props: Props) {
       const earlier = chunk.start < log().start;
       const matchesBefore = matches().length;
       setLog((s) => appendChunk(s, chunk));
-      if (earlier) setMatchIndex((index) => index + matches().length - matchesBefore);
+      if (earlier) {
+        setMatchIndex((index) => index + matches().length - matchesBefore);
+        setErrorLine(null);
+      }
       if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
       else if (stickToBottom) requestAnimationFrame(scrollToEnd);
       // A busy log grows by more than one chunk between two steps.
@@ -108,6 +113,8 @@ export default function LogViewer(props: Props) {
   }
 
   const lines = createMemo(() => withoutColorCodes(log().text).split("\n").map(lastState));
+  const levels = createMemo(() => lines().map(lineLevel));
+  const errorLines = createMemo(() => levels().flatMap((level, i) => (level === "error" ? [i] : [])));
   const matches = createMemo(() => {
     const q = search().toLowerCase();
     if (q === "") return [] as number[];
@@ -115,7 +122,7 @@ export default function LogViewer(props: Props) {
   });
 
   const matchSet = createMemo(() => new Set(matches()));
-  const currentMatch = () => matches()[matchIndex()];
+  const currentLine = () => errorLine() ?? matches()[matchIndex()];
 
   function jump(delta: number) {
     const list = matches();
@@ -126,10 +133,21 @@ export default function LogViewer(props: Props) {
 
   function show(index: number) {
     setMatchIndex(index);
-    const el = scroller?.querySelector(`[data-line="${matches()[index]}"]`);
+    setErrorLine(null);
+    scrollToLine(matches()[index]);
+  }
+
+  function scrollToLine(line: number | undefined) {
+    const el = scroller?.querySelector(`[data-line="${line}"]`);
     if (el && scroller) {
       scroller.scrollTop = (el as HTMLElement).offsetTop - scroller.clientHeight / 2;
     }
+  }
+
+  function showNextError() {
+    const next = errorLines().find((line) => line > (errorLine() ?? -1)) ?? errorLines()[0];
+    setErrorLine(next);
+    scrollToLine(next);
   }
 
   function copyAll() {
@@ -138,6 +156,7 @@ export default function LogViewer(props: Props) {
 
   createEffect(on(props.target, (current) => {
     setLog(EMPTY_LOG);
+    setErrorLine(null);
     setError(null);
     setNotice(null);
     setLoading(false);
@@ -162,6 +181,9 @@ export default function LogViewer(props: Props) {
           <button class="icon-btn" title="Previous" onClick={() => jump(-1)}><ArrowUp /></button>
           <button class="icon-btn" title="Next" onClick={() => jump(1)}><ArrowDown /></button>
         </Show>
+        <Show when={errorLines().length > 0}>
+          <button aria-label="Next error" title="Go to the next error" onClick={showNextError}>{counted(errorLines().length, "error")}</button>
+        </Show>
         <button class="icon-btn" classList={{ active: wrap() }} aria-pressed={wrap()} title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
         <button class="icon-btn" title="Copy" onClick={copyAll}><Copy /></button>
       </div>
@@ -182,7 +204,7 @@ export default function LogViewer(props: Props) {
             {(line, i) => (
               <div
                 data-line={i()}
-                class={`log-line ${lineLevel(line)} ${matchSet().has(i()) ? "match" : ""} ${i() === currentMatch() ? "current-match" : ""}`}
+                class={`log-line ${levels()[i()]} ${matchSet().has(i()) ? "match" : ""} ${i() === currentLine() ? "current-match" : ""}`}
               >
                 {line === "" ? " " : line}
               </div>

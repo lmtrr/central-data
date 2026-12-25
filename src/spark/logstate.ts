@@ -46,16 +46,18 @@ export function appendChunk(state: LogState, chunk: LogChunk): LogState {
 
 export type LineLevel = "error" | "warn" | "info" | "debug" | "none";
 
-const LEVELS: [RegExp, LineLevel][] = [
-  [/\b(ERROR|FATAL|Exception|Caused by)\b/, "error"],
-  [/\bWARN\b/, "warn"],
-  [/\bINFO\b/, "info"],
-  [/\b(DEBUG|TRACE)\b/, "debug"],
-];
+const LEVEL_WORDS: Record<string, LineLevel> = {
+  ERROR: "error", FATAL: "error", CRITICAL: "error", SEVERE: "error",
+  WARN: "warn", WARNING: "warn",
+  INFO: "info",
+  DEBUG: "debug", TRACE: "debug",
+};
+const LEVEL_WORD = new RegExp(`\\b(${Object.keys(LEVEL_WORDS).join("|")})\\b`);
+const FAILURE = /\b(?:Caused by|Traceback)\b|(?:Exception|Error)\b/;
+const STACK_FRAME = /^\s*at /;
 
 export function lineLevel(line: string): LineLevel {
-  for (const [pattern, level] of LEVELS) {
-    if (pattern.test(line)) return level;
-  }
-  return "none";
+  const word = LEVEL_WORD.exec(line)?.[1];
+  if (word) return LEVEL_WORDS[word];
+  return FAILURE.test(line) && !STACK_FRAME.test(line) ? "error" : "none";
 }

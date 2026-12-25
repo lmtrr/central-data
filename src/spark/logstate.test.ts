@@ -56,4 +56,13 @@ describe("lineLevel", () => {
     expect(lineLevel("x DEBUG y")).toBe("debug");
     expect(lineLevel("plain text")).toBe("none");
   });
+  it("finds the names of exceptions and the level words of Python and Java logging", () => {
+    const errors = ["java.lang.IllegalStateException: x", "ValueError: bad record", "Traceback (most recent call last):", "CRITICAL x", "SEVERE: x"];
+    expect(errors.map(lineLevel)).toEqual(errors.map(() => "error"));
+    expect(lineLevel("WARNING: x")).toBe("warn");
+  });
+  it("takes the first level word, and no exception name from a frame of a stack trace", () => {
+    expect(lineLevel("26/12/03 14:31:16 INFO Retry: ERROR was a SocketException")).toBe("info");
+    expect(lineLevel("\tat org.apache.spark.SparkException.wrap(SparkException.scala:3)")).toBe("none");
+  });
 });

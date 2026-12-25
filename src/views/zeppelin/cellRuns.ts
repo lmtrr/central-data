@@ -1,13 +1,10 @@
 import { batch as inOneUpdate, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { sendNotification } from "@tauri-apps/plugin-notification";
 import type { Connection } from "../../connections/types";
-import { counted, formatDuration } from "../../format";
-import { shouldNotify } from "../../notify";
+import { counted } from "../../format";
 import { reportError, reportInfo, reportSuccess, trackTask } from "../../status";
 import { watchRun } from "../../zeppelin/execution";
 import type { formEdits, FormValues } from "../../zeppelin/forms";
-import { cellTitle, hasCode, is404, isExecuting, isTerminal, noteStatus, parseZeppelinDate } from "../../zeppelin/helpers";
+import { cellTitle, hasCode, is404, isExecuting, isTerminal, noteStatus } from "../../zeppelin/helpers";
 import { changesWithDefault, usesNoteDefault } from "../../zeppelin/interpreters";
 import { learnFromJobs, serverKey } from "../../zeppelin/serverClock";
 import type { ZeppelinNoteJobs, ZeppelinParagraph } from "../../zeppelin/types";
@@ -17,11 +14,14 @@ import type { createCellEdits } from "./cellEdits";
 import type { Notebook } from "./notebook";
 import type { createNoteForms } from "./noteForms";
 import type { createNoteInterpreters, DefaultGroup } from "./noteInterpreters";
+import { createPolledRuns } from "./polledRuns";
+import { createQueueMemory } from "./queueMemory";
+import { createRunAllCells } from "./runAllCells";
+import { notifyRun, type EndedRun } from "./runNotification";
 
 const PERCENT_MAX = 100;
 const RUNNING_RETRY_MS = 3000;
 const SILENT_FAILURE_MS = 1000;
-const NOTIFY_AFTER_SEC = 60;
 const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.";
 const WAIT_FOR_RUN = "Wait for the current run to finish.";
 const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
@@ -32,9 +32,7 @@ const QUEUE_ENDS: Record<string, string> = {
   ABORT: "The run of the cell was stopped.",
   UNKNOWN: "The server did not tell how the run ended.",
 };
-const NOTIFICATION_TITLES: Record<string, string> = { FINISHED: "Run finished", ERROR: "Run failed", ABORT: "Run stopped" };
 
-interface PolledRun { stamp: string; loading: boolean; needsResult: boolean }
 interface Queue { index: number; total: number; id: string; planned: ReadonlySet<string> }
 
 interface Options {
@@ -68,7 +66,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
   let runningRetry: ReturnType<typeof setTimeout> | undefined;
   const running = () => serverRunning() || runningCount() > 0;
   const [progress, setProgress] = createSignal<{ id: string; percent: number } | null>(null);
-  const polled = new Map<string, PolledRun>();
+  const polled = createPolledRuns(notebook, edits);
   // The run that ends with a notification.
   let awaitedRun: { started: number; ids: string[] } | undefined;
 
@@ -77,17 +75,12 @@ export function createCellRuns(notebook: Notebook, options: Options) {
   // The cells that this app started and that did not end yet. Run all has its own list.
   const ownRuns = new Set<string>();
   const cancelling = new Set<string>();
-  // The cells of Run all that did not finish yet, as they were before the run.
-  const [runAllCells, setRunAllCells] = createSignal<ReadonlyMap<string, ZeppelinParagraph>>(new Map());
+  const [runAllCells, setRunAllCells] = createRunAllCells(cells);
   let submittingAll = false;
   let stoppingAll = false;
   let stopRevision = 0;
 
-  const queueKey = `zeppelin.queue:${tabKey}`;
-  // The last cell that a queue of an earlier session sent without an answer.
-  const [interrupted, setInterrupted] = createSignal<string>();
-  try { setInterrupted(localStorage.getItem(queueKey) ?? undefined); }
-  catch { /* Draft storage reports unavailable local storage. */ }
+  const { interrupted, checkpoint } = createQueueMemory(tabKey);
   const [queue, setQueue] = createSignal<Queue>();
   let watcher: ReturnType<typeof watchRun> | undefined;
   let submission: Promise<unknown> | undefined;
@@ -113,32 +106,10 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     };
   });
 
-  createEffect<ReadonlySet<string>>(active => {
-    const waiting = runAllCells();
-    if (!waiting.size) return new Set();
-    const next = new Set(active);
-    const finished = cells().filter(p => {
-      const before = waiting.get(p.id);
-      if (!before) return false;
-      if (isExecuting(p.status)) next.add(p.id);
-      return isTerminal(p.status) &&
-        (next.has(p.id) || p.dateStarted !== before.dateStarted || p.dateFinished !== before.dateFinished);
-    });
-    if (finished.length) setRunAllCells(new Map([...waiting].filter(([id]) => !finished.some(p => p.id === id))));
-    return next;
-  }, new Set<string>());
-
+  const tellRunEnd = (run: EndedRun) => void notifyRun(conn(), isVisible, run);
   const noteTitle = () => note()?.name ?? "note";
   const isLocked = (p: ZeppelinParagraph) => isExecuting(p.status) || !!queue()?.planned.has(p.id) || runAllCells().has(p.id);
   const isBusy = () => !!queue() || submittingAll || submitting.size > 0 || running();
-
-  function checkpoint(id?: string) {
-    try {
-      if (id) localStorage.setItem(queueKey, id);
-      else localStorage.removeItem(queueKey);
-    } catch { reportInfo("Could not save the queue status on this device."); }
-    setInterrupted(undefined);
-  }
 
   /** No event tells the end of the runs of a deleted note. */
   function endAll() {
@@ -182,40 +153,6 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     return cell?.id === pid ? [cell] : [];
   }
 
-  async function notifyRun(title: string, status: string, durationMs: number) {
-    const settings = {
-      enabled: conn().zeppelinNotify !== false,
-      thresholdSec: conn().zeppelinNotifySec ?? NOTIFY_AFTER_SEC,
-    };
-    let focused = true;
-    try {
-      focused = await getCurrentWindow().isFocused();
-    } catch { /* not in tauri */ }
-    if (!shouldNotify(durationMs, settings, focused, isVisible())) return;
-    try {
-      sendNotification({
-        title: `${NOTIFICATION_TITLES[status] ?? "Run ended"}: ${title}`,
-        body: `Duration: ${formatDuration(durationMs)}`,
-      });
-    } catch { /* notifications unavailable */ }
-  }
-
-  async function fetchResult(pid: string, run: PolledRun) {
-    run.loading = true;
-    const atStart = edits.revs(pid);
-    const revision = readRevision();
-    try {
-      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: pid });
-      if (isDisposed() || revision !== readRevision() || polled.get(pid) !== run || p.id !== pid) return;
-      run.needsResult = false;
-      edits.applyResult(p, atStart);
-    } catch (e) {
-      if (!isDisposed() && revision === readRevision() && polled.get(pid) === run) handleError(pid, e);
-    } finally {
-      run.loading = false;
-    }
-  }
-
   function applyJobs(jobs: ZeppelinNoteJobs) {
     applyServerRunning(jobs.isRunning);
     learnFromJobs(serverKey(conn()), jobs);
@@ -226,7 +163,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     const serverIds = jobs.paragraphs.map((j) => j.id);
     const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);
     const byId = new Map(jobs.paragraphs.map((j) => [j.id, j]));
-    for (const pid of polled.keys()) if (!byId.has(pid)) polled.delete(pid);
+    polled.keepOnly(byId);
     const before = new Map(n.paragraphs.map((p) => [p.id, p]));
     setNote({
       ...n,
@@ -242,25 +179,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
       resync();
       return;
     }
-    for (const j of jobs.paragraphs) {
-      if (!j.id || !isTerminal(j.status)) {
-        polled.delete(j.id);
-        continue;
-      }
-      // A short run can start and finish between two polls with no status change.
-      const stamp = `${j.status}:${j.started ?? ""}:${j.finished ?? ""}`;
-      let run = polled.get(j.id);
-      const previous = before.get(j.id);
-      const changed = j.status !== previous?.status;
-      if (!run || run.stamp !== stamp || changed) {
-        const last = previous?.dateFinished;
-        const newer = !!last && !!j.finished &&
-          (parseZeppelinDate(j.finished) ?? Date.parse(j.finished)) > (parseZeppelinDate(last) ?? Date.parse(last));
-        run = { stamp, loading: false, needsResult: changed || !!run || newer };
-        polled.set(j.id, run);
-      }
-      if (run.needsResult && !run.loading) void fetchResult(j.id, run);
-    }
+    polled.readEnded(jobs.paragraphs, before);
     notifyWhenRunEnds();
   }
 
@@ -270,7 +189,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     const { started, ids } = awaitedRun;
     awaitedRun = undefined;
     if (!ids.some(id => cellById(id))) return;
-    void notifyRun(noteTitle(), endStatus(ids), Date.now() - started);
+    tellRunEnd({ title: noteTitle(), status: endStatus(ids), started });
   }
 
   function endStatus(ids: string[]) {
@@ -342,7 +261,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
       if (drafts.has(pid) || (current.text ?? "") !== requested || (editor(pid)?.text() ?? requested) !== requested) {
         return reportInfo(CELL_CHANGED_DURING_SAVE);
       }
-      polled.delete(pid);
+      polled.forget(pid);
       patchCell({ id: pid, status: "PENDING", results: null, dateStarted: null, dateFinished: null });
       // A reply to a request from before the run must not bring back the old status.
       dropOlderReads();
@@ -361,7 +280,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
       if (handleError(pid, e)) return notifyWhenRunEnds();
       if (!sent) return reportError(`The run did not start. ${e}`);
       patchCell({ id: pid, status: "ERROR", results: { code: "ERROR", msg: [{ type: "TEXT", data: String(e) }] } });
-      void notifyRun(cellTitle(p), "ERROR", Date.now() - started);
+      tellRunEnd({ title: cellTitle(p), status: "ERROR", started });
       notifyWhenRunEnds();
     } finally {
       cellPosts.delete(pid);
@@ -426,7 +345,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     const layout = ids();
     const planned = new Set(plan.map(p => p.id));
     const started = Date.now();
-    const notifyEnd = (status: string) => void notifyRun(noteTitle(), status, Date.now() - started);
+    const notifyEnd = (status: string) => tellRunEnd({ title: noteTitle(), status, started });
     stopping = false;
     try {
       setQueue({ index: 0, total: plan.length, id: plan[0].id, planned });
@@ -616,7 +535,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
       checkOtherRun(p);
     },
     observeNote(all: ZeppelinParagraph[]) {
-      polled.clear();
+      polled.forgetAll();
       const queued = queue();
       if (!queued || !watcher) return;
       const current = all.find(p => p.id === queued.id);

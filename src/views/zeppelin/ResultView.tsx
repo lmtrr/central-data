@@ -1,6 +1,6 @@
 import { lastState } from "../../colorCodes";
 import { counted } from "../../format";
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, type JSX } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import Decimal from "decimal.js";
 import type { SortingState } from "@tanstack/solid-table";
@@ -600,16 +600,23 @@ function HtmlFrame(props: { doc: string }) {
 const MIN_OUTPUT_HEIGHT = 80;
 const MAX_OUTPUT_HEIGHT = 4000;
 const HEIGHT_KEY_STEP = 20;
+const END_TOLERANCE = 8;
 const RESIZABLE_TYPES = ["TEXT", "TABLE", "HTML"];
 
 function OutputBox(props: {
-  label: string; resizable: boolean; height?: number; setHeight: (height: number) => void; children: JSX.Element;
+  label: string; output: ZeppelinMsg; resizable: boolean; height?: number; setHeight: (height: number) => void; children: JSX.Element;
 }) {
   let box!: HTMLDivElement;
   const [preview, setPreview] = createSignal<number>();
   const height = () => props.resizable ? preview() ?? props.height : undefined;
+  const isText = () => (props.output.type ?? "TEXT") === "TEXT";
+  let isAtEnd = true;
+  createEffect(on(() => props.output.data, () => {
+    if (isText() && isAtEnd) box.scrollTop = box.scrollHeight;
+  }, { defer: true }));
   return <>
-    <div ref={box} class="output-box" classList={{ sized: height() !== undefined }}
+    <div ref={box} class="output-box" classList={{ text: isText(), sized: height() !== undefined }}
+      onScroll={() => { isAtEnd = box.scrollHeight - box.clientHeight - box.scrollTop <= END_TOLERANCE; }}
       style={{ height: height() === undefined ? undefined : `${height()}px` }}>
       {props.children}
     </div>
@@ -672,6 +679,7 @@ export default function ResultView(props: Props) {
         {(output, i) => (
           <OutputBox
             label={`Height of output ${i + 1}`}
+            output={output()}
             resizable={!!props.setHeight && RESIZABLE_TYPES.includes(output().type ?? "TEXT")}
             height={outputHeight(props.config, i, output().type)}
             setHeight={height => props.setHeight?.(i, height, output().type)}

@@ -38,6 +38,21 @@ it("reveals long logs in steps without splitting a surrogate pair", () => {
   expect(text()).toBe(data);
 });
 
+it("follows the newest line of a text until the user scrolls up", () => {
+  const [data, setData] = createSignal("line 1\n");
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: data() }] }} noteKey="n" paragraphId="p" />);
+  const box = app.container.querySelector<HTMLElement>(".output-box")!;
+  let height = 0;
+  Object.defineProperties(box, { scrollHeight: { get: () => height }, clientHeight: { value: 100 } });
+  const grow = (lines: number) => { height = lines; setData(old => `${old}line\n`); };
+  grow(500);
+  expect(box.scrollTop).toBe(500);
+  box.scrollTop = 200;
+  fireEvent.scroll(box);
+  grow(900);
+  expect(box.scrollTop).toBe(200);
+});
+
 it("shows only the last state of a progress line, as a terminal does", () => {
   const data = "start\r\n\r 10%|#   |\r 50%|##  |\r100%|####|\nnext 1\rnext 2\r";
   const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data }] }} noteKey="n" paragraphId="p" />);

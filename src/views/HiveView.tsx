@@ -38,6 +38,8 @@ const PARTITION_LIMIT = 10_000;
 const FILTER_DELAY_MS = 500;
 const SAMPLE_ROWS = 100;
 const LIST_PAGE_SIZE = 500;
+// The number of databases and the filter fit in this width.
+const MIN_PANE_WIDTH = 180;
 
 const DB_COLUMNS: Col<Named>[] = [
   { id: "name", header: "Database", accessor: (d) => d.name, width: 200 },
@@ -107,6 +109,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
         <SplitPane
           direction="horizontal"
           persistKey={`hive-databases:${conn().id}`}
+          minPx={MIN_PANE_WIDTH}
           defaultRatio={0.22}
           first={
             <div class="pane">

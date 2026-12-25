@@ -207,6 +207,16 @@ it.each(["confirm", "failure", "success"])("keeps new output received during cle
   expect(ui.queryByText("new output")).toBeTruthy();
 });
 
+it("keeps the header buttons during live output, so a click between two events is not lost", async () => {
+  setState({ activeTab: "test:n" });
+  const ui = await queueNote();
+  const header = render(() => <>{headerActions()}</>);
+  const stop = header.getByTitle("Stop all");
+  ui.status("a", "RUNNING");
+  await waitFor(() => expect(ui.container.querySelector(".pblock.running")).toBeTruthy());
+  expect(header.getByTitle("Stop all")).toBe(stop);
+});
+
 it("stops the queue when a full live snapshot reports a failed cell", async () => {
   const ui = await queueNote();
   fireEvent.click(ui.getByLabelText("Select cell 1 for execution"));

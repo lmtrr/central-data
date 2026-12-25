@@ -1454,7 +1454,7 @@ export default function ZeppelinView(props: Props) {
     return i >= 0 ? paragraphs()[i].id : undefined;
   }
 
-  function registerViewChrome(): null {
+  createEffect(() => {
     registerTabStatus(props.tabKey, (
       <Show when={errorParagraphId()}>
         {(pid) => (
@@ -1494,9 +1494,9 @@ export default function ZeppelinView(props: Props) {
         ><Ellipsis /></button>
       </>
     ));
-    registerBreadcrumb(props.tabKey, pathParts().map((label) => ({ label })));
-    return null;
-  }
+  });
+  // Each live event changes the note, and new header buttons during a click lose the click.
+  createEffect(() => registerBreadcrumb(props.tabKey, notePath().split("/").filter(Boolean).map((label) => ({ label }))));
 
   function patchParagraph(p: Partial<ZeppelinParagraph> & { id: string }) {
     const n = note();
@@ -2616,7 +2616,6 @@ export default function ZeppelinView(props: Props) {
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
-      {registerViewChrome()}
       <Show when={interrupted() && note()}><div class="note-nav-controls run-queue">
         A previous queue lost confirmation. Check the last submission before running again.
         <Show when={byId().has(interrupted()!)}>

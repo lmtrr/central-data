@@ -351,18 +351,20 @@ class HiveHandlersTest {
     }
 
     @Test
-    fun `a connection that the server resets gives the reason without a Java class name`() {
-        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
-            thread(isDaemon = true) {
-                server.accept().use {
-                    it.getInputStream().read()
-                    // With this value, the close sends a reset.
-                    it.setSoLinger(true, 0)
+    fun `a connection that the server closes gives the reason without a Java class name`() {
+        // With a linger time of zero, the close sends a reset.
+        for ((resets, reason) in listOf(true to "Connection reset", false to "Socket is closed by peer")) {
+            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+                thread(isDaemon = true) {
+                    server.accept().use {
+                        if (resets) it.setSoLinger(true, 0) else it.shutdownOutput()
+                        it.getInputStream().read()
+                    }
                 }
+                val address = "thrift://127.0.0.1:${server.localPort}"
+                assertEquals("The connection to the Hive Metastore at $address failed: $reason. " +
+                    "A server that requires Kerberos or TLS is not supported", failure("hive.databases", address).get("message").asText())
             }
-            val address = "thrift://127.0.0.1:${server.localPort}"
-            assertEquals("The connection to the Hive Metastore at $address failed: Connection reset. " +
-                "A server that requires Kerberos or TLS is not supported", failure("hive.databases", address).get("message").asText())
         }
     }
 

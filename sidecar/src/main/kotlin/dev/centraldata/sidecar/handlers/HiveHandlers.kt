@@ -171,7 +171,8 @@ private fun transportFailure(e: TTransportException, address: MetastoreAddress, 
     if (e.type == TTransportException.TIMED_OUT || e.cause is SocketTimeoutException) {
         return "The Hive Metastore at $address did not answer in $timeoutSec s"
     }
-    return "The connection to the Hive Metastore at $address failed: ${(e.cause ?: e).message ?: "connection closed"}. " +
+    val reason = (e.cause ?: e).message?.trimEnd('.') ?: "connection closed"
+    return "The connection to the Hive Metastore at $address failed: $reason. " +
         "A server that requires Kerberos or TLS is not supported"
 }
 

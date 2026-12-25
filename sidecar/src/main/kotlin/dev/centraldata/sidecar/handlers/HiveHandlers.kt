@@ -273,7 +273,8 @@ private const val VIRTUAL_VIEW = "VIRTUAL_VIEW"
 internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
     val storage = table.sd
     val parameters = table.parameters.orEmpty()
-    val (columns, partitionKeys) = readColumns(table, mapper)
+    val view = trinoView(table, mapper)
+    val (columns, partitionKeys) = readColumns(table, view, mapper)
     return HiveTableInfo(
         name = table.tableName,
         database = table.dbName,
@@ -292,7 +293,7 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         bucketCount = storage?.numBuckets?.takeIf { it > 0 },
         sortColumns = storage?.sortCols.orEmpty().map { "${it.col} ${if (it.order == ASCENDING) "ASC" else "DESC"}" },
         parameters = sortedParameters(parameters),
-        viewText = table.viewOriginalText?.ifBlank { null } ?: table.viewExpandedText?.ifBlank { null }
+        viewText = view?.sql ?: table.viewOriginalText?.ifBlank { null } ?: table.viewExpandedText?.ifBlank { null }
     )
 }
 
@@ -351,9 +352,10 @@ private fun formatName(table: Table): String? {
 
 private data class TableColumns(val columns: List<HiveColumn>, val partitionKeys: List<HiveColumn>)
 
-private fun readColumns(table: Table, mapper: ObjectMapper): TableColumns {
+private fun readColumns(table: Table, view: TrinoView?, mapper: ObjectMapper): TableColumns {
     val columns = table.sd?.cols.orEmpty()
     val stored = TableColumns(columns.map(::toColumn), table.partitionKeys.orEmpty().map(::toColumn))
+    if (view != null && view.columns.isNotEmpty() && isViewPlaceholder(columns)) return TableColumns(view.columns, emptyList())
     if (!isPlaceholder(columns)) return stored
     val schema = sparkSchema(table.parameters.orEmpty(), mapper) ?: return stored
     val keyNames = (stored.partitionKeys.map { it.name } + sparkPartitionColumns(table.parameters)).map { it.lowercase() }
@@ -366,6 +368,10 @@ private fun toColumn(field: FieldSchema) = HiveColumn(field.name, field.type, fi
 // Spark stores the column "col array<string>" when Hive cannot read the table.
 private fun isPlaceholder(columns: List<FieldSchema>): Boolean =
     columns.isEmpty() || columns.singleOrNull()?.let { it.name == "col" && it.type == "array<string>" } == true
+
+// Trino stores this column for each view. Athena stores the real columns.
+private fun isViewPlaceholder(columns: List<FieldSchema>): Boolean =
+    columns.isEmpty() || columns.singleOrNull()?.let { it.name == "dummy" && it.type == "string" } == true
 
 // Spark splits a long schema into parts, because the metastore limits the length of a parameter.
 private fun sparkSchema(parameters: Map<String, String>, mapper: ObjectMapper): List<HiveColumn>? {

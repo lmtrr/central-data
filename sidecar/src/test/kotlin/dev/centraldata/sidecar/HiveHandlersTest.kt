@@ -36,6 +36,7 @@ import java.lang.reflect.Proxy
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.util.Base64
 import kotlin.concurrent.thread
 
 private const val TEXT_FORMAT = "org.apache.hadoop.mapred.TextInputFormat"
@@ -153,6 +154,30 @@ class HiveHandlersTest {
         assertEquals("SELECT id FROM orders", info.get("viewText").asText())
         assertTrue(info.get("format").isNull)
         assertTrue(info.get("createdAt").isNull)
+    }
+
+    @Test
+    fun `gives the SQL and the columns of a view from Trino`() {
+        fun encoded(kind: String, json: String) =
+            "/* Presto $kind: ${Base64.getEncoder().encodeToString(json.toByteArray())} */"
+        fun trinoView(name: String, text: String) = table(name, listOf(FieldSchema("dummy", "string", null))).apply {
+            tableType = "VIRTUAL_VIEW"
+            viewOriginalText = text
+            viewExpandedText = "/* Presto View */"
+        }
+        val json = """{"originalSql":"SELECT id FROM orders","columns":[{"name":"id","type":"bigint","comment":"key"}]}"""
+        val uri = metastoreWith(
+            trinoView("v", encoded("View", json)),
+            trinoView("m", encoded("Materialized View", json)),
+            trinoView("odd", encoded("View", "no JSON")))
+        fun info(name: String) = result("hive.table", uri, "database" to "sales", "table" to name)
+
+        for (name in listOf("v", "m")) {
+            assertEquals("SELECT id FROM orders", info(name)["viewText"].asText())
+            assertEquals("""[{"name":"id","type":"bigint","comment":"key"}]""", info(name)["columns"].toString())
+        }
+        assertEquals(encoded("View", "no JSON"), info("odd")["viewText"].asText())
+        assertEquals("dummy", info("odd")["columns"][0]["name"].asText())
     }
 
     @Test

@@ -1,6 +1,5 @@
 package dev.centraldata.sidecar.handlers
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
@@ -14,7 +13,6 @@ import software.amazon.awssdk.services.glue.model.Column
 import software.amazon.awssdk.services.glue.model.StorageDescriptor
 import software.amazon.awssdk.services.glue.model.Table
 import java.time.Duration
-import java.util.Base64
 import org.apache.hadoop.hive.metastore.api.StorageDescriptor as HiveStorage
 import org.apache.hadoop.hive.metastore.api.Table as HiveTable
 
@@ -35,7 +33,7 @@ internal fun registerGlue(dispatcher: Dispatcher, mapper: ObjectMapper) {
         val database = params.requireText("database")
         glue.getTablesPaginator { it.databaseName(database) }.flatMap { it.tableList() }.map { it.name() }.sorted()
     }
-    register("glue.table") { glue, params -> describeTable(asHiveTable(table(glue, params), mapper), mapper) }
+    register("glue.table") { glue, params -> describeTable(asHiveTable(table(glue, params)), mapper) }
     register("glue.partitions") { glue, params -> partitions(glue, params) }
 }
 
@@ -76,7 +74,7 @@ private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
     return newestPartitions(names, params)
 }
 
-private fun asHiveTable(table: Table, mapper: ObjectMapper) = HiveTable().apply {
+private fun asHiveTable(table: Table) = HiveTable().apply {
     tableName = table.name()
     dbName = table.databaseName()
     tableType = table.tableType()
@@ -85,7 +83,7 @@ private fun asHiveTable(table: Table, mapper: ObjectMapper) = HiveTable().apply 
     parameters = table.parameters()
     partitionKeys = table.partitionKeys().map(::asHiveColumn)
     sd = table.storageDescriptor()?.let(::asHiveStorage)
-    viewOriginalText = table.viewOriginalText()?.let { athenaViewSql(it, mapper) ?: it }
+    viewOriginalText = table.viewOriginalText()
     viewExpandedText = table.viewExpandedText()
 }
 
@@ -101,17 +99,3 @@ private fun asHiveStorage(storage: StorageDescriptor) = HiveStorage().apply {
 }
 
 private fun asHiveColumn(column: Column) = FieldSchema(column.name(), column.type(), column.comment())
-
-private val ATHENA_VIEW = Regex("""/\* Presto View: ([A-Za-z0-9+/=]+) \*/""")
-
-// Athena stores a view as Base64 JSON in a comment.
-private fun athenaViewSql(text: String, mapper: ObjectMapper): String? {
-    val encoded = ATHENA_VIEW.matchEntire(text.trim())?.groupValues?.get(1) ?: return null
-    return try {
-        mapper.readTree(Base64.getDecoder().decode(encoded))?.path("originalSql")?.textValue()
-    } catch (_: JsonProcessingException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}

@@ -80,3 +80,16 @@ it("gives a color to the states of a lost node and of an application or a job th
   expect(["UNHEALTHY", "LOST"].map(statusTone)).toEqual(["error", "error"]);
   expect(["NEW", "NEW_SAVING", "CANCELLING", "DECOMMISSIONING"].map(statusTone)).toEqual(Array(4).fill("pending"));
 });
+
+it("warns about unhealthy and lost nodes in the summary, and only then", async () => {
+  const problems = () => [...document.querySelectorAll(".metric")].filter((m) => m.querySelector(".status-icon.error")).map((m) => m.textContent);
+  open({ "yarn.metrics": { activeNodes: 3, totalNodes: 5, unhealthyNodes: 1, lostNodes: 1 } });
+  await screen.findByText("3 / 5");
+  expect(problems()).toEqual(["Unhealthy nodes1", "Lost nodes1"]);
+
+  cleanup();
+  queryClient.clear();
+  open({ "yarn.metrics": { activeNodes: 5, totalNodes: 5, unhealthyNodes: 0, lostNodes: 0 } });
+  await screen.findByText("5 / 5");
+  expect(screen.queryByText("Unhealthy nodes")).toBeNull();
+});

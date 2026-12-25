@@ -83,6 +83,8 @@ interface YarnMetrics {
   containersAllocated?: number;
   activeNodes?: number;
   totalNodes?: number;
+  unhealthyNodes?: number;
+  lostNodes?: number;
 }
 
 interface YarnNode {
@@ -131,6 +133,9 @@ const nodeMemory = (n: YarnNode) => ({
 const nodeCores = (n: YarnNode) => ({
   used: n.usedVirtualCores, total: nodeTotal(n.usedVirtualCores, n.availableVirtualCores),
 });
+
+const nodeProblem = (label: string, nodes: number | undefined): Metric[] =>
+  (nodes ? [{ label, value: String(nodes), tone: "error" }] : []);
 
 const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "id", header: "ID", accessor: (a) => a.id, width: 240 },
@@ -279,6 +284,8 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
       },
       { label: "Containers", value: String(m.containersAllocated ?? 0) },
       { label: "Nodes", value: `${m.activeNodes ?? 0} / ${m.totalNodes ?? 0}` },
+      ...nodeProblem("Unhealthy nodes", m.unhealthyNodes),
+      ...nodeProblem("Lost nodes", m.lostNodes),
     ];
   });
 

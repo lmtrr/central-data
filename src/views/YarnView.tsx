@@ -97,6 +97,7 @@ interface YarnNode {
   availableVirtualCores?: number;
   version?: string;
   lastHealthUpdate?: number;
+  healthReport?: string;
 }
 
 interface YarnQueue {
@@ -157,6 +158,7 @@ const NODE_COLUMNS: Col<YarnNode>[] = [
   { id: "http", header: "HTTP address", kind: "link", accessor: (n) => n.nodeHTTPAddress, href: (n) => n.nodeHTTPAddress, width: 160 },
   { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
   { id: "health", header: "Last health update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
+  { id: "healthReport", header: "Health report", accessor: (n) => n.healthReport, width: 260 },
 ];
 
 const QUEUE_COLUMNS: Col<YarnQueue>[] = [

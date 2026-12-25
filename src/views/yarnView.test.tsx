@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../connections/types";
+import { statusTone } from "../format";
 import { queryClient } from "./spark/query";
 import YarnView from "./YarnView";
 
@@ -67,4 +68,15 @@ it("opens the web page of a node", async () => {
   fireEvent.click(tab("Nodes"));
   fireEvent.click(await screen.findByText("node-1:8042"));
   expect(openUrl).toHaveBeenCalledWith("http://node-1:8042");
+});
+
+it("tells why a node is unhealthy", async () => {
+  open({ "yarn.nodes": [{ id: "node-1:8041", state: "UNHEALTHY", healthReport: "1/1 local-dirs usable space is below 90 %" }] });
+  fireEvent.click(tab("Nodes"));
+  expect(await screen.findByText("1/1 local-dirs usable space is below 90 %")).toBeTruthy();
+});
+
+it("gives a color to the states of a lost node and of an application or a job that waits", () => {
+  expect(["UNHEALTHY", "LOST"].map(statusTone)).toEqual(["error", "error"]);
+  expect(["NEW", "NEW_SAVING", "CANCELLING", "DECOMMISSIONING"].map(statusTone)).toEqual(Array(4).fill("pending"));
 });

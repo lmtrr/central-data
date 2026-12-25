@@ -1668,3 +1668,15 @@ it("changes the title of the tab when a different user renames the note", async 
   dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "NOTE", data: { note } } });
   await waitFor(() => expect(state.tabs[0].title).toBe("New name"));
 });
+
+it("shows one short message for a note that the server never had", async () => {
+  api.mockImplementation(async method => {
+    if (method === "zeppelin.live.open") return { sessionId: "live" };
+    throw new Error("No such note: n (HTTP 404)");
+  });
+  const { findByText } = render(() => <ZeppelinView conn={connection} noteId="n" tabKey="test:n" />);
+  await findByText("This note is not on the server now.", {}, { timeout: 5000 });
+  dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "live", op: "ERROR_INFO", data: { info: "HTTP 404 Not Found" } } });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(messages().some(({ text }) => text.includes("404"))).toBe(false);
+});

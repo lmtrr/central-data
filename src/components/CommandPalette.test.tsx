@@ -452,3 +452,16 @@ it("opens a pasted storage address in each connection that holds it", () => {
   fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
   expect(opened).toHaveBeenCalledWith("sales/a.csv/");
 });
+
+it.each([
+  ["http://z/#/notebook/2ABC", ["Daily"]], ["HTTP://Z/#/notebook/2ABC/paragraph/paragraph_1?asIframe", ["Daily"]],
+  ["http://z/#/notebook/2NEW", ["2NEW"]], ["http://other/#/notebook/2ABC", []], ["http://z2/#/notebook/2ABC", []],
+])("shows the note of the pasted link %s", (link, expected) => {
+  queryClient.setQueryData(NOTES_KEY, [{ id: "2ABC", name: "Daily", path: "/team/Daily" }]);
+  openPalette();
+  search(link);
+  expect(labels()).toEqual(expected);
+  if (expected.length === 0) return;
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+  expect(state.tabs.map((tab) => [tab.kind, tab.title])).toEqual([["note", expected[0]]]);
+});

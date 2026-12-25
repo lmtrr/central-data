@@ -81,7 +81,8 @@ const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
 const INITIAL_CELLS = 12;
 const LAYOUT_SETTLE_MS = 1500;
-const NOTE_GONE = "This note is not on the server now. The cells show the last copy, and the app keeps your unsaved text.";
+const NOTE_GONE = "This note is not on the server now.";
+const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
 const HISTORY_LIMIT = 50;
 const COPY_LIMIT = 10;
 const REPLACED_LIMIT = 5;
@@ -633,7 +634,9 @@ export default function ZeppelinView(props: Props) {
     if (untrack(selected) === null && d.paragraphs.length > 0) setSelected(d.paragraphs[0].id);
   });
   createEffect(() => {
-    if (noteQuery.error()) setError(isNoteGone(noteQuery.reason()) ? NOTE_GONE : noteQuery.error());
+    if (!noteQuery.error()) return;
+    if (isNoteGone(noteQuery.reason())) showNoteGone();
+    else setError(noteQuery.error());
   });
 
   function load() {
@@ -780,6 +783,16 @@ export default function ZeppelinView(props: Props) {
 
   const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
+  function showNoteGone() {
+    setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);
+  }
+
+  /** The live connection tells only "404" for a missing note. */
+  async function showLiveError(info: string) {
+    if (is404(info)) await resyncNote();
+    if (!error()?.startsWith(NOTE_GONE)) reportError(info);
+  }
+
   function dropRemoved(pid: string) {
     const n = note();
     if (n) setNote({ ...n, paragraphs: n.paragraphs.filter((x) => x.id !== pid) });
@@ -792,7 +805,7 @@ export default function ZeppelinView(props: Props) {
 
   function handleParagraphError(pid: string, e: unknown): boolean {
     if (isNoteGone(e)) {
-      setError(NOTE_GONE);
+      showNoteGone();
       return true;
     }
     if (is404(e)) {
@@ -817,7 +830,7 @@ export default function ZeppelinView(props: Props) {
       snapshotTaken();
     } catch (e) {
       // The next sync tick retries after a different error.
-      if (isNoteGone(e)) setError(NOTE_GONE);
+      if (isNoteGone(e)) showNoteGone();
     } finally { resyncing = false; }
   }
 
@@ -1242,7 +1255,7 @@ export default function ZeppelinView(props: Props) {
         setRunProgress({ id: event.data.id, percent: event.data.progress });
         return;
       case "ERROR_INFO":
-        if (event.data.info) reportError(event.data.info);
+        if (event.data.info) void showLiveError(event.data.info);
         return;
       case "AUTH_INFO":
       case "SESSION_LOGOUT":

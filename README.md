@@ -37,6 +37,7 @@ The sidebar shows the pinned folders below their connection. The search (Cmd+K) 
 
 You can type or paste a path in the path field, also the address of a file or a full address such as `hdfs://namenode:8020/warehouse/orders` or `s3a://bucket/orders`. For a file, the app opens its folder and selects the file.
 The search (Cmd+K) also accepts a full address, and it shows each connection that can open it.
+You can also paste the link of a Zeppelin note from the browser, for example `http://zeppelin:8080/#/notebook/2A94M5J1Z`.
 
 Connections to HDFS, YARN, Spark, Flink and Zeppelin, and S3 connections with an endpoint, can use an SSH tunnel. Select **Enable tunneling** and enter the SSH host.
 The app forwards the host and port of the server through the `ssh` program, with the SSH keys, the SSH agent and `~/.ssh/config` of this Mac.

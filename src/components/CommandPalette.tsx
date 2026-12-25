@@ -26,7 +26,7 @@ import { itemIcon } from "../fileIcons";
 import { folderLabel, pinnedFolders } from "../pinnedFolders";
 import { parentPath } from "../views/fileSystemChanges";
 import { queryClient } from "../views/spark/query";
-import { noteListQuery, noteTabKey, noteTitle, openNote } from "../zeppelin/noteList";
+import { noteIdOfLink, noteListQuery, noteTabKey, noteTitle, openNote } from "../zeppelin/noteList";
 import type { ZeppelinNoteInfo } from "../zeppelin/types";
 import { requestAddConnection } from "../addConnection";
 import { showShortcuts } from "./ShortcutsDialog";
@@ -272,7 +272,17 @@ function startSections(): PaletteSection[] {
   ].filter((section) => section.items.length > 0);
 }
 
-function addressItems(address: string): PaletteItem[] {
+function linkedNoteItems(link: string): PaletteItem[] {
+  return state.connections.filter((conn) => conn.type === "zeppelin" && conn.enabled !== false).flatMap((conn) => {
+    const id = noteIdOfLink(conn, link);
+    if (!id) return [];
+    const loaded = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey)?.find((note) => note.id === id);
+    const note = loaded ?? { id, name: id };
+    return [{ label: noteTitle(note), hint: `Note · ${conn.name}`, icon: typeIcon(conn.type), run: () => openNote(conn, note) }];
+  });
+}
+
+function storageItems(address: string): PaletteItem[] {
   return storagePlaces(address, state.connections).map(({ conn, folder }) => ({
     label: address,
     hint: `Open in ${conn.name}`,
@@ -282,8 +292,9 @@ function addressItems(address: string): PaletteItem[] {
 }
 
 function searchResults(query: string): PaletteItem[] {
-  const places = addressItems(query.trim());
-  if (places.length > 0) return places;
+  const text = query.trim();
+  const linked = [...storageItems(text), ...linkedNoteItems(text)];
+  if (linked.length > 0) return linked;
   const cached = state.connections.flatMap(cachedItems);
   const connections = state.connections.map(connectionItem);
   const shownTabs = new Set([...cached, ...connections, ...COMMANDS].map((item) => item.tabKey));

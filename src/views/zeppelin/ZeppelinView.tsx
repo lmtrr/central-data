@@ -24,7 +24,7 @@ import { connExtras } from "../../connections/params";
 import { cachedQuery, queryClient } from "../spark/query";
 import type { Connection } from "../../connections/types";
 import type {
-  ZeppelinInterpreterSetting, ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
+  ZeppelinNote, ZeppelinNoteJobs, ZeppelinParagraph, ZeppelinParagraphConfig,
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
@@ -43,7 +43,7 @@ import { restartInterpreter } from "../../zeppelin/restart";
 import { trackSave } from "../../zeppelin/runningSaves";
 import { applyLiveEvent, openLiveSession, type LiveEvent, type LiveSession } from "../../zeppelin/live";
 import {
-  changesWithDefault, codeStart, fullInterpreterName, groupsFromSettings, hasInterpreter, interpreterChange, interpreterResolver,
+  changesWithDefault, codeStart, fullInterpreterName, hasInterpreter, interpreterChange,
   noteDefaultName, resolveInterpreter, usesNoteDefault, withInterpreter,
   type InterpreterGroup,
 } from "../../zeppelin/interpreters";
@@ -55,6 +55,7 @@ import ResultView from "./ResultView";
 import { cellLocations } from "./cellLocations";
 import { LIVE_CLOSED } from "./messages";
 import { createNoteForms } from "./noteForms";
+import { createNoteInterpreters, type DefaultGroup } from "./noteInterpreters";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
 import CellGrip, { type CellLayout } from "./CellGrip";
@@ -80,8 +81,6 @@ const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these 
 const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
 const NOTE_CHANGED_DURING_SAVE = "The notebook changed during save. Check the cells before running again.";
 const QUEUE_CELL_CHANGED = "Queue stopped. A cell changed or could not be saved.";
-const LIVE_GROUPS_TIMEOUT_MS = 3000;
-const OTHER_RUNS_READ_MS = 3000;
 const DIRECTIVE_LINE = /^%[\w.-]+(?:\(.*\))?$/;
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;
@@ -129,8 +128,6 @@ interface InterpreterMenu {
   items: MenuItem[];
 }
 
-type DefaultGroup = ZeppelinNote["defaultInterpreterGroup"];
-
 interface Props {
   conn: Connection;
   noteId: string;
@@ -148,26 +145,12 @@ export default function ZeppelinView(props: Props) {
   const [moreAt, setMoreAt] = createSignal<{ x: number; y: number } | null>(null);
   const [paraMenu, setParaMenu] = createSignal<{ x: number; y: number; pid: string } | null>(null);
   const [interpreterMenu, setInterpreterMenu] = createSignal<InterpreterMenu | null>(null);
-  const [groups, setGroups] = createSignal<InterpreterGroup[] | null>(null, {
-    // Each menu loads the groups again. The same groups must not start the analysis of all cells again.
-    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  const interpreters = createNoteInterpreters({
+    api, noteId: props.noteId, note, setNote,
+    session: () => live, isDisposed: () => disposed, dropOlderReads: () => { liveRevision++; },
   });
-  let groupsRequest: Promise<void> | undefined;
-  let groupsRequests = 0;
-  let groupsApplied = 0;
+  const { groups, defaultGroup, resolver } = interpreters;
   const [menuLoading, setMenuLoading] = createSignal<string>();
-  const defaultGroup = createMemo(() => note()?.defaultInterpreterGroup);
-  const resolver = createMemo(() => interpreterResolver(defaultGroup(), groups()));
-  let defaultReads = 0;
-  let defaultApplied = 0;
-  let defaultRead: { request: number; answer: Promise<DefaultGroup> } | undefined;
-  // The open checks of runs. A run that ends during its check can have used a default that the app does not know yet.
-  const [openRunChecks, setOpenRunChecks] = createSignal<ReadonlySet<number>>(new Set());
-  let runChecks = 0;
-  // The read that waits. It replaces the reads for all the runs that start during the wait.
-  let otherRunsWait: { timer?: ReturnType<typeof setTimeout> } | undefined;
-  let otherRunsReadAt = -Infinity;
-  let defaultChange: Promise<boolean> | undefined;
   // The cells of Run all that did not finish yet, as they were before the run.
   const [runAllCells, setRunAllCells] = createSignal<ReadonlyMap<string, ZeppelinParagraph>>(new Map());
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -312,7 +295,7 @@ export default function ZeppelinView(props: Props) {
   const intelligence = notebookIntelligence(props.tabKey, note, () => live, editText, async (id) => {
     reveal(id);
     await handles.get(id)?.focus("start");
-  }, resolver, () => openRunChecks().size > 0 || !readFromServer() ? undefined : defaultGroup());
+  }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
   let pendingFocus: string | null = null;
 
   function editTitle(pid: string, title: string) {
@@ -649,7 +632,6 @@ export default function ZeppelinView(props: Props) {
   onCleanup(() => {
     disposed = true;
     clearTimeout(runningRetry);
-    clearTimeout(otherRunsWait?.timer);
     observer?.disconnect();
     widthObserver?.disconnect();
     stopping = true;
@@ -994,110 +976,10 @@ export default function ZeppelinView(props: Props) {
       setLive(session);
       // A run can end while there is no live connection.
       ownRuns.clear();
-      if (session) groupsRequest = loadGroups(() => session.interpreters());
+      if (session) interpreters.refreshGroups();
       else liveRetryAt = Math.max(liveRetryAt, Date.now() + LIVE_RETRY_MS);
     } finally {
       liveConnecting = false;
-    }
-  }
-
-  async function readGroups(read: () => Promise<InterpreterGroup[]>) {
-    const request = ++groupsRequests;
-    const answer = await read();
-    if (disposed || request < groupsApplied) return;
-    groupsApplied = request;
-    setGroups(answer);
-  }
-
-  async function loadGroups(read: () => Promise<InterpreterGroup[]>) {
-    try {
-      await readGroups(read);
-    } catch (e) {
-      if (!disposed) console.warn("Zeppelin did not give its interpreters", e);
-    }
-  }
-
-  const restGroups = async () => groupsFromSettings(await api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters"));
-
-  function refreshGroups() {
-    const session = live;
-    groupsRequest = loadGroups(session ? () => session.interpreters() : restGroups);
-  }
-
-  async function knownGroups(): Promise<InterpreterGroup[]> {
-    const known = groups();
-    if (known) {
-      refreshGroups();
-      return known;
-    }
-    const slow = new Promise<void>(resolve => { setTimeout(resolve, LIVE_GROUPS_TIMEOUT_MS); });
-    await Promise.race([groupsRequest, slow]);
-    if (!groups()) await readGroups(restGroups).catch(async (e) => {
-      // Only an administrator can use REST for this. The slow live answer can still arrive.
-      await groupsRequest;
-      if (!groups()) throw e;
-    });
-    return groups() ?? [];
-  }
-
-  function applyDefaultGroup(group: string | null | undefined) {
-    if (group === defaultGroup()) return;
-    // A read of the note that started earlier must not bring back the old default.
-    liveRevision++;
-    setNote(n => n && { ...n, defaultInterpreterGroup: group });
-  }
-
-  /** Gives undefined when this app changed the default after the request started. */
-  function takeDefaultGroup(request: number, group: DefaultGroup): DefaultGroup {
-    if (disposed || request < defaultApplied) return undefined;
-    defaultApplied = request;
-    applyDefaultGroup(group);
-    return group;
-  }
-
-  async function readNote() {
-    const request = ++defaultReads;
-    const fresh = await api<ZeppelinNote>("zeppelin.note.get", { noteId: props.noteId });
-    if (fresh?.id !== props.noteId) throw new Error("The server did not return the requested notebook.");
-    return { cells: fresh.paragraphs, group: takeDefaultGroup(request, fresh.defaultInterpreterGroup) };
-  }
-
-  /** Takes only the default from the note, so a live event during the read does not matter. */
-  function readDefaultGroup(): Promise<DefaultGroup> {
-    // A read that started before this app changed the default can have the old default.
-    if (defaultRead && defaultRead.request > defaultApplied) return defaultRead.answer;
-    return startDefaultRead();
-  }
-
-  function startDefaultRead(): Promise<DefaultGroup> {
-    const answer = readNote().then(({ group }) => group);
-    const read = { request: defaultReads, answer };
-    defaultRead = read;
-    const ended = () => { if (defaultRead === read) defaultRead = undefined; };
-    void answer.then(ended, ended);
-    return answer;
-  }
-
-  /** Zeppelin sends no event when another client changes the default. */
-  async function checkDefaultGroup(texts: string[], run: Promise<unknown>) {
-    const before = defaultGroup();
-    if (!before || !texts.some(usesNoteDefault)) return;
-    const known = groups();
-    await duringRunCheck(async () => {
-      const [after] = await Promise.all([readDefaultGroup(), run]);
-      tellChangedDefault(texts, before, after, known);
-    });
-  }
-
-  async function duringRunCheck(read: () => Promise<unknown>) {
-    const check = ++runChecks;
-    setOpenRunChecks(open => new Set(open).add(check));
-    try {
-      await read();
-    } catch (e) {
-      if (!disposed) console.warn("Cannot check the default interpreter of the note", e);
-    } finally {
-      setOpenRunChecks(open => new Set([...open].filter(other => other !== check)));
     }
   }
 
@@ -1107,46 +989,7 @@ export default function ZeppelinView(props: Props) {
     const starts = isExecuting(status) && !isExecuting(byId().get(id)?.status);
     const isOwn = ownRuns.has(id) || runAllCells().has(id);
     if (isTerminal(status)) ownRuns.delete(id);
-    if (!starts || isOwn || !defaultGroup() || !usesNoteDefault(text ?? "")) return;
-    // The read that waits starts after this run too.
-    if (otherRunsWait) return;
-    void duringRunCheck(readAfterOtherRuns);
-  }
-
-  /** Run all of another client starts many cells, and each read gets the full note. */
-  async function readAfterOtherRuns() {
-    const waiting: typeof otherRunsWait = {};
-    otherRunsWait = waiting;
-    const wait = otherRunsReadAt + OTHER_RUNS_READ_MS - performance.now();
-    if (wait > 0) await new Promise<void>(resolve => { waiting.timer = setTimeout(resolve, wait); });
-    // A read that is open now can have started before the run, so its answer is not enough.
-    if (defaultRead) await defaultRead.answer.catch(() => undefined);
-    // A change of the default in this app cancels the wait.
-    if (disposed || otherRunsWait !== waiting) return;
-    otherRunsWait = undefined;
-    otherRunsReadAt = performance.now();
-    await startDefaultRead();
-  }
-
-  function tellChangedDefault(texts: string[], before: DefaultGroup, after: DefaultGroup, known: InterpreterGroup[] | null) {
-    if (disposed || !before || !after || !texts.some(text => changesWithDefault(text, before, after, known))) return;
-    const single = known && texts.length === 1 ? interpreterResolver(after, known)(texts[0]) : null;
-    reportInfo(`The default interpreter of the note is now ${after}. ` +
-      (single ? `The cell ran with ${single}.` : "It applies to the cells without a full interpreter name."));
-  }
-
-  async function updateDefaultGroup() {
-    try {
-      await readDefaultGroup();
-    } catch (e) {
-      if (!disposed) console.warn("Cannot read the default interpreter of the note", e);
-    }
-  }
-
-  async function defaultIsSettled(texts: string[]) {
-    if (!defaultChange || !texts.some(usesNoteDefault) || await defaultChange) return true;
-    if (!disposed) reportInfo("The run did not start, because the default interpreter of the note did not change.");
-    return false;
+    if (starts && !isOwn && usesNoteDefault(text ?? "")) interpreters.checkAfterOtherRun();
   }
 
   /** Without a live connection, the app does not know the changes of other clients. */
@@ -1481,7 +1324,7 @@ export default function ZeppelinView(props: Props) {
     try {
       // Zeppelin refuses the run if it gets the run before the change that enables the cell.
       await configSaves.get(pid);
-      if (!await defaultIsSettled([requested]) || !await noteForms.save()) return;
+      if (!await interpreters.isSettled([requested]) || !await noteForms.save()) return;
       if (!await flushParagraph(pid) || !await showsServerText(() => readCell(pid), CELL_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
       if (!current || isExecuting(current.status)) return;
@@ -1496,7 +1339,7 @@ export default function ZeppelinView(props: Props) {
       sent = true;
       const post = postRun(pid);
       cellPosts.set(pid, post);
-      void checkDefaultGroup([requested], post);
+      void interpreters.checkDefault([requested], post);
       await post;
       liveRevision++;
       // Runs that overlap give one notification.
@@ -1883,7 +1726,7 @@ export default function ZeppelinView(props: Props) {
     stopping = false;
     try {
       setBatch({ index: 0, total: plan.length, id: plan[0].id, planned });
-      if (!await defaultIsSettled(plan.map(p => p.text)) || !await noteForms.save()) return;
+      if (!await interpreters.isSettled(plan.map(p => p.text)) || !await noteForms.save()) return;
       const startDefault = defaultGroup();
       for (const [index, { id, text }] of plan.entries()) {
         if (ids() !== layout) {
@@ -1894,7 +1737,7 @@ export default function ZeppelinView(props: Props) {
         await configSaves.get(id);
         const saved = await flushParagraph(id);
         if (saved && !await showsServerText(() => readCell(id), QUEUE_CELL_CHANGED)) return notifyEnd("ABORT");
-        if (saved && !stopping && startDefault && usesNoteDefault(text)) await updateDefaultGroup();
+        if (saved && !stopping && startDefault && usesNoteDefault(text)) await interpreters.updateDefault();
         if (stopping || disposed) return;
         if (plan.slice(index).some(p => changesWithDefault(p.text, startDefault, defaultGroup(), groups()))) {
           notifyEnd("ABORT");
@@ -1955,7 +1798,7 @@ export default function ZeppelinView(props: Props) {
       setRunAllCells(new Map(paragraphs().filter((p, i) => !isDisabled(p) && hasCode(plan[i].text, p.config)).map(p => [p.id, p])));
       await Promise.all(configSaves.values());
       const texts = plan.filter(p => !p.disabled).map(p => p.text);
-      if (!await defaultIsSettled(texts) || !await noteForms.save()) return;
+      if (!await interpreters.isSettled(texts) || !await noteForms.save()) return;
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
       if (disposed || beforeStop !== stopRevision) return;
       if (running()) return reportInfo("Wait for the current run to finish.");
@@ -1966,7 +1809,7 @@ export default function ZeppelinView(props: Props) {
       const known = groups();
       let serverDefault: DefaultGroup;
       const readCells = async () => {
-        const { cells, group } = await readNote();
+        const { cells, group } = await interpreters.readNote();
         serverDefault = group;
         return cells;
       };
@@ -1986,10 +1829,10 @@ export default function ZeppelinView(props: Props) {
       }
       const started = Date.now();
       submission = api("zeppelin.note.runAll", { noteId: props.noteId });
-      if (!serverDefault) void checkDefaultGroup(texts, submission);
+      if (!serverDefault) void interpreters.checkDefault(texts, submission);
       await submission;
       submission = undefined;
-      tellChangedDefault(texts, before, serverDefault, known);
+      interpreters.tellChangedDefault(texts, before, serverDefault, known);
       if (disposed || beforeStop !== stopRevision) return;
       awaitedRun = { started, ids: plan.filter(p => !p.disabled).map(p => p.id) };
       await readFirstJobs();
@@ -2056,18 +1899,16 @@ export default function ZeppelinView(props: Props) {
     ];
   }
 
-  /** The app can have an old default after a change of another client or during a change of this app. */
-  async function settleDefaultGroup(pid: string) {
+  async function settleDefault(pid: string) {
     const p = byId().get(pid);
     if (disposed || !p || !defaultGroup() || !usesNoteDefault(copyCell(p).text)) return;
-    await defaultChange;
-    await updateDefaultGroup();
+    await interpreters.settle();
   }
 
   async function restartCellInterpreter(pid: string) {
     try {
-      const available = await knownGroups();
-      await settleDefaultGroup(pid);
+      const available = await interpreters.knownGroups();
+      await settleDefault(pid);
       const p = byId().get(pid);
       if (disposed || !p) return;
       const interpreter = resolveInterpreter(copyCell(p).text, defaultGroup(), available);
@@ -2106,7 +1947,7 @@ export default function ZeppelinView(props: Props) {
   function defaultChangeBlock(): string | undefined {
     if (!live) return LIVE_CLOSED;
     if (batch() || submittingAll || submitting.size || running()) return WAIT_FOR_RUN;
-    return defaultChange && WAIT_FOR_DEFAULT;
+    return interpreters.isChanging() ? WAIT_FOR_DEFAULT : undefined;
   }
 
   async function openInterpreterMenu(pid: string, button: HTMLElement) {
@@ -2115,9 +1956,9 @@ export default function ZeppelinView(props: Props) {
     const { left, bottom } = button.getBoundingClientRect();
     setMenuLoading(pid);
     // The menu does not wait for this read.
-    const read = defaultGroup() ? updateDefaultGroup() : undefined;
+    const read = defaultGroup() ? interpreters.updateDefault() : undefined;
     try {
-      const available = await knownGroups();
+      const available = await interpreters.knownGroups();
       const p = byId().get(pid);
       if (disposed || !p || menuLoading() !== pid || interpreterLocked(p)) return;
       const shownDefault = defaultGroup();
@@ -2182,31 +2023,7 @@ export default function ZeppelinView(props: Props) {
   function changeDefaultInterpreter(group: string) {
     const blocked = defaultChangeBlock();
     if (!live || blocked) return reportInfo(blocked ?? LIVE_CLOSED);
-    // The runs that ended before this change used the old default.
-    setOpenRunChecks(new Set<number>());
-    clearTimeout(otherRunsWait?.timer);
-    otherRunsWait = undefined;
-    defaultChange = saveDefaultGroup(live, group).finally(() => { defaultChange = undefined; });
-  }
-
-  async function saveDefaultGroup(session: LiveSession, group: string): Promise<boolean> {
-    let failure: unknown;
-    try {
-      await session.setDefaultInterpreter(group);
-    } catch (e) {
-      failure = e;
-    }
-    if (disposed) return false;
-    // A read that started before the change can have the old default.
-    defaultApplied = ++defaultReads;
-    liveRevision++;
-    if (!failure) applyDefaultGroup(group);
-    // The reply can be late or missing after a successful change, so the note on the server decides.
-    const checked = await readDefaultGroup().then(() => true, () => false);
-    if (disposed) return false;
-    if (defaultGroup() === group && (checked || !failure)) return true;
-    reportError(failure ?? `Zeppelin did not change the default interpreter of the note. It is ${defaultGroup()}.`);
-    return false;
+    interpreters.changeDefault(live, group);
   }
 
   function markDeleting(pid: string, pending: boolean) {
@@ -2862,7 +2679,7 @@ export default function ZeppelinView(props: Props) {
           note={note()}
           noteId={props.noteId}
           groups={groups()}
-          onClose={() => { setSettingsOpen(false); refreshGroups(); }}
+          onClose={() => { setSettingsOpen(false); interpreters.refreshGroups(); }}
         />
       </Show>
     </div>

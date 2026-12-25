@@ -234,11 +234,23 @@ it("tells that the list hides the uploaded files with a dot at the start of the 
   ]);
 });
 
-it.each([[target, "h", "hdfs"], [s3Target, "b", "s3"]])("loads the previews again after an upload", async (place, id, service) => {
-  upload = () => ({});
-  await uploadDroppedFiles(["/tmp/a"], place);
-  for (const method of ["preview", "read"]) expect(refresh).toHaveBeenCalledWith({ queryKey: [id, `${service}.${method}`] });
-});
+const isStale = (key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+
+it.each([[target, "h", "hdfs", "path", "/x/"], [s3Target, "b", "s3", "key", "data/"]])(
+  "loads only the previews of the sent files again, also after an error and a stop", async (place, id, service, field, folder) => {
+    const keyOf = (method: string, name: string) => [id, `${service}.${method}`, { [field]: `${folder}${name}`, limit: 200 }];
+    for (const name of ["a", "b", "c", "other"]) for (const method of ["preview", "read"]) queryClient.setQueryData(keyOf(method, name), {});
+    upload = ({ source }) => {
+      if (source === "/tmp/b") throw "denied";
+      if (source === "/tmp/c") { stop(); throw STOPPED; }
+      return {};
+    };
+    await uploadDroppedFiles(FILES, place);
+    for (const method of ["preview", "read"]) {
+      expect(["a", "b", "c", "other"].map((name) => isStale(keyOf(method, name)))).toEqual([true, false, false, false]);
+    }
+    queryClient.clear();
+  });
 
 it("sends composed names to the server and keeps the local paths", async () => {
   const [folder, file] = ["e\u0301te\u0301", "cafe\u0301"];
@@ -254,7 +266,62 @@ it("sends composed names to the server and keeps the local paths", async () => {
   expect(uploads().map((p) => p.path)).toEqual([`/x/${remoteFile}`, `/x/${remoteFolder}/${remoteFolder}/${remoteFile}`]);
   expect(uploads().map((p) => p.source)).toEqual(sources);
   expect(calls("hdfs.mkdir").map((p) => p.path)).toEqual([`/x/${remoteFolder}`, `/x/${remoteFolder}/${remoteFolder}`]);
-  expect(calls("s3.list")[0].startsWith).toBe(`${remoteFolder}/`);
+  expect(calls("s3.list").at(-1)?.startsWith).toBe(`${remoteFolder}/`);
   expect(calls("s3.upload").map((p) => p.key)).toEqual([`data/${remoteFile}`, `data/${remoteFolder}/${remoteFolder}/${remoteFile}`]);
   expect(calls("s3.upload").map((p) => p.source)).toEqual(sources);
+});
+
+const [DECOMPOSED, COMPOSED] = ["cafe\u0301", "caf\u00e9"];
+const refuseExisting = (existing: string) => ({ path, key, overwrite }: Params) => {
+  if ((path ?? key) === existing && !overwrite) throw `-32000: ${existing} already exists.`;
+  return { bytes: 512 };
+};
+const storedObject = (name: string) => ({ name, key: `data/${name}` });
+
+it("asks to replace a file whose decomposed name is on the file system, and lists the folder once", async () => {
+  answers["hdfs.list"] = () => [{ pathSuffix: "plain" }, { pathSuffix: DECOMPOSED }];
+  upload = refuseExisting(`/x/${DECOMPOSED}`);
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles([`/tmp/${COMPOSED}`, "/tmp/\u00e9t\u00e9", "/tmp/plain"], target);
+  expect(confirmDialog).toHaveBeenCalledTimes(1);
+  expect(uploads().map((p) => [p.path, p.overwrite])).toEqual([
+    [`/x/${DECOMPOSED}`, false], [`/x/${DECOMPOSED}`, true], ["/x/\u00e9t\u00e9", false], ["/x/plain", false],
+  ]);
+  expect(calls("hdfs.list")).toEqual([expect.objectContaining({ baseUrl: "http://h", path: "/x" })]);
+});
+
+it("asks to replace an object whose decomposed name is in the store, also after an empty page", async () => {
+  answers["s3.list"] = ({ continuationToken }) => (continuationToken
+    ? { folders: [], objects: [storedObject(DECOMPOSED), storedObject(`${DECOMPOSED}.txt`)], nextToken: "t2" }
+    : { folders: [], objects: [], nextToken: "t1" });
+  answers["s3.upload"] = refuseExisting(`data/${DECOMPOSED}`);
+  confirmDialog.mockResolvedValue(true);
+  await uploadDroppedFiles([`/tmp/${COMPOSED}`], s3Target);
+  expect(calls("s3.upload").map((p) => [p.key, p.overwrite])).toEqual([[`data/${DECOMPOSED}`, false], [`data/${DECOMPOSED}`, true]]);
+  expect(calls("s3.list").map((p) => [p.prefix, p.startsWith, p.continuationToken])).toEqual([
+    ["data/", DECOMPOSED, undefined], ["data/", DECOMPOSED, "t1"],
+  ]);
+});
+
+it("finds an existing folder with a decomposed name", async () => {
+  folders[`/tmp/${COMPOSED}`] = localFolder(`/tmp/${COMPOSED}`, ["a"]);
+  answers["hdfs.list"] = () => [{ pathSuffix: DECOMPOSED }];
+  answers["hdfs.mkdir"] = ({ path }) => { if (path === `/x/${DECOMPOSED}`) throw `-32000: ${path} already exists.`; return {}; };
+  answers["s3.list"] = ({ startsWith }) =>
+    ({ folders: [], objects: startsWith === `${DECOMPOSED}/` ? [storedObject(`${DECOMPOSED}/a`)] : [], nextToken: null });
+  upload = () => ({ bytes: 512 });
+  confirmDialog.mockResolvedValue(true);
+  for (const place of [target, s3Target]) await uploadDroppedFiles([`/tmp/${COMPOSED}`], place);
+  expect(reported()).toEqual([
+    ["error", `-32000: /x/${DECOMPOSED} already exists.`], ["error", `s3://b/data/${DECOMPOSED} already exists.`],
+  ]);
+  expect([...uploads(), ...calls("s3.upload")]).toEqual([]);
+});
+
+it("uploads with the composed name when the list of the target folder fails", async () => {
+  for (const method of ["hdfs.list", "s3.list"]) answers[method] = () => { throw "denied"; };
+  upload = () => ({});
+  for (const place of [target, s3Target]) await uploadDroppedFiles([`/tmp/${DECOMPOSED}`], place);
+  expect(uploads().map((p) => p.path)).toEqual([`/x/${COMPOSED}`]);
+  expect(calls("s3.upload").map((p) => p.key)).toEqual([`data/${COMPOSED}`]);
 });

@@ -6,7 +6,7 @@ import { confirmDialog, promptDialog } from "../dialogs";
 import type { DropTarget } from "../dragdrop";
 import { dragOut, type DraggableFile } from "../dragout";
 import { downloadFileSystemFolder, downloadFileSystemItems } from "../folderDownload";
-import { renamedTo } from "../fileNames";
+import { remoteName, renamedTo } from "../fileNames";
 import { callSidecar } from "../sidecar";
 import { replacePinnedFolder } from "../pinnedFolders";
 import { reportError, reportSuccess, runTask } from "../status";
@@ -65,7 +65,8 @@ export function fileSystemChanges(
       const name = renamedTo(typed, initialValue);
       if (name === initialValue) return null;
       if (!rules.name.pattern.test(name) || name === "." || name === "..") return rules.name.error;
-      return entries().some((e) => e.path === childPath(folder, name)) ? `"${name}" already exists.` : null;
+      const isTaken = entries().some((e) => e.pathSuffix !== initialValue && remoteName(e.path) === remoteName(childPath(folder, name)));
+      return isTaken ? `"${name}" already exists.` : null;
     };
     const answer = await promptDialog({ title, confirmLabel, initialValue, placeholder: "Name", problem });
     const name = answer === null ? initialValue : renamedTo(answer, initialValue);

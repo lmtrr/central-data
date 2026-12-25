@@ -191,6 +191,29 @@ it("refuses the name of an item in the open folder and keeps the dialog open", a
   expect([...callsOf("sftp.rename"), ...callsOf("sftp.mkdir")]).toEqual([]);
 });
 
+it("refuses a name that looks the same as an existing one, but lets the user compose the name of the item itself", async () => {
+  const [decomposed, composed] = ["cafe\u0301", "caf\u00e9"];
+  answers["sftp.list"] = () => [item(decomposed, "FILE"), item("a.log", "FILE")];
+  show();
+  const enter = async (name: string, confirm: string) => {
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText(confirm, { selector: ".modal button" }));
+  };
+  await choose("a.log", "Rename…");
+  await enter(composed, "Rename");
+  expect(screen.getByRole("alert").textContent).toBe(`"${composed}" already exists.`);
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByText("New folder"));
+  await enter(composed, "Create");
+  expect(screen.getByRole("alert").textContent).toBe(`"${composed}" already exists.`);
+  fireEvent.click(screen.getByText("Cancel"));
+  await choose(decomposed, "Rename…");
+  await enter(composed, "Rename");
+  await waitFor(() => expect(callsOf("sftp.rename")).toEqual([
+    expect.objectContaining({ path: `${HOME}/${decomposed}`, destination: `${HOME}/${composed}` }),
+  ]));
+});
+
 it("accepts a permission of three or four octal digits", async () => {
   show();
   await choose("data", "Change Permission…");

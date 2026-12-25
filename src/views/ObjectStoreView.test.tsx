@@ -441,6 +441,34 @@ it("refuses the name of an item in the open folder and keeps the dialog open", a
   expect(callsOf("s3.mkdir")).toEqual([]);
 });
 
+it("refuses a name that looks the same as an existing one, but lets the user compose the name of the item itself", async () => {
+  const [decomposed, composed] = ["cafe\u0301", "caf\u00e9"];
+  answers["s3.list"] = () => page([folder(`${decomposed}/`)], [object(`${decomposed}.txt`), object("a.txt")]);
+  answers["s3.rename"] = () => ({});
+  showWithMenus();
+  const enter = async (name: string, confirm: string) => {
+    fireEvent.input(await screen.findByPlaceholderText("Name"), { target: { value: name } });
+    fireEvent.click(screen.getByText(confirm, { selector: ".modal button" }));
+  };
+  const openRename = async (name: string) => {
+    fireEvent.contextMenu(await screen.findByText(name, { selector: "td" }));
+    fireEvent.click(await screen.findByText("Rename…"));
+  };
+  await openRename("a.txt");
+  await enter(`${composed}.txt`, "Rename");
+  expect(screen.getByRole("alert").textContent).toBe(`"${composed}.txt" already exists.`);
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByText("New folder"));
+  await enter(composed, "Create");
+  expect(screen.getByRole("alert").textContent).toBe(`"${composed}" already exists.`);
+  fireEvent.click(screen.getByText("Cancel"));
+  await openRename(`${decomposed}.txt`);
+  await enter(`${composed}.txt`, "Rename");
+  await waitFor(() => expect(callsOf("s3.rename")).toEqual([
+    expect.objectContaining({ key: `${decomposed}.txt`, destination: `${composed}.txt` }),
+  ]));
+});
+
 const sizePart = (objects: number, bytes: number, lastModified: string | null, nextToken: string | null = null) =>
   ({ objects, bytes, lastModified, nextToken });
 const sizeRow = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;

@@ -94,9 +94,15 @@ export function invalidateConnection(connId: string): void {
   void queryClient.invalidateQueries({ queryKey: [connId] });
 }
 
-/** Makes the open previews of the files of a connection load again. */
-export function invalidatePreviews(connId: string, service: FileSystemType | ObjectStoreType): void {
-  for (const method of ["preview", "read"]) void queryClient.invalidateQueries({ queryKey: [connId, `${service}.${method}`] });
+/** Makes the open previews of the files of a connection load again. With paths or keys, only the previews of these files load again. */
+export function invalidatePreviews(connId: string, service: FileSystemType | ObjectStoreType, files?: string[]): void {
+  const isChanged = ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    const { path, key } = queryKey[2] as { path?: string; key?: string };
+    return !files || files.includes(path ?? key ?? "");
+  };
+  for (const method of ["preview", "read"]) {
+    void queryClient.invalidateQueries({ queryKey: [connId, `${service}.${method}`], predicate: isChanged });
+  }
 }
 
 /** Lets a running request finish. A server that is slower than the interval must also get to answer. */

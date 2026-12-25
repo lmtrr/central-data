@@ -208,8 +208,8 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
     reload();
   }
 
-  function newNameProblem(name: string, folder: boolean): string | null {
-    const isTaken = entries().some((e) => e.folder === folder && e.name === name);
+  function newNameProblem(name: string, folder: boolean, renamedKey?: string): string | null {
+    const isTaken = entries().some((e) => e.folder === folder && e.key !== renamedKey && remoteName(e.name) === name);
     return nameProblem(name) ?? (isTaken ? `"${name}" already exists.` : null);
   }
 
@@ -220,7 +220,7 @@ export default function ObjectStoreView(props: { conn: Connection; tabKey: strin
       confirmLabel: "Rename",
       initialValue: entry.name,
       placeholder: "Name",
-      problem: (value) => (renamedTo(value, entry.name) === entry.name ? null : newNameProblem(remoteName(value), false)),
+      problem: (value) => (renamedTo(value, entry.name) === entry.name ? null : newNameProblem(remoteName(value), false, entry.key)),
     });
     const name = answer === null ? entry.name : renamedTo(answer, entry.name);
     if (name === entry.name) return;

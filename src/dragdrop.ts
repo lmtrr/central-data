@@ -6,8 +6,8 @@ import { confirmDialog } from "./dialogs";
 import { connectionById } from "./store";
 import { uploadFolder, type LocalFolder } from "./folderUpload";
 import { uiZoom } from "./appearance";
-import { remoteName } from "./fileNames";
 import { counted } from "./format";
+import { createNameLookup } from "./remoteNames";
 import { endTask, reportError, reportInfo, reportSuccess, startTask, updateTask } from "./status";
 import {
   createTransferRunner, reportStopped, stateOfFiles, stoppedFrom, TransferStopped, type TransferCall, type TransferProgress,
@@ -48,8 +48,8 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const hiddenNote = (target: DropTarget, names: string[]) =>
   (target.hidesDotFiles && names.some((name) => name.startsWith(".")) ? HIDDEN_NOTE : "");
 
-// The result is false when the user decides not to send the file.
-type Send = (source: string, run: RunUpload) => Promise<boolean>;
+// The result is the remote path or key of the file. It is null when the user decides not to send the file.
+type Send = (source: string, run: RunUpload) => Promise<string | null>;
 type RunUpload = (call: TransferCall) => Promise<unknown>;
 
 interface Transfer {
@@ -59,7 +59,7 @@ interface Transfer {
   place: string;
   stoppable: boolean;
   send: Send;
-  refresh: () => void;
+  refresh: (sentPaths: string[]) => void;
 }
 
 type Upload = (overwrite: boolean) => Promise<unknown>;
@@ -82,27 +82,28 @@ async function uploadFile(name: string, folder: string, send: Upload): Promise<b
   return true;
 }
 
-function uploadToFileSystem(
-  service: WritableFileSystemType, conn: Connection, source: string, folder: string, run: RunUpload,
-): Promise<boolean> {
-  const name = remoteName(baseName(source));
-  const parent = folder === ROOT ? "" : folder;
-  return uploadFile(name, folder, (overwrite) => run({
+async function uploadToFileSystem(
+  service: WritableFileSystemType, conn: Connection, source: string, folder: string, name: string, run: RunUpload,
+): Promise<string | null> {
+  const path = `${folder === ROOT ? "" : folder}/${name}`;
+  const isSent = await uploadFile(name, folder, (overwrite) => run({
     method: `${service}.upload`,
-    params: { baseUrl: conn.url, ...connExtras(conn), path: `${parent}/${name}`, source, overwrite },
+    params: { baseUrl: conn.url, ...connExtras(conn), path, source, overwrite },
     connectionId: conn.id,
   }));
+  return isSent ? path : null;
 }
 
-function uploadToObjectStore(
-  service: ObjectStoreType, conn: Connection, source: string, prefix: string, run: RunUpload,
-): Promise<boolean> {
-  const name = remoteName(baseName(source));
-  return uploadFile(name, objectUri(conn, prefix), (overwrite) => run({
+async function uploadToObjectStore(
+  service: ObjectStoreType, conn: Connection, source: string, prefix: string, name: string, run: RunUpload,
+): Promise<string | null> {
+  const key = `${prefix}${name}`;
+  const isSent = await uploadFile(name, objectUri(conn, prefix), (overwrite) => run({
     method: `${service}.upload`,
-    params: { ...connExtras(conn), key: `${prefix}${name}`, source, overwrite },
+    params: { ...connExtras(conn), key, source, overwrite },
     connectionId: conn.id,
   }));
+  return isSent ? key : null;
 }
 
 function transferFor(conn: Connection, target: DropTarget): Transfer {
@@ -115,23 +116,28 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
       stoppable: false,
       send: async (source) => {
         await callSidecar("zeppelin.note.import", { url: conn.url, ...connExtras(conn), source, folder: target.path }, conn.id);
-        return true;
+        return target.path;
       },
       refresh: () => window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: conn.id })),
     };
   }
   const { kind, path } = target;
+  const nameFor = createNameLookup(kind, conn, path);
   return {
     noun: "file",
     inProgress: "Uploading",
     done: "Uploaded",
     place: `to ${isObjectStore(kind) ? objectUri(conn, path) : path}`,
     stoppable: true,
-    send: (source, run) =>
-      (isObjectStore(kind) ? uploadToObjectStore(kind, conn, source, path, run) : uploadToFileSystem(kind, conn, source, path, run)),
-    refresh: () => {
+    send: async (source, run) => {
+      const name = await nameFor(baseName(source), "file");
+      return isObjectStore(kind)
+        ? uploadToObjectStore(kind, conn, source, path, name, run)
+        : uploadToFileSystem(kind, conn, source, path, name, run);
+    },
+    refresh: (sentPaths) => {
       void queryClient.invalidateQueries({ queryKey: [conn.id, `${kind}.list`] });
-      invalidatePreviews(conn.id, kind);
+      invalidatePreviews(conn.id, kind, sentPaths);
     },
   };
 }
@@ -145,6 +151,7 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
   const runner = createTransferRunner();
   const task = startTask(label, undefined, transfer.stoppable ? runner.stop : undefined);
   const sent: string[] = [];
+  const sentPaths: string[] = [];
   let stopped: TransferStopped | null = null;
   let stoppedFile = "";
   const failures: string[] = [];
@@ -152,7 +159,10 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
     const show = (progress?: TransferProgress) => updateTask(task, stateOfFiles(label, index, files.length, progress));
     show();
     try {
-      if (await transfer.send(source, (call) => runner.run(call, show))) sent.push(baseName(source));
+      const sentPath = await transfer.send(source, (call) => runner.run(call, show));
+      if (sentPath === null) continue;
+      sent.push(baseName(source));
+      sentPaths.push(sentPath);
     } catch (e) {
       stopped = stoppedFrom(e);
       stoppedFile = baseName(source);
@@ -161,7 +171,7 @@ async function uploadFiles(files: string[], target: DropTarget): Promise<boolean
     }
   }
   endTask(task);
-  if (sent.length > 0 || stopped) transfer.refresh();
+  if (sent.length > 0 || stopped) transfer.refresh(sentPaths);
   if (sent.length > 0) {
     const done = `${transfer.done} ${counted(sent.length, transfer.noun)} ${transfer.place}`;
     const note = hiddenNote(target, sent);
@@ -183,14 +193,16 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
   for (const source of sources) {
     try {
       const local = await callSidecar<LocalFolder | { folder: false }>("transfer.localFiles", { source });
-      if (local.folder) folders.push({ name: remoteName(baseName(source)), local });
+      if (local.folder) folders.push({ name: baseName(source), local });
       else files.push(source);
     } catch (e) {
       reportError(e);
     }
   }
   if (!await uploadFiles(files, target)) return;
-  for (const { name, local } of folders) {
+  const nameFor = createNameLookup(kind, conn, path);
+  for (const { name: localName, local } of folders) {
+    const name = await nameFor(localName, "folder");
     if (!await uploadFolder(kind, conn, path, name, local, hiddenNote(target, [name]))) return;
   }
 }

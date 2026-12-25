@@ -54,6 +54,7 @@ class ZeppelinLiveTest {
     @Volatile private var loginRequired = false
     @Volatile private var loginStatus = 200
     @Volatile private var refusesOrigin = false
+    @Volatile private var refusesUpgrade = false
     @Volatile private var answersPings = true
     @Volatile private var answersSettings = true
     private val handledPongs = LinkedBlockingQueue<ByteBuffer>()
@@ -101,7 +102,11 @@ class ZeppelinLiveTest {
         server.addConnector(connector)
         val context = ContextHandler("/")
         val upgrade = WebSocketUpgradeHandler.from(server, context) { container ->
-            container.addMapping("/ws") { request, _, _ ->
+            container.addMapping("/ws") { request, response, callback ->
+                if (refusesUpgrade) {
+                    Response.writeError(request, response, callback, 403)
+                    return@addMapping null
+                }
                 upgradeHeaders = listOf(request.headers["Host"], request.headers["Origin"])
                 ZeppelinSocket()
             }
@@ -176,6 +181,14 @@ class ZeppelinLiveTest {
     fun `a server behind a tunnel gets its own name in the Host and Origin headers`() {
         open(mapOf("tunnelHosts" to mapOf("${connector.localPort}" to "zeppelin.test:8080")))
         assertEquals(listOf("zeppelin.test:8080", "http://zeppelin.test:8080"), upgradeHeaders)
+    }
+
+    @Test
+    fun `a failure behind a tunnel tells the address of the server and not the local port`() {
+        refusesUpgrade = true
+        val response = call("zeppelin.live.open", mapOf("url" to "http://127.0.0.1:${connector.localPort}", "noteId" to "n",
+            "tunnelHosts" to mapOf("${connector.localPort}" to "zeppelin.test:8080")))
+        assertEquals("Cannot open the Zeppelin WebSocket at ws://zeppelin.test:8080/ws: HTTP 403", response.at("/error/message").asText())
     }
 
     @Test

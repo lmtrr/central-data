@@ -192,4 +192,20 @@ class ZeppelinFormsTest {
         export("""{"paragraphs":[{"text":"z.password('a') z.password('b')","settings":{"params":{"a":"","b":"secret"},"forms":{"a":{"defaultValue":""}}}}]}""")
         assertEquals(1, removedValues)
     }
+
+    @Test
+    fun `an export replaces an old file only when the new file is complete`() {
+        export("""{"paragraphs":[]}""")
+        // The link shows what a write into the old file would change.
+        val oldFile = Files.createLink(directory.resolve("old.json"), directory.resolve("note.json"))
+        export("""{"paragraphs":[{"text":"new"}]}""")
+        assertEquals("""{"paragraphs":[]}""", Files.readString(oldFile))
+    }
+
+    @Test
+    fun `an export to a folder that does not exist tells the reason`() {
+        exportedNote = """{"paragraphs":[]}"""
+        val reply = call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to directory.resolve("gone/note.json").toString()))
+        assertEquals("The destination folder does not exist: ${directory.resolve("gone")}", reply.at("/error/message").asText())
+    }
 }

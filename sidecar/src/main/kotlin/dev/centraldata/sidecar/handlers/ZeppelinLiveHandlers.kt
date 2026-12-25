@@ -15,10 +15,12 @@ import dev.centraldata.sidecar.model.ZeppelinTicket
 import dev.centraldata.sidecar.requireText
 import java.net.URI
 import java.net.http.WebSocket
+import java.net.http.WebSocketHandshakeException
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -376,18 +378,22 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         val baseUri = URI.create(base)
         val realAuthority = tunneledAuthority(params, baseUri)
         val builder = httpClient(params, baseUri, sessionKey(params)).newWebSocketBuilder()
-            .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+            // Without this limit, a connection could open after this method failed, and no one would close it.
+            .connectTimeout(Duration.ofSeconds(minOf(CONNECT_TIMEOUT_SECONDS, timeoutSec(params))))
             .header("Origin", origin)
         realAuthority?.let { builder.header("Host", it) }
         basicCredentials(params)?.let { builder.header("Authorization", it.header()) }
         val uri = URI.create("ws" + base.removePrefix("http") + "/ws")
         return try {
-            builder.buildAsync(uri, session).get(timeoutSec(params), TimeUnit.SECONDS)
-        } catch (e: ExecutionException) {
-            throw RuntimeException("Cannot open the Zeppelin WebSocket at $uri: ${e.cause?.message ?: e.message}")
-        } catch (e: TimeoutException) {
-            throw RuntimeException("The Zeppelin WebSocket at $uri did not open in ${timeoutSec(params)} s")
+            builder.buildAsync(uri, session).join()
+        } catch (e: CompletionException) {
+            throw RuntimeException("Cannot open the Zeppelin WebSocket at ${realUrl(params, uri)}: ${failureText(e.cause ?: e)}", e)
         }
+    }
+
+    private fun failureText(e: Throwable): String {
+        if (e is WebSocketHandshakeException) return "HTTP ${e.response.statusCode()}"
+        return e.message ?: e.javaClass.simpleName
     }
 }
 

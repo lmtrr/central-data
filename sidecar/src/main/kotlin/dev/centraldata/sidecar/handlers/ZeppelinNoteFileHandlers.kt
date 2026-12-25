@@ -7,19 +7,20 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import java.nio.file.Files
 
 class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
+        val destination = downloadDestination(params)
         val body = unwrap("GET", params, "/notebook/export/${params.requireText("noteId")}")
         // Zeppelin returns the note as a JSON string inside the envelope.
         val note = if (body.isTextual) body.asText() else mapper.writeValueAsString(body)
-        val dest = java.nio.file.Path.of(params.requireText("dest"))
         val root = exactNumbers.readTree(note)
         val removedValues = removePasswords(root)
         val content = if (removedValues == 0) note else exactNumbers.writerWithDefaultPrettyPrinter().writeValueAsString(root)
-        java.nio.file.Files.writeString(dest, content)
-        return mapper.createObjectNode().put("bytes", java.nio.file.Files.size(dest)).put("removedValues", removedValues)
+        val bytes = destination.save { temp -> Files.writeString(temp, content) }
+        return mapper.createObjectNode().put("bytes", bytes).put("removedValues", removedValues)
     }
 
     private fun removePasswords(note: JsonNode): Int {

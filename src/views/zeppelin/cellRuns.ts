@@ -32,6 +32,7 @@ const QUEUE_ENDS: Record<string, string> = {
   ABORT: "The run of the cell was stopped.",
   UNKNOWN: "The server did not tell how the run ended.",
 };
+const NOTIFICATION_TITLES: Record<string, string> = { FINISHED: "Run finished", ERROR: "Run failed", ABORT: "Run stopped" };
 
 interface PolledRun { stamp: string; loading: boolean; needsResult: boolean }
 interface Queue { index: number; total: number; id: string; planned: ReadonlySet<string> }
@@ -193,8 +194,8 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     if (!shouldNotify(durationMs, settings, focused, isVisible())) return;
     try {
       sendNotification({
-        title: `Cell finished: ${title}`,
-        body: `${status} in ${formatDuration(durationMs)}`,
+        title: `${NOTIFICATION_TITLES[status] ?? "Run ended"}: ${title}`,
+        body: `Duration: ${formatDuration(durationMs)}`,
       });
     } catch { /* notifications unavailable */ }
   }

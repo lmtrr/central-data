@@ -53,7 +53,7 @@ async function openNote(replies: Record<string, () => unknown> = {}) {
 }
 const posted = () => waitFor(() => expect(api.mock.calls.some(([m]) => m === "zeppelin.paragraph.run")).toBe(true));
 
-it.each(["FINISHED", "ERROR", "ABORT"])("tells the real end status of a run: %s", async end => {
+it.each([["FINISHED", "Run finished: Test"], ["ERROR", "Run failed: Test"], ["ABORT", "Run stopped: Test"]])("tells the real end status of a run: %s", async (end, title) => {
   const { run } = await openNote();
   run(0);
   await posted();
@@ -61,7 +61,7 @@ it.each(["FINISHED", "ERROR", "ABORT"])("tells the real end status of a run: %s"
   await wait();
   status("a", end);
   await waitFor(() => expect(notify).toHaveBeenCalledOnce());
-  expect(notify.mock.calls[0][0].body).toContain(end);
+  expect(notify.mock.calls[0][0].title).toBe(title);
 });
 
 it("sends one notification for a run that ends before the server answers the run request", async () => {
@@ -78,7 +78,7 @@ it("sends one notification for a run that ends before the server answers the run
   expect(notify).toHaveBeenCalledOnce();
 });
 
-it.each(["FINISHED", "ERROR"])("sends one notification when a queue of cells ends: %s", async end => {
+it.each([["FINISHED", "Run finished: Test"], ["ERROR", "Run failed: Test"]])("sends one notification when a queue of cells ends: %s", async (end, title) => {
   const { getByLabelText, getByText } = await openNote();
   for (const i of [1, 2]) fireEvent.click(getByLabelText(`Select cell ${i} for execution`));
   fireEvent.click(getByText("Run selected (2)"));
@@ -92,7 +92,7 @@ it.each(["FINISHED", "ERROR"])("sends one notification when a queue of cells end
   await wait();
   status("b", end);
   await waitFor(() => expect(notify).toHaveBeenCalledOnce());
-  expect(notify.mock.calls[0][0].body).toContain(end);
+  expect(notify.mock.calls[0][0].title).toBe(title);
 });
 
 it("unlocks the notebook when a run ended while the live connection was opening", async () => {
@@ -165,7 +165,7 @@ it("keeps the wait for a run when an older note reply arrives after the start", 
   await wait();
   status("a", "ERROR");
   await waitFor(() => expect(notify).toHaveBeenCalledOnce());
-  expect(notify.mock.calls[0][0].body).toContain("ERROR");
+  expect(notify.mock.calls[0][0].title).toBe("Run failed: Test");
 });
 
 it("reports the first run when an overlapping run cannot start", async () => {
@@ -181,8 +181,8 @@ it("reports the first run when an overlapping run cannot start", async () => {
   status("a", "FINISHED");
   second.reject(new Error("offline"));
   await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
-  const bodies = notify.mock.calls.map(([message]) => message.body.split(" ")[0]);
-  expect(bodies.sort()).toEqual(["ERROR", "FINISHED"]);
+  const titles = notify.mock.calls.map(([message]) => message.title);
+  expect(titles.sort()).toEqual(["Run failed: b", "Run finished: Test"]);
 });
 
 it("sends no end notification for a running cell that was removed", async () => {
@@ -206,7 +206,7 @@ it("tells the user when a remote change stops the queue", async () => {
   await wait();
   status("a", "FINISHED");
   await waitFor(() => expect(notify).toHaveBeenCalledOnce());
-  expect(notify.mock.calls[0][0].body).toContain("ABORT");
+  expect(notify.mock.calls[0][0].title).toBe("Run stopped: Test");
 });
 
 it("checks the run state again after a failed check", async () => {

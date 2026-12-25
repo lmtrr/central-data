@@ -27,7 +27,7 @@ import InsightsPane from "./InsightsPane";
 const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "status", header: LABELS.app.status, kind: "status", accessor: appStatus, width: 110 },
   { id: "id", header: LABELS.app.id, kind: "link", accessor: (a) => a.id, width: 220 },
-  { id: "name", header: LABELS.app.name, accessor: (a) => a.name, width: 220 },
+  { id: "name", header: LABELS.app.name, accessor: (a) => a.name, width: 220, flexible: true },
   { id: "sparkUser", header: LABELS.app.user, accessor: (a) => latestAttempt(a)?.sparkUser, width: 120 },
   { id: "duration", header: LABELS.app.duration, kind: "duration", accessor: (a) => attemptDuration(latestAttempt(a) ?? {}), width: 100 },
   { id: "startTime", header: LABELS.app.startTime, kind: "date", accessor: (a) => latestAttempt(a)?.startTime, width: 170 },

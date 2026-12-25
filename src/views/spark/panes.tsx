@@ -49,7 +49,7 @@ export function InfoPane(props: PaneProps) {
 const JOB_COLUMNS: Col<JobData>[] = [
   { id: "id", header: LABELS.job.id, kind: "number", accessor: (j) => j.id, width: 70 },
   { id: "status", header: LABELS.job.status, kind: "status", accessor: (j) => j.status, width: 110 },
-  { id: "name", header: LABELS.job.name, accessor: (j) => j.name, width: 320 },
+  { id: "name", header: LABELS.job.name, accessor: (j) => j.name, width: 320, flexible: true },
   { id: "submissionTime", header: LABELS.job.submissionTime, kind: "date", accessor: (j) => j.submissionTime, width: 170 },
   {
     id: "tasks", header: LABELS.job.tasks, kind: "progress",
@@ -67,7 +67,7 @@ const stageTone = (stage: StageData) => (stage.status === "ACTIVE" ? "running" :
 const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
   { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, tone: stageTone, width: 100 },
-  { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 250 },
+  { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 250, flexible: true },
   {
     id: "duration", header: LABELS.stage.duration, kind: "duration", width: 100,
     accessor: (s) => elapsed(s.firstTaskLaunchedTime, s.completionTime, s.status === "ACTIVE"),
@@ -370,7 +370,7 @@ export function EnvironmentPane(props: PaneProps) {
 
 const RDD_COLUMNS: Col<RddStorageInfo>[] = [
   { id: "id", header: LABELS.rdd.id, kind: "number", accessor: (r) => r.id, width: 60 },
-  { id: "name", header: LABELS.rdd.name, accessor: (r) => r.name, width: 240 },
+  { id: "name", header: LABELS.rdd.name, accessor: (r) => r.name, width: 240, flexible: true },
   { id: "storageLevel", header: LABELS.rdd.storageLevel, accessor: (r) => r.storageLevel, width: 180 },
   {
     id: "cached", header: LABELS.rdd.cachedPartitions, kind: "progress",

@@ -57,7 +57,7 @@ interface WritableFileSystem extends FileSystem {
 }
 
 const COMMON_COLUMNS: Col<FileEntry>[] = [
-  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, icon: (e) => itemIcon(e.pathSuffix, isFolder(e)), width: 250 },
+  { id: "name", header: "Name", accessor: (e) => e.pathSuffix, icon: (e) => itemIcon(e.pathSuffix, isFolder(e)), width: 250, flexible: true },
   { id: "kind", header: "Kind", accessor: kindLabel, width: 70 },
   { id: "size", header: "Size", kind: "bytes", accessor: (e) => (isFolder(e) ? null : e.length), width: 95 },
   { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 155 },

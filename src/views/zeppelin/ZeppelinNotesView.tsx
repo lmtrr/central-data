@@ -32,7 +32,7 @@ function noteFolder(note: ZeppelinNoteInfo): string {
 }
 
 const COLUMNS: Col<ZeppelinNoteInfo>[] = [
-  { id: "name", header: "Name", accessor: noteTitle, icon: () => Notebook, width: 320 },
+  { id: "name", header: "Name", accessor: noteTitle, icon: () => Notebook, width: 320, flexible: true },
   { id: "folder", header: "Folder", accessor: noteFolder, width: 280 },
   { id: "id", header: "ID", accessor: (n) => n.id, width: 140 },
 ];

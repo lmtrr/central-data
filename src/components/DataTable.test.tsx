@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fallbackMenu } from "../contextmenu";
 import { formatBytes } from "../format";
 import { clearMessages, messages } from "../status";
-import { setSetting } from "../store";
+import { setSetting, setting } from "../store";
 import DataTable, { usageColumn, type Col } from "./DataTable";
 
 const copyText = vi.hoisted(() => vi.fn(async () => {}));
@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); copyText.mockClear(); clearMessages(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); copyText.mockClear(); clearMessages(); });
 
 const shown = () => [...document.querySelectorAll("tr[data-row]")].map((r) => r.getAttribute("data-row"));
 
@@ -141,6 +141,70 @@ it("keeps the width of a column for the next time, and a double-click resets it"
 
   show();
   expect(header().style.width).toBe("100px");
+});
+
+const SIZED_COLUMNS: Col<Row>[] = [
+  { id: "id", header: "ID", accessor: (r) => r.id, width: 360, flexible: true },
+  { id: "size", header: "Size", accessor: () => "", width: 100 },
+  { id: "last", header: "Last", accessor: () => "", width: 170 },
+];
+const CHOOSER = 28;
+
+function dragColumn(index: number, from: number, to: number) {
+  fireEvent.mouseDown(document.querySelectorAll("th .col-resize")[index], { clientX: from });
+  fireEvent.mouseMove(document, { clientX: to });
+  fireEvent.mouseUp(document, { clientX: to });
+}
+
+/** Gives a width to the area of the table, because jsdom has no layout. */
+function stubTableArea() {
+  const callbacks: ((entries: unknown[]) => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: (entries: unknown[]) => void) { callbacks.push(callback); }
+    observe() {}
+    disconnect() {}
+  });
+  return (width: number) => callbacks.forEach((callback) => callback([{ contentRect: { width } }]));
+}
+
+it("keeps the full width of the last column in the minimum width after a drag", () => {
+  render(() => <DataTable tableKey="min-width" data={ROWS.slice(0, 3)} columns={SIZED_COLUMNS} rowKey={(r) => r.id} />);
+  const minWidth = () => document.querySelector("table")!.style.minWidth;
+  expect(minWidth()).toBe(`${360 + 100 + 170 + CHOOSER}px`);
+  dragColumn(0, 100, 598);
+  expect(minWidth()).toBe(`${858 + 100 + 170 + CHOOSER}px`);
+});
+
+it("gives the free space to the flexible column until the user sets its width", () => {
+  const resize = stubTableArea();
+  const others = 100 + 170 + CHOOSER;
+  const width = () => document.querySelector("th")!.style.width;
+  render(() => <DataTable tableKey="flexible" data={ROWS.slice(0, 3)} columns={SIZED_COLUMNS} rowKey={(r) => r.id} />);
+  const widthIn = (area: number) => { resize(area); return width(); };
+  expect(width()).toBe("360px");
+  expect([others + 450, others + 250, 300, 2000].map(widthIn)).toEqual(["450px", "250px", "160px", "560px"]);
+  expect(widthIn(others + 300)).toBe("300px");
+  // A hidden tab has no width.
+  expect(widthIn(0)).toBe("300px");
+
+  dragColumn(0, 100, 100);
+  expect(widthIn(others + 310)).toBe("310px");
+  dragColumn(0, 100, 150);
+  expect(width()).toBe("360px");
+  expect(setting("widths:flexible", {})).toEqual({ id: 360 });
+  expect(widthIn(2000)).toBe("360px");
+  resize(others + 300);
+  fireEvent.dblClick(document.querySelector("th .col-resize")!);
+  expect(width()).toBe("300px");
+  expect(setting("widths:flexible", {})).toEqual({});
+});
+
+it("keeps the width of the flexible column during a drag of a different column, so the edge follows the mouse", () => {
+  const resize = stubTableArea();
+  render(() => <DataTable tableKey="other-drag" data={ROWS.slice(0, 3)} columns={SIZED_COLUMNS} rowKey={(r) => r.id} />);
+  resize(100 + 170 + CHOOSER + 400);
+  dragColumn(1, 100, 150);
+  expect([...document.querySelectorAll("th")].slice(0, 2).map((th) => th.style.width)).toEqual(["400px", "150px"]);
 });
 
 it("exports the filtered rows and the visible columns as CSV with the text of the table", async () => {

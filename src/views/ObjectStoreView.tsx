@@ -54,7 +54,7 @@ interface ObjectEntry {
 }
 
 const columns = (classLabel: string): Col<ObjectEntry>[] => [
-  { id: "name", header: "Name", accessor: (e) => e.name, icon: (e) => itemIcon(e.name, e.folder), width: 360 },
+  { id: "name", header: "Name", accessor: (e) => e.name, icon: (e) => itemIcon(e.name, e.folder), width: 360, flexible: true },
   { id: "kind", header: "Kind", accessor: (e) => (e.folder ? "Folder" : "File"), width: 80 },
   { id: "size", header: "Size", kind: "bytes", accessor: (e) => e.size, width: 100 },
   { id: "lastModified", header: "Modified", kind: "date", accessor: (e) => e.lastModified, width: 170 },

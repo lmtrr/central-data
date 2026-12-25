@@ -43,10 +43,10 @@ const DB_COLUMNS: Col<Named>[] = [
   { id: "name", header: "Database", accessor: (d) => d.name, width: 200 },
 ];
 const TABLE_COLUMNS: Col<Named>[] = [
-  { id: "name", header: "Table", accessor: (t) => t.name, width: 240 },
+  { id: "name", header: "Table", accessor: (t) => t.name, width: 240, flexible: true },
 ];
 const PARTITION_COLUMNS: Col<Named>[] = [
-  { id: "name", header: "Partition", accessor: (p) => p.name, width: 320 },
+  { id: "name", header: "Partition", accessor: (p) => p.name, width: 320, flexible: true },
 ];
 const COLUMN_COLUMNS: Col<ColumnRow>[] = [
   { id: "position", header: "#", kind: "number", accessor: (c) => c.position, width: 50 },

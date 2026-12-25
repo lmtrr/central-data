@@ -70,7 +70,7 @@ function inState(job: FlinkJob, filter: JobStateFilter): boolean {
 }
 
 const JOB_COLUMNS: Col<FlinkJob>[] = [
-  { id: "name", header: "Name", accessor: (j) => j.name, width: 260 },
+  { id: "name", header: "Name", accessor: (j) => j.name, width: 260, flexible: true },
   { id: "state", header: "State", kind: "status", accessor: (j) => j.state, width: 120 },
   { id: "tasks", header: "Running tasks", kind: "progress", accessor: (j) => (isActive(j) ? j.runningTasks : null), progressTotal: (j) => j.totalTasks, width: 130 },
   { id: "startTime", header: "Start time", kind: "date", accessor: (j) => j.startTime, width: 155 },
@@ -80,7 +80,7 @@ const JOB_COLUMNS: Col<FlinkJob>[] = [
 ];
 
 const VERTEX_COLUMNS: Col<FlinkVertex>[] = [
-  { id: "name", header: "Name", accessor: (v) => v.name, width: 280 },
+  { id: "name", header: "Name", accessor: (v) => v.name, width: 280, flexible: true },
   { id: "status", header: "Status", kind: "status", accessor: (v) => v.status, width: 120 },
   { id: "parallelism", header: "Parallelism", kind: "number", accessor: (v) => v.parallelism, width: 100 },
   { id: "recordsIn", header: "Records received", kind: "count", accessor: (v) => v.recordsIn, width: 140 },

@@ -86,7 +86,7 @@ function inState(app: MasterApplication, filter: AppStateFilter): boolean {
 
 const APP_COLUMNS: Col<MasterApplication>[] = [
   { id: "id", header: "ID", accessor: (a) => a.id, width: 210 },
-  { id: "name", header: "Name", accessor: (a) => a.name, width: 155 },
+  { id: "name", header: "Name", accessor: (a) => a.name, width: 155, flexible: true },
   { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 120 },
   { id: "cores", header: "Cores", kind: "number", accessor: (a) => a.cores, width: 65 },

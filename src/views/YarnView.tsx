@@ -124,7 +124,7 @@ const nodeCores = (n: YarnNode) => ({
 
 const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "id", header: "ID", accessor: (a) => a.id, width: 240 },
-  { id: "name", header: "Name", accessor: (a) => a.name, width: 170 },
+  { id: "name", header: "Name", accessor: (a) => a.name, width: 170, flexible: true },
   { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
   { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 100 },
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },

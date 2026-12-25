@@ -27,6 +27,11 @@ import { trackLoading } from "../status";
 import { exportCsv } from "../csv";
 
 const SCROLL_SPACE = 160;
+// The same value as the width of .th-chooser in styles.css.
+const CHOOSER_WIDTH = 28;
+// A default width outside this range moves the limit, so the column can always have its default width.
+const FLEXIBLE_MIN_WIDTH = 160;
+const FLEXIBLE_MAX_WIDTH = 560;
 // A longer table keeps only the rows near the visible part in the page.
 const VIRTUAL_MIN_ROWS = 200;
 const VIRTUAL_OVERSCAN = 15;
@@ -65,6 +70,8 @@ export interface Col<T> {
   /** The icon before the text. A sort, a filter, a copy and an export use only the text. */
   icon?: (row: T) => Component<{ size?: number }>;
   width?: number;
+  /** The column takes the free space of the table until the user sets its width. Use it for one column of a table. */
+  flexible?: boolean;
   /** The cell shows only the start of a longer text. A copy has the complete text. */
   maxChars?: number;
   defaultHidden?: boolean;
@@ -131,8 +138,10 @@ export function columnWidth<T>(c: Col<T>): number {
   return c.kind === "status" ? Math.max(c.width ?? 140, 120) : c.width ?? 140;
 }
 
-export function tableMinWidth<T>(columns: Col<T>[], extra = 0): number {
-  return columns.reduce((sum, c) => sum + columnWidth(c), extra);
+function flexibleWidth(ownWidth: number, freeSpace: number): number {
+  const min = Math.min(ownWidth, FLEXIBLE_MIN_WIDTH);
+  const max = Math.max(ownWidth, FLEXIBLE_MAX_WIDTH);
+  return Math.min(Math.max(Math.floor(freeSpace), min), max);
 }
 
 function cellText(kind: CellKind, raw: unknown): string {
@@ -260,6 +269,23 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   let wrap: HTMLDivElement | undefined;
   trackLoading(() => props.loading);
   const rightEdge = createRightEdge(() => wrap);
+  const visibleCols = createMemo(() => props.columns.filter((c) => visibility()[c.id] !== false));
+  const [viewport, setViewport] = createSignal(Infinity);
+  const chooserWidth = () => (props.hideChooser ? 0 : CHOOSER_WIDTH);
+  const flexibleCol = createMemo(() => visibleCols().find((c) => c.flexible && widths()[c.id] === undefined));
+  const flexedWidth = createMemo(() => {
+    const flexible = flexibleCol();
+    if (!flexible || viewport() === Infinity) return;
+    // With the widths that the user set, a drag of a different column would also change this one, and the edge would not
+    // follow the mouse.
+    const others = visibleCols().filter((c) => c !== flexible).reduce((sum, c) => sum + columnWidth(c), 0);
+    return flexibleWidth(columnWidth(flexible), viewport() - others - chooserWidth());
+  });
+  const columnSizing = createMemo<ColumnSizingState>(() => {
+    const flexible = flexibleCol();
+    const width = flexedWidth();
+    return flexible && width !== undefined ? { [flexible.id]: width, ...widths() } : widths();
+  });
 
   const columnDefs = createMemo<ColumnDef<T>[]>(
     () => props.columns.map((c) => {
@@ -325,10 +351,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     state: {
       get columnVisibility() { return visibility(); },
       get sorting() { return sorting(); },
-      get columnSizing() { return widths(); },
+      get columnSizing() { return columnSizing(); },
     },
     onColumnSizingChange: (updater) => {
       const next = typeof updater === "function" ? updater(widths()) : updater;
+      const flexible = flexibleCol();
+      // A click on the edge without a movement also comes here. The user did not set a width.
+      if (flexible && next[flexible.id] === flexedWidth()) return;
       setWidths(next);
       setSetting(widthsKey(), next);
     },
@@ -487,7 +516,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     if (key != null) requestAnimationFrame(() => showRow(index, key));
   });
 
-  const visibleCols = createMemo(() => props.columns.filter((c) => visibility()[c.id] !== false));
   type Point = { row: number; col: number };
   const [range, setRange] = createSignal<{ start: Point; end: Point }>();
   const bounds = createMemo(() => {
@@ -552,13 +580,16 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   }
   if (props.selectionSummary) createEffect(on([displayed, visibleCols], () => setRange(undefined)));
   const [freeze, setFreeze] = createSignal(0);
-  const [viewport, setViewport] = createSignal(Infinity);
   onMount(() => {
-    if (!props.onExport || !wrap || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setViewport(entry.contentRect.width));
+    if (!wrap || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      // A hidden tab has no width.
+      if (entry.contentRect.width > 0) setViewport(entry.contentRect.width);
+    });
     observer.observe(wrap);
     onCleanup(() => observer.disconnect());
   });
+  const minWidth = () => visibleCols().reduce((sum, c) => sum + table.getColumn(c.id)!.getSize(), chooserWidth());
   const limit = createMemo(() => {
     if (!props.onExport) return 0;
     let available = viewport() - SCROLL_SPACE;
@@ -652,12 +683,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           onMouseOver={e => {
             if (props.selectionSummary && range() && e.buttons === 1 && document.activeElement === e.currentTarget) selectCell(e, true);
           }}
-          style={{
-            "min-width": `${tableMinWidth(
-              props.columns.filter((c) => visibility()[c.id] !== false),
-              props.hideChooser ? 0 : 28,
-            )}px`,
-          }}
+          style={{ "min-width": `${minWidth()}px` }}
         >
           <thead>
             <Index each={table.getHeaderGroups()}>

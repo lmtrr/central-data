@@ -98,7 +98,7 @@ type Timed<T> = T & { elapsed: number | null };
 const clusterTone = (c: Pick<EmrCluster, "state">) => (c.state === "WAITING" ? "success" : undefined);
 
 const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
-  { id: "name", header: "Name", accessor: (c) => c.name, width: 240 },
+  { id: "name", header: "Name", accessor: (c) => c.name, width: 240, flexible: true },
   { id: "id", header: "ID", accessor: (c) => c.id, width: 150 },
   { id: "state", header: "State", kind: "status", accessor: (c) => c.state, tone: clusterTone, width: 180 },
   { id: "created", header: "Created", kind: "date", accessor: (c) => c.createdAt, width: 155 },
@@ -107,7 +107,7 @@ const CLUSTER_COLUMNS: Col<Timed<EmrCluster>>[] = [
 ];
 
 const STEP_COLUMNS: Col<Timed<EmrStep>>[] = [
-  { id: "name", header: "Name", accessor: (s) => s.name, width: 240 },
+  { id: "name", header: "Name", accessor: (s) => s.name, width: 240, flexible: true },
   { id: "state", header: "State", kind: "status", accessor: (s) => s.state, width: 130 },
   { id: "started", header: "Start time", kind: "date", accessor: (s) => s.startedAt, width: 170 },
   { id: "duration", header: "Duration", kind: "duration", accessor: (s) => s.elapsed, width: 100 },

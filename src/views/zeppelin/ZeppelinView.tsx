@@ -37,7 +37,7 @@ import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { watchRun } from "../../zeppelin/execution";
 import { isComposingKey } from "../../composition";
 import CodeEditor, { type EditorHandle } from "../../components/CodeEditor";
-import { formEdits, noteFormCell, notePasswordNames, passwordNames, sameValue, serverValue, visibleForms, type FormValues } from "../../zeppelin/forms";
+import { formEdits, passwordNames, visibleForms, type FormValues } from "../../zeppelin/forms";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import { restartInterpreter } from "../../zeppelin/restart";
 import { trackSave } from "../../zeppelin/runningSaves";
@@ -53,6 +53,8 @@ import { copyOrReport } from "../../clipboard";
 import { openContextMenu } from "../../contextmenu";
 import ResultView from "./ResultView";
 import { cellLocations } from "./cellLocations";
+import { LIVE_CLOSED } from "./messages";
+import { createNoteForms } from "./noteForms";
 import { createRunTimes } from "./runTimes";
 import CellForms from "./CellForms";
 import CellGrip, { type CellLayout } from "./CellGrip";
@@ -74,7 +76,6 @@ const DISABLED_CELL = "This cell is disabled. Enable it in the menu of the cell.
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
 const DRAFT_SAVED = "The draft is already saved on the server. The app did not discard it.";
-const LIVE_CLOSED = "The live connection to Zeppelin is closed. Try again later.";
 const NOTE_FORMS_NEED_LIVE = "The app needs the live connection to change these values.";
 const CELL_CHANGED_DURING_SAVE = "The cell changed during save. Check the code and run it again.";
 const NOTE_CHANGED_DURING_SAVE = "The notebook changed during save. Check the cells before running again.";
@@ -120,18 +121,6 @@ interface ConfigChange {
   apply: (config: ZeppelinParagraphConfig) => ZeppelinParagraphConfig;
   /** The view of the user stays also when the user cannot change the note, so a failure needs no message. */
   isOptional?: boolean;
-}
-
-interface ChangedValue {
-  name: string;
-  before: unknown;
-  saved: unknown;
-}
-
-interface SavedValue {
-  /** All the values that the app replaced during the run. */
-  replaced: unknown[];
-  saved: unknown;
 }
 
 interface InterpreterMenu {
@@ -726,17 +715,9 @@ export default function ZeppelinView(props: Props) {
   const passwords = createMemo<ReadonlyMap<string, ReadonlySet<string>>>(known => new Map(paragraphs()
     .filter(p => p.settings?.forms)
     .map(p => [p.id, passwordNames(p, known.get(p.id), drafts.reviews().get(p.id)?.remote.text)])), new Map());
-  const noteForms = createMemo(() => note()?.noteForms);
-  const noteParams = createMemo(() => note()?.noteParams);
   const noteCode = createMemo(() => paragraphs()
     .flatMap(p => [p.text ?? "", drafts.reviews().get(p.id)?.remote.text ?? ""]).join("\n"));
-  const notePasswords = createMemo<ReadonlySet<string>>(known => notePasswordNames(noteForms(), noteCode(), known), new Set());
-  // During a save, an edit is compared with the sent values. Thus the user can go back to the old value.
-  const [sentNoteParams, setSentNoteParams] = createSignal<FormValues>();
-  let sentNoteParamsArrived = false;
   const noteFormsLabel = createUniqueId();
-  const noteCell = createMemo(() =>
-    noteFormCell(props.noteId, { params: sentNoteParams() ?? noteParams(), forms: noteForms() }, noteCode(), notePasswords()));
   const checkedCells = createMemo(() => marked().size ? paragraphs().filter(p => marked().has(p.id)) : []);
   const ids = createMemo(() => paragraphs().map(p => p.id), [] as string[], {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
@@ -752,13 +733,9 @@ export default function ZeppelinView(props: Props) {
   });
   const firstErrorIndex = createMemo(() => paragraphs().findIndex((p) => p.status === "ERROR"));
   const runningCount = createMemo(() => paragraphs().filter((p) => isExecuting(p.status)).length);
-  // At the end of a cell, Zeppelin puts back the values of the note from the start of that cell.
-  const savedDuringRun = new Map<string, SavedValue>();
-  createEffect(on(runningCount, (count, previous = 0) => {
-    if (count < previous) repairAfterRun();
-  }));
-  createEffect(() => {
-    if (!sentNoteParams()) forgetReplacedValues(noteCell());
+  const noteForms = createNoteForms({
+    noteId: props.noteId, note, setNote, code: noteCode, edits: forms, runningCount,
+    session: () => live, isDisposed: () => disposed, dropOlderReads: () => { liveRevision++; },
   });
 
   function dirtyIds(): Set<string> {
@@ -1275,7 +1252,7 @@ export default function ZeppelinView(props: Props) {
     if (!n) return;
     if (event.op === "SAVE_NOTE_FORMS") {
       const { params, forms: changed } = event.data.formsData;
-      return takeNoteForms({ noteParams: params, noteForms: changed });
+      return noteForms.takeChange({ noteParams: params, noteForms: changed });
     }
     liveRevision++;
     if (event.op === "PARAGRAPH") {
@@ -1491,118 +1468,6 @@ export default function ZeppelinView(props: Props) {
     });
   }
 
-  function takeNoteForms(change: Pick<ZeppelinNote, "noteParams" | "noteForms">) {
-    // A read that started before the change can have the old values.
-    liveRevision++;
-    const params = change.noteParams ?? {};
-    const sent = sentNoteParams();
-    if (sent && Object.entries(sent).every(([name, value]) => sameValue(params[name], value))) sentNoteParamsArrived = true;
-    inOneUpdate(() => {
-      setNote(n => n && { ...n, ...change });
-      // During a save, a broadcast can have the values from before the save. Only the reply can drop an edit.
-      if (sent) return;
-      forgetTypedValues(params);
-      forms.accepted(noteCell(), params);
-    });
-  }
-
-  function changedValues(params: FormValues): ChangedValue[] {
-    const cell = noteCell();
-    return Object.entries(params)
-      .map(([name, saved]) => ({ name, before: serverValue(cell, name), saved }))
-      .filter(({ before, saved }) => !sameValue(before, saved));
-  }
-
-  const isReplaced = ({ replaced }: SavedValue, value: unknown) => replaced.some(old => sameValue(old, value));
-
-  function rememberSavedValues(changed: ChangedValue[]) {
-    for (const { name, before, saved } of changed) {
-      const known = savedDuringRun.get(name) ?? { replaced: [], saved };
-      const replaced = isReplaced(known, before) ? known.replaced : [...known.replaced, before];
-      savedDuringRun.set(name, { replaced, saved });
-    }
-  }
-
-  /** A value that the app did not save and did not replace is the change of another client. */
-  function forgetReplacedValues(cell: ZeppelinParagraph) {
-    for (const [name, value] of savedDuringRun) {
-      const current = serverValue(cell, name);
-      if (!isReplaced(value, current) && !sameValue(current, value.saved)) savedDuringRun.delete(name);
-    }
-  }
-
-  /** An edit ends when its value arrives. After that, only this shows that the user chose the value. */
-  function forgetTypedValues(params: FormValues) {
-    const cell = noteCell();
-    for (const name of savedDuringRun.keys()) {
-      if (forms.isEdited(cell, name) && sameValue(forms.value(cell, name), params[name])) savedDuringRun.delete(name);
-    }
-  }
-
-  function repairAfterRun() {
-    // The old value can also come from another client after the end of the run. Then it must stay.
-    const atEnd: ZeppelinParagraph = { id: props.noteId, settings: { params: noteParams(), forms: noteForms() } };
-    noteFormsSave = noteFormsSave.then(() => repairSavedValues(atEnd));
-  }
-
-  async function repairSavedValues(atEnd: ZeppelinParagraph): Promise<boolean> {
-    const cell = noteCell();
-    const isReverted = (name: string, value: SavedValue) => [atEnd, cell]
-      .map(state => serverValue(state, name))
-      .every(current => isReplaced(value, current) && !sameValue(current, value.saved));
-    const reverted = [...savedDuringRun].filter(([name, value]) => isReverted(name, value) && !forms.isEdited(cell, name));
-    // If the save fails, the value stays in the field.
-    reverted.forEach(([name, { saved }]) => forms.edit(cell, name, saved));
-    const values = Object.fromEntries(reverted.map(([name, { saved }]) => [name, saved]));
-    const repaired = !reverted.length || await sendNoteForms({ ...noteParams(), ...values });
-    // The end of each other cell can put the old values back again.
-    if (!runningCount()) savedDuringRun.clear();
-    return repaired;
-  }
-
-  function takeSavedNoteForms(sent: FormValues) {
-    inOneUpdate(() => {
-      // After the broadcast of the sent values, a newer change of another client can arrive before the reply.
-      if (!sentNoteParamsArrived) takeNoteForms({ noteParams: sent });
-      forms.accepted(noteCell(), sent);
-    });
-  }
-
-  function discardNoteForms() {
-    const cell = noteCell();
-    forms.accepted(cell, forms.params(cell) ?? {});
-  }
-
-  let noteFormsSave = Promise.resolve(true);
-  /** Each request replaces all values, so the requests must arrive in order. */
-  function saveNoteForms(): Promise<boolean> {
-    noteFormsSave = noteFormsSave.then(() => sendNoteForms(forms.params(noteCell())));
-    return noteFormsSave;
-  }
-
-  async function sendNoteForms(params: FormValues | undefined): Promise<boolean> {
-    if (!params) return true;
-    if (!live) {
-      if (!disposed) reportError(`The values for all cells were not saved. ${LIVE_CLOSED}`);
-      return false;
-    }
-    const changed = changedValues(params);
-    const startedDuringRun = runningCount() > 0;
-    sentNoteParamsArrived = false;
-    setSentNoteParams(params);
-    try {
-      await live.saveNoteParams(params);
-      if (startedDuringRun || runningCount() > 0) rememberSavedValues(changed);
-      takeSavedNoteForms(params);
-      return true;
-    } catch (e) {
-      if (!disposed) reportError(`The values for all cells were not saved. ${e}`);
-      return false;
-    } finally {
-      setSentNoteParams(undefined);
-    }
-  }
-
   async function runParagraph(pid: string) {
     const p = paragraphs().find((x) => x.id === pid);
     if (!p || batch() || isExecuting(p.status) || submittingAll || submitting.has(pid) || stoppingAll || cancelling.has(pid)) return;
@@ -1616,7 +1481,7 @@ export default function ZeppelinView(props: Props) {
     try {
       // Zeppelin refuses the run if it gets the run before the change that enables the cell.
       await configSaves.get(pid);
-      if (!await defaultIsSettled([requested]) || !await saveNoteForms()) return;
+      if (!await defaultIsSettled([requested]) || !await noteForms.save()) return;
       if (!await flushParagraph(pid) || !await showsServerText(() => readCell(pid), CELL_CHANGED_DURING_SAVE) || disposed || beforeStop !== stopRevision) return;
       const current = byId().get(pid);
       if (!current || isExecuting(current.status)) return;
@@ -2018,7 +1883,7 @@ export default function ZeppelinView(props: Props) {
     stopping = false;
     try {
       setBatch({ index: 0, total: plan.length, id: plan[0].id, planned });
-      if (!await defaultIsSettled(plan.map(p => p.text)) || !await saveNoteForms()) return;
+      if (!await defaultIsSettled(plan.map(p => p.text)) || !await noteForms.save()) return;
       const startDefault = defaultGroup();
       for (const [index, { id, text }] of plan.entries()) {
         if (ids() !== layout) {
@@ -2090,7 +1955,7 @@ export default function ZeppelinView(props: Props) {
       setRunAllCells(new Map(paragraphs().filter((p, i) => !isDisabled(p) && hasCode(plan[i].text, p.config)).map(p => [p.id, p])));
       await Promise.all(configSaves.values());
       const texts = plan.filter(p => !p.disabled).map(p => p.text);
-      if (!await defaultIsSettled(texts) || !await saveNoteForms()) return;
+      if (!await defaultIsSettled(texts) || !await noteForms.save()) return;
       const saved = await Promise.all(plan.map(p => flushParagraph(p.id)));
       if (disposed || beforeStop !== stopRevision) return;
       if (running()) return reportInfo("Wait for the current run to finish.");
@@ -2691,16 +2556,16 @@ export default function ZeppelinView(props: Props) {
         {(n) => (
           <div class="pg-scroll" ref={el => { scrollEl = el; widthObserver?.observe(el); }}>
             <div class="pblocks">
-              <Show when={visibleForms(noteCell()).length}>
-                <div class="note-forms" role="group" aria-labelledby={noteFormsLabel} onFocusOut={() => void saveNoteForms()}>
+              <Show when={visibleForms(noteForms.cell()).length}>
+                <div class="note-forms" role="group" aria-labelledby={noteFormsLabel} onFocusOut={() => void noteForms.save()}>
                   <span id={noteFormsLabel}>Values for all cells</span>
-                  <CellForms cell={noteCell()} passwords={notePasswords()} value={name => forms.value(noteCell(), name)}
-                    edit={(name, value) => forms.edit(noteCell(), name, value)}
-                    disabled={!hasLive()} run={() => void saveNoteForms()} />
+                  <CellForms cell={noteForms.cell()} passwords={noteForms.passwords()} value={name => forms.value(noteForms.cell(), name)}
+                    edit={(name, value) => forms.edit(noteForms.cell(), name, value)}
+                    disabled={!hasLive()} run={() => void noteForms.save()} />
                   <span role="status">{hasLive() === false ? NOTE_FORMS_NEED_LIVE : ""}</span>
-                  <Show when={hasLive() === false && forms.isChanged(noteCell())}>
+                  <Show when={hasLive() === false && forms.isChanged(noteForms.cell())}>
                     {/* A click must not move the focus, because a field without focus starts a save. */}
-                    <button onMouseDown={(e) => e.preventDefault()} onClick={discardNoteForms}>Discard changes</button>
+                    <button onMouseDown={(e) => e.preventDefault()} onClick={noteForms.discard}>Discard changes</button>
                   </Show>
                 </div>
               </Show>

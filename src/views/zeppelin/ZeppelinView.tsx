@@ -888,17 +888,19 @@ export default function ZeppelinView(props: Props) {
   }
 
   function moreMenu(): MenuItem[] {
-    const allCode = paragraphs().every(p => isHidden(p, "code"));
-    const allResult = paragraphs().every(p => isHidden(p, "result"));
-    const allCollapsed = paragraphs().every((p) => isCollapsed(p.config ?? undefined));
+    const disabled = !ids().length;
+    const all = (test: (p: ZeppelinParagraph) => boolean) => !disabled && paragraphs().every(test);
+    const allCode = all(p => isHidden(p, "code"));
+    const allResult = all(p => isHidden(p, "result"));
+    const allCollapsed = all(p => isCollapsed(p.config ?? undefined));
     return [
       { label: "Data Explorer", checked: explorer(), onClick: () => setExplorer(!explorer()) },
       { label: "Run History", checked: historyOpen(), onClick: () => setHistoryOpen(!historyOpen()) },
       { label: "Spark Activity", checked: activity(), onClick: () => setActivity(!activity()) },
       { label: "", separator: true },
-      { label: allCode ? "Show All Code" : "Hide All Code", onClick: () => visibility.hideInTab(ids(), "code", !allCode) },
-      { label: allResult ? "Show All Output" : "Hide All Output", onClick: () => visibility.hideInTab(ids(), "result", !allResult) },
-      { label: allCollapsed ? "Expand All" : "Collapse All", onClick: () => visibility.collapseAll(!allCollapsed) },
+      { label: allCode ? "Show All Code" : "Hide All Code", disabled, onClick: () => visibility.hideInTab(ids(), "code", !allCode) },
+      { label: allResult ? "Show All Output" : "Hide All Output", disabled, onClick: () => visibility.hideInTab(ids(), "result", !allResult) },
+      { label: allCollapsed ? "Expand All" : "Collapse All", disabled, onClick: () => visibility.collapseAll(!allCollapsed) },
       { label: "", separator: true },
       { label: "Cell Templates", checked: templates(), onClick: () => setTemplates(!templates()) },
       { label: "Copied Text", disabled: !clips().length, submenu: [

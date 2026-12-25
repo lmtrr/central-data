@@ -84,6 +84,14 @@ it("sends quick moves of a cell one after the other, and keeps the last place", 
   await waitFor(() => expect(calls("zeppelin.note.get")).toHaveLength(reads + 1));
 });
 
+it("does not offer to show or hide cells in a note without cells", async () => {
+  const { ui } = await open([]);
+  fireEvent.click(ui.getByTitle("More"));
+  const items = [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(el => /All/.test(el.textContent ?? ""));
+  expect(items.map(el => [el.textContent, el.getAttribute("aria-disabled")]))
+    .toEqual([["Hide All Code", "true"], ["Hide All Output", "true"], ["Collapse All", "true"]]);
+});
+
 it("exports a negative number in scientific notation as a number", async () => {
   invoke.mockResolvedValue(true);
   await exportCsv([["-1.2345678E7"], ["1.2345678E7"], ["-5"]], [{ header: "v", accessor: (r: string[]) => r[0] }]);

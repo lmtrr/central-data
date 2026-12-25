@@ -152,6 +152,8 @@ private fun copyPermission(source: Path, target: Path) {
 internal fun tempSibling(path: String): String =
     path.substringBeforeLast('/') + "/.central-data-${UUID.randomUUID()}.part"
 
+internal fun temporaryFileStays(temp: String): String = "The app could not remove the temporary file $temp."
+
 /** Gives the local file `dest`, or the new file at `relativePath` in the local folder `folder`. */
 internal fun downloadDestination(params: JsonNode): LocalDestination {
     if (params.has("folder")) return LocalDestination(newFileInFolder(params), isNew = true)

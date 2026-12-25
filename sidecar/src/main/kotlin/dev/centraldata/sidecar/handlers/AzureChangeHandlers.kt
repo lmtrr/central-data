@@ -17,13 +17,10 @@ import com.azure.storage.blob.options.BlockBlobStageBlockOptions
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.RpcHandler
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import java.time.Duration
 import java.util.Base64
 import java.util.UUID
@@ -101,7 +98,7 @@ class AzureUploadHandler(
             val own = try {
                 isOwn()
             } catch (e: AzureException) {
-                throw RuntimeException("$key already exists. The app cannot read it, so it is possible that it comes from this upload.", e)
+                throw possibleOwnUpload(key, e)
             }
             if (!own) throw alreadyExists(key, conflict)
         }, change)
@@ -111,12 +108,6 @@ class AzureUploadHandler(
     private fun hasContent(azure: AzureAccess, key: String, source: Path, size: Long): Boolean {
         val blob = azure.call { azure.blob(key).properties }
         return blob.blobSize == size && blob.contentMd5.contentEquals(md5(source))
-    }
-
-    private fun md5(file: Path): ByteArray {
-        val digest = MessageDigest.getInstance("MD5")
-        DigestInputStream(Files.newInputStream(file), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
-        return digest.digest()
     }
 
     // The block IDs are random, so only this upload can have them.
@@ -223,14 +214,13 @@ class AzureRenameHandler(private val mapper: ObjectMapper, private val retryDela
      * [source], and nothing shows the difference. So the rename must not continue and delete the source.
      */
     private fun conflictError(azure: AzureAccess, source: BlobClient, destination: String, conflict: AzureException): RuntimeException {
-        val doubt = "$destination already exists. It is possible that it comes from this rename. The old object ${source.blobName} is unchanged."
         val target = try {
             azure.call { azure.blob(destination).properties }
         } catch (e: AzureException) {
-            return RuntimeException(doubt, e)
+            return possibleOwnRename(source.blobName, destination, e)
         }
         if (target.copySource?.let { isSameBlob(it, source.blobUrl) } != true) return alreadyExists(destination, conflict)
-        return RuntimeException(doubt, conflict)
+        return possibleOwnRename(source.blobName, destination, conflict)
     }
 
     // The server can escape different characters, and it can remove the SAS token.

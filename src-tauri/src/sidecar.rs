@@ -41,8 +41,10 @@ fn certificates_flag(path: &Path) -> std::ffi::OsString {
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_POLL: Duration = Duration::from_millis(20);
 const DEFAULT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
-// The sidecar stops an HDFS upload after 1 hour. This limit is longer, so that its error arrives first.
-const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+// The time of a transfer depends on the size of the file and on the network. This limit only ends a call that has no end.
+const LONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+const TRANSFER_ID_KEY: &str = "transferId";
+const TRANSFER_CANCEL_METHOD: &str = "transfer.cancel";
 const LONG_METHODS: [&str; 13] = [
     "hdfs.download",
     "hdfs.upload",
@@ -126,14 +128,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             }
             pending.insert(id, tx);
         }
-        let request = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        let mut line = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-        line.push(b'\n');
+        let line = request_line(id, method, &params)?;
         // The write is a task, because a cancelled write leaves a part of a line in the pipe.
         // The rest of that line would then be the start of the next request.
         let write = tokio::spawn(write_request(self.writer.clone(), self.pending.clone(), id, line));
@@ -142,12 +137,42 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
             rx.await.map_err(|_| "sidecar closed the response channel".to_string())?
         };
         let timeout = call_limit(*self.call_timeout.lock().unwrap(), method, &params);
-        let result = tokio::time::timeout(timeout, reply).await.unwrap_or_else(|_| {
-            Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
-        });
+        let result = tokio::time::timeout(timeout, reply).await;
         self.pending.lock().await.remove(&id);
-        result
+        result.unwrap_or_else(|_| {
+            self.cancel_transfer(&params);
+            Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
+        })
     }
+
+    /// The sidecar continues a transfer after the limit of its call, and then nobody can stop it.
+    fn cancel_transfer(&self, params: &Value) {
+        let Some(transfer_id) = params.get(TRANSFER_ID_KEY).filter(|id| id.is_string()) else {
+            return;
+        };
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let Ok(line) = request_line(id, TRANSFER_CANCEL_METHOD, &serde_json::json!({ "id": transfer_id })) else {
+            return;
+        };
+        let writer = self.writer.clone();
+        tokio::spawn(async move {
+            if let Err(e) = writer.lock().await.write_all(&line).await {
+                log::warn!("cannot stop a transfer in the sidecar: {e}");
+            }
+        });
+    }
+}
+
+fn request_line(id: u64, method: &str, params: &Value) -> Result<Vec<u8>, String> {
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params,
+    });
+    let mut line = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    Ok(line)
 }
 
 async fn write_request<W: AsyncWrite + Unpin>(
@@ -588,6 +613,27 @@ echo '{"id":1,"result":"pong"}'
         transport.set_timeout(std::time::Duration::from_millis(50));
         let err = transport.call("system.ping", json!({})).await.unwrap_err();
         assert!(err.contains("timed out"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_passes_its_limit_is_stopped_in_the_sidecar() {
+        let (transport, server_reader, _server_writer) = transport_pair();
+        transport.set_timeout(std::time::Duration::from_millis(50));
+        let err = transport.call("copy", json!({"transferId": "t-1"})).await.unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        let mut lines = BufReader::new(server_reader).lines();
+        lines.next_line().await.unwrap();
+        let next = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line()).await;
+        let cancel: Value = serde_json::from_str(&next.expect("a second request").unwrap().unwrap()).unwrap();
+        assert_eq!(cancel["method"], "transfer.cancel");
+        assert_eq!(cancel["params"], json!({"id": "t-1"}));
+        assert!(cancel["id"].is_u64());
+    }
+
+    #[test]
+    fn a_transfer_can_take_one_day() {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        assert_eq!(call_limit(DEFAULT_CALL_TIMEOUT, "s3.upload", &json!({})), day);
     }
 
     // The request is larger than the pipe, so the write does not end until the server reads.

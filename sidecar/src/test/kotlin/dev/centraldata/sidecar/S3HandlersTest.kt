@@ -23,7 +23,9 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.security.MessageDigest
 import java.time.Duration
+import java.util.HexFormat
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 
@@ -577,6 +579,70 @@ class S3HandlersTest {
         }
     }
 
+    private fun md5(bytes: ByteArray): ByteArray = MessageDigest.getInstance("MD5").digest(bytes)
+
+    private fun hex(bytes: ByteArray): String = HexFormat.of().formatHex(bytes)
+
+    /**
+     * AWS saves the object, but its answer is lost, so the SDK gets 412 for the second request.
+     * [stored] gives the answer to the request for the properties of this object.
+     */
+    private fun uploadWithLostAnswer(content: String, stored: (HttpExchange) -> Unit): JsonNode {
+        server?.stop(0)
+        requests.clear()
+        var saves = 0
+        serve {
+            val query = it.requestURI.query.orEmpty()
+            when {
+                it.requestMethod == "HEAD" -> if (saves == 0) it.reply(404, "") else stored(it)
+                query == "uploads" -> it.startMultipart()
+                "partNumber" in query -> {
+                    it.responseHeaders.add("ETag", "\"${hex(md5(requests.last().body.toByteArray()))}\"")
+                    it.reply(200, "")
+                }
+                it.requestMethod == "DELETE" -> it.reply(204, "")
+                saves++ == 0 -> it.reply(500, error("InternalError", "The answer is lost."))
+                else -> it.reply(412, error("PreconditionFailed", "The condition did not hold."))
+            }
+        }
+        System.setProperty("aws.endpointUrlS3", "http://127.0.0.1:${server!!.address.port}")
+        useSmallParts()
+        return call("s3.upload", "endpoint" to "", "key" to "a.csv", "source" to source(content))
+    }
+
+    private fun HttpExchange.replyObject(size: Long, etag: String, encryption: String? = null) {
+        responseHeaders.add("ETag", "\"$etag\"")
+        encryption?.let { responseHeaders.add("x-amz-server-side-encryption", it) }
+        replySize(size)
+    }
+
+    private val partsETag = hex(md5(md5("0123".toByteArray()) + md5("4".toByteArray()))) + "-2"
+
+    @Test
+    fun `an upload is complete when AWS has its content after a lost answer`() {
+        for ((content, etag) in listOf("0123" to hex(md5("0123".toByteArray())), "01234" to partsETag)) {
+            val response = uploadWithLostAnswer(content) { it.replyObject(content.length.toLong(), etag) }
+            assertEquals(content.length, response.at("/result/bytes").asInt(), response.toString())
+            assertTrue(requests.none { it.method == "DELETE" })
+        }
+    }
+
+    @Test
+    fun `an upload with a conflict tells that it cannot know the origin of the object only when this is true`() {
+        val doubt = "a.csv already exists. The app cannot read it, so it is possible that it comes from this upload."
+        val other = hex(md5("other".toByteArray()))
+        val answers = listOf<Pair<String, (HttpExchange) -> Unit>>(
+            doubt to { it.reply(403, "") },
+            doubt to { it.replyObject(5, other, "aws:kms") },
+            "a.csv already exists." to { it.replyObject(5, other, "AES256") },
+            "a.csv already exists." to { it.replyObject(6, other, "aws:kms") },
+        )
+        for ((message, stored) in answers) {
+            assertEquals(message, uploadWithLostAnswer("01234", stored).at("/error/message").asText())
+            assertEquals("DELETE uploadId=up-1", operations().last())
+        }
+    }
+
     @Test
     fun `a failed part aborts the upload and gives the first error`() {
         useSmallParts()
@@ -792,6 +858,23 @@ class S3HandlersTest {
         assertEquals("data/new.csv already exists.", failure("s3.rename", *awsAndOtherServer().first()))
         val signedHeaders = requests.single { it.method == "PUT" }.auth!!.substringAfter("SignedHeaders=").substringBefore(",")
         assertTrue("if-none-match" in signedHeaders.split(";"), signedHeaders)
+        assertTrue(requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `a rename with a copy that can be its own keeps the old object`() {
+        var copies = 0
+        serve {
+            when {
+                it.requestMethod == "HEAD" && (it.isOldObject() || copies > 0) -> it.replyObject(3, "same")
+                it.requestMethod == "HEAD" -> it.reply(404, "")
+                it.requestMethod == "PUT" && copies++ == 0 -> it.reply(500, error("InternalError", "The answer is lost."))
+                it.requestMethod == "PUT" -> it.reply(412, error("PreconditionFailed", "The condition did not hold."))
+                else -> it.reply(204, "")
+            }
+        }
+        assertEquals("data/new.csv already exists. It is possible that it comes from this rename. " +
+            "The old object data/old é.csv is unchanged.", failure("s3.rename", *awsAndOtherServer().first()))
         assertTrue(requests.none { it.method == "DELETE" })
     }
 

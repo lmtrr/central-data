@@ -51,8 +51,9 @@ class SftpHandlersTest {
     private fun startScript(script: String): Process =
         ProcessBuilder("sh", "-c", script).start().also { processes += it }
 
-    private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits(), transfers: Transfers = Transfers(mapper)) =
-        Dispatcher(mapper).also { registerSftp(it, mapper, transfers, pool, limits) }
+    private fun dispatcher(pool: SftpPool, limits: PreviewLimits = PreviewLimits(), transfers: Transfers = Transfers(mapper),
+                           cleanupTime: Duration = Duration.ofSeconds(WAIT_SECONDS)) =
+        Dispatcher(mapper).also { registerSftp(it, mapper, transfers, pool, limits, cleanupTime) }
 
     private fun Dispatcher.call(method: String, vararg params: Pair<String, Any>): JsonNode =
         mapper.readTree(mapper.writeValueAsString(dispatch(mapper.writeValueAsString(
@@ -253,6 +254,59 @@ class SftpHandlersTest {
             "sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
         val backup = Path.of(message.substringAfter("look for it in ").removeSuffix("."))
         assertEquals("old", Files.readString(backup), message)
+    }
+
+    /** Uploads to the path "remote". The first connection ends during the write. */
+    private fun uploadWithLostConnection(startSecond: () -> Process): String {
+        val source = Files.write(dir.resolve("local"), Random(1).nextBytes(LARGE_FILE_BYTES))
+        val transfers = Transfers(mapper, { _, _ -> processes.first().run { destroy(); waitFor() } }, Duration.ZERO)
+        val pool = SftpPool { if (processes.isEmpty()) startServer() else startSecond() }
+        return dispatcher(pool, transfers = transfers, cleanupTime = Duration.ofSeconds(1))
+            .failure("sftp.upload", "path" to path("remote"), "source" to source.toString(), "transferId" to TRANSFER_ID)
+    }
+
+    @Test
+    fun `an upload that loses the connection removes the temporary file with a new connection`() {
+        val message = uploadWithLostConnection { startServer() }
+        assertTrue(message.startsWith("The SSH connection to $HOST failed") && "temporary file" !in message, message)
+        assertEquals(setOf("local"), names())
+        assertEquals(2, processes.size)
+    }
+
+    @Test
+    fun `an upload names a temporary file that no new connection can remove`() {
+        val servers = listOf({ startServer("-P", "remove") }, { startScript("exit 255") }, { startScript("exec sleep 60") })
+        for (startSecond in servers) {
+            val start = System.nanoTime()
+            val message = uploadWithLostConnection(startSecond)
+            val temp = names().single { it != "local" }
+            assertTrue(message.startsWith("The SSH connection to $HOST failed"), message)
+            assertTrue(message.endsWith("\nThe app could not remove the temporary file ${path(temp)}."), message)
+            assertTrue(Duration.ofNanos(System.nanoTime() - start) < Duration.ofSeconds(WAIT_SECONDS))
+            assertEquals(2, processes.size)
+            processes.forEach { it.destroy() }
+            processes.clear()
+            Files.delete(dir.resolve(temp))
+        }
+    }
+
+    @Test
+    fun `an upload names a temporary file that the server does not remove`() {
+        val dispatcher = dispatcher(SftpPool { startServer("-P", "setstat,remove") })
+        val source = write("local", "new")
+        val target = write("remote", "old")
+        val message = dispatcher.failure(
+            "sftp.upload", "path" to target.toString(), "source" to source.toString(), "overwrite" to true)
+        val temp = names().single { it.endsWith(".part") }
+        assertEquals("Could not upload $target: permission denied.\nThe app could not remove the temporary file ${path(temp)}.", message)
+    }
+
+    @Test
+    fun `an upload that makes no temporary file does not name one`() {
+        val dispatcher = dispatcher(SftpPool { startServer("-P", "remove") })
+        val source = write("local", "new")
+        assertEquals("Could not upload ${path("no/remote")}: no such file or folder.",
+            dispatcher.failure("sftp.upload", "path" to path("no/remote"), "source" to source.toString()))
     }
 
     @Test

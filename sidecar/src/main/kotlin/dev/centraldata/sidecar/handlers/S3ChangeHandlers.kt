@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.requireText
 import org.apache.commons.io.input.BoundedInputStream
 import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.http.ContentStreamProvider
 import software.amazon.awssdk.services.s3.S3Client
@@ -16,8 +17,15 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 
 private val CONDITION_FAILURES = setOf(HttpURLConnection.HTTP_PRECON_FAILED, HttpURLConnection.HTTP_CONFLICT)
+
+private const val ETAG_QUOTE = '"'
+private val MD5_HEX = Regex("[0-9a-fA-F]{32}")
+// With a different encryption, for example aws:kms, the ETag is not an MD5.
+private val ENCRYPTIONS_WITH_MD5 = setOf(null, "AES256")
 
 abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
@@ -64,18 +72,50 @@ class S3UploadHandler(
     private fun upload(params: JsonNode, target: ObjectTarget, source: LocalFile, transfer: Transfer) =
         withS3(params, limit = null) { s3 ->
             if (!target.overwrite) transfer.interruptible(s3::close) { refuseExisting(s3, target.bucket, target.key) }
-            try {
-                if (source.size > multipartThreshold) uploadInParts(s3, params, target, source, transfer)
-                else transfer.interruptible(s3::close) { uploadAtOnce(s3, target, source.path) }
-            } catch (e: AwsServiceException) {
-                if (target.ifNoneMatch == null || e.statusCode() !in CONDITION_FAILURES) throw e
-                throw alreadyExists(target.key, e)
-            }
+            if (source.size > multipartThreshold) uploadInParts(s3, params, target, source, transfer)
+            else transfer.interruptible(s3::close) { uploadAtOnce(s3, target, source) }
         }
 
-    private fun uploadAtOnce(s3: S3Client, target: ObjectTarget, source: Path) {
-        val body = RequestBody.fromFile(source)
-        s3.putObject({ it.bucket(target.bucket).key(target.key).ifNoneMatch(target.ifNoneMatch).contentType(body.contentType()) }, body)
+    private fun uploadAtOnce(s3: S3Client, target: ObjectTarget, source: LocalFile) {
+        val body = RequestBody.fromFile(source.path)
+        create(s3, target, source, ownETag = { HexFormat.of().formatHex(md5(source.path)) }) {
+            s3.putObject({ it.bucket(target.bucket).key(target.key).ifNoneMatch(target.ifNoneMatch).contentType(body.contentType()) }, body)
+        }
+    }
+
+    /** After a lost answer the SDK sends the request again, and then AWS refuses the object of the first request. */
+    private fun create(s3: S3Client, target: ObjectTarget, source: LocalFile, ownETag: () -> String?, change: () -> Unit) {
+        try {
+            change()
+        } catch (e: AwsServiceException) {
+            if (target.ifNoneMatch == null || e.statusCode() !in CONDITION_FAILURES) throw e
+            if (!hasContent(s3, target, source.size, ownETag, e)) throw alreadyExists(target.key, e)
+        }
+    }
+
+    // An object of a different program with the same content is the same result for the user.
+    private fun hasContent(s3: S3Client, target: ObjectTarget, size: Long, ownETag: () -> String?, conflict: Exception): Boolean {
+        val stored = try {
+            s3.headObject { it.bucket(target.bucket).key(target.key) }
+        } catch (e: SdkException) {
+            if ((e as? AwsServiceException)?.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return false
+            throw possibleOwnUpload(target.key, e)
+        }
+        if (stored.contentLength() != size) return false
+        val etag = stored.eTag()?.trim(ETAG_QUOTE)
+        if (etag != null && etag == ownETag()) return true
+        if (stored.serverSideEncryptionAsString() in ENCRYPTIONS_WITH_MD5) return false
+        throw possibleOwnUpload(target.key, conflict)
+    }
+
+    /** The MD5 of the MD5 values of the parts. Gives null when the server uses a different value for a part. */
+    private fun multipartETag(parts: List<CompletedPart>): String? {
+        val digest = MessageDigest.getInstance("MD5")
+        for (part in parts) {
+            val etag = part.eTag()?.trim(ETAG_QUOTE)?.takeIf(MD5_HEX::matches) ?: return null
+            digest.update(HexFormat.of().parseHex(etag))
+        }
+        return "${HexFormat.of().formatHex(digest.digest())}-${parts.size}"
     }
 
     private fun uploadInParts(s3: S3Client, params: JsonNode, target: ObjectTarget, source: LocalFile, transfer: Transfer) {
@@ -92,9 +132,11 @@ class S3UploadHandler(
             }
             transfer.checkStop()
             // A stop does not interrupt this request, because the server can make the object before its answer arrives.
-            s3.completeMultipartUpload { request ->
-                request.bucket(target.bucket).key(target.key).uploadId(uploadId).ifNoneMatch(target.ifNoneMatch)
-                    .multipartUpload { it.parts(parts) }
+            create(s3, target, source, ownETag = { multipartETag(parts) }) {
+                s3.completeMultipartUpload { request ->
+                    request.bucket(target.bucket).key(target.key).uploadId(uploadId).ifNoneMatch(target.ifNoneMatch)
+                        .multipartUpload { it.parts(parts) }
+                }
             }
         } catch (e: Throwable) {
             abort(params, target, uploadId, e)
@@ -205,9 +247,25 @@ class S3RenameHandler(mapper: ObjectMapper) : S3ChangeHandler(mapper) {
         } catch (e: AwsServiceException) {
             if (e.statusCode() !in CONDITION_FAILURES) throw e
             // The status is the same for the condition of the old object and of the new one.
-            refuseExisting(s3, bucket, destination)
+            refuseCopy(s3, bucket, key, destination, source, e)
             throw RuntimeException("A different program changed $key or $destination during the rename. The old object stays. Try again.", e)
         }
+    }
+
+    /**
+     * After a lost answer, [destination] can be the copy of this rename. But a different program can also make the same
+     * copy, and nothing shows the difference. So the rename must not continue and delete the old object.
+     */
+    private fun refuseCopy(s3: S3Client, bucket: String, key: String, destination: String, source: HeadObjectResponse,
+                           conflict: AwsServiceException) {
+        val target = try {
+            s3.headObject { it.bucket(bucket).key(destination) }
+        } catch (e: AwsServiceException) {
+            if (e.statusCode() == HttpURLConnection.HTTP_NOT_FOUND) return
+            throw e
+        }
+        val isSame = target.eTag() != null && target.eTag() == source.eTag() && target.contentLength() == source.contentLength()
+        throw if (isSame) possibleOwnRename(key, destination, conflict) else alreadyExists(destination, conflict)
     }
 
     /** Deletes the old object only when it is still the version with [etag], which the copy has. */

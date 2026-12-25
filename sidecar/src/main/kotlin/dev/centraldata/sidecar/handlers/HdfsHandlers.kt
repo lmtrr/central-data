@@ -108,6 +108,12 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return content(params, response).get("FileStatus")
     }
 
+    protected fun setPermission(params: JsonNode, path: String, permission: String) {
+        // WebHDFS gives an answer without a body here.
+        val response = bytes(params, opUrl(params, "SETPERMISSION", "&permission=$permission", path), "PUT")
+        if (response.statusCode() !in 200..299) throw failure(params, response)
+    }
+
     // WebHDFS answers "false" with status 200 when the NameNode refuses a change.
     protected fun change(params: JsonNode, op: String, method: String, extra: String, refused: String): JsonNode {
         refuseRoot(fsPath(params))
@@ -226,16 +232,18 @@ class HdfsUploadHandler(
         refuseRoot(path)
         val overwrite = params.get("overwrite")?.asBoolean() == true
         transfers.run(params) { transfer ->
-            transfer.interruptible { replacesFile(params, path, overwrite) }
-            upload(params, source, path, overwrite, transfer)
+            val old = transfer.interruptible { replacedFile(params, path, overwrite) }
+            upload(params, source, path, overwrite, old, transfer)
         }
         return mapper.createObjectNode().put("bytes", Files.size(source))
     }
 
-    private fun upload(params: JsonNode, source: Path, path: String, overwrite: Boolean, transfer: Transfer) {
+    private fun upload(params: JsonNode, source: Path, path: String, overwrite: Boolean, old: JsonNode?, transfer: Transfer) {
         val temp = tempSibling(path)
+        // The new file must not be open to more users than the old file, also during the transfer.
+        val permission = old?.let(::octalPermission)?.let { "&permission=$it" }.orEmpty()
         val target = transfer.interruptible {
-            dataUrl(params, "&overwrite=false", op = "CREATE", method = "PUT", path = temp)
+            dataUrl(params, "&overwrite=false$permission", op = "CREATE", method = "PUT", path = temp)
         }
         try {
             transfer.interruptible { write(params, source, target, transfer) }
@@ -247,7 +255,7 @@ class HdfsUploadHandler(
             val isRemoved = removeTemporary(params, temp, transfer)
             val error = if (transfer.isStopped) transferStopped() else withoutRepeat(e)
             if (isRemoved) throw error
-            val message = "${error.message}\nThe app could not remove the temporary file $temp."
+            val message = "${error.message}\n${temporaryFileStays(temp)}"
             throw if (transfer.isStopped) transferStopped(message) else RuntimeException(message, e)
         }
     }
@@ -270,26 +278,43 @@ class HdfsUploadHandler(
         return HttpRequest.BodyPublishers.fromPublisher(stream, size)
     }
 
-    /** Gives false when nothing exists at [path]. */
-    private fun replacesFile(params: JsonNode, path: String, overwrite: Boolean): Boolean {
-        val old = status(params, path) ?: return false
+    /** Gives the status of the old file, or null when nothing exists at [path]. */
+    private fun replacedFile(params: JsonNode, path: String, overwrite: Boolean): JsonNode? {
+        val old = status(params, path) ?: return null
         // A rename to a folder moves the file into this folder.
         if (old.path("type").asText() == DIRECTORY) throw RuntimeException("$path is a folder and not a file.")
         if (!overwrite) throw RuntimeException("$path already exists.")
-        return true
+        return old
+    }
+
+    /** The text of the server has no zeros at the start, and it can have more bits, for example for an ACL. */
+    private fun octalPermission(status: JsonNode): String? =
+        status.path("permission").asText().toIntOrNull(OCTAL)?.let { permissionText(it and PERMISSION_BITS) }
+
+    // The server can apply its umask to the permission of a new file.
+    private fun keepPermission(params: JsonNode, temp: String, path: String, old: JsonNode) {
+        val permission = octalPermission(old) ?: return
+        try {
+            setPermission(params, temp, permission)
+        } catch (e: Exception) {
+            throw RuntimeException(
+                "The app could not give the new file the permission $permission of $path, so the old file stays. ${e.message}", e)
+        }
     }
 
     private fun moveToTarget(params: JsonNode, temp: String, path: String, overwrite: Boolean, transfer: Transfer) {
-        if (replacesFile(params, path, overwrite)) {
+        val old = replacedFile(params, path, overwrite)
+        if (old != null) {
+            keepPermission(params, temp, path, old)
             if (renameOver(params, temp, path, transfer)) return
             // The rename also fails when a different program replaced the file with a folder. This folder must stay.
-            replacesFile(params, path, overwrite)
+            replacedFile(params, path, overwrite)
             replaceWithBackup(params, temp, path, transfer)
             return
         }
         if (rename(params, temp, path, transfer)) return
         // The rename also fails when a different program created the target after the check.
-        replacesFile(params, path, overwrite = false)
+        replacedFile(params, path, overwrite = false)
         throw renameFailure(temp, path)
     }
 
@@ -415,6 +440,8 @@ class HdfsUploadHandler(
     private companion object {
         // A DataNode can create the file a short time after a stop ended the request.
         const val DELETE_ATTEMPTS_AFTER_STOP = 6
+        // The nine permissions and the sticky bit. WebHDFS refuses a value with more bits.
+        const val PERMISSION_BITS = 0b1_111_111_111
         const val DELETE_INTERVAL_MS = 200L
     }
 }
@@ -459,9 +486,7 @@ class HdfsSetPermissionHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         refuseRoot(fsPath(params))
         val permission = params.requireText("permission")
         if (!OCTAL_PERMISSION.matches(permission)) throw InvalidParamsException("Invalid permission: $permission")
-        // WebHDFS gives an answer without a body here.
-        val response = bytes(params, opUrl(params, "SETPERMISSION", "&permission=$permission"), "PUT")
-        if (response.statusCode() !in 200..299) throw failure(params, response)
+        setPermission(params, fsPath(params), permission)
         return mapper.createObjectNode()
     }
 }

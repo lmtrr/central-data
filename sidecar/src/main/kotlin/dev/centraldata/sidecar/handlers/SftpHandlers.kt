@@ -19,7 +19,10 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.EnumSet
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import net.schmizz.sshj.sftp.RemoteFile as SftpFile
 
 private const val MS_PER_SECOND = 1000L
@@ -32,10 +35,13 @@ private const val PARALLEL_PACKETS = 32
 // A stop waits for the answers of one batch.
 internal const val DELETE_BATCH_FILES = 256
 
+// The user waits for the error in this time.
+private val CLEANUP_TIME = Duration.ofSeconds(10)
+
 private val SFTP_PERMISSION = Regex("[0-7]{3,4}")
 
 internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers, pool: SftpPool = SftpPool(),
-                          limits: PreviewLimits = PreviewLimits()) {
+                          limits: PreviewLimits = PreviewLimits(), cleanupTime: Duration = CLEANUP_TIME) {
     fun <T> request(params: JsonNode, action: String, readOnly: Boolean, transfer: Transfer,
                     call: (SftpEngine, String) -> T): T {
         val path = absolutePath(params, "path")
@@ -53,17 +59,19 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         })
 
     // An interrupt breaks the connection that all requests to the server share, so a stop of a transfer sets only a flag.
-    fun <T> registerTransfer(method: String, action: String, readOnly: Boolean, localFile: (JsonNode) -> T,
-                             call: (SftpEngine, String, T, JsonNode, Transfer) -> Long) =
+    fun <T> registerTransfer(method: String, localFile: (JsonNode) -> T, call: (JsonNode, T, Transfer) -> Long) =
         dispatcher.register(method, RpcHandler { params ->
             requireNotNull(params) { "params are required" }
             // A download can run again after a lost connection. It must not refuse the file that its first run saved.
             val file = localFile(params)
-            val bytes = transfers.run(params) { transfer ->
-                request(params, action, readOnly, transfer) { engine, path -> call(engine, path, file, params, transfer) }
-            }
+            val bytes = transfers.run(params) { transfer -> call(params, file, transfer) }
             mapper.createObjectNode().put("bytes", bytes)
         })
+
+    // An interrupt could break the new connection for other requests, so nothing stops a removal that is too slow.
+    fun isRemoved(sshHost: String, temp: String): Boolean = CompletableFuture
+        .supplyAsync { runCatching { pool.use(sshHost, repeat = false) { isGone(it, temp) } }.getOrDefault(false) }
+        .completeOnTimeout(false, cleanupTime.toMillis(), TimeUnit.MILLISECONDS).join()
 
     // Without this, an ssh process that waits for a server can continue for some time after the sidecar.
     Runtime.getRuntime().addShutdownHook(Thread { ProcessHandle.current().children().forEach { it.destroy() } })
@@ -80,12 +88,21 @@ internal fun registerSftp(dispatcher: Dispatcher, mapper: ObjectMapper, transfer
         engine.open(path).use { file -> readText(params) { offset, length -> readRange(file, offset, length) } }
     }
     register("sftp.preview", "read", readOnly = true) { engine, path, params -> preview(engine, path, params, mapper, limits) }
-    registerTransfer("sftp.download", "download", readOnly = true, ::downloadDestination) { engine, path, dest, _, transfer ->
-        download(engine, path, dest, transfer)
+    registerTransfer("sftp.download", ::downloadDestination) { params, dest, transfer ->
+        request(params, "download", readOnly = true, transfer) { engine, path -> download(engine, path, dest, transfer) }
     }
-    registerTransfer("sftp.upload", "upload", readOnly = false, ::uploadSource) { engine, path, source, params, transfer ->
+    registerTransfer("sftp.upload", ::uploadSource) { params, source, transfer ->
         val overwrite = params.get("overwrite")?.asBoolean() == true
-        upload(engine, path, source, overwrite, transfer)
+        var leftover: String? = null
+        try {
+            request(params, "upload", readOnly = false, transfer) { engine, path ->
+                upload(engine, path, source, overwrite, transfer) { leftover = it }
+            }
+        } catch (e: Exception) {
+            // The pool replaces a lost connection only after the end of the request.
+            val temp = leftover?.takeUnless { isRemoved(params.requireText("sshHost"), it) } ?: throw e
+            throw withTemporaryFile(e, temp, transfer)
+        }
     }
     register("sftp.mkdir", "create", readOnly = false) { engine, path, _ ->
         refuseExisting(engine, path)
@@ -238,7 +255,28 @@ private fun <T> withFile(file: SftpFile, action: (SftpFile) -> T): T {
     }
 }
 
-private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Boolean, transfer: Transfer): Long {
+private fun withTemporaryFile(e: Exception, temp: String, transfer: Transfer): Exception {
+    if (transfer.isStopped) return transferStopped("$TRANSFER_STOPPED_MESSAGE\n${temporaryFileStays(temp)}")
+    return RuntimeException("${e.message}\n${temporaryFileStays(temp)}", e)
+}
+
+/** Removes the file, and gives false when it stays. */
+private fun isGone(engine: SftpEngine, path: String): Boolean {
+    try {
+        engine.remove(path)
+        return true
+    } catch (e: SFTPException) {
+        if (e.isConnectionFailure) throw e
+        return existing(path, engine::lstat) == null
+    }
+}
+
+private fun isConnectionFailure(e: Exception): Boolean =
+    (e as? SFTPException ?: e.cause as? SFTPException)?.isConnectionFailure == true
+
+/** Gives the temporary file to [onLeftover] when it can still be on the server after a failure. */
+private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Boolean, transfer: Transfer,
+                   onLeftover: (String) -> Unit): Long {
     transfer.checkStop()
     if (!overwrite) refuseExisting(engine, path)
     val isLink = existing(path, engine::lstat)?.type == FileMode.Type.SYMLINK
@@ -259,8 +297,8 @@ private fun upload(engine: SftpEngine, path: String, source: Path, overwrite: Bo
         replace(engine, temp, target)
         return bytes
     } catch (e: Exception) {
-        // The first failure has the reason, so a failure of the cleanup is not important.
-        runCatching { engine.remove(temp) }
+        val isRemoved = !isConnectionFailure(e) && runCatching { isGone(engine, temp) }.getOrDefault(false)
+        if (!isRemoved) onLeftover(temp)
         throw e
     }
 }

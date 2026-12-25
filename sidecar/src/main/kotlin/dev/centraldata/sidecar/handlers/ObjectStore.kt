@@ -4,7 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.core.sync.RequestBody
+import java.io.OutputStream
+import java.nio.file.Files
 import java.nio.file.Path
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.time.Duration
 
 // S3 and Azure Blob Storage give the same results, so that one view shows both.
@@ -59,6 +63,18 @@ internal fun renameDestination(params: JsonNode, key: String): String {
 }
 
 internal fun contentType(file: Path): String = RequestBody.fromFile(file).contentType()
+
+internal fun md5(file: Path): ByteArray {
+    val digest = MessageDigest.getInstance("MD5")
+    DigestInputStream(Files.newInputStream(file), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+    return digest.digest()
+}
+
+internal fun possibleOwnUpload(key: String, cause: Throwable) = RuntimeException(
+    "$key already exists. The app cannot read it, so it is possible that it comes from this upload.", cause)
+
+internal fun possibleOwnRename(key: String, destination: String, cause: Throwable) = RuntimeException(
+    "$destination already exists. It is possible that it comes from this rename. The old object $key is unchanged.", cause)
 
 internal fun alreadyExists(key: String, cause: Throwable? = null) = RuntimeException("$key already exists.", cause)
 

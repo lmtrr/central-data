@@ -321,6 +321,8 @@ class TransfersTest {
         var onRename: (from: String, to: String) -> Unit = { _, _ -> }
         var allowRename: (from: String, to: String) -> Boolean = { _, _ -> true }
         var allowDelete = true
+        val permissions: MutableMap<String, String> = ConcurrentHashMap()
+        var allowSetPermission = true
 
         fun answer(exchange: HttpExchange) {
             val path = exchange.requestURI.path.removePrefix("/webhdfs/v1").removePrefix("/data")
@@ -328,6 +330,7 @@ class TransfersTest {
             val query = exchange.requestURI.query.split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
             when (query["op"]) {
                 "GETFILESTATUS" -> status(exchange, path)
+                "SETPERMISSION" -> setPermission(exchange, path, query.getValue("permission"))
                 "CREATE" -> exchange.reply("""{"Location":"http://127.0.0.1:${exchange.localAddress.port}/data$path"}""")
                 "RENAME" -> rename(exchange, path, query.getValue("destination"), query["renameoptions"] == "OVERWRITE")
                 "DELETE" -> if (allowDelete) exchange.replyBoolean(files.remove(path) != null) else exchange.reply(403)
@@ -338,8 +341,17 @@ class TransfersTest {
 
         private fun status(exchange: HttpExchange, path: String) = when (path) {
             in folders -> exchange.reply("""{"FileStatus":{"type":"DIRECTORY"}}""")
-            in files -> exchange.reply("""{"FileStatus":{"type":"FILE"}}""")
+            in files -> {
+                val permission = permissions[path]?.let { ""","permission":"$it"""" }.orEmpty()
+                exchange.reply("""{"FileStatus":{"type":"FILE"$permission}}""")
+            }
             else -> exchange.reply(404)
+        }
+
+        private fun setPermission(exchange: HttpExchange, path: String, permission: String) {
+            if (!allowSetPermission) return exchange.reply(403, """{"RemoteException":{"message":"Not the owner."}}""".toByteArray())
+            permissions[path] = permission
+            exchange.reply(200)
         }
 
         private fun receive(exchange: HttpExchange, path: String) {
@@ -389,6 +401,41 @@ class TransfersTest {
             assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
             assertEquals(mapOf("/remote" to "new"), hdfs.files)
         }
+    }
+
+    private fun queries(operation: String): List<String> =
+        requests.filter { "op=$operation" in it }.map { it.substringAfter("op=$operation") }
+
+    @Test
+    fun `an HDFS overwrite keeps the permission of the old file`() {
+        // The octal text has no zeros at the start. Some servers add bits for an ACL or an encrypted file.
+        val permissions = mapOf("600" to "600", "44" to "044", "0" to "000", "1755" to "1755", "10640" to "640")
+        for ((old, expected) in permissions) {
+            requests.clear()
+            val hdfs = FakeHdfs(old = arrayOf("/remote" to "old")).apply { this.permissions["/remote"] = old }
+            assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+            assertEquals(mapOf("/remote" to "new"), hdfs.files)
+            assertTrue("&permission=$expected" in queries("CREATE").single(), requests.toString())
+            assertEquals(listOf("&permission=$expected"), queries("SETPERMISSION"))
+            assertTrue(requests.indexOfFirst { "op=SETPERMISSION" in it } < requests.indexOfFirst { "op=RENAME" in it })
+        }
+    }
+
+    @Test
+    fun `an HDFS upload of a new file uses the default permission of the server`() {
+        assertEquals("", hdfsUpload(FakeHdfs(), overwrite = true).error())
+        assertTrue(requests.none { "permission" in it.lowercase() }, requests.toString())
+    }
+
+    @Test
+    fun `an HDFS overwrite stops when it cannot keep the permission`() {
+        val hdfs = FakeHdfs(old = arrayOf("/remote" to "old")).apply {
+            permissions["/remote"] = "600"
+            allowSetPermission = false
+        }
+        assertEquals("The app could not give the new file the permission 600 of /remote, so the old file stays. Not the owner.",
+            hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "old"), hdfs.files)
     }
 
     @Test

@@ -134,7 +134,7 @@ describe("window frame", () => {
 
 describe("sizes that TypeScript repeats", () => {
   it.each([
-    ["--table-row-h", "./components/DataTable.tsx", "ROW_HEIGHT"],
+    ["--table-row-h", "./components/table/rowScroll.ts", "ROW_HEIGHT"],
     ["--rail-w", "./App.tsx", "RAIL_WIDTH"],
   ])("%s is equal to the constant in %s", (token, file, constant) => {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");

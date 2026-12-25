@@ -1,6 +1,6 @@
 import { counted } from "./format";
 import { invoke } from "@tauri-apps/api/core";
-import type { RowSource } from "./components/DataTable";
+import type { RowSource } from "./components/table/columns";
 import { exportInParts } from "./exportFile";
 import { reportError, reportSuccess } from "./status";
 

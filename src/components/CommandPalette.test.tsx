@@ -475,3 +475,10 @@ it("selects the application of a pasted ResourceManager link", () => {
   expect(pendingAppSelection("y")).toBe("application_1_0042");
   expect(state.activeTab).toBe("conn:y");
 });
+
+it("tells that no connection can open a pasted address", () => {
+  openPalette();
+  search("s3a://unknown/sales");
+  expect(screen.getByText("None of your connections can open this address.")).toBeTruthy();
+  expect(screen.queryByText(/only after you open the connection/)).toBeNull();
+});

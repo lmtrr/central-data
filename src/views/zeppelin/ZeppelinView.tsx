@@ -28,6 +28,7 @@ import type {
 } from "../../zeppelin/types";
 import { columnWidth, FULL_WIDTH_COLUMNS, hasCode, isCollapsed, isExecuting, isTerminal, joinParagraphText, noteStatus, parseZeppelinDate, reconcileNote, sameRevs, splitParagraph, takeServerText, withOutputHeight, type ParagraphRevState } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
+import { noteLink } from "../../zeppelin/noteList";
 import { content, notebookDrafts, same, type Content } from "../../zeppelin/drafts";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import { nextRunStart, readRunHistory, recordRuns, watchRun, type RunRecord, type RunStart } from "../../zeppelin/execution";
@@ -2419,7 +2420,8 @@ export default function ZeppelinView(props: Props) {
       ] },
       { label: "Language Servers", submenu: intelligence.menu() },
       { label: "", separator: true },
-      { label: "Open in Browser", onClick: () => void openLink(`${(props.conn.url ?? "").replace(/\/+$/, "")}/#/notebook/${props.noteId}`) },
+      { label: "Open in Browser", onClick: () => void openLink(noteLink(props.conn, props.noteId)) },
+      { label: "Copy Link", onClick: () => copyOrReport(noteLink(props.conn, props.noteId)) },
     ];
   }
 

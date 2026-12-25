@@ -164,6 +164,8 @@ it.each([["list", inList], ["tree", inTree]])("shows and copies a path with one 
     await waitFor(() => expect(find(name)).toBeTruthy());
     choose(find(name)!, "Copy Note Path");
     expect(copyText).toHaveBeenLastCalledWith(path);
+    choose(find(name)!, "Copy Link");
+    expect(copyText).toHaveBeenLastCalledWith(expect.stringMatching(/^http:\/\/[^/]+\/#\/notebook\/\w+$/));
     choose(find(name)!, "Rename or Move…");
     expect((await screen.findByRole("alertdialog")).querySelector("input")!.value).toBe(path);
     await answer("Cancel");

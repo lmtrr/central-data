@@ -3,11 +3,11 @@ import Download from "lucide-solid/icons/download";
 import ExternalLink from "lucide-solid/icons/external-link";
 import FolderOpen from "lucide-solid/icons/folder-open";
 import Hash from "lucide-solid/icons/hash";
+import Link from "lucide-solid/icons/link";
 import PencilLine from "lucide-solid/icons/pencil-line";
 import Trash from "lucide-solid/icons/trash";
 import { copyOrReport } from "../clipboard";
 import type { MenuItem } from "../components/PopupMenu";
-import { trimmedUrl } from "../connections/address";
 import { connExtras } from "../connections/params";
 import type { Connection } from "../connections/types";
 import { confirmDialog, promptDialog } from "../dialogs";
@@ -16,7 +16,7 @@ import { openLink } from "../links";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { discardTab } from "../store";
-import { noteTabKey, openNote } from "./noteList";
+import { noteLink, noteTabKey, openNote } from "./noteList";
 import type { ZeppelinNoteInfo } from "./types";
 
 /** The full path with one slash at the start. Some servers give a path without it. */
@@ -91,9 +91,10 @@ async function deleteNote(conn: Connection, note: ZeppelinNoteInfo) {
 export function noteCommands(conn: Connection, note: ZeppelinNoteInfo): MenuItem[] {
   return [
     { label: "Open", icon: FolderOpen, onClick: () => openNote(conn, note) },
-    { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(`${trimmedUrl(conn)}/#/notebook/${note.id}`) },
+    { label: "Open in Browser", icon: ExternalLink, onClick: () => void openLink(noteLink(conn, note.id)) },
     { label: "", separator: true },
     { label: "Rename or Move…", icon: PencilLine, onClick: () => void renameNote(conn, note) },
+    { label: "Copy Link", icon: Link, onClick: () => copyOrReport(noteLink(conn, note.id)) },
     { label: "Copy Note Path", icon: CopyIcon, onClick: () => copyOrReport(absolutePath(note)) },
     { label: "Copy Note ID", icon: Hash, onClick: () => copyOrReport(note.id) },
     { label: "", separator: true },

@@ -59,6 +59,7 @@ const MAX_RESULTS = 50;
 const ICON_SIZE = 14;
 const ZEPPELIN_TRASH_FOLDER = "~Trash";
 
+const ADDRESS = /^\s*[a-z][a-z0-9+.-]*:\/\//i;
 const WORD_SEPARATOR = /[\s\-_./]/;
 
 /** True when the text has all letters of the query in their order. */
@@ -444,7 +445,7 @@ export default function CommandPalette() {
               <div class="palette-empty">
                 No results
                 <Show when={state.connections.length > 0}>
-                  <p>Search finds notes, jobs, topics and tables only after you open the connection.</p>
+                  <p>{ADDRESS.test(query()) ? "None of your connections can open this address." : "Search finds notes, jobs, topics and tables only after you open the connection."}</p>
                 </Show>
               </div>
             </Show>

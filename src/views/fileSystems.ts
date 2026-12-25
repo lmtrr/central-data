@@ -12,6 +12,8 @@ export interface FileEntry {
   owner?: string;
   group?: string;
   permission?: string;
+  /** HDFS: the item has an access list, and the group digit of the permission is only its mask. */
+  aclBit?: boolean;
   replication?: number;
   blockSize?: number;
   modificationTime?: number;
@@ -33,6 +35,9 @@ function kindOf(e: FileEntry): string {
 }
 
 const kindLabel = (e: FileEntry) => (e.link ? `${kindOf(e)} link` : kindOf(e));
+
+/** The plus sign is the one that `hdfs dfs -ls` shows. */
+export const permissionLabel = (e: FileEntry) => (e.permission && e.aclBit ? `${e.permission}+` : e.permission);
 
 const LINK_KIND_WIDTH = 100;
 
@@ -63,7 +68,7 @@ const COMMON_COLUMNS: Col<FileEntry>[] = [
   { id: "modified", header: "Modified", kind: "date", accessor: (e) => e.modificationTime, width: 155 },
   { id: "owner", header: "Owner", accessor: (e) => e.owner, width: 85 },
   { id: "group", header: "Group", accessor: (e) => e.group, width: 85 },
-  { id: "permission", header: "Permission", accessor: (e) => e.permission, width: 95 },
+  { id: "permission", header: "Permission", accessor: permissionLabel, width: 95 },
 ];
 
 const deletedItem = (e: FileEntry) => (isFolder(e) ? `the folder ${e.path} and all its content` : e.path);

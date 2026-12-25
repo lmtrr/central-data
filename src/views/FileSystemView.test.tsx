@@ -100,6 +100,14 @@ it("shows an icon for a folder and for the kind of each file", async () => {
   expect(await iconOf("c.log")).toContain("lucide-file-text");
 });
 
+it("marks the permission of an item that has an access list", async () => {
+  const items = [{ ...file("a.csv"), permission: "674", aclBit: true }, { ...file("b.csv"), permission: "640", aclBit: false }];
+  call.mockImplementation(async (method: string) => (method === "hdfs.list" ? items : answers[method]));
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:h" />);
+  await screen.findByText("674+");
+  expect(screen.getByText("640")).toBeTruthy();
+});
+
 it("opens the pane of a clicked folder only after the time of a double-click", async () => {
   call.mockImplementation(async (method: string) => (method === "hdfs.list"
     ? [{ pathSuffix: "raw", path: "/raw", type: "DIRECTORY", length: 0 }, file("a.json")] : answers[method]));

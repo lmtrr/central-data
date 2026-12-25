@@ -32,7 +32,7 @@ import { reportError } from "../status";
 import { folderTrail, registerBreadcrumb, registerHeaderActions, unregisterHeaderChrome } from "../breadcrumb";
 import { onFolderRequest, setSetting, setting } from "../store";
 import { fileSystemChanges, parentPath } from "./fileSystemChanges";
-import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, type FileEntry } from "./fileSystems";
+import { FILE_SYSTEMS, isFile, isFolder, isOther, isWritable, permissionLabel, type FileEntry } from "./fileSystems";
 import { createServerSignal, serverAddress } from "./serverSignal";
 import { cachedQuery, invalidatePreviews, queryClient, sparkQuery } from "./spark/query";
 
@@ -62,7 +62,7 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
   };
   const rows = createMemo<Detail[]>(() => [
     ["Owner", `${props.entry.owner ?? "—"}:${props.entry.group ?? "—"}`],
-    ["Permission", props.entry.permission ?? "—"],
+    ["Permission", permissionLabel(props.entry) ?? "—"],
     ["Modified", formatTime(props.entry.modificationTime)],
     ...(props.hasSummary ? summaryRows() : []),
   ]);

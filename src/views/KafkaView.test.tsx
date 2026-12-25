@@ -169,6 +169,24 @@ it("sends the start time and the search text, and tells how many messages it rea
   expect(screen.getByText(new RegExp(`^Read ${(12000).toLocaleString()} messages to find "A-7"\\. The search is not complete`))).toBeTruthy();
 });
 
+it("lets the user correct a slow search and load again, and ignores the old answer", async () => {
+  const answers = [Promise.withResolvers<unknown>(), Promise.withResolvers<unknown>()];
+  await openMessages();
+  call.mockImplementation((method: string, params: { contains?: string }) =>
+    method === "kafka.messages" ? answers[params.contains === "paid" ? 1 : 0].promise : Promise.resolve(results[method]));
+  const search = (text: string) => fireEvent.input(screen.getByLabelText("Contains"), { target: { value: text } });
+  search("piad");
+  fireEvent.click(screen.getByText("Load"));
+  expect(screen.getByText<HTMLButtonElement>("Loading…", { selector: "button" }).disabled).toBe(true);
+  search("paid");
+  fireEvent.click(screen.getByText("Load"));
+  answers[1].resolve({ messages: [message(7, "paid")], complete: true, scanned: 1 });
+  await screen.findByText("key-7");
+  answers[0].resolve({ messages: [message(8, "piad")], complete: true, scanned: 1 });
+  await Promise.resolve();
+  expect(screen.queryByText("key-8")).toBeNull();
+});
+
 it("formats a JSON value and does not change its large numbers", async () => {
   const { container } = await openMessages();
   fireEvent.click(screen.getByText("Load"));

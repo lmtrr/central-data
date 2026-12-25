@@ -544,6 +544,7 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
   const [limit, setLimit] = createSignal(LIMITS[0]);
   const [page, setPage] = createSignal<KafkaMessagePage | null>(null);
   const [loading, setLoading] = createSignal(false);
+  const [changed, setChanged] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // This is the message and not its key, because its detail stays open when newer messages push it out of the list.
   const [selected, setSelected] = createSignal<KafkaMessage | null>(null);
@@ -609,8 +610,12 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
     setLoading(false);
   }
 
+  // A search can take 20 seconds. After a change of the fields, a new load can replace it.
+  const waiting = () => loading() && !changed();
+
   function load() {
     setLoading(true);
+    setChanged(false);
     setError(null);
     setSelected(null);
     setFollowing(from() === "follow");
@@ -634,7 +639,10 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
 
   // The store changes a connection in place, so only its content shows an edit. A rename does not change the requests.
   const connectionContent = createMemo(() => JSON.stringify(connExtras(props.conn())));
-  createEffect(on([partition, from, offset, time, contains, limit, connectionContent], stopFollowing, { defer: true }));
+  createEffect(on([partition, from, offset, time, contains, limit, connectionContent], () => {
+    setChanged(true);
+    stopFollowing();
+  }, { defer: true }));
   onCleanup(stopFollowing);
 
   return (
@@ -658,8 +666,8 @@ function MessagesPane(props: { conn: () => Connection; topic: string; partitions
         <select aria-label="Limit" value={String(limit())} onChange={(e) => setLimit(Number(e.currentTarget.value))}>
           <For each={LIMITS}>{(n) => <option value={String(n)}>{n} messages</option>}</For>
         </select>
-        <button class="primary" type="submit" disabled={!following() && (loading() || !startValid())}>
-          {following() ? "Stop" : loading() ? "Loading…" : "Load"}
+        <button class="primary" type="submit" disabled={!following() && (waiting() || !startValid())}>
+          {following() ? "Stop" : waiting() ? "Loading…" : "Load"}
         </button>
       </form>
       <Show when={note()}>

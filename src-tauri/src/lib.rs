@@ -742,11 +742,32 @@ fn app_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<
     Ok(menu)
 }
 
+#[cfg(not(debug_assertions))]
+fn show_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let shown = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus());
+    if let Err(e) = shown {
+        log::warn!("cannot show the window for a second start: {e}");
+    }
+}
+
 pub fn run() {
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
     let open_files = open_files::raise_limit();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Two copies overwrite the settings of each other. A debug build can still run next to the
+    // installed app. The plugin must be the first one.
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
+        show_main_window(app)
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())

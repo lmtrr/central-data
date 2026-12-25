@@ -33,6 +33,7 @@ url = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-log = "2"
 rlimit = "0.12.0"
+tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
 tauri = { version = "2.9.3", features = ["test"] }

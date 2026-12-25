@@ -3,7 +3,7 @@ import { LSPPlugin } from "@codemirror/lsp-client";
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { reportError, reportInfo } from "../status";
-import type { Position, Range } from "./notebookProxy";
+import type { Position, Range } from "./positions";
 
 interface Hint {
   position: Position;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Transport } from "@codemirror/lsp-client";
-import { NotebookProxy, singleEdit, type NotebookLanguage } from "./notebookProxy";
+import { NotebookProxy, type NotebookLanguage } from "./notebookProxy";
+import { singleEdit } from "./positions";
 
 type Json = Record<string, any>;
 

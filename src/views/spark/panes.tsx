@@ -15,7 +15,7 @@ import type {
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
-import { reportCount, runningCount, type PaneProps } from "./common";
+import { hasLog, reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import FailureReason from "./FailureReason";
 import StageDetail from "./StageDetail";
@@ -240,7 +240,7 @@ export function StagesPane(props: PaneProps) {
       }
       second={
         <Show when={selected()}>
-          {(s) => <StageDetail conn={props.conn} app={props.app} stage={s()} onStageClick={props.onStageClick} />}
+          {(s) => <StageDetail conn={props.conn} app={props.app} stage={s()} onStageClick={props.onStageClick} onLogOpen={props.onLogOpen} />}
         </Show>
       }
     />
@@ -299,6 +299,7 @@ export function ExecutorsPane(props: PaneProps) {
         error={executors.error()}
         onRetry={executors.reload}
         emptyText="No executors"
+        rowMenu={(e) => [{ label: "Open Log", disabled: !hasLog(e), onClick: () => props.onLogOpen?.(e.id) }]}
       />
     </div>
   );

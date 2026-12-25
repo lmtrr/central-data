@@ -8,10 +8,10 @@ import type { Connection } from "../../connections/types";
 import { formatBytes, formatDuration, formatDurationNs, formatTime, type SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
 import { LABELS } from "../../spark/labels";
-import type { StageData, TaskData, TaskSummary } from "../../spark/types";
+import type { ExecutorSummary, StageData, TaskData, TaskSummary } from "../../spark/types";
 import DagView from "./DagView";
 import { errorSummary } from "./failure";
-import type { PaneProps } from "./common";
+import { hasLog, type PaneProps } from "./common";
 import FailureReason from "./FailureReason";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
@@ -51,11 +51,13 @@ const TASK_LIST_LENGTH = 500;
 
 const taskCount = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
 
-function StageTasks(props: StageQueryProps & { total: number }) {
+function StageTasks(props: StageQueryProps & { app: SparkApplication; total: number; onLogOpen: PaneProps["onLogOpen"] }) {
   const [choice, setChoice] = createSignal<TaskChoice>("first");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const tasks = sparkQuery<TaskData[]>(props.conn, "spark.stage.tasks",
     () => ({ ...props.params(), ...(choice() === "first" ? {} : { tasks: choice() }) }), props.staleMs);
+  const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors", () => appParams(props.app), props.staleMs);
+  const executorHasLog = (id: string) => (executors.data() ?? []).some((e) => e.id === id && hasLog(e));
   const selected = createMemo(() => tasks.data()?.find((t) => String(t.id) === selectedId()));
   const isCut = () => (tasks.data()?.length ?? 0) >= TASK_LIST_LENGTH;
   return (
@@ -82,6 +84,11 @@ function StageTasks(props: StageQueryProps & { total: number }) {
         emptyText={choice() === "failed" ? "No failed tasks" : "No tasks"}
         selectedKey={selectedId()}
         onSelect={(t) => setSelectedId(String(t.id))}
+        rowMenu={(t) => [{
+          label: "Open Executor Log",
+          disabled: !executorHasLog(t.executorId),
+          onClick: () => props.onLogOpen?.(t.executorId),
+        }]}
         hideChooser
       />
     </>
@@ -187,6 +194,7 @@ export default function StageDetail(props: {
   app: SparkApplication;
   stage: StageData;
   onStageClick?: PaneProps["onStageClick"];
+  onLogOpen?: PaneProps["onLogOpen"];
 }) {
   const [tab, setTab] = createSignal("Metrics");
   const stageParams = () => ({
@@ -218,7 +226,8 @@ export default function StageDetail(props: {
         <TaskDistribution conn={props.conn} params={stageParams} staleMs={staleMs} />
       </Show>
       <Show when={tab() === "Tasks"}>
-        <StageTasks conn={props.conn} params={stageParams} staleMs={staleMs} total={props.stage.numTasks} />
+        <StageTasks conn={props.conn} params={stageParams} staleMs={staleMs} app={props.app}
+          total={props.stage.numTasks} onLogOpen={props.onLogOpen} />
       </Show>
       <Show when={tab() === "DAG"}>
         <DagView

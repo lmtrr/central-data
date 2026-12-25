@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, type Signal } from "solid-js";
 import LogViewer from "../../components/LogViewer";
 import { connExtras, sparkLogServers } from "../../connections/params";
 import type { Connection } from "../../connections/types";
@@ -6,20 +6,23 @@ import type { SparkApplication } from "../../format";
 import { callSidecar } from "../../sidecar";
 import type { LogChunk } from "../../spark/logstate";
 import type { ExecutorSummary } from "../../spark/types";
+import { hasLog } from "./common";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 
 interface Props {
   conn: () => Connection;
   app: SparkApplication;
+  /** The ID of the executor to show. The first executor with a log is the default. */
+  executor?: Signal<string | null>;
 }
 
 export default function ConsolePane(props: Props) {
   const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors",
     () => appParams(props.app), () => appDetailStaleMs(props.app));
   const withLogs = createMemo(() =>
-    (executors.data() ?? []).filter((e) => e.executorLogs && Object.keys(e.executorLogs).length > 0),
+    (executors.data() ?? []).filter(hasLog),
   );
-  const [executorId, setExecutorId] = createSignal<string | null>(null);
+  const [executorId, setExecutorId] = props.executor ?? createSignal<string | null>(null);
   const [logType, setLogType] = createSignal<"stdout" | "stderr">("stderr");
 
   const effectiveExecutor = () => {
@@ -44,10 +47,11 @@ export default function ConsolePane(props: Props) {
         logType: logType(),
         ...range,
       }, props.conn().id)}
-      unavailable={effectiveExecutor() === "driver" ? "Driver logs are not available for client-mode apps" : undefined}
+      pending={executors.loading()}
+      unavailable={executors.data() && withLogs().length === 0 ? "Spark gives no log addresses for this application." : undefined}
       controls={
         <>
-          <select value={effectiveExecutor() ?? ""} onChange={(e) => setExecutorId(e.currentTarget.value)}>
+          <select aria-label="Executor" value={effectiveExecutor() ?? ""} onChange={(e) => setExecutorId(e.currentTarget.value)}>
             <For each={withLogs()}>
               {(e) => <option value={e.id}>{e.id === "driver" ? "Driver" : `Executor ${e.id}`}</option>}
             </For>

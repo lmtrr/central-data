@@ -580,3 +580,51 @@ it("keeps the compared application in its list after a refresh", async () => {
   setApplications(load());
   expect(select.value).toBe("app-2");
 });
+
+const LOG_TEXT = { start: 0, end: 3, total: 3, text: "abc" };
+const withLog = (id: string) => ({ id, address: `node-${id}`, active: true, executorLogs: { stdout: "x", stderr: "x" } });
+
+it("shows the log of a driver that has one", async () => {
+  call.mockImplementation(async (method: string) => (method === "spark.executors" ? [withLog("driver")] : LOG_TEXT));
+  render(() => <ConsolePane conn={() => conn} app={app} />);
+  expect(await screen.findByText("abc")).toBeTruthy();
+});
+
+const loggedExecutors = () => call.mock.calls.filter(([method]) => method === "spark.logs").map(([, params]) => params.executorId);
+
+it("opens the log of an executor, and keeps this executor when the tab changes", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [app];
+    if (method === "spark.executors") return [withLog("driver"), withLog("4"), { ...withLog("5"), executorLogs: {} }];
+    return method === "spark.logs" ? LOG_TEXT : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  fireEvent.click(screen.getByRole("tab", { name: /Executors/ }));
+  fireEvent.contextMenu(await screen.findByText("node-5"));
+  expect(menus.items.find((item) => item.label === "Open Log")!.disabled).toBe(true);
+  fireEvent.contextMenu(screen.getByText("node-4"));
+  menus.items.find((item) => item.label === "Open Log")!.onClick!();
+  await waitFor(() => expect(loggedExecutors()).toEqual(["4"]));
+  fireEvent.click(screen.getByRole("tab", { name: "Info" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Console" }));
+  await waitFor(() => expect(loggedExecutors()).toEqual(["4", "4"]));
+});
+
+it("opens the log of the executor that ran a task", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [app];
+    if (method === "spark.stages") return [FAILED_STAGE];
+    if (method === "spark.executors") return [withLog("driver"), withLog("4")];
+    if (method === "spark.stage.tasks") return [{ id: 1, index: 0, attempt: 0, status: "FAILED", duration: 5, executorId: "4", host: "node-of-task" }];
+    return method === "spark.logs" ? LOG_TEXT : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  fireEvent.click(screen.getByRole("tab", { name: /Stages/ }));
+  fireEvent.click(await screen.findByText("scan"));
+  fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+  fireEvent.contextMenu(await screen.findByText("node-of-task"));
+  menus.items.find((item) => item.label === "Open Executor Log")!.onClick!();
+  await waitFor(() => expect(loggedExecutors()).toEqual(["4"]));
+});

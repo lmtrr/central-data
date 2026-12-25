@@ -1,6 +1,7 @@
 import { createEffect } from "solid-js";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
+import type { ExecutorSummary } from "../../spark/types";
 
 export interface PaneProps {
   conn: () => Connection;
@@ -8,11 +9,14 @@ export interface PaneProps {
   onCounts?: (update: Record<string, TabCount | undefined>) => void;
   onStageClick?: (stageId: number, attemptId?: number) => void;
   onJobClick?: (jobId: number) => void;
+  onLogOpen?: (executorId: string) => void;
   jumpTo?: () => number | null;
   /** No value selects the first attempt in the list. */
   jumpAttempt?: () => number | undefined;
   onJumped?: () => void;
 }
+
+export const hasLog = (executor: ExecutorSummary) => Object.keys(executor.executorLogs ?? {}).length > 0;
 
 export interface TabCount {
   total: number;

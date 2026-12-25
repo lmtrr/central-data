@@ -85,6 +85,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
   const [jumpStage, setJumpStage] = createSignal<number | null>(null);
   const [jumpAttempt, setJumpAttempt] = createSignal<number>();
   const [jumpJob, setJumpJob] = createSignal<number | null>(null);
+  const logExecutor = createSignal<string | null>(null);
   const [openMenu, setOpenMenu] = createSignal<"states" | "limit" | null>(null);
   const [menuPos, setMenuPos] = createSignal({ x: 0, y: 0 });
   const [counts, setCounts] = createSignal<Record<string, TabCount | undefined>>({});
@@ -154,6 +155,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     if (app?.id !== selected()?.id) {
       setJumpStage(null);
       setJumpJob(null);
+      logExecutor[1](null);
     }
     setSelected(app);
   }
@@ -272,6 +274,11 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
     setJumpJob(jobId);
   }
 
+  function openLog(executorId: string) {
+    logExecutor[1](executorId);
+    setDetailTab("Console");
+  }
+
   function toggleState(s: "RUNNING" | "COMPLETED") {
     const next = new Set(states());
     if (next.has(s) && next.size === 1) return;
@@ -385,7 +392,7 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                 <Show when={app().id} keyed>
                   {(_appId) => (
                     <>
-                <Show when={detailTab() === "Console"}><ConsolePane conn={conn} app={app()} /></Show>
+                <Show when={detailTab() === "Console"}><ConsolePane conn={conn} app={app()} executor={logExecutor} /></Show>
                 <Show when={detailTab() === "Info"}><InfoPane conn={conn} app={app()} /></Show>
                 <Show when={detailTab() === "Insights"}><InsightsPane conn={conn} app={app()} onStageClick={jumpToStage} /></Show>
                 <Show when={detailTab() === "Jobs"}>
@@ -405,11 +412,12 @@ export default function SparkConnectionView(props: { conn: Connection; tabKey: s
                     jumpTo={jumpStage}
                     jumpAttempt={jumpAttempt}
                     onJumped={() => setJumpStage(null)}
+                    onLogOpen={openLog}
                     onCounts={(u) => setCounts((c) => ({ ...c, ...u }))}
                   />
                 </Show>
                 <Show when={detailTab() === "Executors"}>
-                  <ExecutorsPane conn={conn} app={app()} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />
+                  <ExecutorsPane conn={conn} app={app()} onLogOpen={openLog} onCounts={(u) => setCounts((c) => ({ ...c, ...u }))} />
                 </Show>
                 <Show when={detailTab() === "Environment"}><EnvironmentPane conn={conn} app={app()} applications={filtered()} /></Show>
                 <Show when={detailTab() === "Storage"}><StoragePane conn={conn} app={app()} /></Show>

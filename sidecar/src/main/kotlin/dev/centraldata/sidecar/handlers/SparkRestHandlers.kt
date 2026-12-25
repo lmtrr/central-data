@@ -243,7 +243,10 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
         val range = if (offset == null) "byteLength=$byteLength"
             else "offset=$offset&byteLength=$byteLength"
-        val query = "appId=${encode(appId)}&executorId=${encode(executorId)}&logType=${encode(logType)}&$range"
+        // A worker keeps the log of a driver below the ID of the driver, not below the application.
+        val owner = STANDALONE_DRIVER.find(logUri.rawQuery.orEmpty())?.value
+            ?: "appId=${encode(appId)}&executorId=${encode(executorId)}"
+        val query = "$owner&logType=${encode(logType)}&$range"
         return mapper.valueToTree(parseLogChunk(workerLog(params, logUri, query, credentials)))
     }
 
@@ -345,6 +348,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         const val WORKER_CACHE_MS = 60_000L
         const val EXECUTORS_CACHE_MS = 30_000L
         val LOG_PAGE_SEGMENT = Regex("logPage/?$")
+        val STANDALONE_DRIVER = Regex("driverId=[^&]+")
         val YARN_CONTAINERLOGS = Regex("/node/containerlogs/([^/]+)/[^/]+/([^/?]+)")
     }
 }

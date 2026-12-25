@@ -118,6 +118,17 @@ class SparkLogsTest {
         assertEquals("abc", logs(base, mapOf("offset" to 5))["text"].asText())
     }
 
+    @Test
+    fun `the log of a driver on a standalone cluster is found by the ID of the driver`() {
+        var asked = ""
+        val base = serve("/logPage/?driverId=driver-7&logType=stderr") { query ->
+            asked = query
+            SPARK_LOG.toByteArray()
+        }
+        logs(base, emptyMap())
+        assertEquals("driverId=driver-7&logType=stderr&byteLength=65536", asked)
+    }
+
     private val login = mapOf("username" to "me", "password" to "secret")
 
     private class Received(val path: String, val host: String?, val authorization: String?)

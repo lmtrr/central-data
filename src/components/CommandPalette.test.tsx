@@ -482,3 +482,15 @@ it("tells that no connection can open a pasted address", () => {
   expect(screen.getByText("None of your connections can open this address.")).toBeTruthy();
   expect(screen.queryByText(/only after you open the connection/)).toBeNull();
 });
+
+it("opens the folder of a pasted link of the HDFS web page", () => {
+  const hdfs = { id: "h", name: "warehouse", type: "hdfs", authType: "none", url: "http://nn:9870" } as Connection;
+  setState({ connections: [hdfs] });
+  openPalette();
+  search("http://nn:9870/explorer.html#/data/raw");
+  expect(labels()).toEqual(["/data/raw"]);
+  const opened = vi.fn();
+  render(() => { onFolderRequest("h", opened); return null; });
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+  expect(opened).toHaveBeenCalledWith("/data/raw");
+});

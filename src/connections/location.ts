@@ -1,4 +1,5 @@
 import type { Connection } from "./types";
+import { linkedId } from "./webLink";
 
 const HDFS_SCHEMES = new Set(["hdfs", "viewfs", "webhdfs", "swebhdfs"]);
 // Hadoop has its own schemes for Google Cloud Storage, Alibaba OSS and Tencent COS.
@@ -8,6 +9,8 @@ const LOCATION = /^([a-z0-9]+):\/\/([^/]*)(\/.*)?$/i;
 
 /** Gives the path for a path or a full address that the user enters. The result is null for an address in a different storage. */
 export function pathInConnection(text: string, conn: Connection): string | null {
+  const linkedPath = conn.type === "hdfs" ? linkedId(conn, text) : undefined;
+  if (linkedPath) return linkedPath;
   const address = text.match(LOCATION);
   if (!address) return text;
   const [, scheme, authority, path = "/"] = address;

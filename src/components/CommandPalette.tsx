@@ -283,11 +283,19 @@ function linkedApplication(conn: Connection, id: string): PaletteItem {
   return { label: id, hint: `Open in ${conn.name}`, icon: typeIcon(conn.type), run: () => openWithSelection(conn, id) };
 }
 
+function linkedFolder(conn: Connection, folder: string): PaletteItem {
+  return { label: folder, hint: `Open in ${conn.name}`, icon: typeIcon(conn.type), run: () => openFolder(conn, folder) };
+}
+
+function linkedItem(conn: Connection, id: string): PaletteItem {
+  if (conn.type === "zeppelin") return linkedNote(conn, id);
+  return conn.type === "hdfs" ? linkedFolder(conn, id) : linkedApplication(conn, id);
+}
+
 function linkedItems(link: string): PaletteItem[] {
   return state.connections.filter((conn) => conn.enabled !== false).flatMap((conn) => {
     const id = linkedId(conn, link);
-    if (!id) return [];
-    return [conn.type === "zeppelin" ? linkedNote(conn, id) : linkedApplication(conn, id)];
+    return id ? [linkedItem(conn, id)] : [];
   });
 }
 

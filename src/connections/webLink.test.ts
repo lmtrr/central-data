@@ -19,7 +19,9 @@ it.each([
   [conn("flink", "http://f:8081"), `http://f:8081/#/job/${FLINK_JOB}/overview`, FLINK_JOB],
   [conn("yarn", "http://rm:8088"), "http://rm:80888/cluster/app/application_1_0042", undefined],
   [conn("yarn", "http://rm:8088"), "http://rm:8088/cluster/apps", undefined],
-  [conn("hdfs", "http://nn:9870"), "http://nn:9870/explorer.html#/", undefined],
+  [conn("hdfs", "http://nn:9870"), "http://nn:9870/explorer.html#/data/b%20c%25.csv", "/data/b c%.csv"],
+  [conn("hdfs", "http://nn:9870"), "http://nn:9870/explorer.html#/data/100%", "/data/100%"],
+  [conn("hdfs", "http://nn:9870"), "http://nn:9870/dfshealth.html#tab-overview", undefined],
 ])("finds the item of the link %#", (connection, link, id) => {
   expect(linkedId(connection, link)).toBe(id);
 });

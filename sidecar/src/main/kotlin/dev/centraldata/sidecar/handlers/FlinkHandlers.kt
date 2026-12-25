@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.util.concurrent.Callable
@@ -96,14 +97,7 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         val first = read()
         if (first.none(::waitsForMetrics)) return withLoads(params, first)
         Thread.sleep(METRICS_WAIT_MS)
-        val second = try {
-            read()
-        } catch (_: HttpStatusException) {
-            first
-        } catch (_: UnreachableServerException) {
-            first
-        }
-        return withLoads(params, second)
+        return withLoads(params, optional(::read) ?: first)
     }
 
     private fun withLoads(params: JsonNode?, vertices: JsonNode): List<FlinkVertex> {
@@ -115,19 +109,22 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         return vertices.map { vertex(it, loads[it.path("id").asText()]) }
     }
 
-    /** The other values of a vertex are useful without its load, so a failure gives no load. */
     private fun load(params: JsonNode?, vertexId: String): VertexLoad? {
-        val metrics = try {
-            get(params, "${jobPath(params)}/vertices/${encodeSegment(vertexId)}/subtasks/metrics?get=$BUSY_TIME,$BACKPRESSURED_TIME&agg=max")
-        } catch (_: HttpStatusException) {
-            return null
-        } catch (_: UnreachableServerException) {
-            return null
-        }
+        val path = "${jobPath(params)}/vertices/${encodeSegment(vertexId)}/subtasks/metrics?get=$BUSY_TIME,$BACKPRESSURED_TIME&agg=max"
+        val metrics = optional { get(params, path) } ?: return null
         // Flink gives the text "NaN" for the busy time of a source.
         fun percent(name: String) = metrics.find { it.text("id") == name }?.path("max")?.takeIf { it.isNumber }
             ?.let { (it.asDouble() / MS_PER_SECOND_IN_ONE_PERCENT).roundToInt() }
         return VertexLoad(percent(BUSY_TIME), percent(BACKPRESSURED_TIME))
+    }
+
+    /** The other values of a vertex are useful without its metrics, so a failure of their request gives null. */
+    private fun optional(read: () -> JsonNode): JsonNode? = try {
+        read()
+    } catch (_: RuntimeException) {
+        null
+    } catch (_: IOException) {
+        null
     }
 
     fun cancel(params: JsonNode?): Any {

@@ -80,8 +80,9 @@ class FlinkHandlersTest {
 
     @Test
     fun `the first vertices stay when the second request for their metrics fails`() {
-        nextAnswers = emptyMap()
-        for (secondFailure in listOf("{}", null)) {
+        for ((secondAnswers, secondFailure) in listOf(emptyMap<String, String>() to "{}", emptyMap<String, String>() to null,
+            mapOf("/jobs/$JOB" to "<html>") to "{}")) {
+            nextAnswers = secondAnswers
             failure = secondFailure
             answers = mapOf("/jobs/$JOB" to """{"vertices":[{"id":"v","status":"RUNNING","metrics":{"read-records-complete":false}}]}""")
             val answer = call("flink.job.vertices")
@@ -104,6 +105,16 @@ class FlinkHandlersTest {
         assertEquals(listOf("null", "100", "null", "null", "null"), vertices.map { it["busyPercent"].toString() })
         assertEquals(listOf("29", "29", "null", "null", "null"), vertices.map { it["backpressurePercent"].toString() })
         assertFalse(requests.any { "/done/" in it })
+    }
+
+    @Test
+    fun `the vertices stay when the answer for their load is not readable`() {
+        for (load in listOf("<html>", "null")) {
+            answers = mapOf("/jobs/$JOB" to """{"vertices":[{"id":"v","status":"RUNNING"}]}""",
+                "/jobs/$JOB/vertices/v/subtasks/metrics" to load)
+            val answer = call("flink.job.vertices")
+            assertEquals("v", answer.at("/result/0/id").asText(), answer.toString())
+        }
     }
 
     @Test

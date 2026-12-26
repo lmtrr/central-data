@@ -120,7 +120,7 @@ Behind Apache Knox, use the address of the topology, and enter your login in the
   **Rename** works for one object of up to 5 GB. S3 copies the object, and then the app deletes the old one. The copy gets the default access list (ACL).
   On AWS, the delete stops if a different program changed the old object. On other servers, a change directly before the delete can be lost.
   Select a folder and click **Calculate Size** to see the number of its objects, their total size and the time of the last change.
-  **Copy Temporary Link** gives a link that reads one file for one hour without a login.
+  **Copy Temporary Link** gives a link that reads one file for one hour without a login. With a role or SSO profile, the link can end earlier, and the app tells the time.
   Use an access key, or enter the name of an AWS profile, SSO profiles included.
   Without both, the app uses the default AWS credentials of the Mac.
 - **Azure Blob Storage:** Browse, preview and change the blobs of one container in the same view as S3.

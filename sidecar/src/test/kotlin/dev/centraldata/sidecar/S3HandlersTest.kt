@@ -26,6 +26,8 @@ import java.net.SocketAddress
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.HexFormat
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
@@ -568,6 +570,19 @@ class S3HandlersTest {
         assertFalse(url.contains(SECRET))
         assertEquals("content", java.net.URI(url).toURL().readText())
         assertEquals("/my-bucket/a b/c+d.txt", requests.single().path)
+    }
+
+    @Test
+    fun `a temporary link tells when the temporary keys of the login end before it`() {
+        fun keysEnd(profile: String, end: Instant): String? {
+            val keys = """{"Version":1,"AccessKeyId":"A","SecretAccessKey":"x","SessionToken":"t","Expiration":"$end"}"""
+            writeProfiles("[$profile]\ncredential_process=echo '$keys'\n")
+            val login = arrayOf("username" to "", "password" to "", "profile" to profile)
+            return result("s3.link", "key" to "a.txt", "endpoint" to "https://s3.invalid", *login)["keysEnd"]?.asText()
+        }
+        val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+        assertEquals("${now.plusSeconds(1800)}", keysEnd("short", now.plusSeconds(1800)))
+        assertEquals(null, keysEnd("long", now.plusSeconds(7200)))
     }
 
     private fun source(text: String) = File(dir, "a.csv").apply { writeText(text) }.path

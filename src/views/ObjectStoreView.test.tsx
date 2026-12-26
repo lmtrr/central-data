@@ -270,6 +270,15 @@ it("copies a temporary link of an object, but not of a folder", async () => {
   await waitFor(() => expect(copyText).toHaveBeenCalledWith("https://signed/a.txt"));
 });
 
+it("tells the end of a link that ends with the AWS login", async () => {
+  answers["s3.link"] = () => ({ url: "https://signed/a.txt", keysEnd: "2026-12-27T10:20:30Z" });
+  showWithMenus();
+  fireEvent.contextMenu(await screen.findByText("a.txt"));
+  fireEvent.click(await screen.findByText("Copy Temporary Link"));
+  await waitFor(() => expect(messages().at(-1)?.text)
+    .toContain(`can read the file until ${formatTime("2026-12-27T10:20:30Z")}. Then your AWS login ends.`));
+});
+
 it("finds the names in a partial list that start with the filter text", async () => {
   answers["s3.list"] = ({ startsWith }) => startsWith
     ? page([], [object("zeta.txt")])

@@ -6,7 +6,7 @@ import { confirmDialog, promptDialog } from "../dialogs";
 import { dragOut, type DraggableFile } from "../dragout";
 import { remoteName, renamedTo } from "../fileNames";
 import { downloadObjectFolder, downloadObjects } from "../folderDownload";
-import { counted } from "../format";
+import { counted, formatTime } from "../format";
 import { replacePinnedFolder } from "../pinnedFolders";
 import { callSidecar } from "../sidecar";
 import { reportError, reportInfo, reportSuccess, runTask } from "../status";
@@ -123,9 +123,10 @@ export function objectChanges(
 
   async function copyLink(entry: ObjectEntry) {
     try {
-      const { url } = await callSidecar<{ url: string }>(`${service}.link`, { ...connExtras(conn()), key: entry.key }, conn().id);
+      const { url, keysEnd } = await callSidecar<{ url: string; keysEnd?: string }>(`${service}.link`, { ...connExtras(conn()), key: entry.key }, conn().id);
       await copyText(url);
-      reportInfo(`Copied a link to "${entry.name}". Each person with the link can read the file for one hour.`);
+      const time = keysEnd ? `until ${formatTime(keysEnd)}. Then your AWS login ends` : "for one hour";
+      reportInfo(`Copied a link to "${entry.name}". Each person with the link can read the file ${time}.`);
     } catch (e) {
       reportError(e);
     }

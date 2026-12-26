@@ -20,6 +20,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.HttpURLConnection
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 
 internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers) {
     dispatcher.register("s3.list", S3ListHandler(mapper))
@@ -192,15 +193,24 @@ class S3DownloadHandler(mapper: ObjectMapper, private val transfers: Transfers =
 class S3LinkHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val request = objectRequest(params, params.requireText("key")).build()
-        val url = withAws(params, "S3", null) { aws ->
-            val builder = S3Presigner.builder().region(aws.region).credentialsProvider(aws.credentials)
-            aws.endpoint?.let {
-                builder.endpointOverride(it)
-                    .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(pathStyle(params)).build())
-            }
-            builder.build().use { signer -> signer.presignGetObject { it.signatureDuration(LINK_TIME).getObjectRequest(request) }.url() }
+        return withAws(params, "S3", null) { aws ->
+            val answer = mapper.createObjectNode().put("url", link(aws, params))
+            // S3 also refuses the link after the end of the temporary keys that signed it.
+            val keysEnd = aws.credentials.resolveCredentials().expirationTime().orElse(null)
+            if (keysEnd != null && keysEnd < Instant.now().plus(LINK_TIME)) answer.put("keysEnd", keysEnd.toString())
+            answer
         }
-        return mapper.createObjectNode().put("url", url.toString())
+    }
+
+    private fun link(aws: AwsAccess, params: JsonNode): String {
+        val request = objectRequest(params, params.requireText("key")).build()
+        val builder = S3Presigner.builder().region(aws.region).credentialsProvider(aws.credentials)
+        aws.endpoint?.let {
+            builder.endpointOverride(it)
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(pathStyle(params)).build())
+        }
+        return builder.build().use { signer ->
+            signer.presignGetObject { it.signatureDuration(LINK_TIME).getObjectRequest(request) }.url().toString()
+        }
     }
 }

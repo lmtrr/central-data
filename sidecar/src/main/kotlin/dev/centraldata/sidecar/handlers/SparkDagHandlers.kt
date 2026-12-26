@@ -45,7 +45,8 @@ abstract class SparkDagHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     // The UI of a running application has the same pages without the path of the history server. It redirects that path
     // to its list of jobs, and the YARN proxy follows this redirect.
     private fun graphPage(params: JsonNode, page: String): String {
-        val historyPage = historyPage(params, page)
+        // The history server redirects to the same address after it loaded the application.
+        val historyPage = historyPage(params, page) ?: historyPage(params, page)
         if (historyPage != null && GRAPH_ID in historyPage) return historyPage
         return try {
             getText(params.requireText("baseUrl"), "/$page", basicCredentials(params), params)

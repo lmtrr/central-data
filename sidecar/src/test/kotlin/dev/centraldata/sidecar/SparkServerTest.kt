@@ -19,9 +19,12 @@ class SparkServerTest {
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private val pages = mutableMapOf<String, String>()
     private var statusOfOthers = 404
+    /** The history server redirects the first request for an application to the same address, and then it has loaded the data. */
+    private var isLoaded = true
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
-            val page = pages[exchange.requestURI.path]
+            val page = pages[exchange.requestURI.path].takeIf { isLoaded }
+            isLoaded = true
             if (page == null) exchange.responseHeaders.add("Location", "/jobs/")
             exchange.sendResponseHeaders(if (page == null) statusOfOthers else 200, 0)
             exchange.use { it.responseBody.write(page.orEmpty().toByteArray()) }
@@ -64,6 +67,15 @@ class SparkServerTest {
             val answer = call(method)
             assertEquals("digraph G { }", answer.at("/result/stages/0/dot").asText(), "$answer")
         }
+    }
+
+    @Test
+    fun `the graph also comes from a history server that must load the application first`() {
+        statusOfOthers = 302
+        pages["/history/app-1/jobs/job/"] = STAGE_PAGE
+        isLoaded = false
+        val answer = call("spark.dag.job")
+        assertEquals("digraph G { }", answer.at("/result/stages/0/dot").asText(), "$answer")
     }
 
     @Test

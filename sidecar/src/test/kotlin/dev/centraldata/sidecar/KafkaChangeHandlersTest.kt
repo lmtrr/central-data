@@ -501,9 +501,10 @@ class KafkaChangeHandlersTest {
         assertNull(cluster.newTotal)
         assertEquals(emptyMap<String, Any>(), addPartitions(cluster.admin, TOPIC, 3))
         assertEquals(3, cluster.newTotal)
-        assertEquals("Kafka does not let this user add partitions to the topic $TOPIC", changeError {
-            addPartitions(FakeCluster(changeError = TopicAuthorizationException(setOf(TOPIC))).admin, TOPIC, 3)
-        })
+        fun error(cause: Exception) = changeError { addPartitions(FakeCluster(changeError = cause).admin, TOPIC, 3) }
+        assertEquals("Kafka does not let this user add partitions to the topic $TOPIC", error(TopicAuthorizationException(setOf(TOPIC))))
+        assertEquals("More partitions for a topic need Kafka 1.0 or later.",
+            error(UnsupportedVersionException("The node does not support CREATE_PARTITIONS")))
     }
 
     @Test
@@ -526,5 +527,7 @@ class KafkaChangeHandlersTest {
         assertEquals("The group $GROUP is active. Stop its consumers, then try again.", error(GroupNotEmptyException("not empty")))
         assertEquals("The group $GROUP does not exist", error(GroupIdNotFoundException("not found")))
         assertEquals("Kafka does not let this user delete the group $GROUP", error(GroupAuthorizationException(GROUP)))
+        assertEquals("The deletion of a group needs Kafka 1.1 or later.",
+            error(UnsupportedVersionException("The node does not support DELETE_GROUPS")))
     }
 }

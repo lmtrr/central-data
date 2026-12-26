@@ -117,6 +117,8 @@ internal fun addPartitions(admin: Admin, name: String, total: Int): Map<String, 
         admin.createPartitions(mapOf(name to NewPartitions.increaseTo(total))).values().getValue(name).await()
     } catch (e: TopicAuthorizationException) {
         throw RuntimeException("Kafka does not let this user add partitions to the topic $name")
+    } catch (e: UnsupportedVersionException) {
+        throw RuntimeException("More partitions for a topic need Kafka 1.0 or later.")
     }
     return emptyMap()
 }
@@ -130,6 +132,8 @@ internal fun deleteGroup(admin: Admin, groupId: String): Map<String, Any> {
         throw unknownGroup(groupId)
     } catch (e: GroupAuthorizationException) {
         throw RuntimeException("Kafka does not let this user delete the group $groupId")
+    } catch (e: UnsupportedVersionException) {
+        throw RuntimeException("The deletion of a group needs Kafka 1.1 or later.")
     }
     return emptyMap()
 }

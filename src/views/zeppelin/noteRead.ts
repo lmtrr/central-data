@@ -5,7 +5,7 @@ import { callSidecar } from "../../sidecar";
 import { invalidateIndex } from "../../zeppelin/indexEvents";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import { cachedQuery, queryClient } from "../spark/query";
-import type { RevSnapshot } from "./cellEdits";
+import type { RevSnapshot } from "./revisions";
 
 const INDEX_CHANGES = /^zeppelin\.paragraph\.(add|update|move|delete)$/;
 const NOTE_CHANGES = /^zeppelin\.(paragraph\.(add|update|move|delete|config)|live\.(defaultInterpreter|noteParams))$/;

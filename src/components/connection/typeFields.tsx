@@ -58,7 +58,7 @@ const YarnFields = (props: FieldsProps) => (
   <>
     <TextField form={props.form} name="url" label="URL" placeholder="localhost:8088" />
     <TextField form={props.form} name="yarnUser" label="YARN user (optional)" wrap
-      hint="The user name that stops and moves applications. A cluster without a login refuses these changes if it is empty." />
+      hint="The user name for the cluster. A cluster without a login can refuse requests if it is empty, for example to stop an application." />
     <HttpAccessFields form={props.form} />
     <ExtendedSection form={props.form}>
       <StandbyField form={props.form} server="ResourceManager" example="resourcemanager2:8088" />

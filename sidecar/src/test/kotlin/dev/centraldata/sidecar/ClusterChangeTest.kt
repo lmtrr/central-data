@@ -133,6 +133,18 @@ class ClusterChangeTest {
             error(call("yarn.application.move", *move, "yarnUser" to "etl")))
     }
 
+    // With `hadoop.http.authentication.simple.anonymous.allowed=false`, Hadoop refuses each request without a user name.
+    @Test
+    fun `the YARN user is also in the requests that read data`() {
+        answer = { 200 to "{}" }
+        val params = arrayOf("yarnUser" to "etl", "containerId" to "container_1_0002_01_000001",
+            "nodeUrl" to "http://127.0.0.1:${server.address.port}")
+        for (method in listOf("yarn.metrics", "yarn.applications", "yarn.log.files")) call(method, *params)
+        assertEquals(listOf("GET /ws/v1/cluster/metrics?user.name=etl",
+            "GET /ws/v1/cluster/apps?deSelects=resourceRequests&user.name=etl",
+            "GET /ws/v1/node/containers/container_1_0002_01_000001/logs?user.name=etl"), requests)
+    }
+
     @Test
     fun `the attempts of an application are a list also when YARN has none`() {
         answer = { 200 to """{"appAttempts":{"appAttempt":[{"id":1,"logsLink":"//node:8042/logs"}]}}""" }

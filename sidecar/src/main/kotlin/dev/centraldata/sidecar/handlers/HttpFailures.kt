@@ -16,6 +16,11 @@ class KerberosLoginException(uri: String) : HttpStatusException(HttpURLConnectio
     override val message = "The server needs a Kerberos login, which this app does not support. (HTTP $status)"
 }
 
+/** The cluster has no login, but it does not accept a request without a user name. */
+class MissingUserException(uri: String, field: String) : HttpStatusException(HttpURLConnection.HTTP_UNAUTHORIZED, uri) {
+    override val message = "The server needs a user name. Enter the $field in the connection settings. (HTTP $status)"
+}
+
 class InvalidJsonException(message: String, cause: Throwable) : RuntimeException(message, cause)
 
 /** The answer does not have the data that the server of this type gives. */

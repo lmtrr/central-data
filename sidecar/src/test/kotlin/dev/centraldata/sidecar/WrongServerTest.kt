@@ -111,6 +111,16 @@ class WrongServerTest {
     }
 
     @Test
+    fun `a Hadoop server that needs only a user name tells which field to fill`() {
+        status = 401
+        loginSchemes = listOf("PseudoAuth")
+        for ((method, field) in listOf("hdfs.list" to "HDFS user", "yarn.version" to "YARN user")) {
+            assertEquals("The server needs a user name. Enter the $field in the connection settings. (HTTP 401)", failure(method), method)
+        }
+        assertEquals("HTTP 401 from $url/api/v1/version: authentication failed", failure("spark.version"))
+    }
+
+    @Test
     fun `a Zeppelin login that a login page intercepts names the page`() {
         status = 302
         location = "https://login.example.com/sso?token=secret"

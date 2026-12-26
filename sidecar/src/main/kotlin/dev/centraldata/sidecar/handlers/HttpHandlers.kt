@@ -30,6 +30,9 @@ internal val REDIRECTS = 300..399
 private val CHARSET_PARAMETER = Regex(";\\s*charset=\"?([^\\s;\"]+)", RegexOption.IGNORE_CASE)
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
+    /** The name of the field for the user of a Hadoop cluster without a login. */
+    protected open val userField: String? = null
+
     protected val modelMapper: ObjectMapper = mapper.copy()
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
         .configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true)
@@ -172,13 +175,15 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
 
     protected fun statusFailure(response: HttpResponse<*>, params: JsonNode?, reason: String? = null): HttpStatusException {
         val url = realUrl(params, response.uri())
-        if (needsKerberos(response)) return KerberosLoginException(url)
+        if (acceptsOnly("Negotiate", response)) return KerberosLoginException(url)
+        val field = userField
+        if (field != null && acceptsOnly("PseudoAuth", response)) return MissingUserException(url, field)
         return HttpStatusException(response.statusCode(), url, reason ?: redirectReason(response, params))
     }
 
-    private fun needsKerberos(response: HttpResponse<*>): Boolean {
+    private fun acceptsOnly(scheme: String, response: HttpResponse<*>): Boolean {
         val logins = response.headers().allValues("WWW-Authenticate")
-        return logins.isNotEmpty() && logins.all { it.startsWith("Negotiate", ignoreCase = true) }
+        return logins.isNotEmpty() && logins.all { it.startsWith(scheme, ignoreCase = true) }
     }
 
     private fun redirectReason(response: HttpResponse<*>, params: JsonNode?): String? {

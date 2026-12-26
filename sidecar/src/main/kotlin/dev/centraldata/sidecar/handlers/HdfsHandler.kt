@@ -19,6 +19,8 @@ internal fun refuseRoot(path: String) {
 }
 
 abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override val userField = "HDFS user"
+
     protected fun fsPath(params: JsonNode): String =
         params.requireText("path").takeIf { it.startsWith("/") }
             ?: throw InvalidParamsException("path must start with /")

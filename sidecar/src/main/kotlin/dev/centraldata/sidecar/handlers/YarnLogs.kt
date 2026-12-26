@@ -77,7 +77,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         } catch (e: HttpStatusException) {
             val folder = logPages(params)
             if (e.status != HTTP_NOT_FOUND || folder == null) throw e
-            val html = getBytes(params.requireText(LogSource.HISTORY.urlParam), "$folder/$file?start=-$size",
+            val html = getBytes(params.requireText(LogSource.HISTORY.urlParam), withUser("$folder/$file?start=-$size", yarnUser(params)),
                 login(params, LogSource.HISTORY), params)
             val page = YarnLogPage(String(html, Charsets.UTF_8))
             page.problem?.let { throw RuntimeException(it) }
@@ -114,10 +114,10 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
     }
 
     private fun fetch(params: JsonNode?, source: LogSource, path: String): ByteArray =
-        getBytes(params.requireText(source.urlParam), source.path + path, login(params, source), params)
+        getBytes(params.requireText(source.urlParam), source.path + withUser(path, yarnUser(params)), login(params, source), params)
 
     private fun fetchJson(params: JsonNode?, source: LogSource, path: String): JsonNode =
-        get(params.requireText(source.urlParam), source.path + path, login(params, source), params)
+        get(params.requireText(source.urlParam), source.path + withUser(path, yarnUser(params)), login(params, source), params)
 
     // YARN tells the address of the node, so only the user's own JobHistory server gets the login.
     private fun login(params: JsonNode?, source: LogSource): BasicCredentials? =

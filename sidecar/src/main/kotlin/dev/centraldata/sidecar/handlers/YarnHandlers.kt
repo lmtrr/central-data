@@ -14,10 +14,21 @@ import java.net.URLEncoder
 private const val STANDBY_REDIRECT = 307
 
 abstract class ResourceManagerHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+    override val userField = "YARN user"
+
+    protected fun yarnUser(params: JsonNode?): String? = params.optionalText("yarnUser")
+
+    // A cluster without a login takes the name in the address as the user. It can refuse a request without a name.
+    protected fun withUser(path: String, user: String?): String {
+        if (user == null) return path
+        val separator = if ('?' in path) "&" else "?"
+        return "$path${separator}user.name=${URLEncoder.encode(user, Charsets.UTF_8)}"
+    }
+
     protected fun cluster(params: JsonNode?, path: String, method: String = "GET", body: JsonNode? = null): JsonNode {
         val baseUrl = params.requireText("baseUrl")
         try {
-            return sendJson(method, baseUrl, "/ws/v1/cluster$path", basicCredentials(params), body, params)
+            return sendJson(method, baseUrl, "/ws/v1/cluster${withUser(path, yarnUser(params))}", basicCredentials(params), body, params)
         } catch (e: HttpStatusException) {
             if (e.status == STANDBY_REDIRECT) throw standbyServer(RESOURCE_MANAGER, params)
             val uri = URI.create(baseUrl)
@@ -69,19 +80,17 @@ class YarnAttemptsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper)
 
 abstract class YarnChangeHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     protected fun change(params: JsonNode?, item: String, value: String, action: String): JsonNode {
-        val path = "/apps/${requireApplicationId(params)}/$item${user(params)?.let { "?user.name=" + URLEncoder.encode(it, Charsets.UTF_8) }.orEmpty()}"
+        val loginName = params.optionalText("username").takeIf { yarnUser(params) == null }
+        val path = withUser("/apps/${requireApplicationId(params)}/$item", loginName)
         return try {
             cluster(params, path, "PUT", mapper.createObjectNode().put(item, value))
         } catch (e: HttpStatusException) {
             if (e.status != 401 && e.status != 403) throw e
             throw RuntimeException("YARN refused the request (HTTP ${e.status}). " +
                 "The cluster must allow your user to $action this application." +
-                if (user(params) == null) " If the cluster has no login, enter a YARN user in the connection." else "")
+                if (yarnUser(params) == null && loginName == null) " If the cluster has no login, enter a YARN user in the connection." else "")
         }
     }
-
-    // A cluster without a login takes the name in the address as the user, but refuses changes without a name.
-    private fun user(params: JsonNode?): String? = params.optionalText("yarnUser") ?: params.optionalText("username")
 }
 
 class YarnApplicationKillHandler(mapper: ObjectMapper) : YarnChangeHandler(mapper) {

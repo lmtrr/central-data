@@ -12,7 +12,13 @@ const PART_BYTES = 65536;
 const GZIP_READ_BYTES = 1024 * 1024;
 const STALE_MS = 10_000;
 
-interface TextPart { bytes: number; binary: boolean; text: string; truncated?: boolean }
+interface TextPart {
+  bytes: number;
+  binary: boolean;
+  text: string;
+  /** Only the answer for a gzip file has this value. */
+  truncated?: boolean;
+}
 
 interface Props {
   conn: () => Connection;
@@ -68,7 +74,7 @@ export default function RemoteTextPreview(props: Props) {
                 <span>The first {formatBytes(shownBytes())} of the decompressed file are shown. {props.otherWay} to see all of it.</span>
               </div>
             </Show>
-            <Show when={!isGzipName(props.name) && props.size > shownBytes()}>
+            <Show when={start().truncated === undefined && props.size > shownBytes()}>
               <div class="console-note info">
                 <span>The first {formatBytes(shownBytes())} of {formatBytes(props.size)} are shown.</span>
                 <button disabled={loadingMore()} onClick={() => void showMore()}>{loadingMore() ? "Loading…" : "Show more"}</button>

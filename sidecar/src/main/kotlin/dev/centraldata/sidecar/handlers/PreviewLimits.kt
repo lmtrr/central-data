@@ -6,6 +6,7 @@ import org.apache.commons.io.input.BOMInputStream
 import org.apache.commons.io.input.ProxyInputStream
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.PushbackInputStream
 import java.io.Reader
 import java.nio.charset.Charset
 
@@ -41,9 +42,12 @@ private fun valueBytes(value: Any?): Long = BYTES_PER_VALUE + when (value) {
     else -> 0
 }
 
-/** Opens the text of a file. It decompresses a gzip file. A byte order mark gives the character set, and it is not in the text. */
+/** Opens the text of a file. It decompresses a gzip file, also one without a gzip name. A byte order mark gives the character set, and it is not in the text. */
 internal fun previewText(input: InputStream, name: String): PreviewText {
-    val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true)) gzipContent(input) else input
+    val source = PushbackInputStream(input, GZIP_START.size)
+    val start = source.readNBytes(GZIP_START.size)
+    source.unread(start)
+    val content = if (name.endsWith(GZIP_SUFFIX, ignoreCase = true) || isGzip(start)) gzipContent(source) else source
     val unmarked = BOMInputStream.builder().setInputStream(content)
         .setByteOrderMarks(ByteOrderMark.UTF_8, ByteOrderMark.UTF_16LE, ByteOrderMark.UTF_16BE).get()
     return PreviewText(unmarked, unmarked.bomCharsetName?.let(::charset) ?: Charsets.UTF_8)

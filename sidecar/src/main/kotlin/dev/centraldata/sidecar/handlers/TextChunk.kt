@@ -26,7 +26,7 @@ internal fun readText(params: JsonNode, readRange: (offset: Long, length: Long) 
     val gzip = params.get("gzip")?.asBoolean() == true
     if (gzip && offset != 0L) throw InvalidParamsException("offset must be 0 for a gzip file")
     val content = readRange(offset, length)
-    if (gzip) return gzipChunk(content, length)
+    if (gzip || (offset == 0L && isGzip(content))) return gzipChunk(content, length)
     // A shorter answer ends at the end of the file, so the limit did not cut a character.
     return textChunk(offset, content, content.size >= length)
 }

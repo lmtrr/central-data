@@ -1153,6 +1153,13 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `a gzip file without a gzip name has the same preview`() {
+        for ((name, text) in mapOf("t.csv" to "id,name\n1,a\n", "t.jsonl" to """{"id":"1","name":"a"}""")) {
+            assertEquals("""[["1","a"]]""", preview(writeGzip(name, text.toByteArray()))["rows"].toString(), name)
+        }
+    }
+
+    @Test
     fun `preview of a gzip file that is cut in the middle tells that the file is damaged`() {
         val lines = people(5000).joinToString("\n")
         val spark = "id,text\n1,\"a\\\"b\"\n" + people(5000).joinToString("") { "${it["age"]},${it["name"]}\n" }

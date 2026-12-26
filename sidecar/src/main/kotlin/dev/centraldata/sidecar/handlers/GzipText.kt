@@ -14,6 +14,12 @@ internal const val MAX_GZIP_TEXT_BYTES = 1024 * 1024
 private const val BUFFER_BYTES = 8192
 private const val FORMAT = "a gzip"
 
+/** A gzip file always starts with these bytes. They are not valid UTF-8. */
+internal val GZIP_START = byteArrayOf(0x1f, 0x8b.toByte(), 8)
+
+/** For example, an object on S3 with the content encoding "gzip" often has a name without ".gz". */
+internal fun isGzip(start: ByteArray): Boolean = start.size >= GZIP_START.size && GZIP_START.indices.all { start[it] == GZIP_START[it] }
+
 data class GzipChunk(val offset: Long, val bytes: Int, val binary: Boolean, val text: String, val truncated: Boolean)
 
 /** Gives the text of the first [length] bytes of a gzip file. [compressed] is shorter when the file ends before that. */

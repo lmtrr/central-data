@@ -127,6 +127,17 @@ it("shows a gzip text file and a compressed CSV table from HDFS", async () => {
   await screen.findByText("row-1");
 });
 
+it("offers no next part of a compressed file that has no gzip name", async () => {
+  answer({
+    "hdfs.list": [{ pathSuffix: "a.log", path: "/a.log", type: "FILE", length: 5e6 }],
+    "hdfs.read": { bytes: 4, binary: false, text: "abcd", truncated: true },
+  });
+  render(() => <FileSystemView conn={conn} service="hdfs" tabKey="conn:c" />);
+  fireEvent.click(await screen.findByText("a.log"));
+  await screen.findByText(/^The first 4 B of the decompressed file are shown/);
+  expect(screen.queryByText("Show more")).toBeNull();
+});
+
 const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
 
 it("shows YARN applications by state and stops only an active one after a confirmation", async () => {

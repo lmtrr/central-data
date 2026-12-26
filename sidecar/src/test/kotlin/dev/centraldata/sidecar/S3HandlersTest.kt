@@ -396,6 +396,13 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `read decompresses a gzip object that has no gzip name`() {
+        serve { it.reply(206, gzip("hello")) }
+        val chunk = result("s3.read", "key" to "a.txt")
+        assertEquals(mapper.readTree("""{"offset":0,"bytes":5,"binary":false,"text":"hello","truncated":false}"""), chunk)
+    }
+
+    @Test
     fun `a gzip read accepts only offset 0`() {
         val response = call("s3.read", "key" to "a.txt.gz", "gzip" to true, "offset" to 1)
         assertEquals(RpcErrorCodes.INVALID_PARAMS, response.at("/error/code").asInt())

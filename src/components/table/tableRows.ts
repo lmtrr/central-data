@@ -18,15 +18,22 @@ export interface TableRowsProps<T> {
 // macOS saves some names as letters and separate accents, but the keyboard gives them as one character.
 const comparable = (text: string) => text.toLowerCase().normalize("NFC");
 
+// The filter field has one line, so a query cannot go from one text to the next.
+const TEXT_SEPARATOR = "\n";
+
 /** The rows of a table after the filter, and the order and the page that the user chose. */
 export function createTableRows<T>(props: TableRowsProps<T>) {
-  const filtered = createMemo(() => {
-    const query = comparable((props.filter ?? "").trim());
-    if (!query) return props.data;
-    const hasQuery = (col: Col<T>, row: T) =>
-      filterTexts(col.kind ?? "text", col.accessor(row)).some((text) => comparable(text).includes(query));
-    return props.data.filter((row) => props.columns.some((col) => hasQuery(col, row)));
+  const query = createMemo(() => comparable((props.filter ?? "").trim()));
+  const hasQuery = createMemo(() => query() !== "");
+  // The text of a large table takes time, so it stays while the user types the filter.
+  const searchable = createMemo(() => {
+    if (!hasQuery()) return [];
+    const { data, columns } = props;
+    const texts = (row: T) => columns.flatMap((col) => filterTexts(col.kind ?? "text", col.accessor(row)));
+    return data.map((row) => ({ row, text: comparable(texts(row).join(TEXT_SEPARATOR)) }));
   });
+  const filtered = createMemo(() =>
+    (hasQuery() ? searchable().filter(({ text }) => text.includes(query())).map(({ row }) => row) : props.data));
 
   const [page, setPage] = createSignal(0);
   const [sorting, setSorting] = createSignal<SortingState>(props.initialSorting ?? []);

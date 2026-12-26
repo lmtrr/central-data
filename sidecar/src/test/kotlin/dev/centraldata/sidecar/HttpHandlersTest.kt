@@ -163,6 +163,37 @@ class HttpHandlersTest {
         }
     }
 
+    // Seen with Hadoop 3.4.1.
+    @Test
+    fun `a fair queue counts its waiting applications`() {
+        val base = stub("/ws/v1/cluster/scheduler", """{"scheduler":{"schedulerInfo":{"type":"fairScheduler","rootQueue":
+            {"queueName":"root","childQueues":{"queue":[{"queueName":"root.dev","numActiveApps":2,"numPendingApps":1}]}}}}}""")
+        val queues = call("yarn.scheduler", base).get("result").get("queues")
+        assertEquals(3, queues[1].get("numApplications").asInt())
+        assertTrue(queues[0].get("numApplications").isNull)
+    }
+
+    @Test
+    fun `the capacity of a fair queue comes from its fair share of the memory`() {
+        fun memory(mb: Int) = """{"memory":$mb,"vCores":1}"""
+        val base = stub("/ws/v1/cluster/scheduler", """{"scheduler":{"schedulerInfo":{"type":"fairScheduler","rootQueue":
+            {"queueName":"root","steadyFairResources":${memory(2048)},"usedResources":${memory(3072)},"maxResources":${memory(4096)},
+            "clusterResources":${memory(8192)},"childQueues":[{"queueName":"root.none","steadyFairResources":${memory(0)},
+            "usedResources":${memory(1024)}}]}}}}""")
+        val (root, none) = call("yarn.scheduler", base).get("result").get("queues").toList()
+        assertEquals(listOf(25.0, 150.0, 50.0), listOf("capacity", "usedCapacity", "maxCapacity").map { root.get(it).asDouble() })
+        assertTrue(none.get("usedCapacity").isNull)
+    }
+
+    // Seen with Hadoop 3.4.1.
+    @Test
+    fun `the FIFO queue gives its capacity in percent, as the other schedulers do`() {
+        val base = stub("/ws/v1/cluster/scheduler", """{"scheduler":{"schedulerInfo":{"type":"fifoScheduler",
+            "capacity":1.0,"usedCapacity":0.25,"qstate":"RUNNING","usedNodeCapacity":2048,"numContainers":7}}}""")
+        val queue = call("yarn.scheduler", base).get("result").get("queues")[0]
+        assertEquals(listOf(100.0, 25.0, 2048.0), listOf("capacity", "usedCapacity", "usedMemoryMB").map { queue.get(it).asDouble() })
+    }
+
     // Seen with Hadoop 2.10 and 3.2.4. New versions also give "queuePath".
     @Test
     fun `yarn scheduler makes the path of a capacity queue that has only a name`() {

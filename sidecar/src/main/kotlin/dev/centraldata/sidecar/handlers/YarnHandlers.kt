@@ -150,22 +150,36 @@ private fun pathFromName(name: String, parentPath: String?): String =
 private fun queueRow(queue: JsonNode, depth: Int, parentPath: String?): YarnQueue {
     val name = queue.get("queueName")?.asText() ?: DEFAULT_QUEUE
     val used = queue.get("resourcesUsed") ?: queue.get("usedResources")
-    val applications = queue.get("numApplications") ?: queue.get("numActiveApps")
+    // The FIFO scheduler gives a part of 1, and the other schedulers give percent.
+    val scale = if (queue.path("type").asText() == FIFO_SCHEDULER) FULL_PERCENT else 1.0
     return YarnQueue(
         name = name,
         path = queue.get("queuePath")?.asText() ?: pathFromName(name, parentPath),
         depth = depth,
         state = (queue.get("state") ?: queue.get("qstate"))?.asText(),
-        capacity = queue.get("capacity")?.asDouble(),
-        usedCapacity = queue.get("usedCapacity")?.asDouble(),
-        maxCapacity = queue.get("maxCapacity")?.asDouble(),
-        numApplications = applications?.asInt(),
-        usedMemoryMB = used?.get("memory")?.asLong(),
+        capacity = queue.get("capacity")?.asDouble()?.times(scale) ?: memoryPercent(queue, FAIR_SHARE, "clusterResources"),
+        usedCapacity = queue.get("usedCapacity")?.asDouble()?.times(scale) ?: memoryPercent(queue, "usedResources", FAIR_SHARE),
+        maxCapacity = queue.get("maxCapacity")?.asDouble() ?: memoryPercent(queue, "maxResources", "clusterResources"),
+        numApplications = queue.int("numApplications") ?: fairApplications(queue),
+        usedMemoryMB = (used?.get("memory") ?: queue.get("usedNodeCapacity"))?.asLong(),
         usedVCores = used?.get("vCores")?.asLong(),
     )
 }
 
+private fun fairApplications(queue: JsonNode): Int? =
+    queue.int("numActiveApps")?.let { it + (queue.int("numPendingApps") ?: 0) }
+
+/** A fair queue gives amounts of memory, and the other schedulers give percent. */
+private fun memoryPercent(queue: JsonNode, part: String, whole: String): Double? {
+    fun memory(name: String) = queue.path(name).path("memory").takeIf { it.isNumber }?.asDouble()
+    val total = memory(whole)?.takeIf { it > 0 } ?: return null
+    return memory(part)?.let { it / total * FULL_PERCENT }
+}
+
 private const val DEFAULT_QUEUE = "default"
+private const val FAIR_SHARE = "steadyFairResources"
+private const val FIFO_SCHEDULER = "fifoScheduler"
+private const val FULL_PERCENT = 100.0
 
 class YarnSchedulerHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {

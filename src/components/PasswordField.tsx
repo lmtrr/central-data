@@ -46,7 +46,8 @@ export default function PasswordField(props: Props) {
   async function show() {
     if (!keepsStored()) { setVisible(true); return; }
     const password = await storedPassword();
-    if (password === null) return;
+    // The user can type a new password before the answer arrives.
+    if (password === null || !keepsStored()) return;
     setRevealed(password);
     props.onInput(password);
     setVisible(true);

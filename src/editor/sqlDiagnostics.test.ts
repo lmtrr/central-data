@@ -3,7 +3,7 @@ import { forEachDiagnostic, forceLinting } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
 import { expect, it } from "vitest";
 import { languageExtension } from "./languages";
-import { sqlDiagnostics } from "./sqlCompletion";
+import { sqlDiagnostics } from "./sqlDiagnostics";
 
 async function warnings(sql: string) {
   const columns = new Map([["db.orders", ["id", "amount", "address"]], ["db.people", ["ID", "name"]]]);

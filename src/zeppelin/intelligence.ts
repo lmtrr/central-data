@@ -1,7 +1,8 @@
 import { EditorState, type Extension } from "@codemirror/state";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { promptDialog } from "../dialogs";
-import { sqlDiagnostics, sqlTables } from "../editor/sqlCompletion";
+import { sqlTables } from "../editor/sqlCompletion";
+import { sqlDiagnostics } from "../editor/sqlDiagnostics";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
 import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer, watchServer } from "../lsp/service";
 import { setSetting } from "../store";

@@ -134,3 +134,14 @@ it("keeps a focused editor alive and drops obsolete undo after a remote edit", a
   expect(second.state.doc.toString()).toBe("remote");
   expect(undo(second)).toBe(false);
 });
+
+// WebKit can report an empty box as not visible, and then it reports nothing more.
+it("shows the editor when the browser ignores empty boxes", async () => {
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe(target: Element) { this.callback([{ isIntersecting: target.textContent !== "" }]); }
+    disconnect() {}
+  });
+  const { container } = render(() => <CodeEditor interpreter={null} value="select 1" onRun={() => {}} onSave={() => {}} />);
+  await vi.waitFor(() => expect(container.querySelector(".cm-content")?.textContent).toBe("select 1"));
+});

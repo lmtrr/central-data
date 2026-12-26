@@ -59,6 +59,7 @@ function isOnEdgeRow(view: EditorView, direction: Direction): boolean {
 }
 
 export default function CodeEditor(props: Props) {
+  let box!: HTMLDivElement;
   let host: HTMLDivElement | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let savedText = props.value;
@@ -209,7 +210,8 @@ export default function CodeEditor(props: Props) {
         void createView();
       } else scheduleRelease();
     }, { rootMargin: LAZY_MOUNT_MARGIN });
-    observer.observe(host!);
+    // Not the host: it is empty until the editor exists, and WebKit can report an empty box as not visible.
+    observer.observe(box);
   });
 
   props.handleRef?.({
@@ -317,7 +319,7 @@ export default function CodeEditor(props: Props) {
   createEffect(syncRemoteText);
 
   return (
-    <div class="code-editor">
+    <div class="code-editor" ref={box}>
       <Show when={!ready()}><pre class="code-placeholder">{props.value}</pre></Show>
       <div ref={host} />
     </div>

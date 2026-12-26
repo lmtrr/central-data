@@ -56,3 +56,8 @@ it("sorts decimal, negative and exponent values by their number", () => {
   const rows = indexedRows(text, indexResult(text, { ...request, sorting: [{ id: "c0", desc: false }] })).slice();
   expect(rows.map(row => row[0])).toEqual(["", "-10", "-1", "1.25", "1.5", "2", "1e3", "9007199254740992", "9007199254740993", "text"]);
 });
+
+it("filters one column of a sorted result that was not sorted before", () => {
+  const rows = indexedRows(data, resultIndexer()({ ...request, data, column: 1, query: "2", sorting: [{ id: "c0", desc: true }] })).slice();
+  expect(rows).toEqual([["a", "2"], ["A", "2"]]);
+});

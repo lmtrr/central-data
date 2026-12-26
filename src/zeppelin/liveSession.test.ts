@@ -64,6 +64,52 @@ it("merges a burst of output before the final status without mixing blocks", asy
   session?.close();
 });
 
+it("keeps the output of different cells and of different blocks apart", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  for (const [paragraphId, index, data] of [["a", 0, "1"], ["b", 0, "2"], ["b", 1, "3"], ["b", 1, "4"], ["a", 0, "5"]]) dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "session", op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId, index, data } },
+  });
+  vi.advanceTimersByTime(50);
+  session?.close();
+  expect(event.mock.calls.map(([{ data }]) => [data.paragraphId, data.index, data.data]))
+    .toEqual([["a", 0, "1"], ["b", 0, "2"], ["b", 1, "34"], ["a", 0, "5"]]);
+});
+
+it("replaces output that waits when the server resets the block", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  const reset = { op: "PARAGRAPH_UPDATE_OUTPUT", data: { paragraphId: "a", index: 0, type: "TEXT", data: "new" } };
+  for (const change of [{ op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "a", index: 0, data: "old" } }, reset]) {
+    dispatchSidecarNotification({ method: "zeppelin.live.event", params: { sessionId: "session", ...change } });
+  }
+  vi.advanceTimersByTime(50);
+  session?.close();
+  expect(event).toHaveBeenCalledExactlyOnceWith(reset);
+});
+
+it("gives no output that waits after close", async () => {
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar().call, "n", event);
+  dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "session", op: "PARAGRAPH_APPEND_OUTPUT", data: { paragraphId: "a", index: 0, data: "x" } },
+  });
+  session?.close();
+  vi.advanceTimersByTime(50);
+  expect(event).not.toHaveBeenCalled();
+});
+
+it("ignores the events of another session, also before the answer of open", async () => {
+  const other = () => dispatchSidecarNotification({
+    method: "zeppelin.live.event", params: { sessionId: "other", op: "PROGRESS", data: { id: "a", progress: 5 } },
+  });
+  const event = vi.fn();
+  const session = await openLiveSession(sidecar(other).call, "n", event);
+  other();
+  session?.close();
+  expect(event).not.toHaveBeenCalled();
+});
+
 it("drops delayed completion answers and skips new requests after close", async () => {
   const request = vi.fn(async () => [{ name: "old", value: "old" }]);
   const api = async <T>(method: string) => (method === "zeppelin.live.complete" ? await request() : { sessionId: "s" }) as T;

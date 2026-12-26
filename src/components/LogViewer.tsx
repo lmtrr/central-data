@@ -9,7 +9,7 @@ import { copyText } from "../contextmenu";
 import { counted } from "../format";
 import { errorText, isLogsUnavailable } from "../errorText";
 import TextWrap from "lucide-solid/icons/text-wrap";
-import { appendChunk, lineLevel, type LogChunk, type LogState } from "../spark/logstate";
+import { appendChunk, keepEnd, lineLevel, MAX_LOG_CHARS, type LogChunk, type LogState } from "../spark/logstate";
 import { saveLog, type LogRange } from "../logFile";
 import { reportError, reportSuccess, trackLoading } from "../status";
 import RetryNote from "./RetryNote";
@@ -53,36 +53,48 @@ export default function LogViewer(props: Props) {
     setErrorLine(null);
   }
 
+  function clearFailure() {
+    setError(null);
+    setNotice(null);
+  }
+
   function scrollToEnd() {
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  /** Adds or removes text at the start. The visible lines, the match and the error stay in place. */
+  function changeStart(next: LogState) {
+    if (next === log()) return;
+    const heightBefore = scroller?.scrollHeight ?? 0;
+    const linesBefore = lines().length;
+    const matchesBefore = matches().length;
+    setLog(next);
+    const addedLines = lines().length - linesBefore;
+    setMatchIndex((index) => Math.max(index + matches().length - matchesBefore, 0));
+    setErrorLine((line) => (line === null || line + addedLines < 0 ? null : line + addedLines));
+    if (scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
   }
 
   async function load(byteLength = DEFAULT_BYTE_LENGTH, offset?: number) {
     const requested = props.target();
     if (requested == null) return;
     setLoading(true);
-    setError(null);
-    setNotice(null);
     try {
       const chunk = await props.reader()({ byteLength, ...(offset !== undefined ? { offset } : {}) });
       if (requested !== props.target()) return;
+      clearFailure();
       // The server started a new file with the same name, so the old offsets have no meaning.
-      if (offset !== undefined && chunk.total < log().end) {
+      if (chunk.total < log().end) {
         clearLog();
-        return await load();
+        if (offset !== undefined) return await load();
       }
-      const heightBefore = scroller?.scrollHeight ?? 0;
-      const earlier = chunk.start < log().start;
-      const matchesBefore = matches().length;
+      if (chunk.start < log().start) return changeStart(appendChunk(log(), chunk));
+      const hasNewText = chunk.end > log().end;
       setLog((s) => appendChunk(s, chunk));
-      if (earlier) {
-        setMatchIndex((index) => index + matches().length - matchesBefore);
-        setErrorLine(null);
-      }
-      if (earlier && scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
-      else if (stickToBottom) requestAnimationFrame(scrollToEnd);
-      // A busy log grows by more than one chunk between two steps.
-      if (follow() && !earlier && offset !== undefined && chunk.end > offset && chunk.end < chunk.total) await load(byteLength, chunk.end);
+      // Without new text, the earlier lines that the user asked for stay.
+      if (hasNewText) changeStart(keepEnd(log()));
+      if (stickToBottom) requestAnimationFrame(scrollToEnd);
+      if (follow() && offset !== undefined && chunk.end > offset) await catchUp(chunk);
     } catch (e) {
       if (requested !== props.target()) return;
       if (isLogsUnavailable(e)) setNotice(errorText(e));
@@ -90,6 +102,20 @@ export default function LogViewer(props: Props) {
     } finally {
       if (requested === props.target()) setLoading(false);
     }
+  }
+
+  /** A busy log grows by more than one chunk between two steps. */
+  async function catchUp({ end, total }: LogChunk) {
+    if (end >= total) return;
+    if (total - end <= MAX_LOG_CHARS) return load(DEFAULT_BYTE_LENGTH, end);
+    // The page would keep only the end of this text.
+    clearLog();
+    return load();
+  }
+
+  function retry() {
+    clearFailure();
+    void load();
   }
 
   function loadEarlier() {
@@ -165,8 +191,7 @@ export default function LogViewer(props: Props) {
 
   createEffect(on(props.target, (current) => {
     clearLog();
-    setError(null);
-    setNotice(null);
+    clearFailure();
     setLoading(false);
     if (current != null) void load();
   }));
@@ -198,10 +223,10 @@ export default function LogViewer(props: Props) {
           onClick={() => void saveLog(props.fileName(), props.reader())}><Download /></button>
       </div>
       <Show when={error()}>
-        <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void load()}>Retry</button></div>
+        <div class="error-banner"><span class="msg">{error()}</span><button onClick={retry}>Retry</button></div>
       </Show>
       <Show when={notice()}>
-        {(reason) => <RetryNote text={reason()} onRetry={() => void load()} />}
+        {(reason) => <RetryNote text={reason()} onRetry={retry} />}
       </Show>
       <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
         <div

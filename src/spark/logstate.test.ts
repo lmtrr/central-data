@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendChunk, lineLevel, type LogState } from "./logstate";
+import { appendChunk, keepEnd, lineLevel, type LogState } from "./logstate";
 
 const base: LogState = { start: 100, end: 200, text: "middle" };
 
@@ -40,7 +40,7 @@ describe("appendChunk", () => {
     const line = "é".repeat(99) + "\n";
     const text = line.repeat(20_000);
     const bytes = 199 * 20_000;
-    const next = appendChunk({ start: 0, end: bytes, text }, { start: bytes, end: bytes + 4, total: bytes + 4, text: "new\n" });
+    const next = keepEnd({ start: 0, end: bytes + 4, text: `${text}new\n` });
     expect(next.text).toBe(line.repeat(19_999) + "new\n");
     expect(next).toMatchObject({ start: 199, end: bytes + 4 });
   });

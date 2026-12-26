@@ -269,3 +269,86 @@ it("starts at the first match when another log opens", async () => {
   screen.getByText("1/2");
   expect(current()).toBe("error 4");
 });
+
+it("keeps the error on the page between the steps of a follow, until the server answers", async () => {
+  vi.useFakeTimers();
+  const waiting: PromiseWithResolvers<LogChunk>[] = [];
+  mount(() => {
+    waiting.push(Promise.withResolvers());
+    return waiting.at(-1)!.promise;
+  });
+  fireEvent.click(screen.getByText("Follow"));
+  waiting[0].reject("The server is gone");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(waiting).toHaveLength(2);
+  screen.getByText("The server is gone");
+  waiting[1].resolve(chunk(0, "back again"));
+  await vi.advanceTimersByTimeAsync(10);
+  screen.getByText("back again");
+  expect(screen.queryByText("The server is gone")).toBeNull();
+});
+
+const LONG_LINE = "x".repeat(9_999);
+
+it("keeps the visible lines, the match and the error in place when a follow removes the oldest lines", async () => {
+  vi.useFakeTimers();
+  let file = `ERROR 0\n${`${LONG_LINE}\n`.repeat(198)}ERROR 1\nERROR 2\n`;
+  mount(async ({ offset = 0 }) => chunk(offset, file.slice(offset), file.length));
+  await vi.advanceTimersByTimeAsync(100);
+  const scroller = screen.getByRole("region");
+  Object.defineProperty(scroller, "scrollHeight", { get: () => scroller.querySelectorAll(".log-line").length * 100 });
+  const search = screen.getByPlaceholderText("Search");
+  fireEvent.input(search, { target: { value: "error" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  fireEvent.click(screen.getByText("Follow"));
+  scroller.scrollTop = 5000;
+  fireEvent.scroll(scroller);
+
+  // The new text removes "ERROR 0" and three long lines.
+  file += `${LONG_LINE}\n`.repeat(4);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(screen.queryByText("ERROR 0")).toBeNull();
+  expect(current()).toBe("ERROR 1");
+  expect(scroller.scrollTop).toBe(5000 - 4 * 100);
+
+  const next = screen.getByTitle("Go to the next error");
+  fireEvent.click(next);
+  fireEvent.click(next);
+  expect(current()).toBe("ERROR 2");
+  file += `${LONG_LINE}\n`;
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(current()).toBe("ERROR 2");
+});
+
+it("goes to the end of a log that grew by more than the page keeps, and does not read all of it", async () => {
+  vi.useFakeTimers();
+  let file = "first\n";
+  const read = vi.fn(async ({ byteLength, offset = Math.max(file.length - byteLength, 0) }: LogRange) =>
+    chunk(offset, file.slice(offset, offset + byteLength), file.length));
+  mount(read);
+  fireEvent.click(screen.getByText("Follow"));
+  await vi.advanceTimersByTimeAsync(10);
+  file += `${"x".repeat(999)}\n`.repeat(20_000) + "last";
+  read.mockClear();
+  await vi.advanceTimersByTimeAsync(2000);
+  screen.getByText("last");
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("does not mix a new log with the old text when Retry reads a file that started again", async () => {
+  let file = "old line 1\nold line 2\n";
+  let fails = false;
+  mount(async ({ offset }) => {
+    if (fails) throw "The server is gone";
+    return offset === undefined ? chunk(10, file.slice(10)) : chunk(offset, file.slice(offset));
+  });
+  await screen.findByText("old line 2");
+  fails = true;
+  fireEvent.click(screen.getByText("Load earlier"));
+  await screen.findByText("The server is gone");
+  fails = false;
+  file = "new 1\nnew 2\nend";
+  fireEvent.click(screen.getByText("Retry"));
+  await waitFor(() => expect(screen.queryByText("old line 2")).toBeNull());
+  screen.getByText("end");
+});

@@ -283,3 +283,36 @@ it("ignores the answer of a save that this note did not start", () => {
   expect(drafts.sending(cell)?.expected.text).toBe("original");
   expect(drafts.unconfirmed().size).toBe(0);
 });
+
+it("deletes a stored copy that is the same as the server copy", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "typed" });
+  drafts.flush();
+  const reopened = open();
+  reopened.recover({ ...cell, text: "typed" });
+  expect([reopened.has("a"), reopened.reviews().size, localStorage.length]).toEqual([false, 0, 0]);
+});
+
+it("shows the newest local text in an open review", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "mine" });
+  drafts.observe({ ...cell, text: "theirs" });
+  drafts.edit(cell, { text: "mine, too" });
+  expect(drafts.reviews().get("a")).toMatchObject({ remote: { text: "theirs" }, local: { text: "mine, too" } });
+});
+
+it("stores the last edit of a cell that another client removed, before the write delay ends", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "typed" });
+  drafts.missing([]);
+  expect(open().missing([])).toEqual([{ id: "a", title: "Title", text: "typed" }]);
+});
+
+it("restores a removed text for review and stores it, but does not replace an existing draft", () => {
+  const drafts = open();
+  expect(drafts.restore(cell, { title: "Title", text: "old copy" })).toBe(true);
+  expect(drafts.reviews().get("a")).toMatchObject({ recovered: true, local: { text: "old copy" } });
+  expect(open().recover(cell).text).toBe("old copy");
+  expect(drafts.restore(cell, { title: "Title", text: "older copy" })).toBe(false);
+  expect(drafts.recover(cell).text).toBe("old copy");
+});

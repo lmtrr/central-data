@@ -30,6 +30,7 @@ dependencies {
     implementation("org.apache.thrift:libthrift:0.25.0") { isTransitive = false }
     // The Thrift client of Hive extends a class of this library.
     implementation("org.apache.thrift:libfb303:0.9.3") { isTransitive = false }
+    // Version 4 does not work with brokers before 2.1, for example the Kafka of HDP 3.
     implementation("org.apache.kafka:kafka-clients:3.9.2")
     implementation("com.google.protobuf:protobuf-java-util:3.25.5")
     // Version 7 needs a newer Kotlin compiler. The two libraries are only for the generation of source code.

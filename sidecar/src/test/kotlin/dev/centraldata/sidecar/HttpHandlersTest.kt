@@ -248,4 +248,20 @@ class HttpHandlersTest {
         call("spark.stage.tasks", stage + ("tasks" to "slowest"))
         assertEquals(listOf("length=500", "length=500&status=failed", "length=500&sortBy=-runtime"), queries)
     }
+
+    @Test
+    fun `spark stage tasks accept each status text of the server`() {
+        val path = "/api/v1/applications/app-1/stages/7/0/taskList"
+        val base = stub(path, """[{"taskId":1,"index":0,"attempt":0,"status":"GET RESULT","taskLocality":"ANY"}]""")
+        val stage = mapOf("baseUrl" to base, "appId" to "app-1", "stageId" to "7", "stageAttemptId" to "0")
+        val response = call("spark.stage.tasks", stage)
+        assertEquals("GET RESULT", response.path("result").path(0).path("status").asText(), response.toString())
+    }
+
+    @Test
+    fun `an unknown state of a yarn application stays visible`() {
+        val base = stub("/ws/v1/cluster/apps", """{"apps":{"app":[{"id":"application_1_1","state":"PAUSED"}]}}""")
+        val response = call("yarn.applications", base)
+        assertEquals("PAUSED", response.path("result").path(0).path("state").asText(), response.toString())
+    }
 }

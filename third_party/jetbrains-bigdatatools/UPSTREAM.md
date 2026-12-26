@@ -11,10 +11,9 @@ The upstream code depends on the closed IntelliJ plugin
 `com.intellij.bigdatatools.core` and on IntelliJ Ultimate,
 so it cannot be compiled on its own.
 
-Files that are free of IDE dependencies and are used by the sidecar
-were copied into `sidecar/src/main/kotlin` under their original packages:
-the YARN ResourceManager `dao` package (77 files) from hadoop-monitoring
-and the `data` model package (20 files) from spark-monitoring.
-Three copies are modified. Each carries a
-"Modified by Central Data contributors" line under the package clause,
+Some small data classes were copied into `sidecar/src/main/kotlin` under their original packages:
+from the YARN ResourceManager `dao` package of hadoop-monitoring
+and from the `data` package of spark-monitoring.
+The copies hold only the fields that the app uses.
+Each modified copy carries a "Modified by Central Data contributors" line under the package clause,
 as required by Apache-2.0 section 4b.

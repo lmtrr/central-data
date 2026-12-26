@@ -137,7 +137,7 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "LOST":
       return "error";
     case "RUNNING":
-    case "GET_RESULT":
+    case "GET RESULT":
     case "IN_PROGRESS":
       return "running";
     case "PENDING":

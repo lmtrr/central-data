@@ -105,6 +105,11 @@ it("gives a count with its word in the correct form", () => {
   expect([0, 1, 1200].map((n) => counted(n, "row"))).toEqual(["0 rows", "1 row", `${(1200).toLocaleString()} rows`]);
 });
 
+it("shows a Spark task that gets its result as a task that runs", () => {
+  expect(statusTone("GET RESULT")).toBe("running");
+  expect(statusLabel("GET RESULT")).toBe("Get result");
+});
+
 it("does not show a skipped stage as a stage that waits", () => {
   expect(statusTone("SKIPPED")).toBe("neutral");
 });

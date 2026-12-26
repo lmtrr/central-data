@@ -10,8 +10,6 @@ export interface JobData {
   numTasks: number;
   numCompletedTasks: number;
   numSkippedTasks?: number;
-  totalTasks: number;
-  [k: string]: unknown;
 }
 
 /** Spark also counts the tasks that it skipped, because it had their result already. */
@@ -26,7 +24,9 @@ export interface StageData {
   numTasks: number;
   numCompleteTasks: number;
   numFailedTasks?: number;
+  memoryBytesSpilled?: number;
   diskBytesSpilled?: number;
+  schedulingPool?: string;
   jvmGcTime?: number;
   shuffleFetchWaitTime?: number;
   shuffleWriteTime?: number;
@@ -40,7 +40,6 @@ export interface StageData {
   outputBytes: number;
   shuffleReadBytes: number;
   shuffleWriteBytes: number;
-  [k: string]: unknown;
 }
 
 export interface TaskData {
@@ -59,7 +58,6 @@ export interface TaskData {
   duration: number;
   status: string;
   errorMessage?: string;
-  [k: string]: unknown;
 }
 
 export interface ExecutorSummary {
@@ -81,7 +79,6 @@ export interface ExecutorSummary {
   totalShuffleRead?: number;
   totalShuffleWrite?: number;
   removeReason?: string;
-  [k: string]: unknown;
 }
 
 export interface EnvironmentInfo {

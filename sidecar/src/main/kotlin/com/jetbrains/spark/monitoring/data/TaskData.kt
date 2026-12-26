@@ -1,25 +1,20 @@
 package com.jetbrains.spark.monitoring.data
-// Modified by Central Data contributors: stripped IDE renderers, RemoteInfo, message-bundle fields and moshi annotations for standalone use.
+// Modified by Central Data contributors: only the fields that the app shows, without IDE code. A status is a plain text, because a server can have other values.
 
 import com.fasterxml.jackson.annotation.JsonAlias
-import java.util.Date
+import java.util.*
 
 data class TaskData(
   @JsonAlias("taskId") val id: Long,
   val index: Int,
   val attempt: Int = -1,
   val launchTime: Date? = null,
-  val resultFetchStart: Date? = null,
   val executorId: String = "",
   val host: String = "",
-  @JsonAlias("taskLocality") val locality: TaskLocality? = null,
+  @JsonAlias("taskLocality") val locality: String? = null,
   val speculative: Boolean = false,
-  val accumulatorUpdates: List<AccumulableInfo> = emptyList(),
-  var duration: Long = 0,
-  var status: TaskStatus = TaskStatus.UNKNOWN,
+  val duration: Long = 0,
+  val status: String = "UNKNOWN",
   val errorMessage: String? = null,
-  val taskMetrics: TaskMetrics? = null,
-  val executorLogs: Map<String, String> = emptyMap(),
-  val schedulerDelay: Long = 0,
-  val gettingResultTime: Long = 0
+  val taskMetrics: TaskMetrics? = null
 )

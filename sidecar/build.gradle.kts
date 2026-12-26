@@ -17,7 +17,6 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.4")
     // Jackson brings an older version, which cannot read the classes of this compiler.
     runtimeOnly(kotlin("reflect"))
-    implementation("org.jetbrains:annotations:26.1.0")
     implementation("org.slf4j:slf4j-api:2.0.20")
     implementation("ch.qos.logback:logback-classic:1.5.38")
 

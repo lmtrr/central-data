@@ -1,0 +1,91 @@
+/* ---------- add connection menu ---------- */
+.add-conn-menu { min-width: 260px; max-height: min(440px, calc(100vh - 2 * var(--s-1))); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.add-conn-filter, .add-conn-filter:hover, .add-conn-filter:focus {
+  height: 36px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--hairline-strong);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+  padding: 0 var(--s-3);
+  font-size: 13px;
+  flex: none;
+}
+.add-conn-list { overflow-y: auto; padding: var(--s-1); }
+.add-conn-group {
+  color: var(--muted);
+  font-size: var(--label-size);
+  font-weight: 500;
+  padding: var(--s-2) var(--s-2) var(--s-1);
+}
+.add-conn-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 24px;
+  padding: 0 var(--s-2);
+  border-radius: var(--radius-xs);
+}
+.add-conn-item.active { background: var(--pressed); }
+.add-conn-label { flex: 1; }
+.menu-icon { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.menu-icon.lucide { color: var(--muted); }
+img.menu-icon { object-fit: contain; }
+.add-conn-empty { padding: var(--s-4); color: var(--muted); font-size: var(--table-size); text-align: center; }
+
+/* ---------- connection form ---------- */
+.modal.conn-form { width: 620px; }
+.cf-row { display: flex; align-items: flex-start; gap: var(--s-3); margin-bottom: var(--s-2h); }
+.cf-label {
+  width: 168px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: var(--control-h);
+  text-align: right;
+}
+.cf-field { flex: 1; display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.cf-field input:not([type="checkbox"]), .cf-field select { width: 100%; }
+.cf-field textarea { width: 100%; font-family: var(--mono); }
+.cf-field input.cf-readonly { color: var(--muted); }
+.cf-inline { display: flex; align-items: center; gap: var(--s-3); }
+.pw-field { position: relative; display: flex; flex: 1; min-width: 0; }
+.cf-field .pw-field input { padding-right: var(--s-8); }
+.pw-toggle { position: absolute; right: 2px; top: 2px; width: var(--control-h-sm); height: var(--control-h-sm); }
+.cf-inline input:not([type="checkbox"]) { flex: 1; min-width: 0; }
+.cf-check { display: flex; align-items: center; gap: var(--s-2); min-height: var(--control-h); white-space: nowrap; }
+.cf-error { color: var(--error-text); font-size: 11.5px; animation: slide-down var(--dur-base) var(--ease-snap); }
+.cf-hint { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.cf-hint-wrap { white-space: normal; line-height: 1.5; }
+.cf-section { margin: var(--s-2) 0; }
+.cf-section-head {
+  justify-content: flex-start;
+  gap: var(--s-2);
+  width: 100%;
+  height: var(--control-h);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+}
+.cf-section-head:hover { background: none; color: var(--text); }
+.cf-section-head:active { background: none; }
+.cf-section-arrow { color: var(--faint); flex: none; transition: transform var(--dur-base) var(--ease-snap); }
+.cf-section-head.open .cf-section-arrow { transform: rotate(90deg); }
+.cf-rule { flex: 1; height: 1px; background: var(--hairline-strong); margin-left: var(--s-1); }
+.cf-section-body { padding: var(--s-2) 0 0; animation: slide-down var(--dur-base) var(--ease-snap); }
+
+.disabled-conn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  color: var(--muted);
+}
+.disabled-conn p { margin: 0 0 var(--s-2); }

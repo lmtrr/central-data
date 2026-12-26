@@ -1,0 +1,33 @@
+/* dag */
+.dag-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; position: relative; }
+.dag-toolbar {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  background: var(--raised);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  padding: 1px;
+}
+.dag-viewport { flex: 1; overflow: hidden; position: relative; cursor: grab; }
+.dag-viewport:active { cursor: grabbing; }
+.dag-canvas { transform-origin: 0 0; position: absolute; }
+.dag-canvas svg { display: block; }
+.dag-canvas svg text { font-family: var(--ui-font); }
+.dag-canvas g.cluster > rect {
+  fill: var(--fill);
+  stroke: var(--border);
+  rx: 2px;
+}
+.dag-canvas g.cluster > text { fill: var(--muted); }
+.dag-canvas g.node > polygon, .dag-canvas g.node > rect {
+  fill: var(--raised);
+  stroke: var(--border);
+  rx: 2px;
+}
+.dag-canvas g.node text { fill: var(--text); }
+.dag-canvas g.edge path { stroke: var(--faint); }
+.dag-canvas g.edge polygon { fill: var(--faint); stroke: var(--faint); }

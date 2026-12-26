@@ -1,0 +1,45 @@
+/* ---------- settings ---------- */
+.settings-view { padding: var(--s-4) var(--page-inset) var(--s-8); overflow: auto; flex: 1; }
+.settings-view > * { max-width: 720px; }
+.settings-section { margin-bottom: var(--s-6); }
+.settings-section h3 { margin: 0; padding-bottom: var(--s-1h); border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-6);
+  min-height: 44px;
+  padding: var(--s-1h) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.setting-row select { min-width: 190px; flex: none; }
+.settings-sample {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-2) var(--s-3);
+  background: var(--code-bg);
+  border: 1px solid var(--hairline);
+  font: var(--code-size)/1.5 var(--mono);
+  white-space: pre-wrap;
+  user-select: text;
+}
+.setting-hint { color: var(--muted); font-size: var(--label-size); }
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  flex: none;
+}
+.segmented button {
+  height: calc(var(--control-h) - 2px);
+  padding: 0 var(--s-2h);
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.segmented button + button { border-left: 1px solid var(--hairline-strong); }
+.segmented button:hover { color: var(--text); }
+.segmented button:focus-visible { outline-offset: -2px; }
+.segmented button.active { background: var(--pressed); color: var(--text); font-weight: 500; }

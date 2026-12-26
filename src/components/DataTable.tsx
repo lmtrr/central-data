@@ -24,7 +24,7 @@ import { createTableRows, type TableRowsProps } from "./table/tableRows";
 export { usageColumn } from "./table/columns";
 export type { Col, RowSource } from "./table/columns";
 
-// The same value as the width of .th-chooser in styles.css.
+// The same value as the width of .th-chooser in styles/tables.css.
 const CHOOSER_WIDTH = 28;
 
 interface DataTableProps<T> extends RowSelectionProps, TableRowsProps<T> {

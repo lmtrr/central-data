@@ -1,0 +1,211 @@
+/* splitters: a hairline with a hit area of 6px */
+.splitter { position: relative; z-index: 3; flex: none; background: var(--border); transition: background var(--dur-snap) var(--ease-out); }
+.splitter::after { content: ""; position: absolute; }
+.splitter.v { width: 1px; cursor: col-resize; }
+.splitter.v::after { inset: 0 -2px 0 -3px; }
+.splitter.h { height: 1px; cursor: row-resize; }
+.splitter.h::after { inset: -3px 0 -2px; }
+.splitter:focus-visible { outline: none; }
+.splitter:hover, .splitter.dragging, .splitter:focus-visible { background: var(--accent); }
+.splitter:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
+
+/* ---------- detail panes ---------- */
+.detail-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2h);
+  padding: var(--s-2) var(--page-inset) 0;
+  flex: none;
+}
+.detail-header:not(:has(+ :is(.subtabs, .summary-strip, .toolbar))) { padding-bottom: var(--s-2); border-bottom: 1px solid var(--hairline); }
+.detail-header.below-table { border: solid var(--hairline); border-width: 1px 0 0; }
+.detail-header :is(.app-name, .app-id, .app-note) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-header .app-name { font-weight: 600; user-select: text; }
+/* The ID gives its space first, then the buttons wrap, and the name is the last. With a smaller factor, a part of a pixel
+   goes to the buttons, and then they wrap too early. */
+.detail-header :is(.app-id, .app-note) { flex-shrink: 1000000000; }
+.detail-header .app-id { font-family: var(--mono); font-size: 11.5px; color: var(--muted); user-select: text; }
+/* The page can show this button all the time, so only its text has the color. The confirmation has the filled button. */
+.detail-header button.danger { background: var(--fill); border-color: var(--hairline-strong); color: var(--error-text); }
+.detail-header button.danger:hover { background: var(--error-soft); }
+.detail-header .app-note { color: var(--muted); }
+
+.subtabs {
+  display: flex;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  gap: var(--s-1);
+  padding: 0 var(--s-2);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.subtab {
+  position: relative;
+  display: flex;
+  flex: none;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--s-1h);
+  height: 32px;
+  padding: 0 var(--s-2);
+  color: var(--muted);
+  font-size: var(--table-size);
+  transition: color var(--dur-snap) var(--ease-out);
+}
+.subtab:hover, .subtab.active { color: var(--text); }
+/* The tab bar scrolls, so it would cut an outline outside the tab. */
+.subtab:focus-visible { outline-offset: -2px; }
+.subtab.active::after {
+  content: "";
+  position: absolute;
+  left: var(--s-2);
+  right: var(--s-2);
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+.subtab-label { display: inline-grid; }
+/* The hidden copy keeps the width of the bold text, so the active tab does not move the others. */
+.subtab-label::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.subtab.active .subtab-label { font-weight: 600; }
+.subtab-count { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--label-size); font-variant-numeric: tabular-nums; }
+.subtab-count .dot.running { width: 5px; height: 5px; border-radius: 50%; }
+
+.pane-header {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 var(--s-2) 0 var(--page-inset);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+  gap: var(--s-2);
+}
+.pane-header-left { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 1 1 auto; align-self: stretch; }
+.pane-header-right { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.pane-header-right:has(> .job-links) { flex: 0 100 auto; min-width: 0; }
+.job-links { display: flex; gap: var(--s-2); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.job-links .link-button { flex: none; }
+.pane-title { font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pane-filter { width: 120px; min-width: 70px; flex-shrink: 9999; height: 22px; font-size: 12px; }
+.pane-header .subtabs { flex: 0 1 auto; min-width: 0; border-bottom: none; padding: 0; margin-left: var(--s-2-neg); align-self: stretch; }
+.pane-header .subtab { height: auto; }
+.pane-header .icon-btn, .detail-header > .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
+/* The close buttons of two panes line up. */
+.detail-header > .icon-btn { align-self: flex-start; margin-right: var(--s-2-neg); }
+.link-button { height: auto; padding: 0; border: none; background: none; box-shadow: none; color: var(--accent); font-size: 12px; white-space: nowrap; }
+.link-button:hover { background: none; text-decoration: underline; }
+.columns-chooser { display: flex; }
+.th-chooser {
+  width: 28px;
+  min-width: 28px;
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  background: var(--content);
+  padding: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+table.data th.th-chooser { padding: 0; overflow: visible; }
+.th-chooser .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); vertical-align: middle; }
+.th-chooser .chooser-popup {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  align-content: start;
+  gap: 0 var(--s-6);
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--s-2) var(--page-inset);
+  overflow: auto;
+  font-size: var(--table-size);
+  line-height: 22px;
+  user-select: text;
+}
+.detail-grid > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); column-gap: var(--s-2); }
+.detail-grid > .wide { grid-column: 1 / -1; }
+.detail-grid dt { padding: 2px 0; color: var(--muted); font-size: var(--label-size); line-height: 18px; }
+.detail-grid dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.detail-grid dd.no-value { color: var(--muted); }
+.table-properties { flex: 1; min-height: 0; overflow: auto; }
+.table-properties .kv-grid { border-top: 1px solid var(--hairline); }
+
+.kv-grid { overflow: auto; min-height: 0; }
+.kv-grid table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: var(--table-size); }
+.kv-grid td {
+  height: var(--table-row-h);
+  padding: 0 var(--s-2);
+  border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kv-grid td:first-child { padding-left: var(--page-inset); }
+.kv-grid td:last-child { padding-right: var(--page-inset); }
+.kv-grid td.k { width: 220px; color: var(--muted); }
+.kv-section th { height: var(--table-row-h); padding: 0 var(--s-2); border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--label-size); font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv-section th.k { width: 220px; padding-left: var(--page-inset); }
+.task-distribution th { height: var(--table-row-h); padding: 0 var(--s-2); color: var(--muted); font-size: var(--label-size); font-weight: 500; text-align: right; }
+.task-distribution th:first-child { padding-left: var(--page-inset); text-align: left; }
+.task-distribution td:not(.k) { text-align: right; font-variant-numeric: tabular-nums; }
+.kv-grid.task-distribution table { table-layout: auto; }
+.task-distribution td.k { width: auto; }
+.task-distribution td.skewed { color: var(--error-text); font-weight: 600; }
+.hint-line { margin: 0; padding: var(--s-2) var(--page-inset); color: var(--muted); font-size: 12px; }
+.insights { flex: 1; min-height: 0; overflow: auto; }
+.insight { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3) var(--page-inset); border-bottom: 1px solid var(--hairline); }
+.insight > svg { flex: none; margin-top: 2px; color: var(--warning); }
+.insight.error > svg { color: var(--error-text); }
+.insight-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: var(--s-1); user-select: text; }
+.insight-text span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.sql-operators { flex: 1; min-height: 0; overflow: auto; }
+.sql-plan { flex: 1; min-height: 0; margin: 0; padding: var(--s-2) var(--page-inset); overflow: auto; font-size: 12px; user-select: text; }
+.kv-section .head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1h);
+  height: 32px;
+  padding: 0 var(--page-inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--hairline);
+  transition: color var(--dur-snap) var(--ease-out);
+}
+.kv-section button.head { justify-content: flex-start; border-bottom: 1px solid var(--hairline); border-radius: 0; font-weight: 600; }
+.kv-section .head:hover { color: var(--text); }
+.disclosure { flex: none; transition: transform var(--dur-base) var(--ease-snap); }
+.open > .disclosure, .disclosure.open { transform: rotate(90deg); }
+
+.summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-6);
+  min-height: 34px;
+  padding: var(--s-1h) var(--page-inset);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--table-size);
+  line-height: 20px;
+  flex: none;
+}
+.summary-strip .metric { display: flex; align-items: center; gap: var(--s-1h); min-width: 0; }
+.summary-strip .label { color: var(--muted); font-size: var(--label-size); white-space: nowrap; }
+.summary-strip .value { display: flex; align-items: center; gap: var(--s-1); overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; user-select: text; }
+.summary-strip .meter { width: 64px; margin-left: 2px; }
+.meter { flex: none; height: 4px; background: var(--hairline-strong); overflow: hidden; }
+.meter .fill { height: 100%; background: var(--accent); transition: width var(--dur-sheet) var(--ease-out); }
+.meter .fill.warning { background: var(--warning); }
+.meter .fill.error { background: var(--error); }
+
+.toolbar > .hdfs-path { flex: 3 1 160px; min-width: 120px; max-width: 640px; font-family: var(--mono); font-size: 12px; }
+.hdfs-text { margin: 0; padding: 0 var(--page-inset); font: inherit; white-space: pre; }
+.table-host { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.detail-actions { margin-left: auto; display: flex; flex: 0 100 auto; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-1) var(--s-2); min-width: min-content; align-self: center; }
+.detail-actions button { height: var(--control-h-sm); font-size: 12px; }

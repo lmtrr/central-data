@@ -1,0 +1,48 @@
+/* ---------- popup menus ---------- */
+.popup {
+  position: absolute;
+  z-index: 40;
+  min-width: 180px;
+  max-height: calc(100vh - 2 * var(--s-1));
+  overflow-y: auto;
+  background: var(--raised);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: var(--s-1);
+  animation: pop-in var(--dur-snap) var(--ease-snap);
+}
+.popup .item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 24px;
+  padding: 0 var(--s-2);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+.popup button.item, .kv-section button.head, button.zs-item { width: 100%; background: none; border: 0; font-weight: inherit; }
+.popup button.item { justify-content: flex-start; }
+.popup .item:hover, .popup .item.hl { background: var(--pressed); }
+.popup .item .mi-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--muted); }
+.popup .item:hover .mi-icon, .popup .item.hl .mi-icon { color: var(--text); }
+.popup .item.danger, .popup .item.danger .mi-icon { color: var(--error-text); }
+.popup .item.danger:hover, .popup .item.danger.hl { background: var(--error-soft); }
+.popup .item.disabled, .popup .item.disabled .mi-icon { color: var(--faint); background: none; }
+.popup .sep { height: 1px; background: var(--border); margin: var(--s-1) var(--s-1-neg); }
+.popup .item .mi-arrow { display: inline-flex; margin-left: auto; padding-left: var(--s-4); color: var(--faint); }
+.popup .item:hover .mi-arrow, .popup .item.hl .mi-arrow { color: var(--text); }
+.popup .item .kbd { margin-left: auto; padding-left: var(--s-4); }
+.popup .item:hover .kbd, .popup .item.hl .kbd { color: inherit; }
+.popup .item input[type="checkbox"], .popup .item input[type="radio"] {
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+.popup .item input[type="radio"]::after { width: 8px; height: 8px; border-radius: 0; clip-path: var(--check); }
+.popup .item input::after { background: var(--accent-hover); }
+.custom-range { display: flex; flex-direction: column; gap: var(--s-1h); padding: var(--s-2); }
+.custom-range input { font-size: 12px; width: 100%; }
+.custom-range .error { color: var(--error-text); font-size: 12px; }

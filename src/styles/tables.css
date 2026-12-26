@@ -1,0 +1,153 @@
+/* tables */
+.table-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+table.data {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  font-size: var(--table-size);
+  font-variant-numeric: tabular-nums;
+}
+table.data th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--table-row-h);
+  background: var(--content);
+  text-align: left;
+  font-size: var(--label-size);
+  font-weight: 500;
+  color: var(--muted);
+  padding: 0 var(--s-2);
+  box-shadow: inset 0 -1px 0 var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--dur-snap) var(--ease-out);
+}
+table.data th:hover { color: var(--text); }
+table.data th:focus-visible { color: var(--text); outline: 2px solid var(--focus); outline-offset: -2px; }
+table.data th.num, table.data td.num { text-align: right; }
+table.data td {
+  padding: 0 var(--s-2);
+  height: var(--table-row-h);
+  border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The last cell also covers the column of the chooser button, but its header does not. */
+table.data:has(.th-chooser) td.num:last-child { padding-right: calc(var(--s-8) + var(--s-1)); }
+table.data th:first-child, table.data td:first-child { padding-left: var(--page-inset); }
+table.data td:last-child { padding-right: var(--page-inset); }
+table.data tr.row { transition: background var(--dur-fast) var(--ease-out); }
+table.data tr.row:hover { background: var(--hover); }
+table.data tr.row.selected { background: var(--selected); }
+table.data tr.row.selected > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+table.data .sort { margin-left: var(--s-1); color: var(--accent); }
+.col-resize {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+}
+.col-resize::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--dur-snap) var(--ease-out);
+}
+table.data th:hover .col-resize::after { background: var(--hairline-strong); }
+.col-resize:hover::after { background: var(--accent); }
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--page-inset);
+  background: var(--error-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--error-text);
+  font-size: 12px;
+  flex: none;
+  animation: slide-down var(--dur-base) var(--ease-snap);
+}
+.error-banner .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.failure-reason { display: block; }
+.failure-reason summary { cursor: default; overflow-wrap: anywhere; }
+.failure-reason pre { max-height: 240px; overflow: auto; margin: var(--s-2) 0 0; color: var(--text); font-size: 12px; user-select: text; }
+.draft-review { flex-wrap: wrap; align-items: baseline; }
+.draft-review summary { cursor: pointer; }
+.draft-review .save-reason { max-height: 120px; overflow: auto; white-space: pre-line; }
+.draft-legend { margin-top: var(--s-2); color: var(--text); }
+.draft-review pre { max-height: 40vh; margin: var(--s-2) 0 0; padding: var(--s-2); overflow: auto; white-space: pre-wrap; color: var(--text); background: var(--content); }
+.text-diff { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.text-diff del, .text-diff ins, .text-diff span { display: block; text-decoration: none; padding-inline: var(--s-2); }
+.text-diff del { color: var(--error-text); background: var(--error-soft); }
+.text-diff ins { color: var(--success-text); background: var(--success-soft); }
+.error-banner button { height: var(--control-h-sm); font-size: 12px; color: var(--text); flex: none; }
+
+.table-wrap > .empty-state {
+  position: sticky;
+  left: 0;
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cell-icon { display: inline-flex; margin-right: var(--s-1h); vertical-align: -2px; color: var(--muted); }
+
+/* The sticky box has no height, so it does not move the table. */
+.right-edge { position: sticky; top: 0; left: 0; z-index: 3; flex: none; height: 0; pointer-events: none; }
+.right-edge > div, .more-right .th-chooser::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 1px;
+  background: var(--hairline-strong);
+}
+.more-right .th-chooser::before { content: ""; right: 100%; height: 100%; pointer-events: none; }
+
+.skeleton { pointer-events: none; }
+.skeleton-bar {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--fill-hover);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+@keyframes skeleton-pulse { 50% { opacity: 0.45; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.empty-state, .nothing {
+  color: var(--muted);
+  font-size: var(--table-size);
+  padding: var(--s-6);
+  text-align: center;
+}
+.nothing { flex: 1; display: flex; align-items: center; justify-content: center; }
+
+.view-error {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-6);
+  text-align: center;
+}
+.view-error-title { font-size: 13px; font-weight: 600; }
+.view-error-reason { max-width: 520px; margin-bottom: var(--s-2); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; user-select: text; }

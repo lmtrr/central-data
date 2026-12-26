@@ -1,0 +1,74 @@
+/* ---------- command palette ---------- */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  padding-top: var(--dialog-top);
+  animation: fade-in var(--dur-snap) var(--ease-out);
+}
+.palette {
+  width: min(560px, 90vw);
+  max-height: 60vh;
+  background: var(--raised);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: fit-content;
+  animation: pop-in var(--dur-base) var(--ease-snap);
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2h);
+  height: 40px;
+  padding: 0 var(--s-3);
+  border-bottom: 1px solid var(--hairline-strong);
+  color: var(--muted);
+  flex: none;
+}
+.palette-input input, .palette-input input:focus, .palette-input input:hover {
+  flex: 1;
+  height: auto;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+.palette-list { overflow: auto; padding: var(--s-1); }
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 28px;
+  padding: 0 var(--s-2);
+  border-radius: var(--radius-xs);
+}
+.palette-item.active { background: var(--pressed); }
+.palette-item .hint { color: var(--muted); font-size: 12px; }
+.palette-item.active :is(.hint, .kbd) { color: var(--text); }
+.palette-item .hint, .palette-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-icon { display: inline-flex; justify-content: center; width: 16px; flex: none; color: var(--muted); }
+.palette-label { flex: none; max-width: 70%; }
+.palette-item > :last-child { margin-left: auto; }
+.palette-item mark { background: none; color: var(--accent); }
+.palette-item.active mark { color: var(--accent-hover); }
+.palette-heading { padding: var(--s-2) var(--s-2) var(--s-1); color: var(--muted); font-size: var(--label-size); font-weight: 500; }
+/* The heading comes back into view with the first item of its section. */
+.palette-heading + .palette-item { scroll-margin-top: 28px; }
+.palette-footer {
+  display: flex;
+  gap: var(--s-4);
+  padding: var(--s-1h) var(--s-3);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  flex: none;
+}
+.palette-empty { padding: var(--s-5); color: var(--muted); font-size: var(--table-size); text-align: center; }
+.palette-empty p { margin: var(--s-1) 0 0; font-size: 12px; }

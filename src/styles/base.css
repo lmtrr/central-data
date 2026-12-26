@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--app);
+  color: var(--text);
+  font: 13px/1.4 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+input, textarea, .console-text, table.data, .kv-grid, .log-line, .test-result, .error-banner .msg, .sp-text { user-select: text; }
+
+button, input, select, textarea { font: inherit; }
+button { color: inherit; }

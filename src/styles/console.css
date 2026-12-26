@@ -1,0 +1,23 @@
+/* console */
+.console { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.console-note { padding: var(--s-2) var(--page-inset); color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--hairline); }
+.console-note.info { display: flex; align-items: center; gap: var(--s-2); }
+.console-note.info svg { flex: none; color: var(--accent); }
+.console-text {
+  flex: 1;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: var(--code-size);
+  line-height: 1.5;
+  padding: var(--s-2) 0;
+  background: var(--console-bg);
+}
+.console-text.wrap .log-line { white-space: pre-wrap; word-break: break-all; }
+.console-text.nowrap .log-line { white-space: pre; }
+.log-line { padding: 0 var(--page-inset); min-height: 18px; }
+.log-line.error { color: var(--error-text); }
+.log-line.warn { color: var(--warning); }
+.log-line.info { color: var(--text); }
+.log-line.debug { color: var(--muted); }
+.log-line.match { background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.log-line.current-match { background: color-mix(in srgb, var(--warning) 38%, transparent); }

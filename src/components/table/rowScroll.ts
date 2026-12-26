@@ -5,7 +5,7 @@ import { createVirtualizer } from "@tanstack/solid-virtual";
 // A longer table keeps only the rows near the visible part in the page.
 const VIRTUAL_MIN_ROWS = 200;
 const VIRTUAL_OVERSCAN = 15;
-// The same value as --table-row-h in styles.css.
+// The same value as --table-row-h in styles/tokens.css.
 const ROW_HEIGHT = 26;
 const HEADER_HEIGHT = ROW_HEIGHT;
 

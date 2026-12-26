@@ -1,0 +1,111 @@
+/* ---------- status bar ---------- */
+.status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--status-h);
+  padding: 0 var(--s-2) 0 var(--s-3);
+  background: transparent;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--label-size);
+  flex: none;
+}
+/* A message can come while a dialog is open. The status bar stays above the overlay of the dialog. */
+:root:has(.modal-overlay) .status-bar { z-index: 96; }
+.sb-btn {
+  height: 18px;
+  min-width: 0;
+  padding: 0 var(--s-1h);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  font-size: inherit;
+  font-weight: 400;
+  color: inherit;
+}
+.sb-btn:hover { background: var(--hover); color: var(--text); }
+.sb-btn:active { background: var(--pressed); }
+.sb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-message { display: flex; align-items: center; flex: 1 1 0; min-width: 0; }
+.sb-current {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+  animation: slide-up var(--dur-base) var(--ease-snap);
+}
+.sb-dismiss { width: 18px; padding: 0; color: var(--faint); flex: none; }
+.sb-activity { gap: var(--s-2); flex: 0 1 auto; max-width: 50%; animation: fade-in var(--dur-base) var(--ease-out); }
+.status-bar .progress-bar { width: 96px; flex: none; }
+.sb-count { flex: none; font-variant-numeric: tabular-nums; }
+.sb-bell { gap: var(--s-1); padding: 0 var(--s-1); flex: none; }
+.sb-badge {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 var(--s-1);
+  border-radius: 7px;
+  background: var(--error);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.note-status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; white-space: nowrap; }
+.note-status-link { color: var(--accent); text-decoration: none; }
+
+.status-panel {
+  position: absolute;
+  right: var(--s-2);
+  bottom: calc(100% + var(--s-1));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 440px;
+  max-width: calc(100vw - var(--s-4));
+  max-height: min(480px, 70vh);
+  background: var(--raised);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  overflow: hidden;
+  animation: modal-in var(--dur-base) var(--ease-snap);
+}
+.sp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  color: var(--muted);
+  flex: none;
+}
+.sp-title { font-weight: 600; }
+.sp-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-2h) var(--s-3);
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  flex: none;
+}
+.sp-task { display: flex; align-items: center; gap: var(--s-2); }
+.sp-task .sb-text { flex: 1; min-width: 0; }
+.sp-list { flex: 1; min-height: 0; overflow: auto; }
+.sp-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  border-top: 1px solid var(--hairline);
+}
+.sp-msg .status-icon { margin-top: 2px; }
+.sp-body { flex: 1; min-width: 0; }
+.sp-text { line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sp-time { margin-top: 2px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.sp-msg .icon-btn { width: 22px; height: 22px; }
+.sp-msg .icon-btn svg { width: 13px; height: 13px; }
+.sp-empty { padding: var(--s-6); border-top: 1px solid var(--hairline); color: var(--muted); font-size: var(--table-size); text-align: center; }

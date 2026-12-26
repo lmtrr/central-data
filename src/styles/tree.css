@@ -1,0 +1,64 @@
+/* tree: rename in place, and the drag of a row */
+.tree-rename {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0 var(--s-1) 0 var(--s-1-neg);
+  padding: 0 var(--s-1);
+  border-radius: var(--radius-xs);
+  font: inherit;
+}
+.tree.dragging, .tree.dragging .tree-item { cursor: grabbing; }
+.tree.drop-root { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: var(--radius-md); }
+.drag-ghost {
+  position: fixed;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1h);
+  height: var(--control-h);
+  margin: var(--s-2) 0 0 var(--s-3);
+  padding: 0 var(--s-2h) 0 var(--s-2);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* drop targets: a row gets the selection look of Finder, a view gets a ring and a label */
+.tree-item.drop-target { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.editor.drop-target { position: relative; }
+.editor.drop-target::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: 20;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  pointer-events: none;
+  animation: fade-in var(--dur-snap) var(--ease-out);
+}
+.editor.drop-target::after {
+  content: attr(data-drop-label);
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 21;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: var(--s-1h) var(--s-3);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  animation: slide-down var(--dur-base) var(--ease-snap);
+}

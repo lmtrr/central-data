@@ -5,7 +5,7 @@ import ToolWindow from "../components/ToolWindow";
 import { sidebarMode } from "../sidebar";
 import { saveState, setState, state } from "../store";
 
-// The same value as --rail-w in styles.css.
+// The same value as --rail-w in styles/tokens.css.
 const RAIL_WIDTH = 44;
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 480;

@@ -1,0 +1,6 @@
+.brand-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--brand-color); }
+/* In a list, the names must lead. The brand colors stay in the tabs, the header and the menu of services. */
+:is(.tree-ic, .conn-icon, .palette-icon) .brand-icon { color: var(--muted); }
+:is(.tree-ic, .conn-icon, .palette-icon) img.brand-icon { filter: grayscale(1); }
+.brand-icon svg { width: 100%; height: 100%; fill: currentColor; }
+.brand-icon svg * { fill: currentColor; }

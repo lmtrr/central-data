@@ -27,7 +27,8 @@ function schemaWarnings(tokens: Token[], fields: Fields, listed: ReadonlySet<str
   const refs = outputSources(tokens, fields);
   if (!refs.length) return [];
   const tables = tokens.filter((_, i) => i > from && /^(from|join)$/i.test(tokens[i - 1].text));
-  const selected = tokens.filter((_, i) => i > select && i < from && isSelectedColumn(tokens, i));
+  const selected = tokens.filter((token, i) =>
+    i > select && i < from && isSelectedColumn(tokens, i) && !isEarlierAlias(token, tokens.slice(select, i)));
   return [
     ...tables.flatMap(token => warning(token, tableProblem(token, fields, listed))),
     ...selected.flatMap(token => warning(token, columnProblem(token, refs))),
@@ -39,6 +40,13 @@ const warning = ({ from, to }: Token, message: string | undefined): Diagnostic[]
 
 function isSelectedColumn(tokens: Token[], i: number): boolean {
   return isIdentifier(tokens[i]) && /^(select|distinct|,|all)$/i.test(tokens[i - 1].text) && /^(from|as|,)$/i.test(tokens[i + 1].text);
+}
+
+/** Spark 3.4 and later can read the alias of an earlier item of the same SELECT. */
+function isEarlierAlias({ text }: Token, before: Token[]): boolean {
+  const name = normalize(text).split(".")[0];
+  return before.some((token, i) => isIdentifier(token) && normalize(token.text) === name &&
+    !isSelectedColumn(before, i) && before[i + 1]?.text === ",");
 }
 
 function tableProblem({ text }: Token, fields: Fields, listed: ReadonlySet<string>): string | undefined {

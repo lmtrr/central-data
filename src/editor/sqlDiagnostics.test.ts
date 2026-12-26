@@ -23,6 +23,7 @@ it.each([
   ["SELECT id FROM db.orders o JOIN db.people p ON o.id=p.id", "id: Ambiguous column"],
   ["SELECT o.missing FROM db.orders o", "o.missing: missing is not"],
   ["SELECT z.amount FROM db.orders o", "z.amount: Unknown alias"],
+  ["SELECT total, amount AS total FROM db.orders", "total: total is not"],
   ["SELECT amount FROM db.missing", "db.missing: db.missing is not"],
   ["SELECT id FROM db.orders; SELECT missing FROM db.people", "missing: missing is not"],
   ["SELECT p.name FROM db.orders o LEFT SEMI JOIN db.people p ON o.id = p.id", "p.name: Unknown alias"],
@@ -49,6 +50,7 @@ it.each([
   "SELECT id FROM db.orders_${day}",
   "SELECT o.id FROM db.orders VERSION AS OF 3 o",
   "SELECT o.id FROM db.orders TABLESAMPLE (10 PERCENT) o",
+  "SELECT amount * 2 AS total, amount net, total, net.value FROM db.orders",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));
 
 it("checks a statement at the end of a long cell", async () => {

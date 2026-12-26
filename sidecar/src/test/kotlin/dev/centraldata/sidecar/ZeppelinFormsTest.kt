@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
-import dev.centraldata.sidecar.handlers.Methods
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -70,31 +69,31 @@ class ZeppelinFormsTest {
 
     @Test
     fun `a paragraph keeps its forms and the types of their values`() {
-        assertEquals(mapper.readTree(settings), call(Methods.ZEPPELIN_PARAGRAPH_GET).at("/result/settings"))
+        assertEquals(mapper.readTree(settings), call("zeppelin.paragraph.get").at("/result/settings"))
     }
 
     @Test
     fun `a new paragraph gets the settings of the paragraph that it copies`() {
         val copy = mapOf("title" to "t", "text" to "x", "index" to 1, "config" to mapOf("colWidth" to 6, "enabled" to false))
-        assertEquals("new", call(Methods.ZEPPELIN_PARAGRAPH_ADD, copy)["result"].asText())
+        assertEquals("new", call("zeppelin.paragraph.add", copy)["result"].asText())
         assertEquals(mapper.valueToTree<JsonNode>(copy), mapper.readTree(addBodies.single()))
     }
 
     @Test
     fun `a run sends the form values that the app gives`() {
-        call(Methods.ZEPPELIN_PARAGRAPH_RUN, mapOf("params" to mapOf("n" to 2, "c" to listOf("a", "b"))))
+        call("zeppelin.paragraph.run", mapOf("params" to mapOf("n" to 2, "c" to listOf("a", "b"))))
         assertEquals(mapper.readTree("""{"params":{"n":2,"c":["a","b"]}}"""), mapper.readTree(runBodies.single()))
     }
 
     @Test
     fun `a run without form values sends no body`() {
-        call(Methods.ZEPPELIN_PARAGRAPH_RUN)
+        call("zeppelin.paragraph.run")
         assertEquals("", runBodies.single())
     }
 
     @Test
     fun `a run with invalid form values does not start`() {
-        assertTrue(call(Methods.ZEPPELIN_PARAGRAPH_RUN, mapOf("params" to "n=2")).has("error"))
+        assertTrue(call("zeppelin.paragraph.run", mapOf("params" to "n=2")).has("error"))
         assertTrue(runBodies.isEmpty())
     }
 
@@ -103,7 +102,7 @@ class ZeppelinFormsTest {
     private fun export(note: String): String {
         exportedNote = note
         val dest = directory.resolve("note.json")
-        val reply = call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to dest.toString()))
+        val reply = call("zeppelin.note.export", mapOf("dest" to dest.toString()))
         assertFalse(reply.has("error"))
         removedValues = reply.at("/result/removedValues").asInt(-1)
         return Files.readString(dest)
@@ -206,7 +205,7 @@ class ZeppelinFormsTest {
     @Test
     fun `an export to a folder that does not exist tells the reason`() {
         exportedNote = """{"paragraphs":[]}"""
-        val reply = call(Methods.ZEPPELIN_NOTE_EXPORT, mapOf("dest" to directory.resolve("gone/note.json").toString()))
+        val reply = call("zeppelin.note.export", mapOf("dest" to directory.resolve("gone/note.json").toString()))
         assertEquals("The destination folder does not exist: ${directory.resolve("gone")}", reply.at("/error/message").asText())
     }
 }

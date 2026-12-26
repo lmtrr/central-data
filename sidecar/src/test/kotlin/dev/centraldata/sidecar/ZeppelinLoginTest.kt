@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
-import dev.centraldata.sidecar.handlers.Methods
 import dev.centraldata.sidecar.handlers.proxySelector
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
@@ -39,7 +38,7 @@ class ZeppelinLoginTest {
         }
         server.start()
         servers.add(server)
-        fun save(base: String, text: String, title: String = "") = call(Methods.ZEPPELIN_PARAGRAPH_UPDATE, mapOf(
+        fun save(base: String, text: String, title: String = "") = call("zeppelin.paragraph.update", mapOf(
             "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "paragraphId" to "a",
             "title" to "", "text" to text, "expected" to mapOf("title" to title, "text" to base)
         )).path("result")
@@ -67,7 +66,7 @@ class ZeppelinLoginTest {
         }
         server.start()
         servers.add(server)
-        fun rename(path: String) = call(Methods.ZEPPELIN_NOTE_RENAME, mapOf(
+        fun rename(path: String) = call("zeppelin.note.rename", mapOf(
             "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "path" to path))
         assertEquals(null, rename("/free").get("error"))
         assertEquals("Note '/taken' existed (HTTP 409)", rename("/taken").at("/error/message").asText())
@@ -85,7 +84,7 @@ class ZeppelinLoginTest {
         }
         server.start()
         servers.add(server)
-        val created = call(Methods.ZEPPELIN_NOTE_CREATE, mapOf(
+        val created = call("zeppelin.note.create", mapOf(
             "url" to "http://127.0.0.1:${server.address.port}", "path" to "/sales/daily"))
         assertEquals("2N9", created["result"].asText())
         val body = bodies.single()
@@ -107,7 +106,7 @@ class ZeppelinLoginTest {
         }
         server.start()
         servers.add(server)
-        val copied = call(Methods.ZEPPELIN_NOTE_DUPLICATE, mapOf(
+        val copied = call("zeppelin.note.duplicate", mapOf(
             "url" to "http://127.0.0.1:${server.address.port}", "noteId" to "2N9", "path" to "/sales/daily copy"))
         assertEquals("2NA", copied["result"].asText())
         assertEquals(mapper.readTree("""{"name":"/sales/daily copy","notePath":"/sales/daily copy"}"""), bodies.single())
@@ -329,7 +328,7 @@ class ZeppelinLoginTest {
     @Test
     fun `a user without permission gets a clear message after a successful login`() {
         for (status in listOf(401, 403)) {
-            val res = call(Methods.ZEPPELIN_REPOSITORY_LIST, refusingServer(status))
+            val res = call("zeppelin.repository.list", refusingServer(status))
             assertEquals("The Zeppelin user \"user1\" does not have permission for this. " +
                 "An administrator of Zeppelin can give the permission.", res.at("/error/message").asText())
         }

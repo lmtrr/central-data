@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import dev.centraldata.sidecar.handlers.Methods
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
@@ -61,7 +60,7 @@ class ZeppelinStopAllTest {
     }
 
     private fun stopAll(): JsonNode = mapper.readTree(mapper.writeValueAsString(dispatcher.dispatch(
-        mapper.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to Methods.ZEPPELIN_NOTE_STOP_ALL,
+        mapper.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "zeppelin.note.stopAll",
             "params" to mapOf("url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n"))))))
 
     @Test

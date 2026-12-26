@@ -21,15 +21,15 @@ private val PROGRESS_INTERVAL = Duration.ofMillis(250)
 internal const val TRANSFER_STOPPED_MESSAGE = "The transfer was stopped."
 
 internal fun registerTransfers(dispatcher: Dispatcher, mapper: ObjectMapper, transfers: Transfers) {
-    dispatcher.register(Methods.TRANSFER_CANCEL, RpcHandler { params ->
+    dispatcher.register("transfer.cancel", RpcHandler { params ->
         mapper.createObjectNode().put("stopped", transfers.stop(params.requireText("id")))
     })
-    dispatcher.register(Methods.TRANSFER_CREATE_FOLDER, RpcHandler { params ->
+    dispatcher.register("transfer.createFolder", RpcHandler { params ->
         requireNotNull(params) { "params are required" }
         createLocalFolders(params)
         mapper.createObjectNode()
     })
-    dispatcher.register(Methods.TRANSFER_LOCAL_FILES, RpcHandler { params ->
+    dispatcher.register("transfer.localFiles", RpcHandler { params ->
         requireNotNull(params) { "params are required" }
         mapper.valueToTree(localFiles(Path.of(absolutePath(params, "source"))))
     })

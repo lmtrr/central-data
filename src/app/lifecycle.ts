@@ -80,6 +80,6 @@ export function startApp(setFullscreen: (value: boolean) => void): void {
     if (disposed) return;
     deleteLeftPasswords();
     callSidecar("system.ping", {})
-      .catch((e) => reportError(`Sidecar is not available: ${String(e)}`));
+      .catch((e) => reportError(`The background service of the app does not work: ${String(e)}`));
   });
 }

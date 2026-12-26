@@ -71,7 +71,7 @@ export default function ConnectionDialog(props: Props) {
     testTunnelId = id;
     const tested = { ...conn, tunnel: { sshHost, id } };
     const target = tunnelTarget(tested);
-    if (!target) throw new Error("Cannot parse the URL to tunnel to");
+    if (!target) throw new Error("The address is not valid, so the app cannot open an SSH tunnel to it.");
     await invoke<number>("tunnel_open", { connectionId: id, sshHost, remoteHost: target.host, remotePort: target.port });
     return tested;
   }

@@ -32,7 +32,7 @@ const intellijKeymap = keymap.of([
   { key: "Alt-F12", run(view) {
     const plugin = LSPPlugin.get(view);
     if (!plugin) return false;
-    void preview(plugin, view.state.selection.main.head).catch(error => plugin.reportError("Definition request failed", error));
+    void preview(plugin, view.state.selection.main.head).catch(error => plugin.reportError("Could not find the definition", error));
     return true;
   } },
   { key: "Shift-F6", run: renameSymbol },

@@ -63,6 +63,9 @@ const LONG_METHODS: [&str; 13] = [
 const OPERATION_TIMEOUT_KEY: &str = "timeoutSec";
 const MAX_OPERATION_TIMEOUT_SECS: f64 = 24.0 * 60.0 * 60.0;
 
+const SERVICE_STOPPED: &str = "The background service of the app stopped. Try again, and the app starts it again.";
+const SERVICE_MISSING: &str = "The app is not complete, because the file of its background service is missing. Install the app again.";
+
 // One call can make more than one request, for example a login and a retry.
 // Thus the operation timeout is added to the base limit.
 fn call_limit(base: std::time::Duration, method: &str, params: &Value) -> std::time::Duration {
@@ -124,7 +127,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
         {
             let mut pending = self.pending.lock().await;
             if self.is_closed() {
-                return Err("sidecar process exited".to_string());
+                return Err(SERVICE_STOPPED.to_string());
             }
             pending.insert(id, tx);
         }
@@ -134,14 +137,14 @@ impl<W: AsyncWrite + Unpin + Send + 'static> SidecarTransport<W> {
         let write = tokio::spawn(write_request(self.writer.clone(), self.pending.clone(), id, line));
         let reply = async {
             write.await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-            rx.await.map_err(|_| "sidecar closed the response channel".to_string())?
+            rx.await.map_err(|_| SERVICE_STOPPED.to_string())?
         };
         let timeout = call_limit(*self.call_timeout.lock().unwrap(), method, &params);
         let result = tokio::time::timeout(timeout, reply).await;
         self.pending.lock().await.remove(&id);
         result.unwrap_or_else(|_| {
             self.cancel_transfer(&params);
-            Err(format!("sidecar call {method} timed out after {} s", timeout.as_secs_f64()))
+            Err(format!("The background service of the app did not answer in {} s ({method}).", timeout.as_secs_f64()))
         })
     }
 
@@ -247,7 +250,7 @@ where
         let mut pending = transport.pending.lock().await;
         transport.closed.store(true, Ordering::Relaxed);
         for (_, tx) in pending.drain() {
-            let _ = tx.send(Err("sidecar process exited".to_string()));
+            let _ = tx.send(Err(SERVICE_STOPPED.to_string()));
         }
     }
     // The sessions that the sidecar held are gone. The frontend must know that no more events come.
@@ -326,7 +329,7 @@ impl SidecarClient {
         on_notification: NotificationHandler,
     ) -> Result<Self, String> {
         let java = resolve_java(resources_dir);
-        let jar = resolve_jar(resources_dir).ok_or("sidecar jar not found")?;
+        let jar = resolve_jar(resources_dir).ok_or(SERVICE_MISSING)?;
         let mut child = Command::new(java)
             .args(JVM_FLAGS)
             .args(certificates.map(certificates_flag))
@@ -503,7 +506,7 @@ echo '{"id":1,"result":"pong"}'
         let start = || SidecarClient::spawn(Some(&dir), None, Arc::new(|_| {})).unwrap();
 
         let first = start();
-        assert_eq!(first.call("system.ping", json!({})).await.unwrap_err(), "sidecar process exited");
+        assert_eq!(first.call("system.ping", json!({})).await.unwrap_err(), SERVICE_STOPPED);
         assert!(first.is_closed());
         assert_eq!(start().call("system.ping", json!({})).await, Ok(json!("pong")));
     }
@@ -604,7 +607,7 @@ echo '{"id":1,"result":"pong"}'
         }).await.unwrap();
         transport.set_timeout(std::time::Duration::from_millis(50));
         let err = transport.call("system.ping", json!({})).await.unwrap_err();
-        assert_eq!(err, "sidecar process exited");
+        assert_eq!(err, SERVICE_STOPPED);
     }
 
     #[tokio::test]
@@ -612,7 +615,7 @@ echo '{"id":1,"result":"pong"}'
         let (transport, _server_reader, _server_writer) = transport_pair();
         transport.set_timeout(std::time::Duration::from_millis(50));
         let err = transport.call("system.ping", json!({})).await.unwrap_err();
-        assert!(err.contains("timed out"), "{err}");
+        assert!(err.contains("did not answer"), "{err}");
     }
 
     #[tokio::test]
@@ -620,7 +623,7 @@ echo '{"id":1,"result":"pong"}'
         let (transport, server_reader, _server_writer) = transport_pair();
         transport.set_timeout(std::time::Duration::from_millis(50));
         let err = transport.call("copy", json!({"transferId": "t-1"})).await.unwrap_err();
-        assert!(err.contains("timed out"), "{err}");
+        assert!(err.contains("did not answer"), "{err}");
         let mut lines = BufReader::new(server_reader).lines();
         lines.next_line().await.unwrap();
         let next = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line()).await;
@@ -644,8 +647,8 @@ echo '{"id":1,"result":"pong"}'
         let large = json!({"text": "x".repeat(64 * 1024)});
         let call = transport.call("large", large.clone());
         let blocked = tokio::time::timeout(std::time::Duration::from_secs(2), call).await;
-        assert!(blocked.expect("the timeout covers the write").unwrap_err().contains("timed out"));
-        assert!(transport.call("late", json!({})).await.unwrap_err().contains("timed out"));
+        assert!(blocked.expect("the timeout covers the write").unwrap_err().contains("did not answer"));
+        assert!(transport.call("late", json!({})).await.unwrap_err().contains("did not answer"));
 
         transport.set_timeout(std::time::Duration::from_secs(5));
         let server = tokio::spawn(async move {

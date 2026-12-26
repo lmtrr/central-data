@@ -124,7 +124,7 @@ fn validate_save_reply(result: &Value) -> Result<(), String> {
     match result["saved"].as_bool() {
         Some(true) => Ok(()),
         Some(false) if ["id", "text", "title"].iter().all(|key| result["conflict"][*key].is_string()) => Ok(()),
-        _ => Err("The sidecar did not confirm the save. Check the server copy.".into()),
+        _ => Err("The app got no confirmation of the save. Check the server copy.".into()),
     }
 }
 
@@ -218,6 +218,6 @@ mod tests {
     #[test]
     fn the_log_gets_the_code_of_a_sidecar_error_without_its_message() {
         assert_eq!(loggable_error("-32000: HTTP 401 from http://host/?user=me"), "-32000");
-        assert_eq!(loggable_error("sidecar process exited"), "sidecar process exited");
+        assert_eq!(loggable_error("The service stopped."), "The service stopped.");
     }
 }

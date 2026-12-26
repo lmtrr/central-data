@@ -39,11 +39,11 @@ fn config_line(line: &str) -> Option<(&str, impl Iterator<Item = &str>)> {
     let is_separator = |c: char| c.is_whitespace() || c == '=';
     let (keyword, rest) = line.trim().split_once(is_separator)?;
     let values = rest.split('#').next().unwrap_or_default();
-    Some((keyword, values.split(is_separator).filter(|value| !value.is_empty())))
+    let names = values.split(is_separator).map(|value| value.trim_matches('"'));
+    Some((keyword, names.filter(|name| !name.is_empty())))
 }
 
 fn included_files(pattern: &str, home: &Path) -> impl Iterator<Item = PathBuf> {
-    let pattern = pattern.trim_matches('"');
     let path = match pattern.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None => home.join(".ssh").join(pattern),
@@ -82,6 +82,11 @@ mod tests {
     #[test]
     fn ignores_a_comment_after_the_names() {
         assert_eq!(hosts(&[(".ssh/config", "Host prod # main box\n")]), ["prod"]);
+    }
+
+    #[test]
+    fn a_name_in_quotes_has_no_quotes_in_the_list() {
+        assert_eq!(hosts(&[(".ssh/config", "Host \"prod\" test\n")]), ["prod", "test"]);
     }
 
     #[test]

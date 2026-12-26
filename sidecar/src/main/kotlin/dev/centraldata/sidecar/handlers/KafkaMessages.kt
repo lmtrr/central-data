@@ -44,8 +44,8 @@ internal class MessageRequest(
                 topic = params.requireText("topic"),
                 partition = params.optionalNumber("partition", 0L..Int.MAX_VALUE)?.toInt(),
                 from = from,
-                offset = if (from == StartPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0,
-                time = if (from == StartPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0,
+                offset = if (from == StartPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0L,
+                time = if (from == StartPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0L,
                 limit = params.requireNumber("limit", 1L..MAX_MESSAGES).toInt(),
                 contains = params.optionalText("contains"),
             )

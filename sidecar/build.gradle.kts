@@ -76,6 +76,17 @@ dependencies {
     testImplementation("org.eclipse.jetty.websocket:jetty-websocket-jetty-server:12.0.41")
 }
 
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+    }
+}
+
+// The test servers read variables that these checks report as not used.
+tasks.compileKotlin {
+    compilerOptions.extraWarnings.set(true)
+}
+
 application {
     mainClass.set("dev.centraldata.sidecar.MainKt")
 }

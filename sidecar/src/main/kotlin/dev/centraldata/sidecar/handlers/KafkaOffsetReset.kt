@@ -41,8 +41,8 @@ internal class ResetRequest(
                 topic = params.requireText("topic"),
                 partition = partition,
                 to = to,
-                time = if (to == ResetPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0,
-                offset = if (to == ResetPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0,
+                time = if (to == ResetPosition.TIME) params.requireNumber("time", 0L..Long.MAX_VALUE) else 0L,
+                offset = if (to == ResetPosition.OFFSET) params.requireNumber("offset", 0L..Long.MAX_VALUE) else 0L,
             )
         }
     }

@@ -39,7 +39,7 @@ private fun valueBytes(value: Any?): Long = BYTES_PER_VALUE + when (value) {
     is String -> value.utf8Size()
     is Collection<*> -> value.sumOf(::valueBytes)
     is Map<*, *> -> valueBytes(value.keys) + valueBytes(value.values)
-    else -> 0
+    else -> 0L
 }
 
 /** Opens the text of a file. It decompresses a gzip file, also one without a gzip name. A byte order mark gives the character set, and it is not in the text. */

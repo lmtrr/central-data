@@ -317,16 +317,17 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         fun httpClient(params: JsonNode?, uri: URI, cookieKey: String? = null): HttpClient {
             val authority = tunneledAuthority(params, uri)
             val proxyKey = params?.get("proxy")?.toString() ?: "none"
-            val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}"
+            // Over plain HTTP, the client asks for HTTP/2 with an upgrade. A proxy can take this for a WebSocket and close it.
+            // HTTP/2 also takes the host from the URL and not from the Host header, which a tunnel needs.
+            val isHttp1 = authority != null || uri.scheme == "http"
+            val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}|$isHttp1"
             return clients.computeIfAbsent(key) {
                 val builder = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
                 // Without an explicit selector the client uses the system proxy.
                 builder.proxy(proxyFor(params, uri) ?: HttpClient.Builder.NO_PROXY)
-                if (authority != null) {
-                    // HTTP/2 takes the host from the URL and not from the Host header.
-                    builder.version(HttpClient.Version.HTTP_1_1).sslParameters(tlsParametersFor(authority))
-                }
+                if (isHttp1) builder.version(HttpClient.Version.HTTP_1_1)
+                if (authority != null) builder.sslParameters(tlsParametersFor(authority))
                 if (cookieKey != null) {
                     builder.cookieHandler(java.net.CookieManager())
                 }

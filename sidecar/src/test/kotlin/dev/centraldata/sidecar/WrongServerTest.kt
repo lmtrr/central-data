@@ -30,9 +30,11 @@ class WrongServerTest {
     private var contentType = "application/json"
     private var status = 200
     private var location: String? = null
+    private var closesUpgrades = false
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             exchange.requestBody.readBytes()
+            if (closesUpgrades && exchange.requestHeaders.containsKey("Upgrade")) return@createContext exchange.close()
             val bytes = reply.toByteArray()
             exchange.responseHeaders.add("Content-Type", contentType)
             location?.let { exchange.responseHeaders.add("Location", it) }
@@ -64,6 +66,14 @@ class WrongServerTest {
 
     private fun webPage(address: String) =
         "$address sent a web page, not data. Check the address of the connection. A proxy can also need a login."
+
+    // A proxy for WebSockets, for example the one of JupyterHub, takes each upgrade for a WebSocket.
+    @Test
+    fun `a request works through a proxy that closes upgrades to a different protocol`() {
+        closesUpgrades = true
+        reply = "[]"
+        for (method in listOf("spark.applications", "kafka.subjects")) assertEquals("[]", "${call(method)["result"]}", method)
+    }
 
     @Test
     fun `a web page in place of data gives the URL and the possible causes`() {

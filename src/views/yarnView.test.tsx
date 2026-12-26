@@ -96,6 +96,21 @@ it("warns about unhealthy and lost nodes in the summary, and only then", async (
   expect(screen.queryByText("Unhealthy nodes")).toBeNull();
 });
 
+it("uses the numbers of all partitions when YARN has them", async () => {
+  const known = { allocatedMB: 4096, totalMB: 4096, allocatedVirtualCores: 4, totalVirtualCores: 4, containersAllocated: 4 };
+  open({ "yarn.metrics": {
+    ...known, crossPartitionMetricsAvailable: true, totalAllocatedContainersAcrossPartition: 5,
+    totalUsedResourcesAcrossPartition: { memory: 6144, vCores: 5 }, totalClusterResourcesAcrossPartition: { memory: 8192, vCores: 16 },
+  } });
+  await screen.findByText("5 / 16");
+  expect(screen.getByText("6.0 / 8.0 GiB")).toBeTruthy();
+
+  cleanup();
+  queryClient.clear();
+  open({ "yarn.metrics": { ...known, crossPartitionMetricsAvailable: false } });
+  await screen.findByText("4 / 4");
+});
+
 it("moves an active application to a queue that has no queues below it", async () => {
   open({
     "yarn.applications": [app("etl", "root.dev"), { ...app("old", "root.dev"), state: "FINISHED" }],

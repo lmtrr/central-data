@@ -27,7 +27,7 @@ import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
 import {
-  megabytes, NODE_COLUMNS, nodeProblem, type PickedQueue, pickQueue, QUEUE_COLUMNS, type YarnMetrics, type YarnNode, type YarnQueue,
+  clusterUse, megabytes, NODE_COLUMNS, nodeProblem, type PickedQueue, pickQueue, QUEUE_COLUMNS, type YarnMetrics, type YarnNode, type YarnQueue,
 } from "./yarn/cluster";
 import {
   APP_COLUMNS, APP_STATES, appDetails, type AppStateFilter, inState, isActive, isSpark, type YarnApp,
@@ -77,18 +77,19 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const summary = createMemo<Metric[]>(() => {
     const m = metrics.data();
     if (!m) return [];
+    const use = clusterUse(m);
     return [
       { label: "Running apps", value: String(m.appsRunning ?? 0) },
       { label: "Pending apps", value: String(m.appsPending ?? 0) },
       {
-        label: "Memory", value: formatUsage(megabytes(m.allocatedMB), megabytes(m.totalMB), formatBytes) ?? "—",
-        used: megabytes(m.allocatedMB), total: megabytes(m.totalMB),
+        label: "Memory", value: formatUsage(megabytes(use.usedMB), megabytes(use.totalMB), formatBytes) ?? "—",
+        used: megabytes(use.usedMB), total: megabytes(use.totalMB),
       },
       {
-        label: "VCores", value: `${m.allocatedVirtualCores ?? 0} / ${m.totalVirtualCores ?? 0}`,
-        used: m.allocatedVirtualCores, total: m.totalVirtualCores,
+        label: "VCores", value: `${use.usedCores ?? 0} / ${use.totalCores ?? 0}`,
+        used: use.usedCores, total: use.totalCores,
       },
-      { label: "Containers", value: String(m.containersAllocated ?? 0) },
+      { label: "Containers", value: String(use.containers ?? 0) },
       { label: "Nodes", value: `${m.activeNodes ?? 0} / ${m.totalNodes ?? 0}` },
       ...nodeProblem("Unhealthy nodes", m.unhealthyNodes),
       ...nodeProblem("Lost nodes", m.lostNodes),

@@ -6,7 +6,13 @@ const BYTES_PER_MB = 1024 * 1024;
 // The used capacity of a queue is over this value when the queue borrows from other queues.
 const FULL_PERCENT = 100;
 
+interface PartitionResources { memory?: number; vCores?: number }
+
 export interface YarnMetrics {
+  crossPartitionMetricsAvailable?: boolean;
+  totalUsedResourcesAcrossPartition?: PartitionResources;
+  totalClusterResourcesAcrossPartition?: PartitionResources;
+  totalAllocatedContainersAcrossPartition?: number;
   appsRunning?: number;
   appsPending?: number;
   appsCompleted?: number;
@@ -20,6 +26,25 @@ export interface YarnMetrics {
   totalNodes?: number;
   unhealthyNodes?: number;
   lostNodes?: number;
+}
+
+/**
+ * The usual totals have only the default partition. They also lose the free vcores when the memory is full.
+ * The web page of YARN uses the same rule.
+ */
+export function clusterUse(m: YarnMetrics) {
+  if (!m.crossPartitionMetricsAvailable) {
+    return {
+      usedMB: m.allocatedMB, totalMB: m.totalMB,
+      usedCores: m.allocatedVirtualCores, totalCores: m.totalVirtualCores, containers: m.containersAllocated,
+    };
+  }
+  const used = m.totalUsedResourcesAcrossPartition;
+  const total = m.totalClusterResourcesAcrossPartition;
+  return {
+    usedMB: used?.memory, totalMB: total?.memory,
+    usedCores: used?.vCores, totalCores: total?.vCores, containers: m.totalAllocatedContainersAcrossPartition,
+  };
 }
 
 export interface YarnNode {

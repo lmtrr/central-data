@@ -13,9 +13,11 @@ import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.common.KafkaException
 import org.apache.kafka.common.config.ConfigException
 import org.apache.kafka.common.config.SaslConfigs
+import org.apache.kafka.common.errors.GroupAuthorizationException
 import org.apache.kafka.common.errors.SaslAuthenticationException
 import org.apache.kafka.common.errors.SslAuthenticationException
 import org.apache.kafka.common.errors.TimeoutException
+import org.apache.kafka.common.errors.TopicAuthorizationException
 import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import java.time.Duration
 
@@ -114,6 +116,10 @@ internal class KafkaSettings(
         throw RuntimeException("Kafka refused the SASL login: ${e.message}")
     } catch (e: SslAuthenticationException) {
         throw RuntimeException("The TLS connection to Kafka failed: ${e.cause?.message ?: e.message}")
+    } catch (e: GroupAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user read this group")
+    } catch (e: TopicAuthorizationException) {
+        throw RuntimeException("Kafka does not let this user read this topic")
     } catch (e: KafkaException) {
         val configError = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is ConfigException }
         if (configError != null) throw InvalidParamsException(configError.message ?: "Invalid Kafka settings")

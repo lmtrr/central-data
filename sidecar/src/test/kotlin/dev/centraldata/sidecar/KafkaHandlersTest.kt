@@ -32,6 +32,9 @@ import org.apache.kafka.common.PartitionInfo
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.TopicPartitionInfo
 import org.apache.kafka.common.config.types.Password
+import org.apache.kafka.common.errors.GroupAuthorizationException
+import org.apache.kafka.common.errors.TimeoutException
+import org.apache.kafka.common.errors.TopicAuthorizationException
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.record.TimestampType
 import org.apache.kafka.common.security.JaasContext
@@ -41,7 +44,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTimeout
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.apache.kafka.common.errors.TimeoutException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertAll
 import java.net.InetAddress
@@ -169,6 +171,16 @@ class KafkaHandlersTest {
     fun `a server list with only empty items is not a refused connection`() {
         val message = call("kafka.topics", "bootstrapServers" to " , ", "timeoutSec" to 1)["error"]["message"].asText()
         assertFalse(message.contains("Connection refused"), message)
+    }
+
+    @Test
+    fun `a missing permission to read gives a text without the words of the Kafka client`() {
+        val settings = KafkaSettings("127.0.0.1:1", tls = false, sasl = null, timeoutSec = 1)
+        fun error(cause: Exception) =
+            assertThrows(RuntimeException::class.java) { settings.translateErrors { throw cause } }.message
+        assertEquals("Kafka does not let this user read this group", error(GroupAuthorizationException("FindCoordinator failed")))
+        assertEquals("Kafka does not let this user read this topic", error(TopicAuthorizationException("Topic authorization failed.")))
+        assertEquals("Kafka does not let this user read this topic", error(TopicAuthorizationException(setOf("secret"))))
     }
 
     @Test

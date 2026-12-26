@@ -120,7 +120,21 @@ it.each<[ServiceName, string, string]>([
   expect(parseAddress(text, service)).toEqual({ url });
 });
 
+it.each<[ServiceName, string, string]>([
+  ["nameNode", "https://knox:8443/gateway/sandbox/webhdfs/v1", "https://knox:8443/gateway/sandbox"],
+  ["nameNode", "namenode:9870/webhdfs/v1/data/raw?op=LISTSTATUS", "http://namenode:9870"],
+  ["dataNode", "http://dn:9864/webhdfs/v1/", "http://dn:9864"],
+  ["resourceManager", "https://knox:8443/gateway/sandbox/yarn/ws/v1/cluster/info", "https://knox:8443/gateway/sandbox/yarn"],
+  ["nodeManager", "http://nm:8042/ws/v1/node", "http://nm:8042"],
+  ["jobHistory", "http://jh:19888/ws/v1/history/info", "http://jh:19888"],
+  ["sparkHistory", "http://spark:18080/api/v1/applications?limit=1", "http://spark:18080"],
+])("removes the path of the REST API from the %s address %s", (service, text, url) => {
+  expect(parseAddress(text, service)).toEqual({ url });
+});
+
 it.each<[ServiceName, string]>([
+  ["nameNode", "https://gateway/webhdfs/v10"],
+  ["sparkHistory", "https://gateway/api/v1-spark"],
   ["resourceManager", "https://gateway/cluster-a/yarn"],
   ["resourceManager", "https://knox:8443/gateway/cluster/yarn"],
   ["resourceManager", "https://gateway/yarn/cluster"],

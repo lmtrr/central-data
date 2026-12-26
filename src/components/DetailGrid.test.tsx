@@ -50,3 +50,8 @@ it("keeps the node of an unchanged row and updates a changed value", () => {
   expect(valueOf("User")).toBe(user);
   expect(user.firstChild).toBe(text);
 });
+
+it("takes the focus, so that the arrow keys can scroll a long list", () => {
+  render(() => <DetailGrid rows={[["User", "etl"]]} />);
+  expect(document.querySelector<HTMLElement>(".detail-grid")!.tabIndex).toBe(0);
+});

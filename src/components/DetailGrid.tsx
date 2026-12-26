@@ -32,7 +32,7 @@ function DetailRow(props: { label: string; value: string; options?: DetailOption
 // Each refresh makes new rows. Index keeps the nodes, so a text selection stays.
 export default function DetailGrid(props: { rows: Detail[] }) {
   return (
-    <dl class="detail-grid">
+    <dl class="detail-grid" tabIndex={0}>
       <Index each={props.rows}>
         {(row) => <DetailRow label={row()[0]} value={row()[1]} options={row()[2]} />}
       </Index>

@@ -108,6 +108,8 @@ button:focus-visible, .tab-pill:focus-visible, .tree-item:focus-visible, .subtab
   outline-offset: 1px;
 }
 :focus { outline: none; }
+/* These areas take the focus only to scroll. */
+.detail-grid:focus-visible, .console-text:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 a, .link { color: var(--accent); text-decoration: none; cursor: default; }
 tr.row.selected .link { color: var(--accent-hover); }

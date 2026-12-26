@@ -20,6 +20,7 @@ private const val BUSY_TIME = "busyTimeMsPerSecond"
 private const val BACKPRESSURED_TIME = "backPressuredTimeMsPerSecond"
 private const val MS_PER_SECOND_IN_ONE_PERCENT = 10
 private const val METRIC_THREADS = 8
+private val REFUSED_METHOD = setOf(HttpURLConnection.HTTP_BAD_METHOD, HttpURLConnection.HTTP_NOT_IMPLEMENTED)
 // Flink before 1.11 looks for a file with this path, because it does not know the request.
 private const val NO_LOG_LIST = "Unable to load requested file"
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
@@ -92,7 +93,15 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     }
 
     fun cancel(params: JsonNode?): Any {
-        send("PATCH", params.requireText("baseUrl"), "${jobPath(params)}?mode=cancel", basicCredentials(params), params = params)
+        val baseUrl = params.requireText("baseUrl")
+        val jobPath = jobPath(params)
+        try {
+            send("PATCH", baseUrl, "$jobPath?mode=cancel", basicCredentials(params), params = params)
+        } catch (e: HttpStatusException) {
+            if (e.status !in REFUSED_METHOD) throw e
+            // Flink has this GET request because the YARN proxy refuses PATCH.
+            send("GET", baseUrl, "$jobPath/yarn-cancel", basicCredentials(params), params = params)
+        }
         return emptyMap<String, String>()
     }
 
@@ -101,11 +110,18 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         val stop = params?.path("stop")?.asBoolean() == true
         val body = mapper.createObjectNode().put(if (stop) "drain" else "cancel-job", false)
         params.optionalText("targetDirectory")?.let { body.put(if (stop) "targetDirectory" else "target-directory", it) }
-        val answer = sendJson("POST", params.requireText("baseUrl"), "$jobPath/${if (stop) "stop" else "savepoints"}",
-            basicCredentials(params), body, params)
+        val answer = postSavepoint(params, "$jobPath/${if (stop) "stop" else "savepoints"}", body)
         val requestId = answer.text("request-id")
             ?: throw IllegalStateException("Flink gave no request ID for the savepoint")
         return FlinkSavepointRequest(requestId)
+    }
+
+    private fun postSavepoint(params: JsonNode?, path: String, body: JsonNode): JsonNode = try {
+        sendJson("POST", params.requireText("baseUrl"), path, basicCredentials(params), body, params)
+    } catch (e: HttpStatusException) {
+        if (e.status !in REFUSED_METHOD) throw e
+        throw RuntimeException("The proxy in front of Flink refuses savepoints, as the YARN proxy does. " +
+            "Use the direct address of the JobManager. (HTTP ${e.status})", e)
     }
 
     // Flink gives the status of a stop with a savepoint at the same path.

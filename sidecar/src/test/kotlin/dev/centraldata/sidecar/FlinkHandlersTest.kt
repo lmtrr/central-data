@@ -23,12 +23,17 @@ class FlinkHandlersTest {
     private val bodies = CopyOnWriteArrayList<String>()
     private var answers = mapOf<String, String>()
     private var nextAnswers: Map<String, String>? = null
+    private var refusedMethods = mapOf<String, Int>()
     // Without a text, the server closes the connection.
     private var failure: String? = """{"errors":["Checkpointing is not enabled for this job ($JOB)."]}"""
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
             bodies += exchange.requestBody.readBytes().decodeToString()
+            refusedMethods[exchange.requestMethod]?.let { status ->
+                exchange.sendResponseHeaders(status, -1)
+                return@createContext exchange.close()
+            }
             val answer = answers[exchange.requestURI.path]
             nextAnswers?.let { answers = it }
             val text = (answer ?: failure)?.toByteArray() ?: return@createContext exchange.close()
@@ -144,6 +149,22 @@ class FlinkHandlersTest {
         assertEquals("PATCH /jobs/$JOB?mode=cancel", requests.last())
         assertTrue(call("flink.job.cancel", "../jars").has("error"))
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `a cancel through the proxy of YARN, which refuses PATCH, uses GET`() {
+        refusedMethods = mapOf("PATCH" to 501)
+        answers = mapOf("/jobs/$JOB/yarn-cancel" to "{}")
+        assertTrue(call("flink.job.cancel").has("result"))
+        assertEquals("GET /jobs/$JOB/yarn-cancel", requests.last())
+    }
+
+    @Test
+    fun `a savepoint through the proxy of YARN, which refuses POST, tells which address to use`() {
+        refusedMethods = mapOf("POST" to 405)
+        val message = call("flink.job.savepoint")["error"]["message"].asText()
+        assertEquals("The proxy in front of Flink refuses savepoints, as the YARN proxy does. " +
+            "Use the direct address of the JobManager. (HTTP 405)", message)
     }
 
     @Test

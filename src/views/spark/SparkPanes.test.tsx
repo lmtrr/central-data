@@ -175,6 +175,15 @@ it("shows the description of a job and of a stage", async () => {
   await screen.findByText("read orders");
 });
 
+it("shows the reason of a failed query", async () => {
+  call.mockImplementation(async (method: string) => method === "spark.sql"
+    ? [{ id: 10, status: "FAILED", description: "collect", duration: 5, runningJobIds: [], successJobIds: [], failedJobIds: [] }]
+    : { nodes: [], errorMessage: "[DIVIDE_BY_ZERO] Division by zero.\n== SQL ==" });
+  const { container } = render(() => <SqlPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("collect"));
+  await waitFor(() => expect(container.querySelector("summary")?.textContent).toBe("Failure: [DIVIDE_BY_ZERO] Division by zero."));
+});
+
 it("does not count the skipped tasks of a job", async () => {
   call.mockImplementation(async (method: string) => method === "spark.jobs"
     ? [{ id: 3, name: "count", stageIds: [], status: "SUCCEEDED", numTasks: 5, numCompletedTasks: 1, numSkippedTasks: 4 }] : []);

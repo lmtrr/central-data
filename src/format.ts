@@ -150,7 +150,6 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "SCHEDULED":
     case "DEPLOYING":
     case "RESTARTING":
-    case "SKIPPED":
     case "STARTING":
     case "BOOTSTRAPPING":
     case "PROVISIONING":

@@ -13,6 +13,7 @@ import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spar
 import { reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import FailureReason from "./FailureReason";
 
 const inOrder = (jobIds: number[]) => [...jobIds].sort((a, b) => a - b);
 const jobList = (jobIds: number[]) => inOrder(jobIds).join(", ");
@@ -106,6 +107,9 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
       </PaneHeader>
       <Show when={detail.error()}>
         <div class="error-banner"><span class="msg">{detail.error()}</span><button onClick={detail.reload}>Retry</button></div>
+      </Show>
+      <Show when={detail.data()?.errorMessage}>
+        {(message) => <FailureReason title="Failure" text={message()} />}
       </Show>
       <Show when={detail.data()} fallback={<Show when={detail.loading()}><div class="nothing">Loading…</div></Show>}>
         <Show when={tab() === "Plan"}>

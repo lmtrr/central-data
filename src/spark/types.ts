@@ -118,6 +118,7 @@ export interface SqlMetric { name: string; value: string }
 
 export interface SqlExecutionDetail {
   planDescription?: string;
+  errorMessage?: string;
   nodes: { nodeId: number; nodeName: string; metrics: SqlMetric[] }[];
 }
 

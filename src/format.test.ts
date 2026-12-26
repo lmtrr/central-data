@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { counted, formatBytes, formatDuration, formatTime, formatUsage, parseDateTimeInput, statusLabel, toDateTimeInput } from "./format";
+import { counted, formatBytes, formatDuration, formatTime, formatUsage, parseDateTimeInput, statusLabel, statusTone, toDateTimeInput } from "./format";
 import { setSetting } from "./store";
 
 const systemZone = process.env.TZ;
@@ -103,4 +103,8 @@ it("shows very large sizes in PiB", () => {
 
 it("gives a count with its word in the correct form", () => {
   expect([0, 1, 1200].map((n) => counted(n, "row"))).toEqual(["0 rows", "1 row", `${(1200).toLocaleString()} rows`]);
+});
+
+it("does not show a skipped stage as a stage that waits", () => {
+  expect(statusTone("SKIPPED")).toBe("neutral");
 });

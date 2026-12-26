@@ -15,6 +15,10 @@ const QUERY_LIMIT = 50;
 const MAX_QUERY_LENGTH = 32768;
 const identifier = /^[\w$]+$/;
 const qualified = /^[\w$]+(?:\.[\w$]+){1,2}$/;
+const SHOW_TABLES = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i;
+const DESCRIBE_TABLE = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i;
+const LIST_HEADER = /^(namespace|database),tablename,istemporary$/;
+const DESCRIBE_HEADER = /^col_name,data_type(?:,comment)?$/;
 const PREFIX = "zeppelin.workspace.v1:";
 const resets = new Map<string, Set<() => void>>();
 const [revision, changed] = createSignal(0);
@@ -42,10 +46,11 @@ export function shareSnapshot(connection: string, note: string, shared: boolean)
 
 export function forgetWorkspaces(connection: string) {
   const prefix = `${PREFIX}note:${connection}:`;
-  for (const [key, handlers] of resets) if (key.startsWith(prefix)) handlers.forEach(reset => reset());
+  const open = [...resets].filter(([key]) => key.startsWith(prefix));
+  open.flatMap(([, handlers]) => [...handlers]).forEach(reset => { reset(); });
   if (typeof localStorage === "undefined") return;
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+    Object.keys(localStorage).filter(key => key.startsWith(prefix)).forEach(key => { localStorage.removeItem(key); });
     changed(n => n + 1);
   } catch { reportError("Could not clear saved Spark metadata for this connection."); }
 }
@@ -87,50 +92,63 @@ function read(key: string): Snapshot | undefined {
   } catch { reportError("Could not read the local Spark workspace."); }
 }
 
-function metadata(cells: ZeppelinParagraph[], interpreter: ResultInterpreter) {
-  const events: { at: number; namespace?: string; apply: (tables: Map<string, Table>) => void }[] = [];
-  for (const cell of cells) {
-    if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
-        interpreter(cell) !== "spark.sql") continue;
-    const sql = codeOf(cell.text).replace(/`([\w$]+)`/g, "$1");
-    const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
-    const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
-    if (!show && !describe) continue;
-    const data = cell.results?.msg?.find(m => m.type === "TABLE")?.data;
-    if (!data) continue;
-    const { headers, rows } = parseTsv(data);
-    const header = headers.map(h => h.toLowerCase()).join(",");
-    if (show && /^(namespace|database),tablename,istemporary$/.test(header)) {
-      const names = new Map<string, string>();
-      for (const [db, name, temp] of rows) {
-        const ns = show[1] || db;
-        if (temp?.toLowerCase() !== "false" || !name || !identifier.test(name) || !qualified.test(`${ns}.${name}`)) continue;
-        const path = `${ns}.${name}`;
-        names.set(path.toLowerCase(), path);
-      }
-      const ns = show[1]?.toLowerCase();
-      events.push({ at: time(cell.dateFinished), namespace: ns, apply(tables) {
-        if (ns) for (const id of tables.keys()) {
-          if (id.slice(0, id.lastIndexOf(".")) === ns && !names.has(id)) tables.delete(id);
-        }
-        for (const [id, path] of names) if (!tables.has(id)) tables.set(id, { path, fields: [] });
-      } });
-    }
-    if (!describe || !qualified.test(describe[1]) || !/^col_name,data_type(?:,comment)?$/.test(header)) continue;
-    const fields = new Map<string, Field>();
-    let partitions = false;
-    for (const [name, type] of rows) {
-      if (name === "# Partition Information") { partitions = true; continue; }
-      if (name.startsWith("# col_name")) continue;
-      if (!name || name.startsWith("#")) break;
-      if (type && identifier.test(name)) fields.set(name, { name, type, partition: partitions });
-    }
-    const path = describe[1];
-    events.push({ at: time(cell.dateFinished), apply(tables) {
-      tables.set(path.toLowerCase(), { path, fields: [...fields.values()] });
-    } });
+type Change = { namespace?: string; apply: (tables: Map<string, Table>) => void };
+
+function listedTables(rows: string[][], shown: string | undefined): Map<string, string> {
+  const paths = rows
+    .filter(([, name, temporary]) => temporary?.toLowerCase() === "false" && identifier.test(name))
+    .map(([database, name]) => `${shown || database}.${name}`)
+    .filter(path => qualified.test(path));
+  return new Map(paths.map(path => [path.toLowerCase(), path]));
+}
+
+/** The list of one namespace is complete, so it also shows which tables do not exist now. */
+function listChange(rows: string[][], shown: string | undefined): Change {
+  const names = listedTables(rows, shown);
+  const namespace = shown?.toLowerCase();
+  const isGone = (id: string) => id.slice(0, id.lastIndexOf(".")) === namespace && !names.has(id);
+  return { namespace, apply(tables) {
+    [...tables.keys()].filter(isGone).forEach(id => { tables.delete(id); });
+    for (const [id, path] of names) if (!tables.has(id)) tables.set(id, { path, fields: [] });
+  } };
+}
+
+function describedFields(rows: string[][]): Field[] {
+  const fields = new Map<string, Field>();
+  let partition = false;
+  for (const [name, type] of rows) {
+    if (name === "# Partition Information") { partition = true; continue; }
+    if (name.startsWith("# col_name")) continue;
+    if (!name || name.startsWith("#")) break;
+    if (type && identifier.test(name)) fields.set(name, { name, type, partition });
   }
-  return events.sort((a, b) => a.at - b.at);
+  return [...fields.values()];
+}
+
+function describeChange(rows: string[][], path: string): Change {
+  const fields = describedFields(rows);
+  return { apply(tables) { tables.set(path.toLowerCase(), { path, fields }); } };
+}
+
+/** Gives the change of the known tables when the cell lists tables or describes a table. */
+function metadataChange(cell: ZeppelinParagraph): Change | null {
+  const sql = codeOf(cell.text).replace(/`([\w$]+)`/g, "$1");
+  const show = SHOW_TABLES.exec(sql);
+  const described = DESCRIBE_TABLE.exec(sql)?.[1];
+  const data = show || described ? cell.results?.msg?.find(m => m.type === "TABLE")?.data : undefined;
+  if (!data) return null;
+  const { headers, rows } = parseTsv(data);
+  const header = headers.map(h => h.toLowerCase()).join(",");
+  if (show) return LIST_HEADER.test(header) ? listChange(rows, show[1]) : null;
+  return described && qualified.test(described) && DESCRIBE_HEADER.test(header) ? describeChange(rows, described) : null;
+}
+
+/** Gives the changes in the order of the runs. */
+function metadata(cells: ZeppelinParagraph[], interpreter: ResultInterpreter): Change[] {
+  return cells
+    .filter(cell => cell.status === "FINISHED" && cell.results?.code !== "ERROR" && interpreter(cell) === "spark.sql")
+    .sort((a, b) => time(a.dateFinished) - time(b.dateFinished))
+    .flatMap(cell => metadataChange(cell) ?? []);
 }
 
 /** `runGroup` gives the default group that a run uses now, or undefined while the app does not know it. */
@@ -174,13 +192,12 @@ export function sparkWorkspace(
   const shared = createMemo(() => {
     const match = /^note:([^:]+):(.+)$/.exec(key);
     if (!match || invalid()) return [];
+    const others = snapshots(match[1]).filter(snapshot => snapshot.shared === true && snapshot.note !== match[2]);
+    // The newest snapshot comes first, so its table wins.
     const tables = new Map<string, Table>();
-    for (const snapshot of snapshots(match[1])) {
-      if (snapshot.shared !== true || snapshot.note === match[2]) continue;
-      for (const table of snapshot.tables) {
-        const id = table.path.toLowerCase();
-        if (!tables.has(id)) tables.set(id, table);
-      }
+    for (const table of others.flatMap(snapshot => snapshot.tables)) {
+      const id = table.path.toLowerCase();
+      if (!tables.has(id)) tables.set(id, table);
     }
     return [...tables.values()];
   });

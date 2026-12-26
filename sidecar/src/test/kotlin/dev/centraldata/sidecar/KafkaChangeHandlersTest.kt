@@ -293,6 +293,12 @@ class KafkaChangeHandlersTest {
     }
 
     @Test
+    fun `the broker and not the producer decides if a message is too large`() {
+        val config = ProducerConfig(KafkaSettings.from(mapper.valueToTree(mapOf("bootstrapServers" to "b:9092"))).producerProperties())
+        assertEquals(config.getLong(ProducerConfig.BUFFER_MEMORY_CONFIG), config.getInt(ProducerConfig.MAX_REQUEST_SIZE_CONFIG).toLong())
+    }
+
+    @Test
     fun `a send without an answer tells that the result is not known`() {
         for (error in listOf(TimeoutException("expired"), NetworkException("disconnected"),
             NotEnoughReplicasAfterAppendException("stored on too few replicas"))) {

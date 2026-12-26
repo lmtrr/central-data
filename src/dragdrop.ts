@@ -143,44 +143,66 @@ function transferFor(conn: Connection, target: DropTarget): Transfer {
   };
 }
 
+interface Outcome {
+  sent: { name: string; path: string }[];
+  failures: string[];
+  /** The file at which the user or the server stopped the transfer. */
+  stopped: { name: string; reason: TransferStopped } | null;
+}
+
+async function sendFiles(files: string[], transfer: Transfer): Promise<Outcome> {
+  const label = `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`;
+  const runner = createTransferRunner();
+  const task = startTask(label, undefined, transfer.stoppable ? runner.stop : undefined);
+  const outcome: Outcome = { sent: [], failures: [], stopped: null };
+  for (const [index, source] of files.entries()) {
+    const name = baseName(source);
+    const show = (progress?: TransferProgress) => updateTask(task, stateOfFiles(label, index, files.length, progress));
+    show();
+    try {
+      const path = await transfer.send(source, (call) => runner.run(call, show));
+      if (path !== null) outcome.sent.push({ name, path });
+    } catch (e) {
+      const reason = stoppedFrom(e);
+      if (reason) { outcome.stopped = { name, reason }; break; }
+      outcome.failures.push(`${name}: ${errorText(e)}`);
+    }
+  }
+  endTask(task);
+  return outcome;
+}
+
 /** The result is false after a stop. */
 async function uploadFiles(files: string[], target: DropTarget): Promise<boolean> {
   const conn = connectionById(target.connId);
   if (!conn || files.length === 0) return true;
   const transfer = transferFor(conn, target);
-  const label = `${transfer.inProgress} ${counted(files.length, transfer.noun)} ${transfer.place}…`;
-  const runner = createTransferRunner();
-  const task = startTask(label, undefined, transfer.stoppable ? runner.stop : undefined);
-  const sent: string[] = [];
-  const sentPaths: string[] = [];
-  let stopped: TransferStopped | null = null;
-  let stoppedFile = "";
-  const failures: string[] = [];
-  for (const [index, source] of files.entries()) {
-    const show = (progress?: TransferProgress) => updateTask(task, stateOfFiles(label, index, files.length, progress));
-    show();
-    try {
-      const sentPath = await transfer.send(source, (call) => runner.run(call, show));
-      if (sentPath === null) continue;
-      sent.push(baseName(source));
-      sentPaths.push(sentPath);
-    } catch (e) {
-      stopped = stoppedFrom(e);
-      stoppedFile = baseName(source);
-      if (stopped) break;
-      failures.push(`${baseName(source)}: ${errorText(e)}`);
-    }
-  }
-  endTask(task);
-  if (sent.length > 0 || stopped) transfer.refresh(sentPaths);
+  const { sent, failures, stopped } = await sendFiles(files, transfer);
+  if (sent.length > 0 || stopped) transfer.refresh(sent.map(({ path }) => path));
   if (sent.length > 0) {
     const done = `${transfer.done} ${counted(sent.length, transfer.noun)} ${transfer.place}`;
-    const note = hiddenNote(target, sent);
+    const note = hiddenNote(target, sent.map(({ name }) => name));
     reportSuccess(note ? `${done}.${note}` : done);
   }
-  if (stopped) reportStopped(`upload of "${stoppedFile}"`, stopped);
+  if (stopped) reportStopped(`upload of "${stopped.name}"`, stopped.reason);
   failures.forEach(reportError);
   return !stopped;
+}
+
+interface Sources { files: string[]; folders: { name: string; local: LocalFolder }[] }
+
+async function sortSources(sources: string[]): Promise<Sources> {
+  const sorted: Sources = { files: [], folders: [] };
+  for (const source of sources) {
+    try {
+      const local = await callSidecar<LocalFolder | { folder: false }>("transfer.localFiles", { source });
+      if (local.folder) sorted.folders.push({ name: baseName(source), local });
+      else sorted.files.push(source);
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  return sorted;
 }
 
 /** Sends the plain files first, and then the folders. */
@@ -189,17 +211,7 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
   if (!conn) return;
   const { kind, path } = target;
   if (kind === "zeppelin") { await uploadFiles(sources, target); return; }
-  const files: string[] = [];
-  const folders: { name: string; local: LocalFolder }[] = [];
-  for (const source of sources) {
-    try {
-      const local = await callSidecar<LocalFolder | { folder: false }>("transfer.localFiles", { source });
-      if (local.folder) folders.push({ name: baseName(source), local });
-      else files.push(source);
-    } catch (e) {
-      reportError(e);
-    }
-  }
+  const { files, folders } = await sortSources(sources);
   if (!await uploadFiles(files, target)) return;
   const nameFor = createNameLookup(kind, conn, path);
   for (const { name: localName, local } of folders) {
@@ -210,8 +222,7 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
 
 export async function pickAndUpload(target: DropTarget): Promise<void> {
   const picked = await open({ multiple: true });
-  const files = Array.isArray(picked) ? picked : picked ? [picked] : [];
-  await uploadFiles(files, target);
+  if (picked) await uploadFiles(picked, target);
 }
 
 export async function pickAndUploadFolder(target: DropTarget): Promise<void> {

@@ -112,6 +112,13 @@ describe("in-app dialogs", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it("the field of a prompt has the name of the dialog, and it tells its error", async () => {
+    void promptDialog({ title: "Rename note", problem: () => "The name is empty." });
+    const input = await screen.findByRole("textbox", { name: "Rename note" });
+    fireEvent.click(screen.getByText("OK"));
+    expect(document.getElementById(input.getAttribute("aria-describedby")!)!.textContent).toBe("The name is empty.");
+  });
+
   it("a cancelled prompt returns null", async () => {
     const answer = promptDialog({ title: "New note" });
     fireEvent.click(await screen.findByText("Cancel"));

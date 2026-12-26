@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import Modal from "./Modal";
 import { dialogRequests, resolveDialog, type DialogRequest } from "../dialogs";
 
@@ -6,6 +6,7 @@ function DialogView(props: { request: DialogRequest }) {
   const request = props.request;
   const [value, setValue] = createSignal(request.kind === "prompt" ? request.initialValue ?? "" : "");
   const [error, setError] = createSignal<string | null>(null);
+  const errorId = createUniqueId();
   let input: HTMLInputElement | undefined;
 
   onMount(() => input?.select());
@@ -39,10 +40,12 @@ function DialogView(props: { request: DialogRequest }) {
             autofocus
             value={value()}
             placeholder={request.kind === "prompt" ? request.placeholder : undefined}
+            aria-label={request.title}
             aria-invalid={error() !== null}
+            aria-describedby={error() === null ? undefined : errorId}
             onInput={(e) => { setValue(e.currentTarget.value); setError(null); }}
           />
-          <Show when={error()}><div class="test-result err" role="alert">{error()}</div></Show>
+          <Show when={error()}><div id={errorId} class="test-result err" role="alert">{error()}</div></Show>
         </Show>
       </div>
       <div class="modal-footer">

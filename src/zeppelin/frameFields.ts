@@ -41,6 +41,9 @@ function typedField(label: string, type: string): Field {
   return { label, detail: `result: ${type}`, type: "property" };
 }
 
+const CLOSING: Record<string, string> = { "(": ")", "[": "]" };
+
+/** Gives undefined for a text that the app cannot split with certainty. */
 function splitArgs(text: string) {
   if (!text.trim()) return [];
   const args: string[] = [];
@@ -49,16 +52,15 @@ function splitArgs(text: string) {
   let start = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
+    if (quote && c === "\\") return;
     if (quote) {
       if (c === quote) quote = "";
-      else if (c === "\\") return;
       continue;
     }
     if (c === "'" || c === '"') quote = c;
-    else if (c === "(" || c === "[") stack.push(c === "(" ? ")" : "]");
-    else if (c === ")" || c === "]") {
-      if (stack.pop() !== c) return;
-    } else if (c === "," && !stack.length) {
+    else if (c in CLOSING) stack.push(CLOSING[c]);
+    else if ((c === ")" || c === "]") && stack.pop() !== c) return;
+    else if (c === "," && !stack.length) {
       args.push(text.slice(start, i).trim());
       start = i + 1;
     }
@@ -66,6 +68,11 @@ function splitArgs(text: string) {
   if (quote || stack.length) return;
   args.push(text.slice(start).trim());
   return args;
+}
+
+/** Gives undefined when one of the values is not known. */
+function allKnown<T>(values: (T | undefined)[] | undefined): T[] | undefined {
+  return values?.every(value => value !== undefined) ? values : undefined;
 }
 
 function quotedName(text: string) {
@@ -81,7 +88,9 @@ function columnName(text: string, language: Language, source?: string) {
   return quotedName(call?.[2] ?? text);
 }
 
-function literalType(text: string, language: Language) {
+function literalType(call: string, language: Language) {
+  const [, module, text] = /^(F\.)?lit\(\s*(.*?)\s*\)$/.exec(call) ?? [];
+  if (text === undefined || (module && language !== "python")) return;
   if (/^("[^"]*"|'[^']*')$/.test(text)) return "string";
   if ((language === "python" ? /^(True|False)$/ : /^(true|false)$/).test(text)) return "boolean";
   if (/^-?\d+\.\d+$/.test(text)) return "double";
@@ -98,28 +107,26 @@ function castType(text: string) {
   if (NUMERIC.test(type) || /^(string|boolean|date|timestamp|binary)$/.test(type)) return type;
 }
 
-function projection(text: string, fields: Map<string, Field>, language: Language, source: string, target?: string) {
-  const alias = text.match(/\.(alias|as)\(\s*(["'])([\w$]+)\2\s*\)$/);
+type Frame = { name: string; fields: Field[]; unique: Map<string, Field> };
+
+/** `target` is the name of the new column of withColumn. */
+function projection(text: string, frame: Frame, language: Language, target?: string): Field | undefined {
+  const alias = /\.(alias|as)\(\s*(["'])([\w$]+)\2\s*\)$/.exec(text);
   if (language === "python" && alias?.[1] === "as") return;
-  if (alias) text = text.slice(0, alias.index);
-  const cast = text.match(/\.cast\(\s*(["'])([\w(), ]+)\1\s*\)$/);
-  if (cast) text = text.slice(0, cast.index);
-  const literal = text.match(/^(F\.)?lit\(\s*(.*?)\s*\)$/);
-  const name = columnName(text, language, source);
+  const unnamed = text.slice(0, alias?.index);
+  const cast = /\.cast\(\s*(["'])([\w(), ]+)\1\s*\)$/.exec(unnamed);
+  const value = unnamed.slice(0, cast?.index);
+  const name = columnName(value, language, frame.name);
   const label = target ?? alias?.[3] ?? name;
   if (!label) return;
-  if (literal && (!literal[1] || language === "python")) {
-    const type = literalType(literal[2], language);
-    if (!type) return;
-    if (!cast) return typedField(label, type);
-  } else {
-    if (!name || (quotedName(text) && (alias || cast || target))) return;
-    const field = fields.get(name);
-    if (!field) return;
-    if (!cast) return { ...field, label };
-  }
+  const literal = literalType(value, language);
+  // A name in quotes is a text there, and not a column.
+  const isText = quotedName(value) && (alias || cast || target);
+  const field = literal ? typedField(label, literal) : frame.unique.get(isText ? "" : name ?? "");
+  if (!field) return;
+  if (!cast) return { ...field, label };
   const type = castType(cast[2]);
-  if (type) return typedField(label, type);
+  return type ? typedField(label, type) : undefined;
 }
 
 function sqlProjection(text: string, fields: Map<string, Field>) {
@@ -142,13 +149,12 @@ function joinFields(left: Field[], frames: Map<string, Field[]>, args: string[],
   const how = language === "python" ? rawHow?.replace(/^how\s*=\s*/, "") : rawHow;
   if (how !== undefined && !/^(inner|left|left_outer|leftouter)$/.test(quotedName(how) ?? "")) return;
   const list = on.match(language === "python" ? /^\[([\s\S]*)\]$/ : /^Seq\(([\s\S]*)\)$/);
-  const keys = (list ? splitArgs(list[1]) : [on])?.map(quotedName);
-  if (!keys?.length || !keys.every(key => key !== undefined) || new Set(keys).size !== keys.length) return;
+  const keys = allKnown((list ? splitArgs(list[1]) : [on])?.map(quotedName));
+  if (!keys?.length || new Set(keys).size !== keys.length) return;
   const leftKeys = new Map(uniqueFields(left).map(field => [field.label, field]));
   const rightKeys = new Set(uniqueFields(right).map(field => field.label));
-  const fields = keys.map(key => rightKeys.has(key) ? leftKeys.get(key) : undefined);
-  if (!fields.every(field => field !== undefined)) return;
-  return [...fields, ...[...left, ...right].filter(field => !keys.includes(field.label))];
+  const fields = allKnown(keys.map(key => rightKeys.has(key) ? leftKeys.get(key) : undefined));
+  return fields && [...fields, ...[...left, ...right].filter(field => !keys.includes(field.label))];
 }
 
 function aggregate(method: string, arg: string, fields: Map<string, Field>, language: Language) {
@@ -176,45 +182,49 @@ function aggregate(method: string, arg: string, fields: Map<string, Field>, lang
 
 const PRESERVING_SUFFIX = /\.(?:(?:filter|where|orderBy|sort)\([^()]+\)|limit\(\s*\d+\s*\)|(?:distinct|dropDuplicates|cache|persist)\(\s*\))$/;
 
-export function derivedFields(expression: string, frames: Map<string, Field[]>, language: Language) {
-  while (PRESERVING_SUFFIX.test(expression)) expression = expression.replace(PRESERVING_SUFFIX, "");
-  if (frames.has(expression)) return frames.get(expression);
-  const alias = expression.match(/^(\w+)\.alias\(["']\w+["']\)$/);
-  if (alias) return frames.get(alias[1]);
-  const transform = expression.match(/^(\w+)\.(select|selectExpr|drop|withColumnRenamed|withColumn|join|groupBy)\(([\s\S]*?)\)(?:\.(count|sum|avg|mean|min|max|agg)\(([\s\S]*)\))?$/);
-  if (!transform) return;
+const ALIAS = /^(\w+)\.alias\(["']\w+["']\)$/;
+const TRANSFORM = /^(\w+)\.(select|selectExpr|drop|withColumnRenamed|withColumn|join|groupBy)\(([\s\S]*?)\)(?:\.(count|sum|avg|mean|min|max|agg)\(([\s\S]*)\))?$/;
+
+function withColumn(frame: Frame, args: string[], language: Language): Field[] | undefined {
+  const target = args.length === 2 ? quotedName(args[0]) : undefined;
+  const added = target && projection(args[1], frame, language, target);
+  if (!added) return;
+  const isNew = !frame.fields.some(field => field.label === target);
+  return isNew ? [...frame.fields, added] : frame.fields.map(field => field.label === target ? added : field);
+}
+
+function grouped(frame: Frame, keys: Field[], method: string, inputs: string, language: Language): Field[] | undefined {
+  const args = splitArgs(inputs);
+  if (method === "count") return args?.length === 0 ? [...keys, typedField("count", "long")] : undefined;
+  const results = allKnown(args?.map(arg => aggregate(method, arg, frame.unique, language)));
+  return results?.length ? [...keys, ...results] : undefined;
+}
+
+/** Gives the fields of a new data frame, or undefined when the app does not know them with certainty. */
+export function derivedFields(expression: string, frames: Map<string, Field[]>, language: Language): Field[] | undefined {
+  let chain = expression;
+  while (PRESERVING_SUFFIX.test(chain)) chain = chain.replace(PRESERVING_SUFFIX, "");
+  const same = frames.get(chain) ?? frames.get(ALIAS.exec(chain)?.[1] ?? "");
+  const transform = TRANSFORM.exec(chain);
+  if (same || !transform) return same;
   const [, name, operation, columns, method, inputs] = transform;
-  const source = frames.get(name);
-  const expressions = splitArgs(columns);
-  if (!source || !expressions || (operation === "groupBy") !== Boolean(method)) return;
-  if (operation === "join") return joinFields(source, frames, expressions, language);
-  const available = new Map(uniqueFields(source).map(field => [field.label, field]));
-  if (operation === "withColumn") {
-    if (expressions.length !== 2) return;
-    const target = quotedName(expressions[0]);
-    if (!target) return;
-    const replacement = projection(expressions[1], available, language, name, target);
-    if (!replacement) return;
-    if (!source.some(field => field.label === target)) return [...source, replacement];
-    return source.map(field => field.label === target ? replacement : field);
+  const fields = frames.get(name);
+  const args = splitArgs(columns);
+  if (!fields || !args || (operation === "groupBy") !== Boolean(method)) return;
+  const frame: Frame = { name, fields, unique: new Map(uniqueFields(fields).map(field => [field.label, field])) };
+  const project = () => allKnown(args.map(arg => projection(arg, frame, language)));
+  switch (operation) {
+    case "join": return joinFields(fields, frames, args, language);
+    case "withColumn": return withColumn(frame, args, language);
+    case "select": return project();
+    case "selectExpr": return allKnown(args.map(arg => sqlProjection(arg, frame.unique)));
+    case "groupBy": {
+      const keys = project();
+      return keys && grouped(frame, keys, method, inputs, language);
+    }
   }
-  if (operation === "select" || operation === "selectExpr" || method) {
-    const fields = expressions.map(arg => operation === "selectExpr"
-      ? sqlProjection(arg, available) : projection(arg, available, language, name));
-    if (!fields.every(field => field !== undefined)) return;
-    if (!method) return fields;
-    const args = splitArgs(inputs);
-    if (!args) return;
-    if (method === "count") return args.length ? undefined : [...fields, typedField("count", "long")];
-    const results = args.map(arg => aggregate(method, arg, available, language));
-    if (results.length && results.every(field => field !== undefined)) return [...fields, ...results];
-    return;
-  }
-  const args = expressions.map(quotedName);
-  if (!args.every(arg => arg !== undefined)) return;
-  if (operation === "drop") return source.filter(field => !args.includes(field.label));
-  if (operation === "withColumnRenamed") {
-    if (args.length !== 2) return;
-    return source.map(field => field.label === args[0] ? { ...field, label: args[1] } : field);
-  }
+  const names = allKnown(args.map(quotedName));
+  if (operation === "drop") return names && fields.filter(field => !names.includes(field.label));
+  if (names?.length !== 2) return;
+  return fields.map(field => field.label === names[0] ? { ...field, label: names[1] } : field);
 }

@@ -21,6 +21,9 @@ dependencies {
 
     implementation("org.apache.parquet:parquet-avro:1.15.2")
     implementation("org.apache.avro:avro:1.12.0")
+    // Avro and Parquet need these two only for files with the codecs XZ and Brotli.
+    runtimeOnly("org.tukaani:xz:1.13")
+    implementation("org.brotli:dec:0.1.2")
     implementation("org.apache.orc:orc-core:2.1.2")
     implementation("org.apache.hive:hive-storage-api:4.1.0")
     implementation("org.apache.commons:commons-csv:1.12.0")

@@ -1195,6 +1195,52 @@ class FilePreviewTest {
         assertEquals("Unrecognized codec: newzip", previewFailure(file))
     }
 
+    // The classes of these codecs are in optional libraries.
+    @Test
+    fun `an avro file with the codec xz or zstandard shows its rows`() {
+        val schema = SchemaBuilder.record("r").fields().requiredInt("id").endRecord()
+        for (codec in listOf("xz", "zstandard")) {
+            val file = File(dir, "$codec.avro")
+            DataFileWriter(GenericDatumWriter<GenericRecord>()).use { writer ->
+                writer.setCodec(CodecFactory.fromString(codec))
+                writer.create(schema, file)
+                writer.append(GenericData.Record(schema).also { it.put("id", 7) })
+            }
+            assertEquals("[[7]]", preview(file)["rows"].toString(), codec)
+        }
+    }
+
+    // No Java library can write Brotli. pyarrow wrote this file.
+    @Test
+    fun `a parquet file with the brotli codec shows its rows`() {
+        val file = File(javaClass.getResource("/brotli.parquet")!!.toURI())
+        assertEquals("""[[1,"a"],[2,"b"]]""", preview(file)["rows"].toString())
+    }
+
+    @Test
+    fun `a parquet file with the codec lzo has a clear error`() {
+        val brotli = javaClass.getResource("/brotli.parquet")!!.readBytes().toString(Charsets.ISO_8859_1)
+        // The footer has the name of the column, and then the number of the codec: 8 for Brotli, 6 for LZO.
+        val file = File(dir, "lzo.parquet")
+        file.writeText(brotli.replace("id\u0015\u0008", "id\u0015\u0006"), Charsets.ISO_8859_1)
+        assertEquals("The file has the codec LZO. The app cannot read this codec.", previewFailure(file))
+    }
+
+    @Test
+    fun `a parquet list shows its values without the names of the inner groups`() {
+        val schema = MessageTypeParser.parseMessageType(
+            "message spark_schema { required group tags (LIST) { repeated group list { optional int32 element; } } }")
+        val file = File(dir, "list.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(schema).build().use { writer ->
+            val row = SimpleGroupFactory(schema).newGroup()
+            val tags = row.addGroup("tags")
+            tags.addGroup("list").append("element", 1)
+            tags.addGroup("list")
+            writer.write(row)
+        }
+        assertEquals("[[[1,null]]]", preview(file)["rows"].toString())
+    }
+
     // Hive can write an empty ORC file for a bucket without rows.
     @Test
     fun `an empty parquet, orc or avro file is empty and not damaged`() {

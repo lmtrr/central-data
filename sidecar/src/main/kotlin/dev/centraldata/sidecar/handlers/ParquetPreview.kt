@@ -20,8 +20,12 @@ import java.io.File
 object ParquetPreview : PreviewFormat {
     private const val FORMAT = "a Parquet"
 
-    // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
-    private fun configuration() = Configuration().apply { setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true) }
+    private fun configuration() = Configuration().apply {
+        // Spark writes timestamps as INT96 by default. parquet-avro rejects INT96 without this flag.
+        setBoolean(AvroReadSupport.READ_INT96_AS_FIXED, true)
+        // The default puts each value of a list in a record with the one field "element".
+        setBoolean(AvroSchemaConverter.ADD_LIST_ELEMENT_RECORDS, false)
+    }
 
     override fun preview(file: File, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode = decode(file.length()) {
         val input = LocalInputFile(file.toPath())
@@ -62,12 +66,16 @@ object ParquetPreview : PreviewFormat {
         throw if (e.javaClass == RuntimeException::class.java) DamagedFileException(FORMAT, e) else e
     }
 
-    private fun readerBuilder(input: InputFile): ParquetReader.Builder<GenericRecord> =
-        AvroParquetReader.builder<GenericRecord>(input).withConf(configuration())
+    private fun readerBuilder(input: InputFile): ParquetReader.Builder<GenericRecord> {
+        val configuration = configuration()
+        return AvroParquetReader.builder<GenericRecord>(input).withConf(configuration)
+            .withCodecFactory(ParquetCodecs(configuration))
+    }
 
     /** [note] applies when the reader has fewer rows than [limit]. */
     private fun table(builder: ParquetReader.Builder<GenericRecord>, footer: ParquetMetadata, limit: Int,
                       mapper: ObjectMapper, offset: Int = 0, note: String? = null): JsonNode {
+        refuseUnknownCodec(footer)
         val parquetSchema = footer.fileMetaData.schema
         val rows = PreviewRows(limit)
         var schema: Schema? = null

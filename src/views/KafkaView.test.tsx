@@ -350,7 +350,7 @@ it("shows the state, the members, the known lag and the coordinator of a consume
   mount();
   fireEvent.click(screen.getByText("Consumer groups"));
   fireEvent.click(await screen.findByText("billing"));
-  await waitFor(() => expect(groupSummary()).toEqual(["State: Preparing rebalance", "Members: 2", "Total lag: 12", "Coordinator: broker:9093"]));
+  await waitFor(() => expect(groupSummary()).toEqual(["State: Preparing rebalance", "Members: 2", "Total lag: 12", "Unknown lag: 1 partition", "Coordinator: broker:9093"]));
 });
 
 it("shows no total lag when no lag of the group is known", async () => {
@@ -606,6 +606,20 @@ it("leaves the partitions and the replication of a new topic to the broker by de
   fill("Name", "clicks");
   fireEvent.click(dialogButton("Create"));
   await waitFor(() => expect(callsOf("kafka.topic.create")).toEqual([{ ...connectionParams, topic: "clicks", configs: {} }]));
+});
+
+it("refuses two settings with the same name, because Kafka keeps only one value", async () => {
+  overrides["kafka.topic.create"] = {};
+  await openTopicDialog();
+  fill("Name", "clicks");
+  for (const [row, name] of ["retention.ms", "retention.ms "].entries()) {
+    fireEvent.click(screen.getByText("Add setting"));
+    fireEvent.input(screen.getAllByLabelText("Setting name")[row], { target: { value: name } });
+    fireEvent.input(screen.getAllByLabelText("Setting value")[row], { target: { value: String(row) } });
+  }
+  fireEvent.click(dialogButton("Create"));
+  expect((await screen.findByRole("alert")).textContent).toBe("The setting retention.ms is in the list two times.");
+  expect(callsOf("kafka.topic.create")).toEqual([]);
 });
 
 it("keeps the topic dialog and its content after an error", async () => {

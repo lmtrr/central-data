@@ -40,6 +40,9 @@ export default function KafkaTopicDialog(props: Props) {
   async function create() {
     const { conn } = props;
     const topic = name().trim();
+    const names = settings().map((s) => s.key.trim());
+    const double = names.find((key, i) => names.indexOf(key) !== i);
+    if (double) { setError(`The setting ${double} is in the list two times.`); return; }
     const params = {
       ...connExtras(conn),
       topic,

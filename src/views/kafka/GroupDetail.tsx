@@ -24,10 +24,12 @@ const OFFSET_COLUMNS: Col<KafkaGroupOffset>[] = [
 function groupMetrics(group: KafkaGroupDetail, members: number | null | undefined): Metric[] {
   const lags = group.offsets.flatMap((o) => o.lag ?? []);
   const uncommitted = group.offsets.filter((o) => o.committed === null && o.end).length;
+  const unknown = group.offsets.filter((o) => o.committed !== null && o.lag === null).length;
   return [
     { label: "State", value: statusLabel(group.state), tone: groupTone(group.state) },
     ...(members == null ? [] : [{ label: "Members", value: String(members) }]),
     { label: "Total lag", value: lags.length ? lags.reduce((sum, lag) => sum + lag, 0).toLocaleString() : "—" },
+    ...(lags.length && unknown ? [{ label: "Unknown lag", value: counted(unknown, "partition") }] : []),
     ...(uncommitted ? [{ label: "No committed offset", value: counted(uncommitted, "partition") }] : []),
     ...(group.coordinator ? [{ label: "Coordinator", value: group.coordinator }] : []),
   ];

@@ -176,6 +176,20 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `the calendar of the system does not change the date of Spark`() {
+        val locale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.of("th", "TH"))
+        try {
+            val mapper = ObjectMapper().registerModule(com.fasterxml.jackson.databind.module.SimpleModule()
+                .addDeserializer(java.util.Date::class.java, dev.centraldata.sidecar.handlers.LenientDateDeserializer()))
+            val date = mapper.readValue("\"2026-01-02T00:00:00.000GMT\"", java.util.Date::class.java)
+            assertEquals(java.time.Instant.parse("2026-01-02T00:00:00Z"), date.toInstant())
+        } finally {
+            java.util.Locale.setDefault(locale)
+        }
+    }
+
+    @Test
     fun `decodeBody honors content type charset`() {
         for (parameter in listOf("charset=ISO-8859-1", "charset=\"ISO-8859-1\"", "Charset=iso-8859-1; format=flowed")) {
             val headers = java.net.http.HttpHeaders.of(

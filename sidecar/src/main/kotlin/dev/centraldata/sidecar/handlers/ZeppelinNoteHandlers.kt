@@ -6,6 +6,7 @@ import dev.centraldata.sidecar.model.ZeppelinNote
 import dev.centraldata.sidecar.model.ZeppelinNoteInfo
 import dev.centraldata.sidecar.model.ZeppelinNoteJobs
 import dev.centraldata.sidecar.requireText
+import java.net.HttpURLConnection
 
 class ZeppelinNotesHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
@@ -27,26 +28,43 @@ class ZeppelinNoteCreateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val path = params.requireText("path")
-        return unwrap("POST", params, "/notebook", newNoteBody(mapper, path).put("addingEmptyParagraph", true))
+        val body = newNoteBody(mapper, path).put("addingEmptyParagraph", true)
+        return explainPath(path) { unwrap("POST", params, "/notebook", body) }
     }
 }
 
 /** Zeppelin 0.12.1 changed the field "name" to "notePath". Each version ignores the field that it does not know. */
 private fun newNoteBody(mapper: ObjectMapper, path: String) = mapper.createObjectNode().put("name", path).put("notePath", path)
 
+private const val PATH_CHARACTERS = 255
+private val POSSIBLY_REFUSED_PATH = Regex("""%|\.\.|(^|/)\.(/|$)""")
+private const val PATH_RULES = "Zeppelin did not accept the path of the note. A path cannot have \"..\", and it must have less than " +
+    "$PATH_CHARACTERS characters. New versions of Zeppelin also refuse most paths with \"%\"."
+
+/** Zeppelin gives no reason when it refuses a path. The rules are different in each version, so the server decides. */
+private fun explainPath(path: String, send: () -> JsonNode): JsonNode = try {
+    send()
+} catch (e: HttpStatusException) {
+    val isRefused = path.length >= PATH_CHARACTERS || POSSIBLY_REFUSED_PATH.containsMatchIn(path)
+    throw if (e.status == HttpURLConnection.HTTP_INTERNAL_ERROR && isRefused) RuntimeException(PATH_RULES, e) else e
+}
+
 class ZeppelinNoteDuplicateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val body = newNoteBody(mapper, params.requireText("path"))
-        return unwrap("POST", params, "/notebook/${params.requireText("noteId")}", body)
+        val path = params.requireText("path")
+        return explainPath(path) {
+            unwrap("POST", params, "/notebook/${params.requireText("noteId")}", newNoteBody(mapper, path))
+        }
     }
 }
 
 class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val body = mapper.createObjectNode().put("name", params.requireText("path"))
-        return unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/rename", body)
+        val path = params.requireText("path")
+        val body = mapper.createObjectNode().put("name", path)
+        return explainPath(path) { unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/rename", body) }
     }
 }
 

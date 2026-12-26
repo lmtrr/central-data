@@ -767,6 +767,30 @@ class S3HandlersTest {
         assertEquals(listOf("HEAD"), operations())
     }
 
+    // AWS answers 403 to a HEAD of a missing object when a policy lets the user list only one folder.
+    @Test
+    fun `a user who can list only one folder makes new objects and does not replace existing ones`() {
+        var stored = ""
+        serve {
+            when (it.requestMethod) {
+                "HEAD" -> it.sendResponseHeaders(403, -1)
+                "GET" -> it.reply(200, listing(stored))
+                else -> it.reply(200, "")
+            }
+        }
+
+        val folder = "key" to "home/ann/new/"
+        result("s3.mkdir", folder)
+        assertEquals(listOf("HEAD", "GET", "PUT"), requests.map { it.method })
+        assertTrue("prefix=home/ann/new/" in requests[1].query, requests[1].query)
+
+        stored = "<Contents><Key>home/ann/new/a.csv</Key></Contents>"
+        result("s3.mkdir", folder)
+
+        stored = "<Contents><Key>home/ann/new/</Key></Contents>"
+        assertEquals("home/ann/new/ already exists.", failure("s3.mkdir", folder))
+    }
+
     @Test
     fun `delete removes one object and refuses an empty key`() {
         serve { it.reply(204, "") }

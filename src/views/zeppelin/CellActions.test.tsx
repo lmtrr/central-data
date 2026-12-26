@@ -382,3 +382,28 @@ it("shows the error of a run that could not start two times, for which Zeppelin 
   expect(ui.container.querySelector(".run-state")!.textContent).toBe("Waiting to run");
   await waitFor(() => expect(ui.container.querySelector(".run-state")!.textContent).toContain("Failed"), { timeout: 2500 });
 });
+
+it("opens a collapsed cell with Enter and keeps the focus on the cell", async () => {
+  const cells = [{ id: "a", status: "READY", text: "a" }, { id: "b", status: "READY", text: "b", config: { editorHide: true, tableHide: true } }];
+  const { ui } = await open(cells, true, 1);
+  const row = ui.container.querySelector<HTMLElement>(".pcollapsed-row")!;
+  fireEvent.keyDown(ui.container.querySelector(".pblock")!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(row);
+  fireEvent.keyDown(row, { key: "Enter" });
+  await waitFor(() => expect(ui.container.querySelectorAll(".cm-content")).toHaveLength(2));
+  expect(document.activeElement).toBe(ui.container.querySelectorAll(".pblock")[1]);
+});
+
+it("goes from the last line of an editor to the next open cell with the arrow key", async () => {
+  const cells = [...abc(), { id: "d", status: "READY", text: "d" }].map(c => c.id === "b" ? { ...c, config: { editorHide: true, tableHide: true } } : c);
+  const { ui } = await open(cells, true, 3);
+  const editors = [...ui.container.querySelectorAll<HTMLElement>(".cm-content")];
+  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+  EditorView.findFromDOM(editors[0])!.focus();
+  press("ArrowDown");
+  await waitFor(() => expect(document.activeElement).toBe(editors[1]));
+  press("ArrowUp");
+  await waitFor(() => expect(document.activeElement).toBe(editors[0]));
+  press("ArrowUp");
+  expect(document.activeElement).toBe(editors[0]);
+});

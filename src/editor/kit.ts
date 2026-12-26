@@ -81,7 +81,9 @@ const theme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--raised)", color: "var(--text)", fontFamily: "var(--ui-font)" },
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
   ".cm-panel.cm-search": { padding: "6px 28px 6px 8px", fontSize: "12px" },
-  ".cm-panel.cm-search label": { color: "var(--muted)", fontSize: "12px" },
+  ".cm-panel.cm-search label": {
+    display: "inline-flex", alignItems: "center", gap: "4px", verticalAlign: "middle", color: "var(--muted)", fontSize: "12px",
+  },
   ".cm-panel.cm-search [name=close]": { color: "var(--muted)", fontSize: "16px", top: "4px", right: "6px" },
   ".cm-textfield": {
     backgroundColor: "var(--fill)", color: "var(--text)", border: "1px solid var(--hairline-strong)",
@@ -114,6 +116,12 @@ const theme = EditorView.theme({
   ".cm-diagnostic-info, .cm-diagnostic-hint": { borderLeft: "3px solid var(--accent)" },
 });
 
+// The library shows these texts in lowercase.
+const PHRASES = {
+  next: "Next", previous: "Previous", all: "All", "match case": "Match case", regexp: "Regular expression", "by word": "Whole word",
+  replace: "Replace", "replace all": "Replace all", close: "Close", go: "Go",
+};
+
 // The keys of IntelliJ IDEA for line edits.
 const lineEditKeymap: KeyBinding[] = [
   { key: "Mod-Shift-d", run: selectNextOccurrence, preventDefault: true },
@@ -133,6 +141,7 @@ export const baseExtensions: Extension = [
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
+  EditorState.phrases.of(PHRASES),
   rectangularSelection(),
   crosshairCursor(),
   indentOnInput(),

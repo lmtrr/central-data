@@ -45,7 +45,7 @@ export default function EditorPane(props: { tab: OpenTab }) {
         <Show when={conn().enabled !== false} fallback={<DisabledConnection conn={conn()} />}>
         <>
           <Show when={conn().type === "spark-history"}>
-            <SparkConnectionView conn={conn()} tabKey={props.tab.key} active={state.activeTab === props.tab.key} />
+            <SparkConnectionView conn={conn()} tabKey={props.tab.key} />
           </Show>
           <Show when={conn().type === "flink"}><FlinkView conn={conn()} tabKey={props.tab.key} /></Show>
           <Show when={conn().type === "spark-master"}><SparkMasterView conn={conn()} tabKey={props.tab.key} /></Show>

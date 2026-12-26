@@ -28,7 +28,7 @@ const APP_COLUMNS: Col<SparkApplication>[] = [
   { id: "appSparkVersion", header: LABELS.app.sparkVersion, accessor: (a) => latestAttempt(a)?.appSparkVersion, width: 140, defaultHidden: true },
 ];
 
-export default function SparkConnectionView(props: { conn: Connection; tabKey: string; active?: boolean }) {
+export default function SparkConnectionView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;
   const list = createAppList(conn);
   const { apps, filtered } = list;

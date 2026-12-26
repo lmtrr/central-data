@@ -49,7 +49,7 @@ class SparkServerTest {
             pages["$application/stages/stage/"] = STAGE_PAGE
             for (method in listOf("spark.dag.job", "spark.dag.stage")) {
                 val answer = call(method)
-                assertEquals(7, answer.at("/result/stages/0/stageId").asInt(), "$answer")
+                assertEquals("digraph G { }", answer.at("/result/stages/0/dot").asText(), "$answer")
             }
         }
     }

@@ -146,6 +146,14 @@ it("shows why a stage failed, in the stage and in its job", async () => {
   await screen.findByText(/Job aborted: java.io.IOException: disk is full$/);
 });
 
+it("tells the attempts of a stage apart in the list and in the details", async () => {
+  call.mockImplementation(async (method: string) => (method === "spark.stages" ? [FAILED_STAGE, SECOND_ATTEMPT] : []));
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  await screen.findByRole("cell", { name: "7" });
+  fireEvent.click(screen.getByRole("cell", { name: "7.1" }));
+  expect((await screen.findByText("Attempt ID")).nextElementSibling?.textContent).toBe("1");
+});
+
 it("asks the server for the failed tasks and shows the error of the selected task", async () => {
   const task = (id: number, status: string) => ({ id, index: id, attempt: 0, status, duration: 5, executorId: "1", host: "node-1" });
   call.mockImplementation(async (method: string, params: { tasks?: string }) => {
@@ -218,7 +226,7 @@ it.each([
 it("opens the shown attempt from the graph of a stage", async () => {
   call.mockImplementation(async (method: string) => {
     if (method === "spark.stages") return [FAILED_STAGE, SECOND_ATTEMPT];
-    return method === "spark.dag.stage" ? { stages: [{ stageId: 7, skipped: false, dot: "digraph G { subgraph cluster_stage_7 { } }" }], edges: [] } : [];
+    return method === "spark.dag.stage" ? { stages: [{ dot: "digraph G { subgraph cluster_stage_7 { } }" }], edges: [] } : [];
   });
   const onStageClick = vi.fn();
   render(() => <StagesPane conn={() => conn} app={app} onStageClick={onStageClick} />);
@@ -496,7 +504,7 @@ it.each(["error", "loading"])("does not show the graph of a job for the next one
     if (method === "spark.jobs") return [1, 2].map((id) => ({ id, name: `job-${id}`, status: "SUCCEEDED", stageIds: [id], numTasks: 1, numCompletedTasks: 1 }));
     if (method !== "spark.dag.job") return [];
     if (p.jobId === "2") { if (mode === "error") throw new Error("HTTP 500"); return new Promise(() => {}); }
-    return { stages: [{ stageId: 1, skipped: false, dot: "digraph G { subgraph graph_stage_1 { } }" }], edges: [] };
+    return { stages: [{ dot: "digraph G { subgraph graph_stage_1 { } }" }], edges: [] };
   });
   const { container } = render(() => <JobsPane conn={() => conn as never} app={app} />);
   fireEvent.click(await screen.findByText("job-1"));

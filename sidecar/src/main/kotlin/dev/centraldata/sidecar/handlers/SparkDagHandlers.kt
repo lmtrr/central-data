@@ -6,7 +6,7 @@ import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import org.jsoup.Jsoup
 
-data class DagStage(val stageId: Int, val skipped: Boolean, val dot: String)
+data class DagStage(val dot: String)
 data class DagEdge(val from: Long, val to: Long)
 data class DagResult(val stages: List<DagStage>, val edges: List<DagEdge>)
 
@@ -20,11 +20,7 @@ internal fun parseDag(html: String): DagResult {
     val stages = metadata.getElementsByClass("stage-metadata").map { element ->
         val dot = element.getElementsByClass("dot-file").first()?.text()
             ?: throw RuntimeException(MISSING_GRAPH)
-        DagStage(
-            stageId = element.attr("stage-id").toInt(),
-            skipped = element.attr("skipped") == "true",
-            dot = dot,
-        )
+        DagStage(dot)
     }
     val edges = metadata.getElementsByClass("incoming-edge").flatMap { element ->
         element.text().split(",").mapNotNull { part ->

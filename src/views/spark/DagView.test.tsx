@@ -14,7 +14,7 @@ const drawGraph = () => new DOMParser().parseFromString(
 beforeEach(() => { draw.mockReset().mockImplementation(drawGraph); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const graph = (stageId: number): DagResult => ({ stages: [{ stageId, skipped: false, dot: `digraph G { ${stageId}; }` }], edges: [] });
+const graph = (stageId: number): DagResult => ({ stages: [{ dot: `digraph G { ${stageId}; }` }], edges: [] });
 const transform = () => document.querySelector<HTMLElement>(".dag-canvas")?.style.transform;
 const FITTED = "scale(0.05)";
 

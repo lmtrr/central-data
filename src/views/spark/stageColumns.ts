@@ -6,8 +6,11 @@ import type { StageData } from "../../spark/types";
 // An active stage runs now. In other services, ACTIVE means healthy.
 const stageTone = (stage: StageData) => (stage.status === "ACTIVE" ? "running" : undefined);
 
+// The logs of Spark use the same form, for example "stage 7.1" for the first retry.
+const stageNumber = ({ id, attemptId }: StageData) => (attemptId ? `${id}.${attemptId}` : id);
+
 export const STAGE_COLUMNS: Col<StageData>[] = [
-  { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
+  { id: "id", header: LABELS.stage.id, kind: "number", accessor: stageNumber, width: 80 },
   { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, tone: stageTone, width: 100 },
   { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 250, flexible: true },
   {

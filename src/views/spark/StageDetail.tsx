@@ -5,7 +5,7 @@ import DetailGrid from "../../components/DetailGrid";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
-import { counted, formatBytes, formatDuration, formatDurationNs, formatTime, type SparkApplication } from "../../format";
+import { counted, formatBytes, formatDuration, formatDurationNs, formatTime, statusLabel, type SparkApplication } from "../../format";
 import type { DagResult } from "../../spark/dag";
 import { LABELS } from "../../spark/labels";
 import type { ExecutorSummary, StageData, TaskData, TaskSummary } from "../../spark/types";
@@ -41,6 +41,7 @@ const TASK_COLUMNS: Col<TaskData>[] = [
       return read && read.localBytesRead + read.remoteBytesRead;
     },
   },
+  { id: "locality", header: LABELS.task.locality, accessor: (t) => t.locality && statusLabel(t.locality), width: 110, defaultHidden: true },
   { id: "speculative", header: LABELS.task.speculative, accessor: (t) => (t.speculative ? "Yes" : "No"), width: 90, defaultHidden: true },
 ];
 
@@ -164,6 +165,7 @@ type MetricKind = "number" | "bytes" | "ns" | "ms" | "date" | "text";
 
 const STAGE_METRIC_KEYS: [keyof StageData, string, MetricKind][] = [
   ["description", LABELS.stage.description, "text"],
+  ["attemptId", LABELS.stage.attemptId, "number"],
   ["numTasks", LABELS.stage.tasks, "number"],
   ["executorRunTime", LABELS.stage.executorRunTime, "ms"],
   ["executorCpuTime", LABELS.stage.executorCpuTime, "ns"],

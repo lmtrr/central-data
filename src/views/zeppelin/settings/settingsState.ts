@@ -2,6 +2,7 @@ import { batch, createSignal } from "solid-js";
 import { connExtras } from "../../../connections/params";
 import type { Connection } from "../../../connections/types";
 import { callSidecar } from "../../../sidecar";
+import { repositoryOfServer, repositoryRequest, type ServerRepository } from "../../../zeppelin/repositories";
 import { applyToBaseline, isNewId, planChanges, type PlanOp } from "../../../zeppelin/settings";
 import type {
   ZeppelinInterpreterProperty, ZeppelinInterpreterSetting, ZeppelinRepository,
@@ -44,7 +45,7 @@ export function createSettingsState(conn: () => Connection) {
       const [loadedSettings, loadedGroups, loadedRepos, server] = await Promise.all([
         api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters"),
         api<Record<string, ZeppelinInterpreterSetting>>("zeppelin.interpreter.groups"),
-        api<ZeppelinRepository[]>("zeppelin.repository.list"),
+        api<ServerRepository[]>("zeppelin.repository.list").then((list) => list.map(repositoryOfServer)),
         api<{ version: string }>("zeppelin.version"),
       ]);
       setSettings(loadedSettings);
@@ -142,23 +143,13 @@ export function createSettingsState(conn: () => Connection) {
     });
   }
 
-  async function addRepoOnServer(repository: ZeppelinRepository) {
-    await api("zeppelin.repository.add", { repository });
-    recordSuccess({ kind: "repo.add", repository });
-  }
-
-  async function restoreRepo(original: ZeppelinRepository | undefined) {
-    if (!original || repos().some((r) => r.id === original.id)) return;
-    try { await addRepoOnServer(original); } catch { /* best effort */ }
-  }
-
   async function applyOp(op: PlanOp): Promise<void> {
     switch (op.kind) {
       case "setting.delete": await api("zeppelin.interpreter.setting.delete", { settingId: op.id }); break;
       case "setting.update": await api("zeppelin.interpreter.setting.update", { settingId: op.id, setting: op.setting }); break;
       case "setting.create": await createSetting(op.setting); return;
       case "repo.delete": await api("zeppelin.repository.delete", { repositoryId: op.id }); break;
-      case "repo.add": await addRepoOnServer(op.repository); return;
+      case "repo.add": await api("zeppelin.repository.add", { repository: repositoryRequest(op.repository) }); break;
     }
     recordSuccess(op);
   }
@@ -179,13 +170,11 @@ export function createSettingsState(conn: () => Connection) {
   async function save(ops: PlanOp[]): Promise<boolean> {
     setIsSaving(true);
     const errors: ApplyError[] = [];
-    const reposBefore = repos();
     for (const op of ops) {
       try {
         await applyOp(op);
       } catch (e) {
         errors.push({ op: describe(op), message: String(e) });
-        if (op.kind === "repo.add") await restoreRepo(reposBefore.find((r) => r.id === op.repository.id));
       }
     }
     setIsSaving(false);

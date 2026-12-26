@@ -1,5 +1,6 @@
 import { compareNames } from "../sortOrder";
 import type { InterpreterGroup } from "./interpreters";
+import { repositoryRequest } from "./repositories";
 import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "./types";
 
 export interface BindingRow {
@@ -44,12 +45,7 @@ function settingComparable(s: ZeppelinInterpreterSetting): string {
   });
 }
 
-function repoComparable(r: ZeppelinRepository): string {
-  return JSON.stringify({
-    url: r.url ?? "", username: r.username ?? "", password: r.password ?? "",
-    proxy: r.proxy ?? null,
-  });
-}
+const repoComparable = (r: ZeppelinRepository) => JSON.stringify(repositoryRequest(r));
 
 export const isNewId = (id: string) => id.startsWith("draft:");
 
@@ -77,10 +73,8 @@ export function planChanges(original: SettingsDraft, draft: SettingsDraft): Plan
   for (const r of original.repositories) {
     const d = draftRepos.get(r.id);
     if (!d) ops.push({ kind: "repo.delete", id: r.id });
-    else if (repoComparable(r) !== repoComparable(d)) {
-      ops.push({ kind: "repo.delete", id: r.id });
-      ops.push({ kind: "repo.add", repository: d });
-    }
+    // The server replaces a repository that has the same id.
+    else if (repoComparable(r) !== repoComparable(d)) ops.push({ kind: "repo.add", repository: d });
   }
   for (const r of draft.repositories) {
     if (!origRepos.has(r.id)) ops.push({ kind: "repo.add", repository: r });
@@ -97,7 +91,6 @@ export function applyToBaseline(baseline: SettingsDraft, op: PlanOp): SettingsDr
     case "setting.create": return { settings: [...settings, op.setting], repositories };
     case "repo.delete": return { settings, repositories: repositories.filter((r) => r.id !== op.id) };
     case "repo.add":
-      // The server replaces a repository that has the same id.
       return { settings, repositories: [...repositories.filter((r) => r.id !== op.repository.id), op.repository] };
   }
 }

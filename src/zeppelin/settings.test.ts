@@ -55,16 +55,13 @@ describe("planChanges", () => {
     expect((ops[1] as { id: string }).id).toBe("a");
   });
 
-  it("a changed repo is delete + add in that order", () => {
+  it("a changed repo is one add, because the server replaces a repo with the same id", () => {
     const draft: SettingsDraft = {
       settings: base.settings,
       repositories: [repo("r1", "https://y/"), repo("r2")],
     };
     const ops = planChanges(base, draft);
-    expect(ops).toEqual([
-      { kind: "repo.delete", id: "r1" },
-      { kind: "repo.add", repository: { id: "r1", url: "https://y/" } },
-    ]);
+    expect(ops).toEqual([{ kind: "repo.add", repository: { id: "r1", url: "https://y/" } }]);
   });
 
   it("added and removed repos", () => {
@@ -92,7 +89,7 @@ describe("applyToBaseline", () => {
     };
     const ops = planChanges(base, draft);
     expect(ops.map((o) => o.kind)).toEqual([
-      "setting.delete", "setting.update", "setting.create", "repo.delete", "repo.add", "repo.add",
+      "setting.delete", "setting.update", "setting.create", "repo.add", "repo.add",
     ]);
     expect(planChanges(ops.reduce(applyToBaseline, base), draft)).toEqual([]);
   });
@@ -103,15 +100,7 @@ describe("applyToBaseline", () => {
     expect(planChanges(applyToBaseline(base, create), draft)).toEqual([update]);
   });
 
-  it("adds a changed repository again when only its delete was successful", () => {
-    const draft: SettingsDraft = { ...base, repositories: [changed] };
-    const deleted = applyToBaseline(base, { kind: "repo.delete", id: "r1" });
-    expect(planChanges(deleted, draft)).toEqual([{ kind: "repo.add", repository: changed }]);
-    const restored = applyToBaseline(deleted, { kind: "repo.add", repository: original });
-    expect(planChanges(restored, draft)).toEqual(planChanges(base, draft));
-  });
-
-  it("replaces a repository when only its add was successful", () => {
+  it("replaces a repository with the same id", () => {
     const added = applyToBaseline(base, { kind: "repo.add", repository: changed });
     expect(added.repositories).toEqual([changed]);
   });

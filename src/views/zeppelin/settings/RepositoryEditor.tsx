@@ -11,7 +11,7 @@ interface Props {
 export default function RepositoryEditor(props: Props) {
   const [proxyOpen, setProxyOpen] = createSignal(false);
   const r = () => props.repository;
-  const patchProxy = (patch: Record<string, unknown>) => props.onPatch({ proxy: { ...r().proxy, ...patch } });
+  const patchProxy = (patch: ZeppelinRepository["proxy"]) => props.onPatch({ proxy: { ...r().proxy, ...patch } });
   return (
     <>
       <label class="zs-row zs-field"><span>ID</span><input value={r().id} disabled /></label>

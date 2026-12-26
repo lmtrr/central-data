@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
 import { resolveDialog } from "../../dialogs";
 import type { Connection } from "../../connections/types";
 import type { InterpreterGroup } from "../../zeppelin/interpreters";
-import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "../../zeppelin/types";
+import type { ServerRepository } from "../../zeppelin/repositories";
+import type { ZeppelinInterpreterSetting } from "../../zeppelin/types";
 import { clearMessages, messages } from "../../status";
 import ZeppelinSettingsDialog from "./ZeppelinSettingsDialog";
 
@@ -21,7 +22,7 @@ const setting = (id: string): ZeppelinInterpreterSetting => ({
 });
 
 let failing = "";
-let repositories: ZeppelinRepository[] = [];
+let repositories: ServerRepository[] = [];
 let spark = setting("spark");
 
 beforeEach(() => {
@@ -92,6 +93,7 @@ it("does not replace a repository of the server when the user adds one", async (
   fireEvent.click(screen.getByTitle("Add"));
   await answer("mirror");
   await waitFor(() => expect(document.querySelectorAll(".zs-item")).toHaveLength(2));
+  fireEvent.input(screen.getByLabelText("URL"), { target: { value: "http://mirror" } });
   saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.repository.add")).toHaveLength(1));
   expect(calls("zeppelin.repository.add")[0].repository.id).toBe("mirror");
@@ -170,7 +172,7 @@ it("does not create a setting twice when the reply has no id", async () => {
   expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1);
 });
 
-it("adds a changed repository again after its add and its restore fail", async () => {
+it("sends a changed repository again after the server refused it, and never removes it", async () => {
   repositories = [{ id: "central", url: "http://old" }];
   failing = "zeppelin.repository.add";
   const close = await open("Repository settings");
@@ -180,8 +182,59 @@ it("adds a changed repository again after its add and its restore fail", async (
   failing = "";
   saveWithRestart();
   await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(calls("zeppelin.repository.delete")).toHaveLength(1);
-  expect(calls("zeppelin.repository.add").map((p) => p.repository.url)).toEqual(["http://new", "http://old", "http://new"]);
+  expect(calls("zeppelin.repository.delete")).toEqual([]);
+  expect(calls("zeppelin.repository.add").map((p) => p.repository.url)).toEqual(["http://new", "http://new"]);
+});
+
+it("shows the login and the proxy of a repository, asks for the passwords, and sends the form that Zeppelin reads", async () => {
+  const login = (name: string) => ({ authentications: [{ key: "username", value: name }, { key: "password", value: ["\uc8cd"], secretHash: 1 }] });
+  repositories = [{
+    id: "mirror", url: "http://old", authentication: login("me"),
+    proxy: { type: "", host: "px", port: 3128, auth: login("proxy-me") },
+  }];
+  const close = await open("Repository settings");
+  fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: "http://new" } });
+  fireEvent.click(screen.getByText(/Proxy settings/));
+  for (const shown of ["me", "px", "3128", "proxy-me"]) expect(screen.getByDisplayValue(shown)).toBeTruthy();
+  saveWithRestart();
+  await screen.findByText(/Enter the password for the user name\./);
+  await screen.findByText(/Enter the password of the proxy\./);
+  expect(calls("zeppelin.repository.add")).toEqual([]);
+  const [password, proxyPassword] = screen.getAllByLabelText("Password");
+  fireEvent.input(password, { target: { value: "pw" } });
+  fireEvent.input(proxyPassword, { target: { value: "proxy-pw" } });
+  saveWithRestart();
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.repository.add")[0].repository).toEqual({
+    id: "mirror", url: "http://new", username: "me", password: "pw",
+    proxyProtocol: "HTTP", proxyHost: "px", proxyPort: 3128, proxyLogin: "proxy-me", proxyPassword: "proxy-pw",
+  });
+});
+
+it("shows an error and sends nothing for a repository without a URL or with a part of a proxy", async () => {
+  repositories = [{ id: "central", url: "http://old" }];
+  await open("Repository settings");
+  fireEvent.input(await screen.findByDisplayValue("http://old"), { target: { value: " " } });
+  fireEvent.click(screen.getByText(/Proxy settings/));
+  fireEvent.input(screen.getByLabelText("Port"), { target: { value: "70000" } });
+  saveWithRestart();
+  await screen.findByText(/Enter the URL of the repository\./);
+  await screen.findByText(/Enter the host of the proxy\./);
+  await screen.findByText(/Use a port from 1 to 65535\./);
+  expect(calls("zeppelin.repository.add")).toEqual([]);
+});
+
+it("removes a repository after a confirmation, and focuses the title when the list is empty", async () => {
+  repositories = [{ id: "central", url: "http://old" }];
+  const close = await open("Repository settings");
+  await screen.findByDisplayValue("http://old");
+  fireEvent.click(screen.getByTitle("Remove"));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByText("Remove"));
+  await waitFor(() => expect(screen.queryByDisplayValue("http://old")).toBeNull());
+  expect(document.activeElement?.textContent).toMatch(/settings/i);
+  saveWithRestart();
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(calls("zeppelin.repository.delete")).toMatchObject([{ repositoryId: "central" }]);
 });
 
 it("lets the user type a comma in the owners", async () => {

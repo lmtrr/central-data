@@ -150,6 +150,5 @@ export interface ZeppelinRepository {
     port?: number;
     login?: string;
     password?: string;
-  } | null;
-  [key: string]: unknown;
+  };
 }

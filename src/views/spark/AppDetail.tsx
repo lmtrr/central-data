@@ -2,7 +2,7 @@ import { Match, Show, Switch } from "solid-js";
 import DetailHeader from "../../components/DetailHeader";
 import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
-import { appStatus, statusLabel, type SparkApplication } from "../../format";
+import { appStatus, counted, statusLabel, type SparkApplication } from "../../format";
 import type { TabCounts } from "./appPrefetch";
 import type { TabCount } from "./common";
 import { DETAIL_TABS, type DetailTab, type DetailTabs } from "./detailTabs";
@@ -16,8 +16,8 @@ import SqlPane from "./SqlPane";
 import StagesPane from "./StagesPane";
 import StoragePane from "./StoragePane";
 
-const COUNT_LABELS: Partial<Record<DetailTab, string>> = {
-  Jobs: "jobs", Stages: "stages", Executors: "executors", SQL: "SQL queries",
+const COUNT_NOUNS: Partial<Record<DetailTab, [one: string, more: string]>> = {
+  Jobs: ["job", "jobs"], Stages: ["stage", "stages"], Executors: ["executor", "executors"], SQL: ["SQL query", "SQL queries"],
 };
 
 interface Props {
@@ -32,7 +32,7 @@ interface Props {
 }
 
 function CountBadge(props: { tab: DetailTab; count: TabCount }) {
-  const description = () => `${props.count.total} ${COUNT_LABELS[props.tab] ?? props.tab.toLowerCase()}`;
+  const description = () => counted(props.count.total, ...(COUNT_NOUNS[props.tab] ?? ["item", "items"]));
   return (
     <span class="subtab-count" aria-label={description()} title={description()}>
       <Show when={props.count.running > 0} fallback={props.count.total}>

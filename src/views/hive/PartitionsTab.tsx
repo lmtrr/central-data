@@ -47,7 +47,7 @@ export function PartitionsTab(props: { conn: () => Connection; table: HiveTable;
     const matches = found.data();
     if (!matches) return `Searching all ${total} partitions…`;
     const shown = matches.total > matches.names.length ? ` The list has the last ${matches.names.length.toLocaleString()} of them.` : "";
-    return `${matches.total.toLocaleString()} of ${total} partitions have this text.${shown}`;
+    return `${matches.total.toLocaleString()} of ${total} partitions ${matches.total === 1 ? "has" : "have"} this text.${shown}`;
   }
   createEffect(() => {
     const text = filter().trim();

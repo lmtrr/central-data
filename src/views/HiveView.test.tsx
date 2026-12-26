@@ -96,7 +96,7 @@ it("tells the user when the partition list is partial, and lets the server searc
   const search = (value: string) => fireEvent.input(screen.getByLabelText("Filter partitions"), { target: { value } });
   partitions = { names: ["day=0"], total: 1 };
   search("day=0");
-  await screen.findByText(`1 of ${(12000).toLocaleString()} partitions have this text.`);
+  await screen.findByText(`1 of ${(12000).toLocaleString()} partitions has this text.`);
   expect(screen.getByText("day=0")).toBeTruthy();
   expect(call).toHaveBeenLastCalledWith("hive.partitions", expect.objectContaining({ filter: "day=0" }), "c");
   call.mockRejectedValue(new Error("metastore is busy"));

@@ -139,7 +139,7 @@ export class NotebookWorkspace extends Workspace {
     if (!await confirmDialog({
       title: `Rename: ${counted(count, "edit")} in ${counted(snapshots.size, "cell")}`,
       edits: shown.map(({ preview }) => preview),
-      message: hidden ? `${hidden} more changes` : undefined,
+      message: hidden ? counted(hidden, "more change") : undefined,
       confirmLabel: "Apply rename",
     })) return false;
     if ([...snapshots].some(([uri, doc]) => this.docOf(uri) !== doc)) {

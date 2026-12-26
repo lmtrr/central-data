@@ -745,3 +745,18 @@ it("loads the details again when an application that ran at the last look is com
   await screen.findByText("last");
   expect(call).not.toHaveBeenCalled();
 });
+
+it("counts the items again for the closed tabs when the application completes", async () => {
+  let completed = false;
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.applications") return [{ ...app, attempts: [{ attemptId: "2", completed }] }];
+    return method === "spark.stages"
+      ? [{ id: 1, attemptId: 0, name: "scan", status: completed ? "COMPLETE" : "ACTIVE", numTasks: 1, numCompleteTasks: 0 }] : [];
+  });
+  render(() => <SparkConnectionView conn={conn} tabKey="t" />);
+  fireEvent.click(await screen.findByText("job"));
+  await waitFor(() => expect(screen.getByLabelText("1 stage").textContent).toBe("1 / 1"));
+  completed = true;
+  await queryClient.invalidateQueries({ queryKey: ["s"] });
+  await waitFor(() => expect(screen.getByLabelText("1 stage").textContent).toBe("1"));
+});

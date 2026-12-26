@@ -31,10 +31,11 @@ function dotLabel(html: string): string {
     .replace(/&amp;/g, "&");
 }
 
+// Older Spark versions write "clusterstage_1" and "cluster2" for "graph_stage_1" and "cluster_2".
 function cleanBody(dot: string): string {
   return innerBody(dot)
-    .replace(/subgraph\s+graph_stage_(\d+)\s*\{/g, `subgraph cluster_stage_$1 {\n    ${STAGE_CLUSTER_ATTRS}`)
-    .replace(/subgraph\s+cluster_(?!stage_)(\w+)\s*\{/g, `subgraph cluster_$1 {\n    ${CLUSTER_ATTRS}`)
+    .replace(/subgraph\s+(?:graph_|cluster)stage_(\d+)\s*\{/g, `subgraph cluster_stage_$1 {\n    ${STAGE_CLUSTER_ATTRS}`)
+    .replace(/subgraph\s+cluster_?(\d\w*)\s*\{/g, `subgraph cluster_$1 {\n    ${CLUSTER_ATTRS}`)
     .replace(/\s*labelType="html"/g, "")
     .replace(/label="([^"]*)"/g, (_m, label: string) => `label="${dotLabel(label)}"`);
 }

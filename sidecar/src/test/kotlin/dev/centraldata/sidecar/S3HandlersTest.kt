@@ -122,6 +122,17 @@ class S3HandlersTest {
     }
 
     @Test
+    fun `list reads a key with a character that XML cannot have`() {
+        serve {
+            it.reply(200, listing("""<EncodingType>url</EncodingType>
+                <Contents><Key>data/bell%07+a%2Bb.txt</Key><Size>3</Size></Contents>"""))
+        }
+        assertEquals("bell\u0007 a+b.txt", result("s3.list", "prefix" to "data/")["objects"][0]["name"].asText())
+        result("s3.folderSize", "prefix" to "data/")
+        assertEquals(listOf(true, true), requests.map { "encoding-type=url" in it.query.split("&") })
+    }
+
+    @Test
     fun `the bucket is a part of the host name when the server needs it`() {
         val url = result("s3.link", "key" to "a.txt", "endpoint" to "https://oss.example.com", "bucketInHost" to true)
         assertTrue(url["url"].asText().startsWith("https://my-bucket.oss.example.com/a.txt?"), url.toString())
@@ -701,6 +712,22 @@ class S3HandlersTest {
         val keys = requests.filter { it.method == "POST" }
             .map { request -> Regex("<Key>(.*?)</Key>").findAll(request.body).map { it.groupValues[1] }.toList() }
         assertEquals(listOf(listOf("data/a", "data/x/b"), listOf("data/c")), keys)
+    }
+
+    @Test
+    fun `a folder delete removes a key with a character that XML cannot have`() {
+        serve { exchange ->
+            when (exchange.requestMethod) {
+                "GET" -> exchange.reply(200, listing("""<EncodingType>url</EncodingType>
+                    <Contents><Key>data/bell%07</Key></Contents><Contents><Key>data/b</Key></Contents>"""))
+                "POST" -> exchange.reply(200, "<DeleteResult></DeleteResult>")
+                else -> exchange.reply(204, "")
+            }
+        }
+        assertEquals(2L, result("s3.deleteFolder", "prefix" to "data/")["deleted"].asLong())
+        assertEquals(listOf("/my-bucket/data/bell\u0007"), requests.filter { it.method == "DELETE" }.map { it.path })
+        val bulk = requests.single { it.method == "POST" }.body
+        assertTrue("<Key>data/b</Key>" in bulk && "bell" !in bulk, bulk)
     }
 
     @Test

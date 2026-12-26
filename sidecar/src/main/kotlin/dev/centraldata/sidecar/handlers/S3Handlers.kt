@@ -11,6 +11,7 @@ import software.amazon.awssdk.core.sync.ResponseTransformer
 import software.amazon.awssdk.http.AbortableInputStream
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.EncodingType
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.GetObjectResponse
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
@@ -33,6 +34,10 @@ internal fun registerS3(dispatcher: Dispatcher, mapper: ObjectMapper, transfers:
     dispatcher.register("s3.delete", S3DeleteHandler(mapper))
     dispatcher.register("s3.deleteFolder", S3DeleteFolderHandler(mapper, transfers))
 }
+
+/** XML cannot have all characters of a key, so the server encodes the keys. The SDK decodes them. */
+internal fun listRequest(bucket: String, prefix: String): ListObjectsV2Request.Builder =
+    ListObjectsV2Request.builder().bucket(bucket).prefix(prefix.ifEmpty { null }).maxKeys(MAX_KEYS).encodingType(EncodingType.URL)
 
 abstract class S3Handler(protected val mapper: ObjectMapper) : RpcHandler {
     protected fun <T> withS3(params: JsonNode, limit: Duration?, action: (S3Client) -> T): T =
@@ -84,10 +89,8 @@ class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         val prefix = listPrefix(params)
         val search = searchPrefix(params)
         val response = withS3(params, metadataLimit(params)) { s3 ->
-            s3.listObjectsV2 {
-                it.bucket(bucket).prefix(search.ifEmpty { null }).delimiter(DELIMITER).maxKeys(MAX_KEYS)
-                    .continuationToken(params.optionalText("continuationToken"))
-            }
+            s3.listObjectsV2(listRequest(bucket, search).delimiter(DELIMITER)
+                .continuationToken(params.optionalText("continuationToken")).build())
         }
         val folders = response.commonPrefixes().map { objectFolder(prefix, it.prefix()) }
         val objects = response.contents().filter { it.key() != prefix }.map {
@@ -105,10 +108,8 @@ class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration 
         val bucket = params.requireText("bucket")
         val prefix = folderPrefix(params)
         val pages = withS3(params, metadataLimit(params)) { s3 ->
-            readPages(s3.listObjectsV2Paginator {
-                it.bucket(bucket).prefix(prefix).maxKeys(MAX_KEYS)
-                    .continuationToken(params.optionalText("continuationToken"))
-            })
+            readPages(s3.listObjectsV2Paginator(listRequest(bucket, prefix)
+                .continuationToken(params.optionalText("continuationToken")).build()))
         }
         val objects = pages.flatMap { it.contents() }.filter { it.key() != prefix }
         return mapper.valueToTree(FolderSize(objects.size, objects.sumOf { it.size() ?: 0L },

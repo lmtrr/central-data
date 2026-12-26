@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 
 export interface DragItem {
   kind: "conn" | "group";
@@ -104,6 +104,8 @@ export function createTreeDrag(options: Options) {
     window.addEventListener("mouseup", onUp);
     window.addEventListener("keydown", onKey, true);
   }
+
+  onCleanup(stop);
 
   return { drag, start, clickIsPartOfDrag: () => clickIsPartOfDrag };
 }

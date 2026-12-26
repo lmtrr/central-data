@@ -89,6 +89,14 @@ it("does not move a group into itself or into a group below it", () => {
   expect(parentIdOf("team")).toBe("inner");
 });
 
+it("ends a drag when the tree goes away", () => {
+  showTree();
+  drag("top", row("team"));
+  cleanup();
+  fireEvent.mouseUp(window);
+  expect(groupIdOf("top")).toBeUndefined();
+});
+
 it("opens a closed group when the pointer stays on it during a drag, but not when it only goes across it", () => {
   vi.useFakeTimers();
   showTree();

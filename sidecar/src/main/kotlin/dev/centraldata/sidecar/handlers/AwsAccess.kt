@@ -2,6 +2,8 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalName
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import org.apache.http.HttpHost
 import org.apache.http.NoHttpResponseException
@@ -108,11 +110,8 @@ internal fun <T> withAws(
     }
 }
 
-internal fun optionalText(params: JsonNode, name: String): String? =
-    params.get(name)?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
-
 internal fun endpoint(params: JsonNode): URI? {
-    val text = optionalText(params, "endpoint")?.trim() ?: return null
+    val text = params.optionalName("endpoint") ?: return null
     return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
 }
@@ -129,10 +128,10 @@ internal fun httpProxy(params: JsonNode, target: URI): URI? {
 }
 
 private fun credentials(params: JsonNode): AwsCredentialsProvider {
-    val accessKey = optionalText(params, "username")
-    val secretKey = optionalText(params, "password")
+    val accessKey = params.optionalName("username")
+    val secretKey = params.optionalText("password")
     if (accessKey == null && secretKey == null) {
-        return optionalText(params, "profile")?.let { profileCredentials(it.trim()) }
+        return params.optionalName("profile")?.let(::profileCredentials)
             ?: DefaultCredentialsProvider.builder().build()
     }
     if (accessKey == null) throw InvalidParamsException("The access key ID is missing. Enter the two keys or no key.")

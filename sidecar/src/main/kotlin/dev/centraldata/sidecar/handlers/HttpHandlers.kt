@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import org.apache.commons.io.input.ProxyInputStream
 import java.net.URI
 import java.net.http.HttpRequest
@@ -192,8 +193,8 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         parseJson(send(method, baseUrl, path, credentials, body, params, cookieKey), params, URI.create(baseUrl.trimEnd('/') + path))
 
     protected fun basicCredentials(params: JsonNode?): BasicCredentials? {
-        val username = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
-        val password = params?.get("password")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val username = params.optionalText("username")
+        val password = params.optionalText("password")
         if (username == null && password == null) return null
         if (username == null) throw InvalidParamsException("A password needs a user name")
         if (password == null) throw InvalidParamsException(MISSING_PASSWORD)

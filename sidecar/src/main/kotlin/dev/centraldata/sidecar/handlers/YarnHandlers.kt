@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.jetbrains.hadoop.monitoring.rest.resourcemanager.dao.AppsInfo
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection.HTTP_INTERNAL_ERROR
 import java.net.URI
@@ -23,6 +24,22 @@ abstract class ResourceManagerHandler(mapper: ObjectMapper) : HttpGetHandler(map
             if (isProxyFailure(e.status, method, uri, params)) throw UnreachableServerException(uri, e.message.orEmpty(), e)
             throw e
         }
+    }
+}
+
+class YarnInfoHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val answer = cluster(params, "/info")
+        // A YARN Router gives a list of its clusters.
+        if (answer.has("subCluster")) return mapper.createObjectNode()
+        val info = answer.get("clusterInfo") ?: throw UnreadableAnswerException()
+        // A ResourceManager in standby redirects the other requests, but it answers this one.
+        if (info.path("haState").asText() == STANDBY_STATE) throw standbyServer(RESOURCE_MANAGER, params)
+        return info
+    }
+
+    private companion object {
+        const val STANDBY_STATE = "STANDBY"
     }
 }
 

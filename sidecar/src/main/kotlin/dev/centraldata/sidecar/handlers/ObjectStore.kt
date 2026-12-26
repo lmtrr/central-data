@@ -2,6 +2,7 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.core.sync.RequestBody
 import java.io.OutputStream
@@ -33,11 +34,11 @@ internal fun metadataLimit(params: JsonNode): Duration = Duration.ofSeconds(time
 internal fun objectFolder(prefix: String, path: String) =
     ObjectFolder(path.removePrefix(prefix).removeSuffix(DELIMITER).ifEmpty { DELIMITER }, path)
 
-internal fun listPrefix(params: JsonNode): String = params.get("prefix")?.takeIf { it.isTextual }?.asText().orEmpty()
+internal fun listPrefix(params: JsonNode): String = params.optionalText("prefix").orEmpty()
 
 /** The start of the keys in a list: the open folder and the start of a name in it. */
 internal fun searchPrefix(params: JsonNode): String =
-    listPrefix(params) + params.get("startsWith")?.takeIf { it.isTextual }?.asText().orEmpty()
+    listPrefix(params) + params.optionalText("startsWith").orEmpty()
 
 internal fun folderPrefix(params: JsonNode): String {
     val prefix = params.requireText("prefix")

@@ -3,9 +3,11 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.nio.file.Files
 
@@ -63,8 +65,8 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     private companion object {
         const val PASSWORD_TYPE = "Password"
         // A double would change the digits of a long number of the note.
-        val exactNumbers: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
+        val exactNumbers: ObjectMapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build()
     }
 }
 
@@ -107,7 +109,7 @@ class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
         if (!source.isFile) throw InvalidParamsException("File not found: $source")
         val note = runCatching { mapper.readTree(source) }.getOrNull()?.takeIf { it.isObject && it.has("paragraphs") }
             ?: throw RuntimeException("The file is not a Zeppelin note.")
-        val folder = params.get("folder")?.takeIf { it.isTextual }?.asText().orEmpty().trim('/')
+        val folder = params.optionalText("folder").orEmpty().trim('/')
         val name = note.get("name")?.asText()?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: source.nameWithoutExtension
         val notePath = "/" + listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")

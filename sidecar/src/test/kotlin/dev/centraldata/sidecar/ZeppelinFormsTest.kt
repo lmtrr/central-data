@@ -3,7 +3,8 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import dev.centraldata.sidecar.handlers.Methods
@@ -30,8 +31,8 @@ class ZeppelinFormsTest {
     private val settings = """{"params":{"n":2},"forms":{"n":{"name":"n","defaultValue":1,"hidden":false,
         "options":[{"value":1},{"value":2,"displayName":"Two"}]}}}"""
     private var exportedNote = ""
-    private val exact = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
+    private val exact = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/api/notebook/n/paragraph/a") { exchange ->
             val reply = """{"status":"OK","body":{"id":"a","settings":$settings}}""".toByteArray()

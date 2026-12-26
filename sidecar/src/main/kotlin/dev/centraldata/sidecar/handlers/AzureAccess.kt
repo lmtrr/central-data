@@ -22,6 +22,7 @@ import com.azure.storage.common.policy.RetryPolicyType
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcException
+import dev.centraldata.sidecar.optionalName
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
@@ -98,7 +99,7 @@ internal class AzureLogin(params: JsonNode) {
 }
 
 private fun required(params: JsonNode, name: String, label: String): String =
-    optionalText(params, name)?.trim() ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
+    params.optionalName(name) ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
 
 /** The answer of a server that is not Azure, for example of a proxy. The SDK does not try again after this failure. */
 private class ForeignAnswerException(status: Int) : RuntimeException("HTTP $status")

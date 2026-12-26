@@ -3,6 +3,7 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -26,7 +27,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected fun opUrl(params: JsonNode, op: String, extra: String = "", path: String = fsPath(params)): String {
         val encodedPath = path.split("/").joinToString("/") { encode(it) }
-        val user = params.get("hdfsUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val user = params.optionalText("hdfsUser")
         val userParam = if (user == null) "" else "&user.name=${encode(user)}"
         return params.requireText("baseUrl").trimEnd('/') + "/webhdfs/v1" + encodedPath.trimEnd('/') +
             "?op=$op$extra$userParam"
@@ -71,7 +72,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             else -> throw failure(params, response)
         }?.replace(NOT_ASCII) { encode(it.value) } ?: throw RuntimeException("WebHDFS did not return a data location")
         val uri = response.uri().resolve(address)
-        val dataNode = params.get("dataNodeUrl")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val dataNode = params.optionalText("dataNodeUrl")
             ?: return "$uri"
         return dataNode.trimEnd('/') + uri.rawPath + "?" + uri.rawQuery
     }

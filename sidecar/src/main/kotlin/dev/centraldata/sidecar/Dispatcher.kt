@@ -47,11 +47,3 @@ class Dispatcher(private val mapper: ObjectMapper) {
 class InvalidParamsException(message: String) : Exception(message)
 class NotImplementedException(message: String) : Exception(message)
 class RpcException(val code: Int, message: String) : Exception(message)
-
-fun JsonNode?.requireText(name: String): String =
-    this?.get(name)?.takeIf { it.isTextual }?.asText()
-        ?: throw InvalidParamsException("Missing or invalid param: $name")
-
-fun JsonNode.requireNode(name: String): JsonNode =
-    this.get(name)?.takeIf { !it.isNull }
-        ?: throw InvalidParamsException("Missing or invalid param: $name")

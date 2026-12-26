@@ -6,6 +6,7 @@ import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcErrorCodes
 import dev.centraldata.sidecar.RpcException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.net.URLEncoder
 

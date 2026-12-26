@@ -2,6 +2,8 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalNumber
+import dev.centraldata.sidecar.requireNumber
 import dev.centraldata.sidecar.requireText
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.clients.admin.Admin

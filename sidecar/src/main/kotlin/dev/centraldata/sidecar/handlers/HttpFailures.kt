@@ -1,6 +1,7 @@
 package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
+import dev.centraldata.sidecar.optionalText
 import java.net.URI
 
 open class HttpStatusException(val status: Int, val uri: String, val reason: String? = null) : RuntimeException(when {

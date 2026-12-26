@@ -198,6 +198,19 @@ class SparkLogsTest {
         "tunnelHosts" to servers.associate { (url, authority) -> url.substringAfterLast(':') to authority }
 
     @Test
+    fun `the log of a worker that joined a moment ago goes through the proxy of the master`() {
+        val received = mutableListOf<Received>()
+        var workers = """{"workers":[]}"""
+        val master = recorder(received) { path -> if (path == "/json/") workers else SPARK_LOG }
+        val worker = recorder(mutableListOf()) { SPARK_LOG }
+        val history = recorder(mutableListOf()) { executorsWithLog(worker) }
+        logs(history, mapOf("masterUrl" to master))
+        workers = """{"workers":[{"id":"worker-1","webuiaddress":"$worker"}]}"""
+        logs(history, mapOf("masterUrl" to master))
+        assertEquals("/proxy/worker-1/log/", received.last().path)
+    }
+
+    @Test
     fun `a new server on the local port of an old tunnel does not get the cached data of the old server`() {
         var worker = "old"
         val paths = mutableListOf<Received>()

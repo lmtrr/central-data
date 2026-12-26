@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.model.ZeppelinNoteJobs
 import dev.centraldata.sidecar.model.ZeppelinTicket
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection
 
@@ -22,9 +23,9 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     private fun accountKey(params: JsonNode, url: String): String = mapper.createArrayNode()
         .add(url)
-        .add(params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().orEmpty())
+        .add(params.optionalText("zeppelinUser").orEmpty())
         .add(params.get("zeppelinAnonymous")?.asBoolean() == true)
-        .add(params.get("username")?.takeIf { it.isTextual }?.asText().orEmpty())
+        .add(params.optionalText("username").orEmpty())
         .toString()
 
     protected fun envelope(body: JsonNode): JsonNode {
@@ -86,7 +87,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     }
 
     private fun hasLoginUser(params: JsonNode): Boolean =
-        !params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText().isNullOrEmpty() &&
+        params.optionalText("zeppelinUser") != null &&
             params.get("zeppelinAnonymous")?.asBoolean() != true
 
     /** Logs in when the server needs it, also when a session is open. Returns true after a login. */
@@ -109,7 +110,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         readModel<ZeppelinTicket>(unwrap("GET", params, TICKET_PATH))
 
     private fun login(params: JsonNode) {
-        val user = params.get("zeppelinUser")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+        val user = params.optionalText("zeppelinUser")
             ?: throw RuntimeException("Zeppelin login failed: no user name configured")
         val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
             ?: throw RuntimeException(MISSING_PASSWORD)

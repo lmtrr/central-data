@@ -1,6 +1,7 @@
 package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
+import dev.centraldata.sidecar.optionalText
 import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
@@ -44,7 +45,7 @@ internal fun proxySelector(params: JsonNode?): java.net.ProxySelector? {
     return when (proxy.get("mode")?.takeIf { it.isTextual }?.asText()) {
         "system" -> java.net.ProxySelector.getDefault()
         "http" -> {
-            val host = proxy.get("host")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+            val host = proxy.optionalText("host")
                 ?: return null
             val port = proxy.get("port")?.takeIf { it.isNumber }?.asInt() ?: 8080
             java.net.ProxySelector.of(java.net.InetSocketAddress(host, port))

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.RpcException
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.io.IOException
 import java.net.URI

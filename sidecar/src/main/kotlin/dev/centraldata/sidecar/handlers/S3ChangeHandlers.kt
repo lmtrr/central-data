@@ -2,6 +2,7 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import dev.centraldata.sidecar.optionalName
 import dev.centraldata.sidecar.requireText
 import org.apache.commons.io.input.BoundedInputStream
 import software.amazon.awssdk.awscore.exception.AwsServiceException
@@ -29,7 +30,7 @@ private val ENCRYPTIONS_WITH_MD5 = setOf(null, "AES256")
 
 abstract class S3ChangeHandler(mapper: ObjectMapper) : S3Handler(mapper) {
     // Not each S3-compatible server supports a conditional write. A connection to AWS has no endpoint.
-    protected fun supportsConditions(params: JsonNode): Boolean = optionalText(params, "endpoint") == null
+    protected fun supportsConditions(params: JsonNode): Boolean = params.optionalName("endpoint") == null
 
     protected fun refuseExisting(s3: S3Client, bucket: String, key: String) {
         try {

@@ -8,6 +8,7 @@ import dev.centraldata.sidecar.Notifier
 import dev.centraldata.sidecar.RpcErrorCodes
 import dev.centraldata.sidecar.RpcException
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import org.apache.commons.io.input.ProxyInputStream
 import java.io.InputStream
@@ -53,7 +54,7 @@ class Transfers(
     private val running = ConcurrentHashMap<String, Transfer>()
 
     fun <T> run(params: JsonNode, action: (Transfer) -> T): T {
-        val id = optionalText(params, "transferId") ?: return action(Transfer())
+        val id = params.optionalText("transferId") ?: return action(Transfer())
         val transfer = Transfer(interval) { done, total -> notify(id, done, total) }
         if (running.putIfAbsent(id, transfer) != null) throw InvalidParamsException("The transfer $id runs already.")
         try {

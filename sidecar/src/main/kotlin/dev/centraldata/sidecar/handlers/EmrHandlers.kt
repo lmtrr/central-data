@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.services.emr.EmrClient
 import software.amazon.awssdk.services.emr.model.Cluster
@@ -77,7 +78,7 @@ private fun clusters(emr: EmrClient, params: JsonNode): EmrClusterPage {
     val states = params.path("states").map { it.asText() }
     val page = emr.listClusters {
         if (states.isNotEmpty()) it.clusterStatesWithStrings(states)
-        it.marker(optionalText(params, "marker"))
+        it.marker(params.optionalText("marker"))
     }
     return EmrClusterPage(page.clusters().map(::clusterRow), page.marker())
 }
@@ -128,7 +129,7 @@ private fun describe(cluster: Cluster): EmrClusterDetail {
 
 private fun steps(emr: EmrClient, params: JsonNode): EmrStepPage {
     val id = params.requireText("clusterId")
-    val page = emr.listSteps { it.clusterId(id).marker(optionalText(params, "marker")) }
+    val page = emr.listSteps { it.clusterId(id).marker(params.optionalText("marker")) }
     return EmrStepPage(page.steps().map(::step), page.marker())
 }
 

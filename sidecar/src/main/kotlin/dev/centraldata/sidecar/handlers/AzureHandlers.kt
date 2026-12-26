@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.nio.file.Files
 import java.time.Duration
@@ -101,7 +102,7 @@ class AzureListHandler(private val mapper: ObjectMapper) : RpcHandler {
         fun isFile(item: BlobItem) = item.isPrefix != true && item.name != prefix && !isFolderMarker(item.metadata)
         val pages = withAzure(params, metadataLimit(params)) { azure ->
             // Azure can give an empty page that is not the last one.
-            readPages(optionalText(params, "continuationToken"), PAGES_TIME_LIMIT,
+            readPages(params.optionalText("continuationToken"), PAGES_TIME_LIMIT,
                 { page -> page.items.any { folderPath(it) != null || isFile(it) } }) { token ->
                 azure.page(searchPrefix(params), token, DELIMITER)
             }
@@ -122,7 +123,7 @@ class AzureFolderSizeHandler(private val mapper: ObjectMapper) : RpcHandler {
         requireNotNull(params) { "params are required" }
         val prefix = folderPrefix(params)
         val pages = withAzure(params, metadataLimit(params)) { azure ->
-            readPages(optionalText(params, "continuationToken"), PAGES_TIME_LIMIT, { false }) { azure.page(prefix, it) }
+            readPages(params.optionalText("continuationToken"), PAGES_TIME_LIMIT, { false }) { azure.page(prefix, it) }
         }
         val blobs = pages.flatMap { it.items }.filter { it.name != prefix && !isFolderMarker(it.metadata) }
         return mapper.valueToTree(FolderSize(blobs.size, blobs.sumOf { it.properties.contentLength ?: 0L },

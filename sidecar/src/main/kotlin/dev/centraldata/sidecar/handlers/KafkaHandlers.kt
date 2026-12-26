@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 
 internal fun registerKafka(dispatcher: Dispatcher, mapper: ObjectMapper) {

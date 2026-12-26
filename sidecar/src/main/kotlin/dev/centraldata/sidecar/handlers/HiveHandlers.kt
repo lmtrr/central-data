@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalName
 import dev.centraldata.sidecar.requireText
 import java.util.Locale
 
@@ -44,7 +45,7 @@ internal fun checkPartitionCount(count: Int) = check(count <= MAX_LISTED_PARTITI
 }
 
 internal fun newestPartitions(names: List<String>, params: JsonNode?): HivePartitions {
-    val filter = params.optionalText("filter")?.trim().orEmpty()
+    val filter = params.optionalName("filter").orEmpty()
     val matches = names.filter { it.contains(filter, ignoreCase = true) }
     return HivePartitions(matches.sortedWith(PartitionNameOrder.reversed()).take(partitionLimit(params)), matches.size)
 }

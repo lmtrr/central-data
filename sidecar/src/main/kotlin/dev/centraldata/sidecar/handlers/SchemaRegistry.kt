@@ -3,6 +3,7 @@ package dev.centraldata.sidecar.handlers
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import org.apache.avro.NameValidator
 import org.apache.avro.Schema

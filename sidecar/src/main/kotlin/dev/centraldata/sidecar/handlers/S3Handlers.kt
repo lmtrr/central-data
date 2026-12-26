@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
 import dev.centraldata.sidecar.RpcHandler
+import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import software.amazon.awssdk.awscore.exception.AwsServiceException
 import software.amazon.awssdk.core.sync.ResponseTransformer
@@ -85,7 +86,7 @@ class S3ListHandler(mapper: ObjectMapper) : S3Handler(mapper) {
         val response = withS3(params, metadataLimit(params)) { s3 ->
             s3.listObjectsV2 {
                 it.bucket(bucket).prefix(search.ifEmpty { null }).delimiter(DELIMITER).maxKeys(MAX_KEYS)
-                    .continuationToken(optionalText(params, "continuationToken"))
+                    .continuationToken(params.optionalText("continuationToken"))
             }
         }
         val folders = response.commonPrefixes().map { objectFolder(prefix, it.prefix()) }
@@ -106,7 +107,7 @@ class S3FolderSizeHandler(mapper: ObjectMapper, private val timeLimit: Duration 
         val pages = withS3(params, metadataLimit(params)) { s3 ->
             readPages(s3.listObjectsV2Paginator {
                 it.bucket(bucket).prefix(prefix).maxKeys(MAX_KEYS)
-                    .continuationToken(optionalText(params, "continuationToken"))
+                    .continuationToken(params.optionalText("continuationToken"))
             })
         }
         val objects = pages.flatMap { it.contents() }.filter { it.key() != prefix }

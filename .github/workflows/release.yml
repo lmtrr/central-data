@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   APP_FOLDER: src-tauri/target/release/bundle/macos
@@ -19,21 +19,23 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Compare the tag with the version of the app
         if: github.event_name == 'push'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
+          package-manager-cache: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
+      # A release uses no cache, because a different run can write the cache.
       - uses: gradle/actions/setup-gradle@v6
-      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          cache-disabled: true
       - run: npm ci
       # "-" is a local signature without an Apple account. macOS does not open an ARM app without a signature.
       - run: npm run tauri build -- --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
@@ -45,8 +47,21 @@ jobs:
           name: app
           path: ${{ env.ARCHIVE }}*
           retention-days: 7
-      - name: Make a draft release
-        if: github.event_name == 'push'
+
+  # Only this job can write to the repository. It runs no code of the project.
+  draft:
+    needs: app
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - run: shasum -a 256 --check "$ARCHIVE.sha256"
+      - run: gh release create "$GITHUB_REF_NAME" "$ARCHIVE" "$ARCHIVE.sha256" --draft --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$ARCHIVE" "$ARCHIVE.sha256" --draft --verify-tag --generate-notes
+          GH_REPO: ${{ github.repository }}

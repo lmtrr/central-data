@@ -59,6 +59,15 @@ it("looks for loose letters only in the name, and for complete words also in the
   expect(rankItems(items, "zep basics").map((i) => i.label)).toEqual(["1. Flink Basics"]);
 });
 
+it("tells a screen reader that a search has no results", () => {
+  openPalette();
+  expect(screen.getByRole("status").textContent).toBe("");
+  search("zzzz");
+  expect(screen.getByRole("status").textContent).toContain("No results");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.getByRole("combobox").getAttribute("aria-expanded")).toBe("false");
+});
+
 it("shows an open connection, an open note and the open settings one time", () => {
   queryClient.setQueryData(NOTES_KEY, [{ id: "n1", name: "Set of lab data", path: "/Set of lab data" }]);
   setState("tabs", [

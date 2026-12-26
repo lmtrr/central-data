@@ -94,7 +94,7 @@ export default function CommandPalette() {
               ref={input}
               role="combobox"
               aria-label="Search"
-              aria-expanded="true"
+              aria-expanded={results().length > 0}
               aria-controls={LIST_ID}
               aria-activedescendant={results().length > 0 ? optionId(index()) : undefined}
               placeholder="Search connections, commands, notes, applications, tables"
@@ -103,7 +103,7 @@ export default function CommandPalette() {
               onKeyDown={onKeyDown}
             />
           </div>
-          <div class="palette-list" ref={list} id={LIST_ID} role="listbox" aria-label="Results">
+          <div class="palette-list" ref={list} id={LIST_ID} role="listbox" aria-label="Results" hidden={results().length === 0}>
             <For each={sections()}>
               {(section) => (
                 <div role={section.title ? "group" : "presentation"} aria-label={section.title}>
@@ -131,6 +131,8 @@ export default function CommandPalette() {
                 </div>
               )}
             </For>
+          </div>
+          <div role="status">
             <Show when={results().length === 0}>
               <div class="palette-empty">
                 No results

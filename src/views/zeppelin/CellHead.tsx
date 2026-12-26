@@ -7,9 +7,13 @@ import CellRunInfo from "./CellRunInfo";
 
 /** The title of an open cell, its run information and its actions. */
 export default function CellHead(props: CellPartProps) {
-  const { places, edits, visibility, moves, selection } = props.parts;
+  const { places, edits, configs, visibility, moves, selection } = props.parts;
   const pid = () => props.cell.id;
   const select = () => places.setSelected(pid());
+  // The Zeppelin page shows a title only with this setting.
+  function showOnServer(hasTitle: boolean) {
+    if ((props.cell.config?.title === true) !== hasTitle) configs.change([pid()], config => ({ ...config, title: hasTitle }));
+  }
   return (
     <div class="ptitle-row">
       <div class="gcell">
@@ -24,6 +28,7 @@ export default function CellHead(props: CellPartProps) {
         value={props.cell.title ?? ""}
         placeholder="Add title"
         onInput={(e) => edits.editTitle(pid(), e.currentTarget.value)}
+        onChange={(e) => showOnServer(e.currentTarget.value.trim() !== "")}
         onBlur={() => void edits.flushTitle(pid())}
         onFocus={select}
         onClick={(e) => { e.stopPropagation(); select(); }}

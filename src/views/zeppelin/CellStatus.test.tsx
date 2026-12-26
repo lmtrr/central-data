@@ -185,6 +185,19 @@ it.each([
   ]));
 });
 
+it.each([
+  ["Totals", { colWidth: 6 }, true],
+  ["", { colWidth: 6, title: true }, false],
+])("saves with the title %j whether the Zeppelin page shows it", async (title, config, isShown) => {
+  const { getByPlaceholderText } = await open({ ...finished, title: "Old", config });
+  const input = getByPlaceholderText("Add title");
+  fireEvent.input(input, { target: { value: title } });
+  fireEvent.change(input);
+  await waitFor(() => expect(callsOf("zeppelin.paragraph.config")).toEqual([
+    expect.objectContaining({ paragraphId: "a", config: { colWidth: 6, title: isShown } }),
+  ]));
+});
+
 it.each(["RUNNING", "PENDING"])("does not offer to disable a cell with the status %s", async status => {
   const { getByTitle, getByText } = await open({ ...cell, status });
   fireEvent.click(getByTitle("Cell actions"));

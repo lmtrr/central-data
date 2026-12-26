@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import type { Connection } from "./connections/types";
 import { addRecentConnection, addRecentItem, removeRecentItem, setRecentItemTitle } from "./recentItems";
 import { connectionById, connectionTabKey, saveState, SETTINGS_TAB_KEY, setState, state, type OpenTab } from "./store";
@@ -91,7 +92,8 @@ export function closeTab(key: string): void {
     setState("activeTab", next?.key ?? null);
   }
   for (const stack of ["backStack", "forwardStack"] as const) {
-    const remaining = state[stack].filter(k => k !== key);
+    // Without the closed tab, two visits of the same tab can be next to each other.
+    const remaining = state[stack].filter(k => k !== key).filter((k, i, keys) => k !== keys[i - 1]);
     while (remaining.length && remaining.at(-1) === state.activeTab) remaining.pop();
     setState(stack, remaining);
   }
@@ -105,16 +107,21 @@ export function discardTab(key: string): void {
   removeRecentItem(key);
 }
 
+// Without a batch, each tab that becomes active for a moment loads its content.
+function closeTabs(tabs: OpenTab[]): void {
+  const keys = tabs.map((tab) => tab.key);
+  batch(() => keys.forEach(closeTab));
+}
+
 export function closeOtherTabs(key: string): void {
-  for (const t of [...state.tabs]) if (t.key !== key) closeTab(t.key);
+  closeTabs(state.tabs.filter((tab) => tab.key !== key));
 }
 
 export function closeTabsToRight(key: string): void {
   const index = state.tabs.findIndex((t) => t.key === key);
-  if (index < 0) return;
-  for (const t of [...state.tabs.slice(index + 1)]) closeTab(t.key);
+  if (index >= 0) closeTabs(state.tabs.slice(index + 1));
 }
 
 export function closeAllTabs(): void {
-  for (const t of [...state.tabs]) closeTab(t.key);
+  closeTabs(state.tabs);
 }

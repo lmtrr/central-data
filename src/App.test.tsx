@@ -261,6 +261,22 @@ it("moves a tab from its menu, but not past the ends", () => {
   expect(tabOrder()).toBe("bac");
 });
 
+it.each([
+  ["Close All", "a", "", null],
+  ["Close Others", "a", "a", "a"],
+  ["Close Others", "c", "c", "c"],
+  ["Close Tabs to the Right", "a", "a", "a"],
+])("closes tabs with %s on %s, and does not load a tab that the user did not visit and that closes", async (label, on, left, active) => {
+  renderTabs();
+  await waitFor(() => expect(mount).toHaveBeenCalledOnce());
+  fireEvent.contextMenu(pill(on));
+  fireEvent.click(screen.getByRole("menuitem", { name: label }));
+  await vi.dynamicImportSettled();
+  expect(tabOrder()).toBe(left);
+  expect(state.activeTab).toBe(active);
+  expect(mount).toHaveBeenCalledTimes(left === "" ? 1 : 2);
+});
+
 it("keeps the focus and the visibility of a tab that moves from its menu", () => {
   renderTabs();
   const tab = pill("a");

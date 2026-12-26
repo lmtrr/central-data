@@ -35,6 +35,16 @@ it("skips the replacement tab in forward history after closing a tab", () => {
   expect(state.activeTab).toBe("a");
 });
 
+it("goes to a different tab with each step back after a tab between two visits of the same tab closes", () => {
+  for (const key of ["a", "b"]) openTab({ key, kind: "file", title: key });
+  activateTab("a");
+  openTab({ key: "c", kind: "file", title: "c" });
+  closeTab("b");
+  navBack();
+  expect(state.activeTab).toBe("a");
+  expect(state.backStack).toEqual([]);
+});
+
 it("opens the closed tabs again, the last one first, without the tabs of a removed connection", () => {
   const conn = { id: "c1", name: "lab", type: "zeppelin", authType: "none" } as const;
   setState("connections", [conn]);

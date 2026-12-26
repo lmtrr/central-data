@@ -35,6 +35,8 @@ export function mergeLines(base: string, local: string, remote: string) {
   for (const edit of [...left, ...right].sort((a, b) => a.from - b.from)) {
     if (previous && previous.from === edit.from && previous.to === edit.to && previous.text === edit.text) continue;
     if (edit.from < offset || previous?.from === edit.from) return;
+    // Only the last line of a text has no line break, but the other side can have more lines after it.
+    if (edit.text && previous?.text && !previous.text.endsWith("\n")) output.push("\n");
     output.push(base.slice(offset, edit.from), edit.text);
     offset = edit.to;
     previous = edit;

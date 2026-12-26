@@ -131,7 +131,7 @@ function outputNames(item: Token[], refs: Source[]): string[] {
   if (!end) return [];
   if (end.text === "*") {
     const ref = normalize(item.slice(0, -1).map(part => part.text).join("")).replace(/\.$/, "");
-    return refs.filter(source => !ref || normalize(source.ref) === ref).flatMap(source => source.fields);
+    return ref ? sourceNamed(ref, refs)?.fields ?? [] : refs.flatMap(source => source.fields);
   }
   const canBeName = isIdentifier(end) || /^(Keyword|Builtin|Type)$/.test(end.name);
   const isNamed = item.length === 1 || /^as$/i.test(item.at(-2)!.text) || (item.length === 2 && isIdentifier(item[0]));
@@ -154,6 +154,11 @@ export function sources(tokens: Token[], schema: Fields, local?: Fields): Source
     found.push({ ref, fields: table.projection ?? local?.get(key) ?? schema.get(key) ?? [], isFilter });
   }
   return found;
+}
+
+/** A table without an alias also has its short name, for example "orders" for "sales.orders". */
+export function sourceNamed(name: string, tables: Source[]): Source | undefined {
+  return tables.find(table => normalize(table.ref) === name || normalize(table.ref).endsWith("." + name));
 }
 
 /** The right side of a semi or anti join has no columns in the result. */

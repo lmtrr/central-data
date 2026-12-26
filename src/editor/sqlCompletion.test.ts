@@ -42,6 +42,8 @@ it.each([
   ["WITH a AS (SELECT amount AS total, customer_id FROM sales.orders) SELECT a.| FROM a", ["total", "customer_id"]],
   ["WITH a AS (SELECT * FROM sales.orders), b AS (SELECT a.* FROM a) SELECT x.| FROM b x", ["customer_id", "amount"]],
   ["SELECT q.| FROM (SELECT customer_id, sum(amount) AS total FROM sales.orders GROUP BY customer_id) q", ["customer_id", "total"]],
+  ["SELECT orders.| FROM sales.orders", ["customer_id", "amount"]],
+  ["SELECT q.| FROM (SELECT orders.* FROM sales.orders) q", ["customer_id", "amount"]],
   ["SELECT * FROM (SELECT s.| FROM sales.orders s) x", ["customer_id", "amount"]],
   ["WITH a AS (SELECT 1 AS id), b AS (SELECT a.| FROM a) SELECT * FROM b", ["id"]],
   ["SELECT q.| FROM (SELECT * FROM (SELECT amount cost FROM sales.orders) x) q", ["cost"]],

@@ -3,7 +3,7 @@ import { schemaCompletionSource } from "@codemirror/lang-sql";
 import type { EditorState, Extension } from "@codemirror/state";
 import { quote } from "../zeppelin/catalog";
 import { SparkSQL } from "./sparkSql";
-import { type Fields, isTablePath, normalize, normalizedFields, scopeAt, type Source, sources, type Token } from "./sqlScope";
+import { type Fields, isTablePath, normalize, normalizedFields, scopeAt, type Source, sourceNamed, sources, type Token } from "./sqlScope";
 
 const NEXT_CLAUSE = /^(;|where|group|order|limit|join|inner|left|right|full|having)$/i;
 
@@ -37,8 +37,7 @@ function tableOptions(owner: string, local: Fields, names: string[]): Completion
 }
 
 function columnOptions(owner: string, tables: Source[]): Completion[] {
-  const ref = normalize(owner.slice(0, -1));
-  const source = tables.find(table => normalize(table.ref) === ref);
+  const source = sourceNamed(normalize(owner.slice(0, -1)), tables);
   return (source?.fields ?? []).map(label => ({
     label, apply: quote(label), type: "property", detail: source?.ref, boost: 40,
   }));

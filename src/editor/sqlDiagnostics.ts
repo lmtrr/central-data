@@ -1,7 +1,7 @@
 import { linter, type Diagnostic } from "@codemirror/lint";
 import {
-  type Fields, isIdentifier, isTablePath, normalize, normalizedFields, outputSources, parsedTree, selectIndex, type Source, type Token,
-  tokensOf,
+  type Fields, isIdentifier, isTablePath, normalize, normalizedFields, outputSources, parsedTree, selectIndex, type Source, sourceNamed,
+  type Token, tokensOf,
 } from "./sqlScope";
 
 // The checks understand only one SELECT with simple joins. "VERSION AS OF 3" and a sample come before the alias of a table.
@@ -63,7 +63,7 @@ function columnProblem({ text }: Token, refs: Source[]): string | undefined {
   const name = id.slice(dot + 1);
   if (dot < 0) return bareColumnProblem(text, name, refs);
   const ref = id.slice(0, dot);
-  const source = refs.find(s => normalize(s.ref) === ref || normalize(s.ref).endsWith("." + ref));
+  const source = sourceNamed(ref, refs);
   if (source) return source.fields.length && !hasField(source, name) ? `${name} is not in the local schema for ${source.ref}.` : undefined;
   // The first part can also be a column with fields.
   const isUnknown = !ref.includes(".") && refs.every(s => s.fields.length && !hasField(s, ref));

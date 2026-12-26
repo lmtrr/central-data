@@ -303,6 +303,17 @@ it("keeps the selected items in the lists after another cell runs", () => {
   expect(list("Base schema").value).toBe("db.a");
 });
 
+it("keeps the chosen table when the user looks at a different tab", () => {
+  const app = browse("note:a:n");
+  fireEvent.click(app.getByText("Catalog"));
+  fireEvent.change(app.getByLabelText("Catalog"), { target: { value: "spark_catalog" } });
+  fireEvent.change(app.getByLabelText("Database"), { target: { value: "default" } });
+  fireEvent.change(app.getByLabelText("Table"), { target: { value: app.getByText<HTMLOptionElement>("orders").value } });
+  fireEvent.click(app.getByText("Compare"));
+  fireEvent.click(app.getByText("Catalog"));
+  expect(app.getByText("bigint")).toBeTruthy();
+});
+
 it("reads the results of a cell with a short name that runs with Spark SQL", () => {
   const cells = [{ ...result("SHOW CATALOGS", "catalog\nspark_catalog\n"), text: "%sql\nSHOW CATALOGS" },
     { ...result("DESCRIBE db.orders", "col_name\tdata_type\nprice\tbigint"), text: "%sql\nDESCRIBE db.orders" }];

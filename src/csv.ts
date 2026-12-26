@@ -12,7 +12,11 @@ export async function exportCsv<T>(rows: RowSource<T>, columns: CsvColumn<T>[], 
   try {
     const { default: papa } = await import("papaparse");
     if (signal?.aborted) return;
-    const options = { escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?(e[+-]?\d+)?$)/i };
+    const options = {
+      escapeFormulae: /^[=+@\t\r]|^-(?!\d+(\.\d+)?(e[+-]?\d+)?$)/i,
+      // Many readers skip an empty line, so the row of one empty value would be lost.
+      quotes: (value: unknown) => columns.length === 1 && value === "",
+    };
     const header = papa.unparse([columns.map(c => c.header)], options);
     const encode = (i: number) => {
       const batch = rows.slice(i, i + EXPORT_BATCH_SIZE);

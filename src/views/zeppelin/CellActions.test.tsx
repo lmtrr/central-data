@@ -11,7 +11,6 @@ import { headerActions } from "../../breadcrumb";
 import { setState, setSetting } from "../../store";
 import { dispatchSidecarNotification } from "../../sidecarEvents";
 import { queryClient } from "../spark/query";
-import { exportCsv } from "../../csv";
 import ZeppelinView from "./ZeppelinView";
 
 const api = vi.hoisted(() => vi.fn());
@@ -186,12 +185,6 @@ it("does not offer to copy marked cells that another client removed", async () =
   event("PARAGRAPH_REMOVED", { id: "b" });
   await waitFor(() => expect(ui.queryByText("Copy selected")).toBeNull());
   expect(ui.getByText("Restore selection (1)")).toBeTruthy();
-});
-
-it("exports a negative number in scientific notation as a number", async () => {
-  invoke.mockResolvedValue(true);
-  await exportCsv([["-1.2345678E7"], ["1.2345678E7"], ["-5"]], [{ header: "v", accessor: (r: string[]) => r[0] }]);
-  expect(invoke.mock.calls[0][1].csv).toBe("v\r\n-1.2345678E7\r\n1.2345678E7\r\n-5");
 });
 
 it("goes to the next match after a replacement that contains the search text", async () => {

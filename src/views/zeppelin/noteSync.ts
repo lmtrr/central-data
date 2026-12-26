@@ -14,6 +14,8 @@ import type { Notebook } from "./notebook";
 import type { createNoteForms } from "./noteForms";
 import type { createNoteInterpreters } from "./noteInterpreters";
 
+type CellEvent = Extract<LiveEvent, { op: `PARAGRAPH${string}` }>;
+
 const SYNC_MS = 3000;
 const LIVE_RETRY_MS = 30000;
 // Each notebook tab gets the same refusal. One message for each address is enough.
@@ -121,73 +123,83 @@ export function createNoteSync(notebook: Notebook, options: Options) {
       "For live output, ask the administrator to add this address to zeppelin.server.allowed.origins.");
   }
 
+  function closeAndRetryLater() {
+    closeLive();
+    liveRetryAt = Date.now() + LIVE_RETRY_MS;
+  }
+
+  function onLiveClosed(refusedOrigin: string | undefined) {
+    // A short run can finish before the first REST status check.
+    revision++;
+    needsSnapshot = true;
+    closeAndRetryLater();
+    if (refusedOrigin) {
+      // The answer stays the same until an administrator changes the server.
+      liveRetryAt = Infinity;
+      tellRefusedOrigin(refusedOrigin);
+    }
+    void tick();
+  }
+
+  function takeLiveNote(server: ZeppelinNote) {
+    revision++;
+    runs().observeNote(server.paragraphs);
+    applyServerNote(server, edits.dirtyIds());
+    snapshotTaken();
+    setError(null);
+    selectFirst(server.paragraphs[0]?.id);
+    runs().confirmRunning();
+  }
+
   function onLiveEvent(event: LiveEvent) {
     if ((event.op === "NOTE" || event.op === "PARAGRAPH") && event.data.offsets) learnOffsets(serverKey(conn()), event.data.offsets);
     moves.observe(event);
     switch (event.op) {
       case "CLOSED":
-        // A short run can finish before the first REST status check.
-        revision++;
-        needsSnapshot = true;
-        closeLive();
-        liveRetryAt = Date.now() + LIVE_RETRY_MS;
-        if (event.data?.refusedOrigin) {
-          // The answer stays the same until an administrator changes the server.
-          liveRetryAt = Infinity;
-          tellRefusedOrigin(event.data.refusedOrigin);
-        }
-        void tick();
-        return;
+        return onLiveClosed(event.data?.refusedOrigin);
       case "NOTE":
-        if (event.data.note) {
-          revision++;
-          runs().observeNote(event.data.note.paragraphs);
-          applyServerNote(event.data.note, edits.dirtyIds());
-          snapshotTaken();
-          setError(null);
-          selectFirst(event.data.note.paragraphs[0]?.id);
-          runs().confirmRunning();
-        }
+        if (event.data.note) takeLiveNote(event.data.note);
         return;
       case "NOTE_MISSING":
         // The list depends on the permissions of the user, so the read of the note decides.
-        void resync();
-        return;
+        return void resync();
       case "NOTE_RUNNING_STATUS":
         revision++;
         runs().observeServerStatus(event.data.status);
-        runs().notifyWhenRunEnds();
-        return;
+        return runs().notifyWhenRunEnds();
       case "PROGRESS":
-        runs().setProgress({ id: event.data.id, percent: event.data.progress });
-        return;
+        return runs().setProgress({ id: event.data.id, percent: event.data.progress });
       case "ERROR_INFO":
         if (event.data.info) void showLiveError(event.data.info);
         return;
       case "AUTH_INFO":
       case "SESSION_LOGOUT":
         if (event.data.info) reportError(event.data.info);
-        closeLive();
-        liveRetryAt = Date.now() + LIVE_RETRY_MS;
+        return closeAndRetryLater();
+      case "SAVE_NOTE_FORMS": {
+        const { params, forms } = event.data.formsData;
+        if (note()) noteForms().takeChange({ noteParams: params, noteForms: forms });
         return;
+      }
+      default:
+        return onCellEvent(event);
     }
+  }
+
+  function withLocalEdits(event: CellEvent): CellEvent {
+    if (event.op === "PARAGRAPH") return { ...event, data: { paragraph: edits.receiveLive(event.data.paragraph) } };
+    if (event.op !== "PARAGRAPH_ADDED") return event;
+    const [paragraph] = edits.recoverAdded([event.data.paragraph]);
+    return { ...event, data: { ...event.data, paragraph } };
+  }
+
+  function onCellEvent(received: CellEvent) {
     const n = note();
     if (!n) return;
-    if (event.op === "SAVE_NOTE_FORMS") {
-      const { params, forms: changed } = event.data.formsData;
-      return noteForms().takeChange({ noteParams: params, noteForms: changed });
-    }
     revision++;
-    if (event.op === "PARAGRAPH") {
-      const paragraph = edits.receiveLive(event.data.paragraph);
-      event = { ...event, data: { paragraph } };
-      runs().observeCell(paragraph);
-    }
+    const event = withLocalEdits(received);
+    if (event.op === "PARAGRAPH") runs().observeCell(event.data.paragraph);
     if (event.op === "PARAGRAPH_REMOVED") runs().observeRemoval(event.data.id);
-    if (event.op === "PARAGRAPH_ADDED") {
-      const [paragraph] = edits.recoverAdded([event.data.paragraph]);
-      event = { ...event, data: { ...event.data, paragraph } };
-    }
     if (event.op === "PARAGRAPH_MOVED" && moves.isMoving()) return;
     const dirty = edits.dirtyIds();
     setNote({ ...n, paragraphs: applyLiveEvent(n.paragraphs, event, (id) => dirty.has(id)) });

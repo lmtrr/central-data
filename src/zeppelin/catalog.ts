@@ -1,3 +1,4 @@
+import { codeOf } from "./directive";
 import { parseTsv } from "./tsv";
 import { writtenInterpreter, type ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
@@ -23,7 +24,7 @@ export function catalogResults(cells: ZeppelinParagraph[], interpreter: ResultIn
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR") continue;
     if (interpreter(cell) !== "spark.sql") continue;
-    const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
+    const sql = codeOf(cell.text);
     if (!/^(show|describe|desc|explain formatted select \* from)\s/i.test(sql)) continue;
     const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
     if (data) results.set(normalize(sql), parseTsv(data));

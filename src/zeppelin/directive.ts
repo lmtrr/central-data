@@ -10,6 +10,22 @@ export function parseInterpreter(text: string | null | undefined): string | null
 // A quoted option value can contain a parenthesis.
 export const DIRECTIVE = /^\s*%([\w.-]+)(\((?:"(?:\\.|[^"\\\n])*"|[^")\n])*\))?[ \t]*(\n|$)?/;
 
+export function codeStart(text: string): number {
+  return DIRECTIVE.exec(text)?.[0].length ?? 0;
+}
+
+/** The code of a cell without the interpreter and its options. */
+export function codeOf(text: string | null | undefined): string {
+  return (text ?? "").slice(codeStart(text ?? "")).trim();
+}
+
+/** The place after the interpreter line. Null if code follows the interpreter on the same line. */
+export function directiveLineEnd(text: string): number | null {
+  const match = DIRECTIVE.exec(text);
+  if (!match) return 0;
+  return match[3] === undefined ? null : match[0].length;
+}
+
 const NO_OPTIONS = /^\(\s*\)$/;
 
 /**
@@ -20,7 +36,7 @@ export function hasCode(text: string, config?: Record<string, unknown> | null): 
   if (config?.checkEmpty === false) return true;
   const options = DIRECTIVE.exec(text)?.[2];
   if (options && !NO_OPTIONS.test(options)) return true;
-  return text.replace(DIRECTIVE, "").trim() !== "";
+  return codeOf(text) !== "";
 }
 
 /** Returns null if the two paragraphs use different interpreters or interpreter options. */
@@ -39,9 +55,9 @@ export function joinParagraphText(a: string, b: string, defaultInterpreter?: str
 export function splitParagraph(text: string, cursor: number) {
   const first = text.slice(0, cursor);
   const rest = text.slice(cursor);
-  const match = DIRECTIVE.exec(text);
-  const directive = match?.[3] === undefined ? "" : match[0];
-  if (parseInterpreter(text) && !directive) return null;
+  const start = directiveLineEnd(text);
+  if (start === null) return null;
+  const directive = text.slice(0, start);
   if (!first.slice(directive.length).trim() || !rest.trim()) return null;
   return {
     first: first.replace(/\n$/, ""),

@@ -1,3 +1,4 @@
+import { codeOf } from "./directive";
 import { languageFor } from "./languages";
 import { type ResultInterpreter, writtenInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
@@ -20,12 +21,12 @@ export function tablesMadeIn(texts: string[]): string[] {
 }
 
 // A projection or a join can give a column a different name or a different source.
-const SINGLE_TABLE = /^\s*(?:%[\w.-]+\s+)?select\s+\*\s+from\s+`?([\w.]+)`?(?:\s+limit\s+\d+)?\s*;?\s*$/i;
+const SINGLE_TABLE = /^select\s+\*\s+from\s+`?([\w.]+)`?(?:\s+limit\s+\d+)?\s*;?$/i;
 
 export function resultColumns(paragraphs: ZeppelinParagraph[]): Map<string, string[]> {
   const columns = new Map<string, string[]>();
   for (const paragraph of paragraphs) {
-    const table = SINGLE_TABLE.exec(paragraph.text ?? "")?.[1];
+    const table = SINGLE_TABLE.exec(codeOf(paragraph.text))?.[1];
     if (!table || paragraph.status !== "FINISHED") continue;
     const data = paragraph.results?.msg?.find(msg => msg.type === "TABLE")?.data;
     if (!data) continue;
@@ -47,7 +48,7 @@ export function sqlCatalog(paragraphs: ZeppelinParagraph[], interpreter: ResultI
   const relations = new Set(columns.keys());
   const functions = new Set<string>();
   for (const p of sql) {
-    const query = (p.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/;$/, "").trimEnd()
+    const query = codeOf(p.text).replace(/;$/, "").trimEnd()
       .replace(/`([\w$]+)`/g, "$1");
     const show = SHOW.exec(query);
     const describe = DESCRIBE.exec(query);

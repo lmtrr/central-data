@@ -1,6 +1,7 @@
 import { snippetCompletion, type CompletionSource } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
+import { codeStart } from "../zeppelin/directive";
 import { languageFor } from "../zeppelin/languages";
 import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 import { setting, setSetting } from "../store";
@@ -49,7 +50,8 @@ export function cellTemplates(resolve: InterpreterResolver) {
     const word = context.matchBefore(/z[a-z]*$/);
     if (!word || line.to !== pos) return null;
     const prefix = state.sliceDoc(line.from, word.from);
-    if (prefix.trim() && !(line.number === 1 && /^\s*%[\w.-]+(?:\([^)]*\))?\s+$/.test(prefix))) return null;
+    const isAfterDirective = line.number === 1 && /\s$/.test(prefix) && codeStart(prefix) === prefix.length;
+    if (prefix.trim() && !isAfterDirective) return null;
     let node = syntaxTree(state).resolveInner(pos, -1);
     for (;;) {
       if (/comment|string/i.test(node.name)) return null;

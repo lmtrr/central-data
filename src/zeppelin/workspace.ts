@@ -3,6 +3,7 @@ import { createMemo, createSignal, onCleanup } from "solid-js";
 import { reportError } from "../status";
 import { parseTsv } from "./tsv";
 import { parseZeppelinDate } from "./serverDate";
+import { codeOf } from "./directive";
 import type { InterpreterResolver, ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
@@ -91,7 +92,7 @@ function metadata(cells: ZeppelinParagraph[], interpreter: ResultInterpreter) {
   for (const cell of cells) {
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" ||
         interpreter(cell) !== "spark.sql") continue;
-    const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/`([\w$]+)`/g, "$1");
+    const sql = codeOf(cell.text).replace(/`([\w$]+)`/g, "$1");
     const show = /^show\s+tables(?:\s+(?:in|from)\s+([\w$]+(?:\.[\w$]+)?))?\s*;?$/i.exec(sql);
     const describe = /^desc(?:ribe)?(?:\s+table)?\s+([\w$.]+)\s*;?$/i.exec(sql);
     if (!show && !describe) continue;
@@ -166,7 +167,7 @@ export function sparkWorkspace(
       }
       const start = time(cell.dateStarted);
       const duration = start && start <= finished ? finished - start : undefined;
-      if (!history.has(id)) history.set(id, { id, finished, duration, sql: cell.text.replace(/^\s*%[\w.-]+\s+/, "") });
+      if (!history.has(id)) history.set(id, { id, finished, duration, sql: codeOf(cell.text) });
     }
     return [...history.values()].sort((a, b) => b.finished - a.finished).slice(0, QUERY_LIMIT);
   }, []);

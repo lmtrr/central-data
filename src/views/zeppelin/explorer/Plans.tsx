@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { diffLines } from "diff";
+import { codeOf } from "../../../zeppelin/directive";
 import { planChecks } from "../../../zeppelin/catalog";
 import { parseTsv } from "../../../zeppelin/tsv";
 import type { ZeppelinNote } from "../../../zeppelin/types";
@@ -31,7 +32,7 @@ export default function Plans(props: { workspace: SparkWorkspace; note: Zeppelin
     const positions = new Map(props.note.paragraphs.map((cell, i) => [cell.id, i + 1]));
     for (const cell of props.workspace.verified()) {
       if (cell.results?.code === "ERROR" || props.workspace.interpreter(cell) !== "spark.sql") continue;
-      const sql = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
+      const sql = codeOf(cell.text);
       if (!/^explain\s+formatted\s+/i.test(sql)) continue;
       const data = cell.results?.msg?.find(msg => msg.type === "TABLE")?.data;
       if (!data) continue;

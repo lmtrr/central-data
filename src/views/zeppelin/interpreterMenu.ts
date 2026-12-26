@@ -4,9 +4,10 @@ import type { MenuItem } from "../../components/PopupMenu";
 import { confirmDialog } from "../../dialogs";
 import { reportError, reportInfo } from "../../status";
 import {
-  codeStart, fullInterpreterName, hasInterpreter, interpreterChange, noteDefaultName, resolveInterpreter, usesNoteDefault,
+  fullInterpreterName, hasInterpreter, interpreterChange, noteDefaultName, resolveInterpreter, usesNoteDefault,
   withInterpreter, type InterpreterGroup,
 } from "../../zeppelin/interpreters";
+import { codeStart } from "../../zeppelin/directive";
 import { restartInterpreter } from "../../zeppelin/restart";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { createCellEdits } from "./cellEdits";

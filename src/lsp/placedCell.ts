@@ -1,3 +1,4 @@
+import { codeStart } from "../zeppelin/directive";
 import type { Position, Range } from "./positions";
 
 /** A notebook cell at its place in the document that the language server sees. */
@@ -12,16 +13,14 @@ export interface PlacedCell {
   start: number;
 }
 
-const DIRECTIVE = /^\s*%[\w.-]+(\([^)]*\))?[ \t]*/;
-
 /** The code of a cell without the interpreter directive. The number of lines stays the same. */
 function cellCode(text: string): Pick<PlacedCell, "lines" | "directiveLine" | "shift"> {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const first = lines.findIndex((line) => line.trim() !== "");
-  const match = first === -1 ? null : DIRECTIVE.exec(lines[first]);
-  if (!match) return { lines, directiveLine: -1, shift: 0 };
-  lines[first] = lines[first].slice(match[0].length);
-  return { lines, directiveLine: first, shift: match[0].length };
+  const shift = first === -1 ? 0 : codeStart(lines[first]);
+  if (!shift) return { lines, directiveLine: -1, shift };
+  lines[first] = lines[first].slice(shift);
+  return { lines, directiveLine: first, shift };
 }
 
 /** Puts the cells one below the other. */

@@ -1,7 +1,7 @@
 import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
+import { DIRECTIVE } from "../zeppelin/directive";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
-const DIRECTIVE = /^\s*%[\w.-]+(\([^)]*\))?/;
 const mark = Decoration.mark({ class: "cm-directive" });
 
 function directiveRange(state: EditorState): DecorationSet {
@@ -10,7 +10,7 @@ function directiveRange(state: EditorState): DecorationSet {
     const line = state.doc.line(n);
     if (line.text.trim() === "") continue;
     const match = DIRECTIVE.exec(line.text);
-    if (match) builder.add(line.from, line.from + match[0].length, mark);
+    if (match) builder.add(line.from, line.from + match[0].trimEnd().length, mark);
     break;
   }
   return builder.finish();

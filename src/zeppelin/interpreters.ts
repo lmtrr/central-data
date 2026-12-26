@@ -89,7 +89,3 @@ export function withInterpreter(text: string, name: string | null): string {
   const { to, insert } = interpreterChange(text, name);
   return insert + text.slice(to);
 }
-
-export function codeStart(text: string): number {
-  return DIRECTIVE.exec(text)?.[0].length ?? 0;
-}

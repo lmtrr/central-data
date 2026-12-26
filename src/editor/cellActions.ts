@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { forEachDiagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
 import { reportError, reportInfo } from "../status";
-import { parseInterpreter } from "../zeppelin/directive";
+import { directiveLineEnd } from "../zeppelin/directive";
 
 const imports = new Map([
   ["F", "from pyspark.sql import functions as F"],
@@ -28,8 +28,8 @@ function scalaImport(name: string) {
 }
 
 function importStart(text: string, scala: boolean) {
-  let offset = /^\s*%[\w.-]+(?:\([^\n]*\))?[ \t]*\n/.exec(text)?.[0].length ?? 0;
-  if (parseInterpreter(text) && !offset) return;
+  let offset = directiveLineEnd(text);
+  if (offset === null) return;
   for (const line of text.slice(offset).split("\n")) {
     const value = line.trim();
     if (value && !value.startsWith(scala ? "//" : "#") &&
@@ -98,9 +98,9 @@ export function importSparkSymbol(view: EditorView, scala = false, all = false) 
 export async function formatSparkSql(view: EditorView) {
   const doc = view.state.doc;
   const text = doc.toString();
-  const directive = /^\s*%[\w.-]+(?:\([^\n]*?\))?[ \t]*(?:\n|$)/.exec(text)?.[0] ?? "";
-  if (parseInterpreter(text) && !directive) return reportInfo("Put the interpreter directive on its own line first.");
-  const sql = text.slice(directive.length);
+  const start = directiveLineEnd(text);
+  if (start === null) return reportInfo("Put the interpreter directive on its own line first.");
+  const sql = text.slice(start);
   if (!sql.trim()) return;
   if (/\$\{/.test(sql)) return reportInfo("Formatting skipped. This cell contains a Zeppelin form.");
   try {
@@ -109,7 +109,7 @@ export async function formatSparkSql(view: EditorView) {
     const formatted = formatDialect(sql, { dialect: spark, keywordCase: "upper" }) + (sql.endsWith("\n") ? "\n" : "");
     if (formatted === sql) return;
     view.dispatch({
-      changes: { from: directive.length, to: doc.length, insert: formatted },
+      changes: { from: start, to: doc.length, insert: formatted },
       annotations: isolateHistory.of("full"),
     });
   } catch (error) { reportError(error); }

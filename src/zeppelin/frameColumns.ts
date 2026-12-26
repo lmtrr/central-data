@@ -1,4 +1,5 @@
 import type { CompletionSource } from "@codemirror/autocomplete";
+import { codeOf } from "./directive";
 import { languageFor } from "./languages";
 import { type ResultInterpreter, writtenInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
@@ -13,7 +14,7 @@ export function frameColumns(
   for (const cell of cells) {
     const kind = interpreter(cell);
     if (cell.status !== "FINISHED" || cell.results?.code === "ERROR" || languageFor(kind) !== language) continue;
-    const code = (cell.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim();
+    const code = codeOf(cell.text);
     const assignment = code.match(/^(?:(?:val|var)\s+)?(\w+)\s*=(?!=)\s*([\s\S]*)$/);
     if (assignment) {
       const [, target, expression] = assignment;

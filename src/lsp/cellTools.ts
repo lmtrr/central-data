@@ -3,6 +3,7 @@ import { LSPPlugin } from "@codemirror/lsp-client";
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { reportError, reportInfo } from "../status";
+import { directiveLineEnd } from "../zeppelin/directive";
 import type { Position, Range } from "./positions";
 
 interface Hint {
@@ -44,11 +45,12 @@ async function request(view: EditorView, format: boolean) {
     return reportInfo(format ? "This server cannot format cell ranges." : "This server does not offer inline hints.");
   }
   const doc = view.state.doc;
-  const prefix = /^\s*%[\w.-]+(?:\([^\n]*\))?[ \t]*\n/.exec(doc.toString())?.[0] ?? "";
-  if (format && !prefix && doc.toString().trimStart().startsWith("%")) return reportInfo("Put the directive on its own line first.");
+  const codeLine = directiveLineEnd(doc.toString());
+  if (format && codeLine === null) return reportInfo("Put the directive on its own line first.");
+  const start = codeLine ?? 0;
   const params = {
     textDocument: { uri },
-    range: { start: plugin.toPosition(prefix.length), end: plugin.toPosition(doc.length) },
+    range: { start: plugin.toPosition(start), end: plugin.toPosition(doc.length) },
     ...(format ? { options: { tabSize: 2, insertSpaces: true } } : {}),
   };
   client.sync();
@@ -66,7 +68,7 @@ async function request(view: EditorView, format: boolean) {
   const changes = (result as Edit[]).map(edit => ({
     from: plugin.fromPosition(edit.range.start), to: plugin.fromPosition(edit.range.end), insert: edit.newText,
   }));
-  if (changes.some(edit => edit.from < prefix.length || edit.to < edit.from)) return;
+  if (changes.some(edit => edit.from < start || edit.to < edit.from)) return;
   view.dispatch({ changes, annotations: isolateHistory.of("full") });
 }
 

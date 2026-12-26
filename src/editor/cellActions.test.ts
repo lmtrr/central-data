@@ -68,6 +68,11 @@ it("adds missing Scala names once and skips existing imports", () => {
     '%spark\nimport org.apache.spark.sql.functions.col\nimport org.apache.spark.sql.functions.lit\nimport org.apache.spark.sql.Row\nRow(col("id"), lit(1))');
 });
 
+it("does not add an import below code that follows the interpreter options", () => {
+  const doc = "%spark.pyspark(a=1) print(col(x))\nlit(1)";
+  expect(shortcut(doc, "i", ["lit"])).toBe(doc);
+});
+
 it("does not import a name reported on a member access", () => {
   const doc = "%pyspark\nother.col('x')";
   expect(shortcut(doc, "i", ["col"])).toBe(doc);

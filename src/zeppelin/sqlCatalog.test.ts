@@ -22,6 +22,14 @@ describe("tables made in a note", () => {
     expect(catalog.functions).toEqual(["my_udf"]);
   });
 
+  it("reads the result of a cell that has interpreter options", () => {
+    const { columns } = sqlCatalog([
+      metadata("%spark.sql(limit=10)\nDESCRIBE db.orders", "col_name\tdata_type\namount\tdouble"),
+      metadata('%spark.sql(title="a) b") SELECT * FROM people', "id\tname\n1\tx"),
+    ]);
+    expect([...columns]).toEqual([["people", ["id", "name"]], ["db.orders", ["amount"]]]);
+  });
+
   it("completes an alias using DESCRIBE and stops at the partition metadata", async () => {
     const catalog = sqlCatalog([
       metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble\n# Partition Information\nextra\tint"),

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import org.apache.http.HttpHost
+import org.apache.http.NoHttpResponseException
 import org.apache.http.conn.HttpHostConnectException
 import org.apache.http.conn.routing.HttpRoute
 import org.apache.http.conn.routing.HttpRoutePlanner
@@ -32,10 +33,12 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketException
 import java.net.URI
 import java.net.UnknownHostException
 import java.time.Duration
 import java.util.Optional
+import javax.xml.stream.XMLStreamException
 
 private const val HTTPS = "https"
 private val ENDPOINT_SCHEMES = setOf("http", HTTPS)
@@ -180,8 +183,15 @@ private fun clientMessage(e: SdkClientException, service: String, address: URI, 
     val causes = generateSequence<Throwable>(e) { it.cause }
     connectionMessage(causes, proxy, tunnelTarget)?.let { return it }
     if (causes.any { it is JsonProcessingException }) return invalidJsonMessage(urlWithoutSecrets(null, address))
+    if (causes.any { it is XMLStreamException }) return invalidXmlMessage(urlWithoutSecrets(null, address))
+    if (causes.any { it is NoHttpResponseException || it is SocketException }) return closedConnectionMessage(address, proxy, tunnelTarget)
     val cause = causes.firstOrNull { it is IOException } ?: return message
     return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
+}
+
+private fun closedConnectionMessage(address: URI, proxy: URI?, tunnelTarget: URI?): String {
+    val route = tunnelTarget?.let { "$it through the SSH tunnel" } ?: "${address.authority}${throughProxy(proxy)}"
+    return "Cannot reach $route. The connection closed without an answer."
 }
 
 private fun connectionMessage(causes: Sequence<Throwable>, proxy: URI?, tunnelTarget: URI?): String? {

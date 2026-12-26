@@ -354,6 +354,9 @@ internal fun webPageMessage(url: String): String =
 internal fun invalidJsonMessage(url: String): String =
     "$url sent an answer that is not valid JSON. Check the address of the connection."
 
+internal fun invalidXmlMessage(url: String): String =
+    "$url sent an answer that is not valid XML. Check the address of the connection."
+
 /** The real address, without the login and the query. */
 internal fun urlWithoutSecrets(params: JsonNode?, uri: URI): String =
     "${uri.scheme}://${realAuthority(params, uri)}${uri.rawPath}"

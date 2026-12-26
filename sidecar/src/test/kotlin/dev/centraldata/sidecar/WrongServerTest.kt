@@ -195,6 +195,27 @@ class WrongServerTest {
     }
 
     @Test
+    fun `an S3 answer that is not XML gives the URL`() {
+        for (body in listOf("""{"a":1}""", "<ListBucketResult><Contents>")) {
+            reply = body
+            assertEquals("$url sent an answer that is not valid XML. Check the address of the connection.",
+                awsCall("s3.list").at("/error/message").asText(), body)
+        }
+    }
+
+    @Test
+    fun `an AWS server that closes the connection gives a clear message`() {
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { socket ->
+            thread(isDaemon = true) { runCatching { while (true) socket.accept().close() } }
+            val address = "127.0.0.1:${socket.localPort}"
+            val params = arrayOf("region" to "us-east-1", "endpoint" to "http://$address", "bucket" to "b", "username" to "AKID", "password" to "secret")
+            for (method in listOf("s3.list", "glue.databases")) {
+                assertEquals("Cannot reach $address. The connection closed without an answer.", failure(method, *params), method)
+            }
+        }
+    }
+
+    @Test
     fun `an EMR or Glue answer without the cluster or the table gives a clear message`() {
         reply = "{}"
         for (method in listOf("emr.cluster", "emr.instances", "glue.table", "glue.partitions")) {

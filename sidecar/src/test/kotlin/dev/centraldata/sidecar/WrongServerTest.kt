@@ -303,6 +303,23 @@ class WrongServerTest {
         assertEquals("HTTP 302 from $url/ws/v1/cluster/info", failure("yarn.version"))
     }
 
+    @Test
+    fun `the proxy address of a YARN application that does not run tells the reason`() {
+        status = 302
+        val id = "application_1798320796597_0001"
+        val expected = "The YARN application $id does not run now. Its proxy address has data only while it runs. (HTTP 302)"
+        for (page in listOf("/cluster/app/$id/api/v1/applications", "https://history:18080/history/$id/1/api/v1/applications")) {
+            location = page
+            for (method in listOf("spark.applications", "flink.jobs")) {
+                assertEquals(expected, failure(method, "baseUrl" to "$url/proxy/$id"), "$method $page")
+            }
+        }
+        for (other in listOf("https://login/?from=/proxy/$id/", "http://other:8088/proxy/$id/jobs/overview")) {
+            location = other
+            assertTrue(failure("flink.jobs", "baseUrl" to "$url/proxy/$id").startsWith("The server redirects this request"), other)
+        }
+    }
+
     /** Gives the port of a server that sends the same bytes on each connection. */
     private fun rawServer(answer: String): Int = serve { it.answer(answer) }
 

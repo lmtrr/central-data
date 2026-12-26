@@ -25,6 +25,7 @@ private const val BYTE_ORDER_MARK = '\uFEFF'
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
 private const val READ_METHOD = "GET"
+private val PROXIED_YARN_APPLICATION = Regex("/proxy/(application_\\d+_\\d+)")
 internal val REDIRECTS = 300..399
 private val CHARSET_PARAMETER = Regex(";\\s*charset=\"?([^\\s;\"]+)", RegexOption.IGNORE_CASE)
 
@@ -183,9 +184,20 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     private fun redirectReason(response: HttpResponse<*>, params: JsonNode?): String? {
         if (response.statusCode() !in REDIRECTS) return null
         val location = response.headers().firstValue("Location").orElse(null) ?: return null
+        val address = runCatching { response.uri().resolve(location) }.getOrNull() ?: return null
+        endedApplication(response.uri(), address)?.let {
+            return "The YARN application $it does not run now. Its proxy address has data only while it runs."
+        }
         // The query of a login page can have secrets.
-        val target = runCatching { urlWithoutSecrets(params, response.uri().resolve(location)) }.getOrNull() ?: return null
+        val target = urlWithoutSecrets(params, address)
         return "The server redirects this request to $target. Check the address of the connection. A proxy can also need a login."
+    }
+
+    /** The YARN proxy sends the user to a page of the application when the application does not run. */
+    private fun endedApplication(request: URI, target: URI): String? {
+        val id = PROXIED_YARN_APPLICATION.find(request.path)?.groupValues?.get(1) ?: return null
+        val path = target.path.orEmpty()
+        return id.takeIf { it in path && "/proxy/$it" !in path }
     }
 
     // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list.

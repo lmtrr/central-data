@@ -135,6 +135,7 @@ export interface ZeppelinInterpreterSetting {
   option?: ZeppelinSettingOption;
   interpreterGroup?: ZeppelinInterpreterRef[];
   status?: string;
+  errorReason?: string | null;
   [key: string]: unknown;
 }
 

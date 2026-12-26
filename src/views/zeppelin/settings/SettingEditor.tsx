@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { statusLabel } from "../../../format";
 import type { ZeppelinInterpreterSetting } from "../../../zeppelin/types";
 import DependencyTable from "./DependencyTable";
@@ -39,6 +39,7 @@ export default function SettingEditor(props: Props) {
           {(i) => <span class="zs-tag">%{i.name}</span>}
         </For>
       </div>
+      <Show when={s().status === "ERROR"}><div class="zs-row"><div class="zs-errors">{s().errorReason}</div></div></Show>
       <div class="zs-row">
         <span class="zs-label">Instantiation</span>
         per note

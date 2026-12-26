@@ -22,13 +22,15 @@ const setting = (id: string): ZeppelinInterpreterSetting => ({
 
 let failing = "";
 let repositories: ZeppelinRepository[] = [];
+let spark = setting("spark");
 
 beforeEach(() => {
   failing = "";
   repositories = [];
+  spark = setting("spark");
   call.mockReset().mockImplementation(async (method: string) => {
     if (method === failing) throw new Error("refused");
-    if (method === "zeppelin.interpreters") return [setting("spark")];
+    if (method === "zeppelin.interpreters") return [spark];
     if (method === "zeppelin.interpreter.groups") return { md: { ...setting("md"), group: "md" } };
     if (method === "zeppelin.repository.list") return repositories;
     if (method === "zeppelin.version") return { version: "0.12.0" };
@@ -443,4 +445,10 @@ it("shows an error and sends nothing for a dependency without an artifact", asyn
   fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/Enter the artifact of each dependency/);
   expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);
+});
+
+it("shows why Zeppelin cannot use a setting", async () => {
+  spark = { ...setting("spark"), status: "ERROR", errorReason: "Cannot fetch dependencies for a:b:1" };
+  await open("Interpreter settings");
+  expect(await screen.findByText("Cannot fetch dependencies for a:b:1")).toBeTruthy();
 });

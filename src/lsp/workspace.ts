@@ -8,8 +8,43 @@ import { reportInfo } from "../status";
 const PREVIEW_LINES = 12;
 type Point = { line: number; character: number };
 type RenameEdit = { range: { start: Point; end: Point }; newText: string };
+type PlacedEdit = { start: Point; end: Point; from: number; to: number; newText: string };
+type ChangedLine = { preview: { label: string; before: string; after: string }; edits: number };
 
 type WorkspaceFileUpdate = ReturnType<Workspace["syncFiles"]>[number];
+
+/** Gives the edits in the order of the text, or null when they do not fit the text or overlap. */
+function placedEdits(doc: Text, edits: RenameEdit[]): PlacedEdit[] | null {
+  const isInside = ({ line, character }: Point) => Number.isInteger(line) && line >= 0 && line < doc.lines &&
+    Number.isInteger(character) && character >= 0 && character <= doc.line(line + 1).length;
+  if (!edits.every(({ range }) => isInside(range.start) && isInside(range.end))) return null;
+  const place = ({ line, character }: Point) => doc.line(line + 1).from + character;
+  const placed = edits.map(({ range, newText }) => ({ ...range, from: place(range.start), to: place(range.end), newText }))
+    .sort((a, b) => a.from - b.from);
+  return placed.every(({ from, to }, i) => from <= to && (i === 0 || placed[i - 1].to <= from)) ? placed : null;
+}
+
+/** Edits of the same line are one change in the preview. */
+function changedLines(cell: string, doc: Text, edits: PlacedEdit[]): ChangedLine[] {
+  const lines: ChangedLine[] = [];
+  let lineEnd = -1;
+  for (const { start, end, from, newText } of edits) {
+    const first = doc.line(start.line + 1);
+    const last = doc.line(end.line + 1);
+    if (start.line !== lineEnd) {
+      lines.push({ preview: { label: `${cell}:${start.line + 1}`, before: first.text, after: first.text }, edits: 0 });
+    }
+    const line = lines.at(-1)!;
+    const { preview } = line;
+    if (end.line !== start.line) preview.before += doc.sliceString(first.to, last.to);
+    preview.after = preview.after.slice(0, preview.after.length - (first.to - from)) + newText + last.text.slice(end.character);
+    line.edits++;
+    lineEnd = end.line;
+  }
+  return lines;
+}
+
+const cellName = (uri: string) => uri.slice(uri.lastIndexOf("/") + 1);
 
 class CellFile implements WorkspaceFile {
   constructor(
@@ -35,6 +70,12 @@ export class NotebookWorkspace extends Workspace {
 
   constructor(client: LSPClient, private readonly reveal: (uri: string) => Promise<void>) {
     super(client);
+  }
+
+  /** The editor of a cell has the newest text. */
+  private docOf(uri: string): Text | undefined {
+    const file = this.getFile(uri);
+    return file?.getView()?.state.doc ?? file?.doc;
   }
 
   private nextVersion(uri: string): number {
@@ -66,12 +107,12 @@ export class NotebookWorkspace extends Workspace {
 
   async previewDefinition(uri: string, line: number, character: number) {
     const file = this.getFile(uri);
-    const doc = file?.getView()?.state.doc ?? file?.doc;
+    const doc = this.docOf(uri);
     if (!doc || !Number.isInteger(line) || line < 0 || line >= doc.lines) return reportInfo("No notebook definition found.");
     const target = doc.line(line + 1);
     const from = doc.line(Math.max(1, line)).from;
     const to = doc.line(Math.min(doc.lines, line + 3)).to;
-    if (!await confirmDialog({ title: `Definition: ${uri.split("/").pop()}:${line + 1}`,
+    if (!await confirmDialog({ title: `Definition: ${cellName(uri)}:${line + 1}`,
       message: doc.sliceString(from, to), confirmLabel: "Go to definition" })) return;
     if (this.getFile(uri) !== file) return reportInfo("The cell closed. Try again.");
     const view = await this.displayFile(uri);
@@ -82,52 +123,28 @@ export class NotebookWorkspace extends Workspace {
 
   async reviewRename(response: { changes: Record<string, RenameEdit[]> }) {
     const snapshots = new Map<string, Text>();
-    const lines: { label: string; before: string; after: string }[] = [];
+    const changed: ChangedLine[] = [];
     let count = 0;
-    let shown = 0;
     for (const [uri, edits] of Object.entries(response.changes)) {
-      const file = this.getFile(uri);
-      if (!file) return false;
-      const doc = file.getView()?.state.doc ?? file.doc;
+      const doc = this.docOf(uri);
+      const placed = doc && placedEdits(doc, edits);
+      if (!placed) return false;
       snapshots.set(uri, doc);
       count += edits.length;
-      const ordered = [...edits].sort((a, b) => a.range.start.line - b.range.start.line ||
-        a.range.start.character - b.range.start.character);
-      let lastEnd = -1;
-      let preview: typeof lines[number] | undefined;
-      let lineEnd = -1;
-      for (const edit of ordered) {
-        const { start, end } = edit.range;
-        if (![start, end].every(p => Number.isInteger(p.line) && p.line >= 0 && p.line < doc.lines &&
-          Number.isInteger(p.character) && p.character >= 0 && p.character <= doc.line(p.line + 1).length)) return false;
-        const first = doc.line(start.line + 1);
-        const last = doc.line(end.line + 1);
-        const from = first.from + start.character;
-        const to = last.from + end.character;
-        if (from < lastEnd || to < from) return false;
-        lastEnd = to;
-        if (start.line !== lineEnd) {
-          preview = undefined;
-          if (lines.length === PREVIEW_LINES) continue;
-          preview = { label: `${uri.split("/").pop()}:${start.line + 1}`, before: first.text, after: first.text };
-          lines.push(preview);
-        }
-        if (!preview) continue;
-        if (end.line !== start.line) preview.before += doc.sliceString(first.to, last.to);
-        preview.after = preview.after.slice(0, preview.after.length - (first.to - from)) + edit.newText + last.text.slice(end.character);
-        lineEnd = end.line;
-        shown++;
-      }
+      changed.push(...changedLines(cellName(uri), doc, placed));
     }
     if (!count) return false;
-    const message = count > shown ? `${count - shown} more changes` : undefined;
-    if (!await confirmDialog({ title: `Rename: ${counted(count, "edit")} in ${counted(snapshots.size, "cell")}`, edits: lines, message, confirmLabel: "Apply rename" })) return false;
-    for (const [uri, doc] of snapshots) {
-      const file = this.getFile(uri);
-      if ((file?.getView()?.state.doc ?? file?.doc) !== doc) {
-        reportInfo("The notebook changed. Try the rename again.");
-        return false;
-      }
+    const shown = changed.slice(0, PREVIEW_LINES);
+    const hidden = shown.reduce((rest, line) => rest - line.edits, count);
+    if (!await confirmDialog({
+      title: `Rename: ${counted(count, "edit")} in ${counted(snapshots.size, "cell")}`,
+      edits: shown.map(({ preview }) => preview),
+      message: hidden ? `${hidden} more changes` : undefined,
+      confirmLabel: "Apply rename",
+    })) return false;
+    if ([...snapshots].some(([uri, doc]) => this.docOf(uri) !== doc)) {
+      reportInfo("The notebook changed. Try the rename again.");
+      return false;
     }
     this.renamed.clear();
     return true;
@@ -135,15 +152,11 @@ export class NotebookWorkspace extends Workspace {
 
   undoRename(uri: string) {
     if (!this.renamed.has(uri)) return false;
-    for (const [key, change] of this.renamed) {
-      const file = this.getFile(key);
-      const doc = file?.getView()?.state.doc ?? file?.doc;
-      if (!doc?.eq(change.after)) {
-        reportInfo("A renamed cell changed. Use Undo in that cell instead.");
-        return true;
-      }
-    }
     const edits = [...this.renamed];
+    if (!edits.every(([key, change]) => this.docOf(key)?.eq(change.after))) {
+      reportInfo("A renamed cell changed. Use Undo in that cell instead.");
+      return true;
+    }
     this.renamed.clear();
     for (const [key, change] of edits) {
       this.updateFile(key, { changes: { from: 0, to: change.after.length, insert: change.before }, userEvent: "undo.rename" });

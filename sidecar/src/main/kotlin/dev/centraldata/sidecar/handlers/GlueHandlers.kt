@@ -8,6 +8,7 @@ import dev.centraldata.sidecar.requireText
 import org.apache.hadoop.hive.metastore.api.FieldSchema
 import org.apache.hadoop.hive.metastore.api.Order
 import org.apache.hadoop.hive.metastore.api.SerDeInfo
+import org.apache.hadoop.hive.metastore.api.SkewedInfo
 import software.amazon.awssdk.services.glue.GlueClient
 import software.amazon.awssdk.services.glue.model.Column
 import software.amazon.awssdk.services.glue.model.StorageDescriptor
@@ -105,6 +106,7 @@ private fun asHiveStorage(storage: StorageDescriptor) = HiveStorage().apply {
     bucketCols = storage.bucketColumns()
     numBuckets = storage.numberOfBuckets() ?: 0
     sortCols = storage.sortColumns().map { Order(it.column(), it.sortOrder()) }
+    skewedInfo = SkewedInfo().apply { skewedColNames = storage.skewedInfo()?.skewedColumnNames().orEmpty() }
 }
 
 private fun asHiveColumn(column: Column) = FieldSchema(column.name(), column.type(), column.comment())

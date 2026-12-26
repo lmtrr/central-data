@@ -16,6 +16,7 @@ export interface DdlTable {
   bucketColumns: string[];
   bucketCount: number | null;
   sortColumns: string[];
+  skewedColumns: string[];
   parameters: Property[];
 }
 
@@ -26,6 +27,7 @@ const HIVE_PROVIDER = "hive";
 const STORAGE_HANDLER = "storage_handler";
 const COMMENT = "comment";
 const EXTERNAL_TABLE = "EXTERNAL_TABLE";
+const INDEX_TABLE = "INDEX_TABLE";
 // These formats keep their partitions and settings in their own metadata files.
 const OWN_METADATA_FORMATS = new Set(["Iceberg", "Delta", "Hudi"]);
 // The catalog or the engine writes these values.
@@ -104,7 +106,8 @@ export function ddlGap(table: DdlTable): string | null {
   if (OWN_METADATA_FORMATS.has(table.format ?? "")) {
     return `The catalog does not have the complete definition of this ${table.format} table. Run SHOW CREATE TABLE to read it.`;
   }
-  if (has(STORAGE_HANDLER) || has(SPARK_BUCKETS)) {
+  if (table.type === INDEX_TABLE) return "Hive makes this table for an index. Use CREATE INDEX to make it.";
+  if (has(STORAGE_HANDLER) || has(SPARK_BUCKETS) || table.skewedColumns.length > 0) {
     return "The app cannot make a complete statement for this type of table. Run SHOW CREATE TABLE to read it.";
   }
   if (!table.columns.length) return "The catalog has no columns for this table, so the app cannot make a complete statement.";

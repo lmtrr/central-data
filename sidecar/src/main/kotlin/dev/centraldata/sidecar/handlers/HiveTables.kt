@@ -29,6 +29,7 @@ data class HiveTableInfo(
     val bucketColumns: List<String>,
     val bucketCount: Int?,
     val sortColumns: List<String>,
+    val skewedColumns: List<String>,
     val parameters: List<HiveParameter>,
     val viewText: String?
 )
@@ -62,6 +63,7 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         bucketColumns = storage?.bucketCols.orEmpty(),
         bucketCount = storage?.numBuckets?.takeIf { it > 0 },
         sortColumns = storage?.sortCols.orEmpty().map { "${it.col} ${if (it.order == ASCENDING) "ASC" else "DESC"}" },
+        skewedColumns = storage?.skewedInfo?.skewedColNames.orEmpty(),
         parameters = sortedParameters(parameters),
         viewText = view?.sql ?: viewSql(table)
     )

@@ -7,7 +7,7 @@ const table: DdlTable = {
   serdeParameters: [{ name: "field.delim", value: "\u0001" }],
   columns: [{ name: "id", type: "bigint", comment: "the 'key'" }, { name: "odd`name", type: "string", comment: null }],
   partitionKeys: [{ name: "day", type: "date", comment: null }],
-  bucketColumns: ["id"], bucketCount: 8, sortColumns: ["id ASC"],
+  bucketColumns: ["id"], bucketCount: 8, sortColumns: ["id ASC"], skewedColumns: [],
   parameters: [{ name: "comment", value: "All\norders" }, { name: "numFiles", value: "7" }, { name: "team", value: "data" }],
 };
 
@@ -78,6 +78,8 @@ it.each([
   ["a format with its own metadata", { ...table, format: "Iceberg" }, /Iceberg/],
   ["a storage handler", { ...table, parameters: [{ name: "storage_handler", value: "x" }] }, /SHOW CREATE TABLE/],
   ["Spark buckets", { ...table, parameters: [{ name: "spark.sql.sources.schema.numBuckets", value: "4" }] }, /SHOW CREATE TABLE/],
+  ["skewed columns", { ...table, skewedColumns: ["id"] }, /SHOW CREATE TABLE/],
+  ["the table of an index", { ...table, type: "INDEX_TABLE" }, /CREATE INDEX/],
 ])("does not write an incomplete statement for %s", (_case, incomplete, reason) => {
   expect(ddlGap(incomplete)).toMatch(reason);
 });

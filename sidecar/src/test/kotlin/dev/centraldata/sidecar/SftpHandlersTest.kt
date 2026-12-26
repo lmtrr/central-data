@@ -533,7 +533,7 @@ class SftpHandlersTest {
             "me@fe80::1" to "-s -- me@fe80::1 sftp",
             "ssh://me@bastion:2222" to "-s -- ssh://me@bastion:2222 sftp",
         )
-        val options = "-o BatchMode=yes -o ServerAliveInterval=30 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 "
+        val options = "-o BatchMode=yes -o ServerAliveInterval=30 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "
         for ((sshHost, arguments) in destinations) {
             assertEquals(options + arguments, sftpArguments(sshHost).joinToString(" "), sshHost)
         }

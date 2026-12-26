@@ -87,7 +87,7 @@ function TabList() {
 
 export default function TitleBar(props: { fullscreen: boolean }) {
   return (
-    <div class={`titlebar ${props.fullscreen ? "fullscreen" : ""}`} data-tauri-drag-region="deep"
+    <header class={`titlebar ${props.fullscreen ? "fullscreen" : ""}`} data-tauri-drag-region="deep"
       style={{ "--explorer-w": state.sidebarVisible ? `${state.toolWindowWidth}px` : undefined }}>
       <div class="titlebar-left">
         <button class="icon-btn" title="Sidebar (⌘B)" onClick={toggleSidebar}><PanelLeft /></button>
@@ -105,6 +105,6 @@ export default function TitleBar(props: { fullscreen: boolean }) {
           <Search size={12} /> Search <span class="kbd">⌘K</span>
         </button>
       </div>
-    </div>
+    </header>
   );
 }

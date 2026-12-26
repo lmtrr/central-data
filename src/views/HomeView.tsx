@@ -191,7 +191,7 @@ function ConnectionsPage() {
       </Show>
       <RecentItems />
       <section aria-label="All connections">
-        <Show when={hasRecentConnections() || recentItems().length > 0}><h2 class="conn-section">All connections</h2></Show>
+        <h2 class={hasRecentConnections() || recentItems().length > 0 ? "conn-section" : "visually-hidden"}>All connections</h2>
         <For each={sections()}>
           {(section) => (
             <>

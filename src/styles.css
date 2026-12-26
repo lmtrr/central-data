@@ -301,6 +301,7 @@ button:focus-visible, .tab-pill:focus-visible, .tree-item:focus-visible, .subtab
 :focus { outline: none; }
 
 a, .link { color: var(--accent); text-decoration: none; cursor: default; }
+tr.row.selected .link { color: var(--accent-hover); }
 a:hover, .link:hover { color: var(--accent-hover); text-decoration: underline; }
 
 .muted { color: var(--muted); }

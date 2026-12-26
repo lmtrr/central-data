@@ -27,6 +27,8 @@ export interface EditorHandle {
 }
 
 interface Props {
+  /** The name for a screen reader. */
+  label?: string;
   value: string;
   interpreter: string | null;
   /** The text of the editor can be newer than `interpreter`. */
@@ -75,8 +77,12 @@ export default function CodeEditor(props: Props) {
   let language: Compartment;
   let wrapping: Compartment;
   let extra: Compartment;
+  let name: Compartment;
   let shownLanguage: Extension | undefined;
   const [ready, setReady] = createSignal(false);
+
+  const nameOf = (label: string | undefined, loaded: Kit) =>
+    loaded.EditorView.contentAttributes.of(label ? { "aria-label": label } : {});
 
   function scheduleSave() {
     clearTimeout(saveTimer);
@@ -140,6 +146,7 @@ export default function CodeEditor(props: Props) {
       language = new loaded.Compartment();
       wrapping = new loaded.Compartment();
       extra = new loaded.Compartment();
+      name = new loaded.Compartment();
       shownLanguage = languageExt;
       savedText = props.value;
       const previous = snapshot?.text === savedText ? snapshot : undefined;
@@ -158,6 +165,7 @@ export default function CodeEditor(props: Props) {
               { key: "ArrowDown", run: () => leave(1) },
             ]),
             extra.of(props.extensions ?? []),
+            name.of(nameOf(props.label, loaded)),
             loaded.cellActions(text => (props.resolve ?? parseInterpreter)(text) ?? props.interpreter),
             loaded.baseExtensions,
             loaded.keymap.of([{ key: "Escape", run: escape }]),
@@ -274,6 +282,12 @@ export default function CodeEditor(props: Props) {
     const wrap = props.wrap;
     if (!ready() || !view || !kit) return;
     view.dispatch({ effects: wrapping.reconfigure(wrap ? kit.EditorView.lineWrapping : []) });
+  });
+
+  createEffect(() => {
+    const { label } = props;
+    if (!ready() || !view || !kit) return;
+    view.dispatch({ effects: name.reconfigure(nameOf(label, kit)) });
   });
 
   createEffect(() => {

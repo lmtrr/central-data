@@ -533,8 +533,8 @@ it("does not carry an open color into the next output", () => {
 });
 
 it("fits an HTML output that is shorter than the default frame", () => {
-  const { container } = render(() => <ResultView results={{ msg: [{ type: "HTML", data: "<p>one line</p>" }] }} noteKey="n" paragraphId="p" />);
-  const frame = container.querySelector("iframe")!;
+  const { getByTitle } = render(() => <ResultView results={{ msg: [{ type: "HTML", data: "<p>one line</p>" }] }} noteKey="n" paragraphId="p" />);
+  const frame = getByTitle("HTML result") as HTMLIFrameElement;
   Object.defineProperty(frame.contentDocument!.documentElement, "scrollHeight", { value: 150 });
   Object.defineProperty(frame.contentDocument!.body, "scrollHeight", { value: 40 });
   fireEvent.load(frame);

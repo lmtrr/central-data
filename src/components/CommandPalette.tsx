@@ -87,7 +87,7 @@ export default function CommandPalette() {
   return (
     <Show when={paletteOpen()}>
       <div class="palette-backdrop" onMouseDown={() => setPaletteOpen(false)}>
-        <div class="palette" onMouseDown={(e) => e.stopPropagation()}>
+        <div class="palette" role="dialog" aria-modal="true" aria-label="Search" onMouseDown={(e) => e.stopPropagation()}>
           <div class="palette-input">
             <Search size={14} />
             <input

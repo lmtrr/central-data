@@ -44,7 +44,7 @@ export default function App() {
       <div class="shell-body">
         <SideRail />
         <SidebarPanel />
-        <div class="main">
+        <main class="main">
           <ContentHeader />
           <div class="editor-area">
             <For each={paneTabs()}>{(tab) => <EditorPane tab={tab} />}</For>
@@ -52,7 +52,7 @@ export default function App() {
               <ViewBoundary name="Home"><HomeView /></ViewBoundary>
             </Show>
           </div>
-        </div>
+        </main>
       </div>
       <StatusBar />
       <CommandPalette />

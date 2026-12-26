@@ -21,9 +21,9 @@ function startResize(e: PointerEvent & { currentTarget: HTMLElement }) {
 export default function SidebarPanel() {
   return (
     <Show when={state.sidebarVisible}>
-      <div class="explorer" style={{ width: `${state.toolWindowWidth}px` }}>
+      <aside class="explorer" aria-label="Sidebar" style={{ width: `${state.toolWindowWidth}px` }}>
         <Show when={sidebarMode() === "databases"} fallback={<ToolWindow />}><DatabaseWindow /></Show>
-      </div>
+      </aside>
       <div class="splitter v" onPointerDown={startResize} />
     </Show>
   );

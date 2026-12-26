@@ -59,6 +59,16 @@ it("moves the cell of the title field with Option+Command+Arrow", async () => {
   expect(calls("zeppelin.paragraph.move").map(p => p.paragraphId)).toEqual(["b"]);
 });
 
+it("names each code editor by the place of its cell, also after a move", async () => {
+  const { ui } = await open(abc());
+  const code = (name: string) => screen.getByRole("textbox", { name }).textContent;
+  expect(["Code of cell 1", "Code of cell 2", "Code of cell 3"].map(code)).toEqual(["a", "b", "c"]);
+  const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[1];
+  title.focus();
+  fireEvent.keyDown(title, { key: "ArrowDown", altKey: true, metaKey: true });
+  expect(["Code of cell 1", "Code of cell 2", "Code of cell 3"].map(code)).toEqual(["a", "c", "b"]);
+});
+
 it.each(["ArrowDown", "ArrowUp"])("keeps the focus in a cell that moves with the keyboard: %s", async key => {
   const { ui } = await open(abc());
   const title = ui.container.querySelectorAll<HTMLInputElement>(".para-title")[1];

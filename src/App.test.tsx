@@ -66,6 +66,13 @@ it("tells which panel the rail shows, and does not repeat the search of the titl
   expect(screen.getAllByRole("button", { name: /^Search/ })).toHaveLength(1);
 });
 
+it("has a landmark for each part of the window", () => {
+  setState({ connections: [], tabs: [], activeTab: null, sidebarVisible: true });
+  render(() => <App />);
+  const landmarks: [string, string?][] = [["banner"], ["navigation", "Tool windows"], ["complementary", "Sidebar"], ["main"], ["contentinfo"]];
+  for (const [role, name] of landmarks) expect(screen.getByRole(role, { name })).toBeTruthy();
+});
+
 it("closes a tab with its named close button", () => {
   setState({ connections: [], tabs: ["a", "b"].map(key => ({ key, title: key, kind: "file", filePath: key })), activeTab: "a" });
   render(() => <App />);

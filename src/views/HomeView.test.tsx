@@ -161,7 +161,7 @@ it("removes the section of the recent notes and files with 'Clear'", () => {
   expect(screen.getByRole("heading", { name: "All connections" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Clear recent notes and files" }));
   expect(screen.queryByRole("region", { name: RECENT_ITEMS })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "All connections" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "All connections" }).className).toBe("visually-hidden");
 });
 
 it("shows the recent files below the services when there are no connections", () => {

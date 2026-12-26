@@ -154,9 +154,15 @@ it("reads one part only when the user loads earlier lines during a follow", asyn
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it("lets the keyboard scroll the log text", async () => {
+  mount(async () => chunk(0, "INFO a"));
+  await screen.findByText("INFO a");
+  expect(screen.getByRole("region", { name: "Log text" }).tabIndex).toBe(0);
+});
+
 it("goes from one error to the next, and then to the first one again", async () => {
   mount(async () => chunk(0, "INFO a\nERROR one\nINFO b\njava.io.IOException: two\nINFO c"));
-  const next = await screen.findByRole("button", { name: "Next error" });
+  const next = await screen.findByTitle("Go to the next error");
   expect(next.textContent).toBe("2 errors");
   const visited = [1, 2, 3].map(() => { fireEvent.click(next); return current(); });
   expect(visited).toEqual(["ERROR one", "java.io.IOException: two", "ERROR one"]);
@@ -165,7 +171,7 @@ it("goes from one error to the next, and then to the first one again", async () 
 it("has no button for the next error in a log without errors", async () => {
   mount(async () => chunk(0, "INFO a"));
   await screen.findByText("INFO a");
-  expect(screen.queryByRole("button", { name: "Next error" })).toBeNull();
+  expect(screen.queryByTitle("Go to the next error")).toBeNull();
 });
 
 function saveTo(id: number | null) {
@@ -233,7 +239,7 @@ it("marks no line as the current error after the server starts the file again", 
     ? chunk(0, file)
     : chunk(Math.min(offset, file.length), file.slice(offset), file.length)));
   await vi.advanceTimersByTimeAsync(10);
-  fireEvent.click(screen.getByRole("button", { name: "Next error" }));
+  fireEvent.click(screen.getByTitle("Go to the next error"));
   expect(current()).toBe("ERROR old");
   fireEvent.click(screen.getByText("Follow"));
   file = "INFO b\nINFO c";

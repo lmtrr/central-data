@@ -32,7 +32,7 @@ export default function SideRail() {
   const hasZeppelin = () => state.connections.some((c) => c.type === "zeppelin");
 
   return (
-    <div class="rail">
+    <nav class="rail" aria-label="Tool windows">
       <PanelButton mode="connections" label="Explorer"><Compass /></PanelButton>
       <Show when={hasZeppelin()}>
         <PanelButton mode="notebooks" label="Notebooks"><NotebookPen /></PanelButton>
@@ -47,6 +47,6 @@ export default function SideRail() {
           { label: "User Guide", onClick: () => void openLink(README_URL) },
         ] });
       }}><CircleHelp /></button>
-    </div>
+    </nav>
   );
 }

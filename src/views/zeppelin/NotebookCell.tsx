@@ -92,6 +92,7 @@ function CellContent(props: ContentProps) {
                 </Show>
                 <Show when={!visibility.isHidden(p(), "code")}>
                   <CodeEditor
+                    label={`Code of cell ${props.index + 1}`}
                     value={p().text ?? ""}
                     interpreter={editor.interpreter()}
                     resolve={text => interpreters.resolver()(text)}

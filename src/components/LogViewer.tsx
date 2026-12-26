@@ -186,7 +186,7 @@ export default function LogViewer(props: Props) {
           <button class="icon-btn" title="Next" onClick={() => jump(1)}><ArrowDown /></button>
         </Show>
         <Show when={errorLines().length > 0}>
-          <button aria-label="Next error" title="Go to the next error" onClick={showNextError}>{counted(errorLines().length, "error")}</button>
+          <button title="Go to the next error" onClick={showNextError}>{counted(errorLines().length, "error")}</button>
         </Show>
         <button class="icon-btn" classList={{ active: wrap() }} aria-pressed={wrap()} title="Wrap" onClick={() => setWrap(!wrap())}><TextWrap /></button>
         <button class="icon-btn" title="Copy" onClick={copyAll}><Copy /></button>
@@ -202,7 +202,9 @@ export default function LogViewer(props: Props) {
       <Show when={!props.unavailable} fallback={<div class="console-note">{props.unavailable}</div>}>
         <div
           ref={scroller}
-          tabIndex={-1}
+          role="region"
+          aria-label="Log text"
+          tabIndex={0}
           class={`console-text ${wrap() ? "wrap" : "nowrap"}`}
           onScroll={onScroll}
         >

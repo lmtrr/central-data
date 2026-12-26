@@ -62,7 +62,7 @@ function HtmlFrame(props: { doc: string }) {
   }
 
   // WebKit calls no listener in a frame that does not allow scripts. The policy in the document blocks the scripts.
-  return <iframe class="result-html" sandbox="allow-same-origin allow-popups allow-scripts" srcdoc={props.doc}
+  return <iframe class="result-html" title="HTML result" sandbox="allow-same-origin allow-popups allow-scripts" srcdoc={props.doc}
     onLoad={(e) => { sendLinksToBrowser(e.currentTarget); sendEventsToApp(e.currentTarget); fitFrame(e.currentTarget); }} />;
 }
 

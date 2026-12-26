@@ -154,7 +154,7 @@ export default function StatusBar() {
   });
 
   return (
-    <div class="status-bar">
+    <footer class="status-bar">
       <div class="sb-message" role="status">
         <Show when={currentMessage()} keyed>
           {(message) => (
@@ -184,6 +184,6 @@ export default function StatusBar() {
         <Show when={unreadErrorCount() > 0}><span class="sb-badge">{unreadErrorCount()}</span></Show>
       </button>
       <Show when={panelOpen()}><NotificationPanel onClose={() => setPanelOpen(false)} /></Show>
-    </div>
+    </footer>
   );
 }

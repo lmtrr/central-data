@@ -26,9 +26,13 @@ export const REQUEST_TIMEOUT_MS = 15000;
 const FORMAT_METHOD = "textDocument/rangeFormatting";
 /** These answers have no meaning after an edit, or outside the cell. */
 const CELL_ONLY_METHODS = new Set([FORMAT_METHOD, "textDocument/inlayHint"]);
-const NOTE_CHANGED = { code: -32801, message: "The notebook changed. Try the rename again." };
+// The error codes of the language server protocol.
+const REQUEST_CANCELLED = -32800;
+const CONTENT_MODIFIED = -32801;
+const INVALID_PARAMS = -32602;
+const NOTE_CHANGED = { code: CONTENT_MODIFIED, message: "The notebook changed. Try the rename again." };
 const INVALID_RENAME = {
-  code: -32602, message: "Rename stopped. Edits overlap or fall outside the current cells or document version.",
+  code: INVALID_PARAMS, message: "Rename stopped. Edits overlap or fall outside the current cells or document version.",
 };
 
 function renameRefusal(note: NoteDocument | undefined, rename: Json) {
@@ -110,7 +114,7 @@ export class NotebookProxy {
       if (request.address?.noteKey !== noteKey) continue;
       this.takeRequest(id);
       this.notify("$/cancelRequest", { id });
-      this.toClient({ jsonrpc: "2.0", id, error: { code: -32800, message: "Notebook closed." } });
+      this.toClient({ jsonrpc: "2.0", id, error: { code: REQUEST_CANCELLED, message: "Notebook closed." } });
     }
     note.close();
   }
@@ -158,60 +162,70 @@ export class NotebookProxy {
     const message = JSON.parse(raw) as Json;
     const uri: string | undefined = message.params?.textDocument?.uri;
     switch (message.method) {
-      case undefined:
-        this.server.send(raw);
-        return;
+      case undefined: return this.server.send(raw);
       case "initialize":
         this.initializeId = message.id;
-        this.server.send(raw);
-        return;
-      case "initialized":
-        this.server.send(raw);
-        this.ready = true;
-        this.notes.forEach((note) => note.sync());
-        return;
-      case "$/cancelRequest":
-        this.server.send(raw);
-        if (this.takeRequest(message.params.id)) {
-          this.toClient({ jsonrpc: "2.0", id: message.params.id, error: { code: -32800, message: "Request cancelled." } });
-        }
-        return;
-      case "textDocument/didOpen":
-        this.setCellText(uri!, message.params.textDocument.text);
-        // CodeMirror cannot dispatch diagnostics while it constructs the editor plugin.
-        queueMicrotask(() => { if (this.openTexts.has(uri!)) this.publishCell(uri!); });
-        return;
-      case "textDocument/didChange": {
-        const full = (message.params.contentChanges as Json[]).findLast((change) => change.range === undefined);
-        if (full) this.setCellText(uri!, full.text);
-        return;
-      }
+        return this.server.send(raw);
+      case "initialized": return this.startNotes(raw);
+      case "$/cancelRequest": return this.cancelRequest(raw, message.params.id);
+      case "textDocument/didOpen": return this.openCell(uri!, message.params.textDocument.text);
+      case "textDocument/didChange": return this.changeCell(uri!, message.params.contentChanges);
       case "textDocument/didClose":
         this.openTexts.delete(uri!);
         return;
+      default: return this.forwardFromCell(raw, message, uri);
     }
-    const address = uri ? this.cellAddresses.get(uri) ?? null
-      : message.method === "completionItem/resolve" ? this.lastCompletion : null;
+  }
+
+  private startNotes(raw: string): void {
+    this.server.send(raw);
+    this.ready = true;
+    this.notes.forEach((note) => note.sync());
+  }
+
+  private cancelRequest(raw: string, id: string | number): void {
+    this.server.send(raw);
+    if (this.takeRequest(id)) this.toClient({ jsonrpc: "2.0", id, error: { code: REQUEST_CANCELLED, message: "Request cancelled." } });
+  }
+
+  private openCell(uri: string, text: string): void {
+    this.setCellText(uri, text);
+    // CodeMirror cannot dispatch diagnostics while it constructs the editor plugin.
+    queueMicrotask(() => { if (this.openTexts.has(uri)) this.publishCell(uri); });
+  }
+
+  private changeCell(uri: string, changes: Json[]): void {
+    const full = changes.findLast((change) => change.range === undefined);
+    if (full) this.setCellText(uri, full.text);
+  }
+
+  private forwardFromCell(raw: string, message: Json, uri: string | undefined): void {
+    const { id, method } = message;
+    const address = this.addressOf(method, uri);
     const place = this.locate(address);
     if (uri && !place) {
-      if (message.id !== undefined) this.toClient({ jsonrpc: "2.0", id: message.id, result: null });
+      if (id !== undefined) this.toClient({ jsonrpc: "2.0", id, result: null });
       return;
     }
-    if (message.method === "textDocument/completion") this.lastCompletion = address;
-    if (message.id !== undefined) {
-      const id = message.id;
-      const timer = setTimeout(() => {
-        if (this.takeRequest(id)) this.notify("$/cancelRequest", { id });
-      }, REQUEST_TIMEOUT_MS);
-      this.pending.set(id, { method: message.method, address, version: place?.note.version, timer });
-    }
-    if (!place) {
-      this.server.send(raw);
-      return;
-    }
+    if (method === "textDocument/completion") this.lastCompletion = address;
+    if (id !== undefined) this.watchRequest(id, method, address, place?.note.version);
+    if (!place) return this.server.send(raw);
     const params = mapPositions(message.params, (position) => toServerPosition(position, place.cell)) as Json;
     if (uri) params.textDocument = { ...params.textDocument, uri: place.note.uri };
     this.server.send(JSON.stringify({ ...message, params }));
+  }
+
+  // The request for the details of a suggestion names no cell.
+  private addressOf(method: string, uri: string | undefined): CellAddress | null {
+    if (uri) return this.cellAddresses.get(uri) ?? null;
+    return method === "completionItem/resolve" ? this.lastCompletion : null;
+  }
+
+  private watchRequest(id: string | number, method: string, address: CellAddress | null, version: number | undefined): void {
+    const timer = setTimeout(() => {
+      if (this.takeRequest(id)) this.notify("$/cancelRequest", { id });
+    }, REQUEST_TIMEOUT_MS);
+    this.pending.set(id, { method, address, version, timer });
   }
 
   private receiveFromServer(raw: string): void {
@@ -231,35 +245,27 @@ export class NotebookProxy {
   }
 
   private receiveAnswer(message: Json): void {
-    if (message.id === this.initializeId) {
-      this.initializeId = undefined;
-      const capabilities = message.result?.capabilities;
-      this.toClient(capabilities
-        ? { ...message, result: { ...message.result, capabilities: this.clientCapabilities(capabilities) } }
-        : message);
-      return;
-    }
+    if (message.id === this.initializeId) return this.receiveCapabilities(message);
     const request = this.takeRequest(message.id);
     if (!request) return;
-    if (message.result == null) {
-      this.toClient(message);
-      return;
-    }
+    if (message.result == null) return this.toClient(message);
     const place = this.locate(request.address);
     const current = place?.note.version === request.version ? place : null;
-    if (request.method === "textDocument/rename") {
-      const refusal = renameRefusal(current?.note, message.result);
-      if (refusal) {
-        this.toClient({ jsonrpc: "2.0", id: message.id, error: refusal });
-        return;
-      }
-    }
+    const refusal = request.method === "textDocument/rename" ? renameRefusal(current?.note, message.result) : null;
+    if (refusal) return this.toClient({ jsonrpc: "2.0", id: message.id, error: refusal });
     const result = CELL_ONLY_METHODS.has(request.method)
       ? answerInCell(request.method, message.result, current?.cell)
       : message.result;
     this.toClient({
       ...message, result: answerForClient(result, place?.cell ?? null, (uri) => this.noteByUri(uri)?.cells),
     });
+  }
+
+  private receiveCapabilities(message: Json): void {
+    this.initializeId = undefined;
+    const capabilities = message.result?.capabilities;
+    if (!capabilities) return this.toClient(message);
+    this.toClient({ ...message, result: { ...message.result, capabilities: this.clientCapabilities(capabilities) } });
   }
 
   // The client sends the full text of a cell. The proxy makes the edits of the note document from it.

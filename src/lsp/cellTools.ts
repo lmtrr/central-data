@@ -12,6 +12,8 @@ interface Hint {
 }
 interface Edit { range: Range; newText: string }
 
+const FORMAT_OPTIONS = { tabSize: 2, insertSpaces: true };
+
 class Label extends WidgetType {
   constructor(readonly text: string) { super(); }
   toDOM() {
@@ -32,47 +34,55 @@ const hints = StateField.define({
   provide: field => EditorView.decorations.from(field),
 });
 
-async function request(view: EditorView, format: boolean) {
-  if (!format && view.state.field(hints).size) {
+async function toggleHints(view: EditorView) {
+  if (view.state.field(hints).size) {
     view.dispatch({ effects: setHints.of(Decoration.none) });
     return;
   }
   const plugin = LSPPlugin.get(view);
   if (!plugin) return;
-  const { client, uri } = plugin;
-  const capabilities = client.serverCapabilities;
-  if (!(format ? capabilities?.documentRangeFormattingProvider : capabilities?.inlayHintProvider)) {
-    return reportInfo(format ? "This server cannot format cell ranges." : "This server does not offer inline hints.");
-  }
-  const doc = view.state.doc;
-  const codeLine = directiveLineEnd(doc.toString());
-  if (format && codeLine === null) return reportInfo("Put the directive on its own line first.");
-  const start = codeLine ?? 0;
-  const params = {
-    textDocument: { uri },
-    range: { start: plugin.toPosition(start), end: plugin.toPosition(doc.length) },
-    ...(format ? { options: { tabSize: 2, insertSpaces: true } } : {}),
-  };
-  client.sync();
-  const result = await client.request<typeof params, Hint[] | Edit[] | null>(
-    format ? "textDocument/rangeFormatting" : "textDocument/inlayHint", params);
-  if (view.state.doc !== doc || LSPPlugin.get(view) !== plugin || !result?.length) return;
-  if (!format) {
-    const marks = (result as Hint[]).map(hint => {
-      const label = typeof hint.label === "string" ? hint.label : hint.label.map(part => part.value).join("");
-      return Decoration.widget({ widget: new Label(label), side: 1 }).range(plugin.fromPosition(hint.position));
-    });
-    view.dispatch({ effects: setHints.of(Decoration.set(marks, true)) });
-    return;
-  }
-  const changes = (result as Edit[]).map(edit => ({
-    from: plugin.fromPosition(edit.range.start), to: plugin.fromPosition(edit.range.end), insert: edit.newText,
+  if (!plugin.client.serverCapabilities?.inlayHintProvider) return reportInfo("This server does not offer inline hints.");
+  const answer = await requestForCode<Hint>(view, plugin, "textDocument/inlayHint", directiveLineEnd(view.state.doc.toString()) ?? 0);
+  const marks = answer.map(({ label, position }) => {
+    const text = typeof label === "string" ? label : label.map((part) => part.value).join("");
+    return Decoration.widget({ widget: new Label(text), side: 1 }).range(plugin.fromPosition(position));
+  });
+  if (marks.length) view.dispatch({ effects: setHints.of(Decoration.set(marks, true)) });
+}
+
+async function formatCell(view: EditorView) {
+  const plugin = LSPPlugin.get(view);
+  if (!plugin) return;
+  if (!plugin.client.serverCapabilities?.documentRangeFormattingProvider) return reportInfo("This server cannot format cell ranges.");
+  const start = directiveLineEnd(view.state.doc.toString());
+  if (start === null) return reportInfo("Put the directive on its own line first.");
+  const answer = await requestForCode<Edit>(view, plugin, "textDocument/rangeFormatting", start, { options: FORMAT_OPTIONS });
+  const changes = answer.map(({ range, newText }) => ({
+    from: plugin.fromPosition(range.start), to: plugin.fromPosition(range.end), insert: newText,
   }));
-  if (changes.some(edit => edit.from < start || edit.to < edit.from)) return;
+  if (!changes.length || changes.some((edit) => edit.from < start || edit.to < edit.from)) return;
   view.dispatch({ changes, annotations: isolateHistory.of("full") });
 }
 
+/** The answer of the server for the code after the directive. It is empty when the cell changed before the answer. */
+async function requestForCode<Item>(view: EditorView, plugin: LSPPlugin, method: string, start: number, extras = {}): Promise<Item[]> {
+  const { doc } = view.state;
+  const params = {
+    textDocument: { uri: plugin.uri },
+    range: { start: plugin.toPosition(start), end: plugin.toPosition(doc.length) },
+    ...extras,
+  };
+  plugin.client.sync();
+  const answer = await plugin.client.request<typeof params, Item[] | null>(method, params);
+  const isCurrent = view.state.doc === doc && LSPPlugin.get(view) === plugin;
+  return isCurrent ? answer ?? [] : [];
+}
+
+function command(run: (view: EditorView) => Promise<void>) {
+  return (view: EditorView) => { run(view).catch(reportError); return true; };
+}
+
 export const cellTools = [hints, keymap.of([
-  { key: "Mod-Alt-h", run(view) { void request(view, false).catch(reportError); return true; } },
-  { key: "Mod-Alt-l", run(view) { void request(view, true).catch(reportError); return true; } },
+  { key: "Mod-Alt-h", run: command(toggleHints) },
+  { key: "Mod-Alt-l", run: command(formatCell) },
 ])];

@@ -33,7 +33,9 @@ export function appendChunk(state: LogState, chunk: LogChunk): LogState {
 
   // The offsets of the server count bytes, not characters.
   const bytes = encoder.encode(chunk.text);
-  const before = decoder.decode(bytes.subarray(0, Math.max(state.start - chunk.start, 0)));
+  // A byte that is not UTF-8 becomes a character of three bytes, so a chunk without an overlap keeps its full text.
+  const before = chunk.end === state.start ? chunk.text
+    : decoder.decode(bytes.subarray(0, Math.max(state.start - chunk.start, 0)));
   const after = chunk.end > state.end ? decoder.decode(bytes.subarray(state.end - chunk.start)) : "";
   const joined = {
     start: Math.min(state.start, chunk.start),

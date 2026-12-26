@@ -24,6 +24,10 @@ describe("appendChunk", () => {
     const next = appendChunk({ start: 0, end: 4, text: "\u00e9\u00e9" }, { start: 2, end: 7, total: 7, text: "\u00e9abc" });
     expect(next).toEqual({ start: 0, end: 7, text: "\u00e9\u00e9abc" });
   });
+  it("keeps the full text of an earlier chunk that has a byte outside UTF-8", () => {
+    const next = appendChunk(base, { start: 95, end: 100, total: 300, text: "caf\ufffd\n" });
+    expect(next).toEqual({ start: 95, end: 200, text: "caf\ufffd\nmiddle" });
+  });
   it("starts again when the chunk leaves a gap", () => {
     const next = appendChunk(base, { start: 250, end: 253, total: 253, text: "new" });
     expect(next).toEqual({ start: 250, end: 253, text: "new" });

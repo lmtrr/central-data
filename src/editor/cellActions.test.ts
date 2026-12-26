@@ -4,7 +4,7 @@ import { setDiagnostics } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vitest";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
-import { baseExtensions, cellActions } from "./kit";
+import { baseExtensions, cellActions, languageExtension } from "./kit";
 import { refactor } from "./refactor";
 import { parseInterpreter } from "../zeppelin/directive";
 import { interpreterResolver, type InterpreterResolver } from "../zeppelin/interpreters";
@@ -87,6 +87,22 @@ it.each([["pyspark", ""], ["spark", "val "]])("extracts and selects both names f
   expect(view.state.selection.ranges).toHaveLength(2);
   undo(view);
   expect(view.state.doc.toString()).toBe(doc);
+});
+
+it.each([
+  ["a chain in Python", "pyspark", "df2 = (df\n    .where(a > 1)\n    .count())", "a > 1", "value = a > 1\ndf2 = (df\n    .where(value)\n    .count())"],
+  ["an elif in Python", "pyspark", "def f():\n    if a:\n        b()\n    elif c > 1:\n        d()", "c > 1",
+    "def f():\n    value = c > 1\n    if a:\n        b()\n    elif value:\n        d()"],
+  ["a chain in Scala", "spark", "val n = df\n  .agg(\n    sum(a),\n    max(b))\n  .count()", "max(b)",
+    "val value = max(b)\nval n = df\n  .agg(\n    sum(a),\n    value)\n  .count()"],
+  ["a block in Scala", "spark", "xs.map { x =>\n  x + 1\n}", "x + 1", "xs.map { x =>\n  val value = x + 1\n  value\n}"],
+])("puts an extracted variable above the statement: %s", async (_case, interpreter, code, selected, expected) => {
+  const doc = `%${interpreter}\n${code}`;
+  view = new EditorView({ doc, parent: document.body, extensions: [baseExtensions, await languageExtension(interpreter)],
+    selection: { anchor: doc.indexOf(selected), head: doc.indexOf(selected) + selected.length } });
+  refactor(view, interpreter, false);
+  expect(view.state.doc.toString()).toBe(`%${interpreter}\n${expected}`);
+  expect(view.state.selection.ranges.map((range) => view.state.sliceDoc(range.from, range.to))).toEqual(["value", "value"]);
 });
 
 it.each([["python", "if True:\n  a()\n  b()"], ["scala", "if (true) {\n  a()\n  b()\n}"]])("wraps lines for %s", (language, expected) => {

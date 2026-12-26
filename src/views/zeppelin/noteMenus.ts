@@ -6,7 +6,7 @@ import { isExecuting } from "../../zeppelin/runState";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { isDisabled } from "./CellStatus";
-import type { CellParts } from "./NotebookCell";
+import type { CellParts } from "./cellParts";
 import type { NotePanels } from "./notePanels";
 
 const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3", 4], ["1/4", 3]] as const;

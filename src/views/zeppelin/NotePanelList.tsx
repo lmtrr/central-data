@@ -1,7 +1,7 @@
 import { lazy, Show } from "solid-js";
 import { cellTitle } from "../../zeppelin/directive";
 import { serverKey } from "../../zeppelin/serverClock";
-import type { CellParts } from "./NotebookCell";
+import type { CellParts } from "./cellParts";
 import type { NotePanels } from "./notePanels";
 
 const SparkActivity = lazy(() => import("./SparkActivity"));

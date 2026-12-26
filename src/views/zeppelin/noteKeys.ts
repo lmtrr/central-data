@@ -1,7 +1,7 @@
 import type { Accessor } from "solid-js";
 import { isComposingKey } from "../../composition";
 import type { cellLocations } from "./cellLocations";
-import type { CellParts } from "./NotebookCell";
+import type { CellParts } from "./cellParts";
 import type { Mode } from "./NotebookNavigator";
 
 const NAME_BEFORE = /[\p{ID_Continue}$]+$/u;

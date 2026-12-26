@@ -328,6 +328,8 @@ class TransfersTest {
         var onData: () -> Unit = {}
         var onRename: (from: String, to: String) -> Unit = { _, _ -> }
         var allowRename: (from: String, to: String) -> Boolean = { _, _ -> true }
+        /** A gateway without UTF-8 gives a different name to the NameNode. */
+        var changeName: (String) -> String = { it }
         var allowDelete = true
         val permissions: MutableMap<String, String> = ConcurrentHashMap()
         var allowSetPermission = true
@@ -348,7 +350,7 @@ class TransfersTest {
                     mapOf("AclStatus" to mapOf("entries" to acls[path].orEmpty(), "permission" to permissions[path]))))
                 "SETACL" -> if (allowSetAcl) exchange.reply(200) else exchange.reply(403, NOT_OWNER)
                 "CREATE" -> exchange.reply("""{"Location":"http://127.0.0.1:${exchange.localAddress.port}/data$path"}""")
-                "RENAME" -> rename(exchange, path, query.getValue("destination"), query["renameoptions"] == "OVERWRITE")
+                "RENAME" -> rename(exchange, path, changeName(query.getValue("destination")), query["renameoptions"] == "OVERWRITE")
                 "DELETE" -> if (allowDelete) exchange.replyBoolean(files.remove(path) != null) else exchange.reply(403)
             }
         }
@@ -392,8 +394,9 @@ class TransfersTest {
         }
     }
 
-    private fun hdfsUpload(hdfs: FakeHdfs, overwrite: Boolean) = start("hdfs.upload", hdfs(serve(hdfs::answer)) +
-        mapOf("source" to File(dir, "source").apply { writeText("new") }.path, "overwrite" to overwrite))
+    private fun hdfsUpload(hdfs: FakeHdfs, overwrite: Boolean, path: String = "/remote") = start("hdfs.upload",
+        hdfs(serve(hdfs::answer)) + mapOf("path" to path, "overwrite" to overwrite,
+            "source" to File(dir, "source").apply { writeText("new") }.path))
 
     private fun Future<Outcome>.error(): String = get(WAIT_SECONDS, TimeUnit.SECONDS).response.at("/error/message").asText()
 
@@ -607,6 +610,15 @@ class TransfersTest {
             assertEquals(setOf("/remote"), hdfs.folders.toSet())
             assertEquals(emptyMap<String, String>(), hdfs.files)
         }
+    }
+
+    @Test
+    fun `an HDFS upload tells when a gateway changed the letters of the name`() {
+        val hdfs = FakeHdfs().apply { changeName = { it.replace("đơn", "??") } }
+        assertEquals("The app renamed the file to /đơn.csv, but it could not check the result. " +
+            "HDFS has no file with this name. A gateway without UTF-8 can change the letters of a name.",
+            hdfsUpload(hdfs, overwrite = false, path = "/đơn.csv").error())
+        assertEquals("", hdfsUpload(FakeHdfs(), overwrite = false, path = "/đơn.csv").error())
     }
 
     @Test

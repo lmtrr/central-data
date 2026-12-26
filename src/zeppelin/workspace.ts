@@ -8,8 +8,8 @@ import type { InterpreterResolver, ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 
 type Field = { name: string; type: string; partition: boolean };
-type Table = { path: string; fields: Field[] };
-type Snapshot = { saved: number; tables: Table[]; shared?: boolean };
+export type WorkspaceTable = { path: string; fields: Field[] };
+type Snapshot = { saved: number; tables: WorkspaceTable[]; shared?: boolean };
 const MAX_BYTES = 512 * 1024;
 const QUERY_LIMIT = 50;
 const MAX_QUERY_LENGTH = 32768;
@@ -92,7 +92,7 @@ function read(key: string): Snapshot | undefined {
   } catch { reportError("Could not read the local Spark workspace."); }
 }
 
-type Change = { namespace?: string; apply: (tables: Map<string, Table>) => void };
+type Change = { namespace?: string; apply: (tables: Map<string, WorkspaceTable>) => void };
 
 function listedTables(rows: string[][], shown: string | undefined): Map<string, string> {
   const paths = rows
@@ -194,7 +194,7 @@ export function sparkWorkspace(
     if (!match || invalid()) return [];
     const others = snapshots(match[1]).filter(snapshot => snapshot.shared === true && snapshot.note !== match[2]);
     // The newest snapshot comes first, so its table wins.
-    const tables = new Map<string, Table>();
+    const tables = new Map<string, WorkspaceTable>();
     for (const table of others.flatMap(snapshot => snapshot.tables)) {
       const id = table.path.toLowerCase();
       if (!tables.has(id)) tables.set(id, table);

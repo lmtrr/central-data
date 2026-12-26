@@ -7,11 +7,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { dialogRequest, resolveDialog, type PromptOptions } from "../dialogs";
 import { stopServer } from "../lsp/service";
 import { notebookIntelligence } from "./intelligence";
+import { serverMenu } from "./serverSetup";
 import { baseExtensions, languageExtension } from "../editor/kit";
 import { parsedState } from "../test-editor";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
+
+const cellAccess = { live: () => null, write: vi.fn(), reveal: vi.fn() };
 
 afterEach(async () => {
   await stopServer("python");
@@ -58,7 +61,7 @@ it("does not suggest a dropped table from an older description", async () => {
     { id: "query", text: doc },
   ] };
   const { editor, dispose } = createRoot(dispose => ({
-    editor: notebookIntelligence("note:local:n", () => note, () => null, vi.fn(), vi.fn()).editor("query"), dispose,
+    editor: notebookIntelligence({ ...cellAccess, key: "note:local:n", note: () => note }).editor("query"), dispose,
   }));
   try {
     const state = parsedState(doc, [await languageExtension("spark.sql"), editor.extensions()]);
@@ -80,7 +83,7 @@ it("keeps the columns of a table that a cell creates with different letter case"
     { id: "query", text },
   ] };
   const { editor, dispose } = createRoot(dispose => ({
-    editor: notebookIntelligence("note:local:n", () => note, () => null, vi.fn(), vi.fn()).editor("query"), dispose,
+    editor: notebookIntelligence({ ...cellAccess, key: "note:local:n", note: () => note }).editor("query"), dispose,
   }));
   try {
     const state = parsedState(text, [await languageExtension("spark.sql"), editor.extensions()]);
@@ -99,12 +102,12 @@ it("uses a saved Spark workspace to insert a join condition without a server req
   }));
   const key = "note:local:n";
   createRoot(dispose => {
-    const tools = notebookIntelligence(key, () => ({ ...note, paragraphs: metadata }), () => null, vi.fn(), vi.fn());
+    const tools = notebookIntelligence({ ...cellAccess, key, note: () => ({ ...note, paragraphs: metadata }) });
     tools.workspace.save();
     dispose();
   });
   const { tools, editor, dispose } = createRoot(dispose => {
-    const tools = notebookIntelligence(key, () => note, () => null, vi.fn(), vi.fn());
+    const tools = notebookIntelligence({ ...cellAccess, key, note: () => note });
     return { tools, editor: tools.editor("query"), dispose };
   });
   const view = new EditorView({ doc, selection: { anchor: doc.length }, parent: document.body,
@@ -129,8 +132,8 @@ function mount() {
     { id: "a", text: "total = 5" }, { id: "b", text: "%sql\nSELECT 1" }, { id: "c", text: "%pyspark\nprint(total)" },
   ] };
   return createRoot(dispose => {
-    const tools = notebookIntelligence("n", () => note, () => null, vi.fn(), vi.fn());
-    return { editor: tools.editor("c"), dispose, menu: tools.menu };
+    const tools = notebookIntelligence({ ...cellAccess, key: "n", note: () => note });
+    return { editor: tools.editor("c"), dispose, menu: serverMenu };
   });
 }
 

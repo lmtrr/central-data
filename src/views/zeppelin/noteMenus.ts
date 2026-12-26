@@ -4,6 +4,7 @@ import { openLink } from "../../links";
 import { columnWidth, isCollapsed } from "../../zeppelin/cellConfig";
 import { isExecuting } from "../../zeppelin/runState";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
+import { serverMenu } from "../../zeppelin/serverSetup";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { isDisabled } from "./CellStatus";
 import type { CellParts } from "./cellParts";
@@ -13,7 +14,7 @@ const WIDTH_CHOICES = [["Full", 12], ["3/4", 9], ["2/3", 8], ["1/2", 6], ["1/3",
 const COPY_LABEL_LENGTH = 64;
 const SEPARATOR: MenuItem = { label: "", separator: true };
 
-type MenuParts = Pick<CellParts, "conn" | "notebook" | "configs" | "visibility" | "structure" | "moves" | "selection" | "runs" | "interpreterMenu" | "intelligence">;
+type MenuParts = Pick<CellParts, "conn" | "notebook" | "configs" | "visibility" | "structure" | "moves" | "selection" | "runs" | "interpreterMenu">;
 
 /** The menu of one cell. */
 export function cellMenu(parts: MenuParts, p: ZeppelinParagraph, showHistory: (pid: string) => void): MenuItem[] {
@@ -58,7 +59,7 @@ interface CopiedText { texts: () => string[]; clear: () => void }
 
 /** The "More" menu of the note. */
 export function noteMenu(parts: MenuParts, panels: NotePanels, copied: CopiedText): MenuItem[] {
-  const { conn, notebook: { cells, ids, noteId }, visibility, intelligence } = parts;
+  const { conn, notebook: { cells, ids, noteId }, visibility } = parts;
   const { isHidden, hideInTab, collapseAll } = visibility;
   const disabled = !ids().length;
   const all = (test: (p: ZeppelinParagraph) => boolean) => !disabled && cells().every(test);
@@ -81,7 +82,7 @@ export function noteMenu(parts: MenuParts, panels: NotePanels, copied: CopiedTex
       })),
       { label: "Clear Copied Text", onClick: copied.clear },
     ] },
-    { label: "Language Servers", submenu: intelligence.menu() },
+    { label: "Language Servers", submenu: serverMenu() },
     SEPARATOR,
     { label: "Open in Browser", onClick: () => void openLink(noteLink(conn(), noteId)) },
     { label: "Copy Link", onClick: () => copyOrReport(sharedNoteLink(conn(), noteId)) },

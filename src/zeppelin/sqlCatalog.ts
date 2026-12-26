@@ -63,8 +63,15 @@ function listedObjects({ fields, rows }: MetadataAnswer, database: string | unde
   return rows.map(fullName).filter(name => name && OBJECT_NAME.test(name));
 }
 
+export interface SqlCatalog {
+  /** The columns of each name. The list is empty when the app does not know them. */
+  columns: Map<string, string[]>;
+  functions: string[];
+  relations: Set<string>;
+}
+
 /** Reuse metadata the user has already requested. Never run SQL to populate a menu. */
-export function sqlCatalog(paragraphs: ZeppelinParagraph[], interpreter: ResultInterpreter = writtenInterpreter) {
+export function sqlCatalog(paragraphs: ZeppelinParagraph[], interpreter: ResultInterpreter = writtenInterpreter): SqlCatalog {
   const sql = paragraphs.filter(p => p.status === "FINISHED" &&
     languageFor(interpreter(p)) === "sql");
   const columns = resultColumns(sql);

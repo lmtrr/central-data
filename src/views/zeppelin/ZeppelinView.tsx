@@ -112,10 +112,18 @@ export default function ZeppelinView(props: Props) {
   // The text or the problems of a cell changed, and the navigator must search again.
   const [textRevision, setTextRevision] = createSignal(0);
 
-  const intelligence = notebookIntelligence(props.tabKey, note, () => sync.session(), (pid, text) => edits.editText(pid, text), async (id) => {
-    navigation.reveal(id);
-    await handles.get(id)?.focus("start");
-  }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
+  const intelligence = notebookIntelligence({
+    key: props.tabKey,
+    note,
+    live: () => sync.session(),
+    write: (pid, text) => edits.editText(pid, text),
+    reveal: async (pid) => {
+      navigation.reveal(pid);
+      await handles.get(pid)?.focus("start");
+    },
+    resolver,
+    runGroup: () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup(),
+  });
 
   // The read of the note can start at once, and it uses the edits and the sync.
   const edits = createCellEdits(notebook, historyKey);

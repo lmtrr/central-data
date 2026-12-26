@@ -1,12 +1,9 @@
 import { EditorState, type Extension } from "@codemirror/state";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
-import { promptDialog } from "../dialogs";
 import { sqlTables } from "../editor/sqlCompletion";
 import { sqlDiagnostics } from "../editor/sqlDiagnostics";
 import { SERVER_KINDS, serverKindFor, type ServerKind } from "../lsp/languages";
-import { installServer, lspStatus, notebookServer, registerCellRevealer, serverState, sparkVersion, SPARK_VERSION_SETTING, stopServer, watchServer } from "../lsp/service";
-import { setSetting } from "../store";
-import { endTask, reportError, reportSuccess, startTask, updateTask } from "../status";
+import { notebookServer, registerCellRevealer, serverState, watchServer } from "../lsp/service";
 import { frameColumns } from "./frameColumns";
 import { interpreterCompletion } from "./interpreterCompletion";
 import { sqlCatalog, tablesMadeIn } from "./sqlCatalog";
@@ -14,65 +11,26 @@ import { languageFor } from "./languages";
 import { interpreterResolver, type InterpreterResolver } from "./interpreters";
 import type { LiveSession } from "./live";
 import type { ZeppelinNote } from "./types";
+import { isSettingUp } from "./serverSetup";
 import { sparkWorkspace } from "./workspace";
+import { workspaceCatalog } from "./workspaceCatalog";
 
-const SPARK_RELEASE = /^[34]\.\d+\.\d+$/;
-
-const labels = { python: "Python / PySpark", scala: "Scala / Spark" };
-const [installing, setInstalling] = createSignal<ServerKind | null>(null);
-const [switching, setSwitching] = createSignal(false);
-const busy = () => switching() || !!installing() || SERVER_KINDS.some(kind =>
-  ["Starting", "Stopping"].includes(serverState(kind)?.phase ?? ""));
-
-async function chooseVersion() {
-  const value = (await promptDialog({
-    title: "Spark version for all notebooks", initialValue: sparkVersion(),
-    message: "Use a Spark 3 or 4 release, such as 3.5.5. Local servers restart. Set up Python once per release.",
-    confirmLabel: "Apply",
-    problem: version => version === sparkVersion() || SPARK_RELEASE.test(version) ? null : "Enter a Spark release such as 3.5.5.",
-  }))?.trim();
-  if (!value || value === sparkVersion() || busy()) return;
-  const active = SERVER_KINDS.filter(kind => serverState(kind)?.server);
-  setSwitching(true);
-  try {
-    await Promise.all(SERVER_KINDS.map(stopServer));
-    setSetting(SPARK_VERSION_SETTING, value);
-    await Promise.all(active.map(notebookServer));
-  } catch (error) {
-    reportError(error);
-  } finally {
-    setSwitching(false);
-  }
+interface Options {
+  /** The key of the note in the storage and in the language servers. */
+  key: string;
+  note: () => ZeppelinNote | null;
+  live: () => LiveSession | null;
+  write: (id: string, text: string) => void;
+  /** Makes the editor of a cell that is not near the viewport. */
+  reveal: (id: string) => Promise<void>;
+  resolver?: () => InterpreterResolver;
+  /** Gives the default group that a run uses now, or undefined while the app does not know it. */
+  runGroup?: () => string | null | undefined;
 }
 
-async function install(kind: ServerKind) {
-  if (busy()) return;
-  const label = `Starting ${labels[kind]}`;
-  const task = startTask(label);
-  setInstalling(kind);
-  try {
-    await stopServer(kind);
-    if (!(await lspStatus(kind)).installed) {
-      await installServer(kind, line => updateTask(task, { label: `${label}: ${line}` }));
-    }
-    if (await notebookServer(kind)) reportSuccess(`${labels[kind]} language server active`);
-  } catch (error) {
-    reportError(error);
-  } finally {
-    endTask(task);
-    setInstalling(null);
-  }
-}
-
-export function notebookIntelligence(
-  key: string,
-  note: () => ZeppelinNote | null,
-  live: () => LiveSession | null,
-  write: (id: string, text: string) => void,
-  reveal: (id: string) => Promise<void>,
-  resolver: () => InterpreterResolver = () => interpreterResolver(note()?.defaultInterpreterGroup, null),
-  runGroup?: () => string | null | undefined,
-) {
+/** Gives the completion and the warnings for the cells of a note. */
+export function notebookIntelligence({ key, note, live, write, reveal, resolver, runGroup }: Options) {
+  const resolve = resolver ?? (() => interpreterResolver(note()?.defaultInterpreterGroup, null));
   const [requested, setRequested] = createSignal<Partial<Record<ServerKind, boolean>>>({});
   const attached = {
     python: createMemo(() => requested().python ? serverState("python")?.server : undefined),
@@ -80,8 +38,8 @@ export function notebookIntelligence(
   };
   const [focused, setFocused] = createSignal<string>();
   const cells = createMemo(() => {
-    const resolve = resolver();
-    return (note()?.paragraphs ?? []).map(({ id, text }) => ({ id, text: text ?? "", interpreter: resolve(text) }));
+    const interpreterOf = resolve();
+    return (note()?.paragraphs ?? []).map(({ id, text }) => ({ id, text: text ?? "", interpreter: interpreterOf(text) }));
   }, [], { equals: (a, b) => a.length === b.length && a.every((c, i) =>
     c.id === b[i].id && c.text === b[i].text && c.interpreter === b[i].interpreter) });
   const byId = createMemo(() => new Map(cells().map(c => [c.id, c])));
@@ -92,7 +50,7 @@ export function notebookIntelligence(
     equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.text === b[i].text &&
       p.dateFinished === b[i].dateFinished && p.dateUpdated === b[i].dateUpdated && p.results === b[i].results),
   });
-  const workspace = sparkWorkspace(key, finished, resolver, runGroup);
+  const workspace = sparkWorkspace(key, finished, resolve, runGroup);
   const frameHints = (kind: ServerKind) => createMemo(() => {
     const autocomplete = frameColumns(workspace.verified(), kind, workspace.interpreter);
     return EditorState.languageData.of(() => [{ autocomplete }]);
@@ -101,36 +59,15 @@ export function notebookIntelligence(
   const catalog = createMemo(() => sqlCatalog(workspace.invalid() ? [] : workspace.verified(), workspace.interpreter));
   const tables = createMemo(() => sqlTables(names(), catalog().columns, catalog().functions, catalog().relations));
   const sparkTables = createMemo(() => {
-    const spark = workspace.verified().filter(p => workspace.interpreter(p) === "spark.sql");
-    const { columns, functions, relations } = sqlCatalog(workspace.invalid() ? [] : spark, workspace.interpreter);
-    const current = new Set(workspace.tables().map(t => t.path.toLowerCase()));
-    for (const name of relations) {
-      const id = name.toLowerCase();
-      if (id.includes(".") && workspace.listed().has(id.slice(0, id.lastIndexOf("."))) && !current.has(id)) {
-        relations.delete(name);
-        columns.delete(name);
-      }
-    }
-    for (const table of workspace.tables()) {
-      relations.add(table.path);
-      if (table.fields.length || !columns.has(table.path)) columns.set(table.path, table.fields.map(f => f.name));
-    }
-    const known = new Set([...columns.keys()].map(name => name.toLowerCase()));
-    for (const table of workspace.shared()) {
-      const id = table.path.toLowerCase();
-      if (known.has(id) || workspace.listed().has(id.slice(0, id.lastIndexOf(".")))) continue;
-      relations.add(table.path);
-      columns.set(table.path, table.fields.map(f => f.name));
-    }
-    const described = new Set([...columns.keys()].map(name => name.toLowerCase()));
-    for (const name of names()) if (!described.has(name.toLowerCase())) columns.set(name, []);
+    const spark = workspace.invalid() ? [] : workspace.verified().filter(p => workspace.interpreter(p) === "spark.sql");
+    const { columns, functions, relations } = workspaceCatalog(sqlCatalog(spark, workspace.interpreter), workspace, names());
     return [sqlTables(names(), columns, functions, relations), sqlDiagnostics(columns, workspace.listed())];
   });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));
 
   createEffect(() => {
     const kind = active();
-    if (!kind || switching() || installing() === kind) return;
+    if (!kind || isSettingUp(kind)) return;
     setRequested(prev => ({ ...prev, [kind]: true }));
     untrack(() => void notebookServer(kind));
   });
@@ -168,20 +105,5 @@ export function notebookIntelligence(
     return { interpreter, extensions, focus: () => setFocused(id) };
   }
 
-  return {
-    editor,
-    workspace,
-    menu: () => [
-      ...SERVER_KINDS.map(kind => {
-        const phase = installing() === kind ? "Setting Up" : serverState(kind)?.phase;
-        const action = phase === "Active" || phase === "Failed" ? "Restart" : "Set Up";
-        return {
-          label: `${action} ${labels[kind]}${phase ? ` (${phase})` : ""}`,
-          disabled: busy(),
-          onClick: () => void install(kind),
-        };
-      }),
-      { label: `Spark Version: ${sparkVersion()}`, disabled: busy(), onClick: () => void chooseVersion() },
-    ],
-  };
+  return { editor, workspace };
 }

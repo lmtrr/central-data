@@ -9,14 +9,12 @@ import { setSetting, setting } from "../../store";
 import { activateTab, setTabTitle } from "../../tabs";
 import { onAppSelection } from "../../viewRequests";
 import { formEdits, passwordNames } from "../../zeppelin/forms";
-import { cellTitle, is404, isCollapsed } from "../../zeppelin/helpers";
+import { is404 } from "../../zeppelin/helpers";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { announceChange } from "../../zeppelin/noteCommands";
-import { serverKey } from "../../zeppelin/serverClock";
 import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
 import { createCellConfigs } from "./cellConfigs";
 import { createCellEdits } from "./cellEdits";
-import { cellLocations } from "./cellLocations";
 import { createCellMoves } from "./cellMoves";
 import { createCellPlaces } from "./cellPlaces";
 import { createCellRuns } from "./cellRuns";
@@ -27,13 +25,15 @@ import DraftNotices from "./DraftNotices";
 import { createInterpreterMenu } from "./interpreterMenu";
 import type { Notebook, NoteChange } from "./notebook";
 import NotebookCell, { CellGap, type CellParts } from "./NotebookCell";
-import NotebookNavigator, { registerSymbols, type Hit, type Mode } from "./NotebookNavigator";
+import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
 import { createNoteForms } from "./noteForms";
 import NoteFormsPanel from "./NoteFormsPanel";
 import { registerNoteHeader } from "./noteHeader";
 import { createNoteInterpreters } from "./noteInterpreters";
 import { createNoteKeys } from "./noteKeys";
 import { cellMenu, noteMenu } from "./noteMenus";
+import { createNoteNavigation } from "./noteNavigation";
+import NotePanelList from "./NotePanelList";
 import { createNotePanels } from "./notePanels";
 import { createNoteRead } from "./noteRead";
 import { createNoteSync } from "./noteSync";
@@ -48,16 +48,11 @@ const RECENT_LIMIT = 20;
 const MAX_COPY_LENGTH = 32768;
 const CellHistory = lazy(() => import("./CellHistory"));
 const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
-const SparkActivity = lazy(() => import("./SparkActivity"));
-const DataExplorer = lazy(() => import("./DataExplorer"));
-const TemplatePanel = lazy(() => import("./TemplatePanel"));
-const RunHistory = lazy(() => import("./RunHistory"));
 
 /** Puts the item first, and drops its older copy and the items over the limit. */
 const withRecent = (items: string[], item: string, limit: number) => [item, ...items.filter((x) => x !== item)].slice(0, limit);
 
 const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
-
 
 interface Props {
   conn: Connection;
@@ -101,7 +96,7 @@ export default function ZeppelinView(props: Props) {
     handleError: handleCellError,
   };
   const places = createCellPlaces(notebook, p => visibility.isOpen(p));
-  const { selected, setSelected, handles, focusBlock } = places;
+  const { selected, setSelected, handles } = places;
   const interpreters = createNoteInterpreters(notebook);
   const { groups, defaultGroup, resolver } = interpreters;
   const forms = formEdits();
@@ -119,30 +114,8 @@ export default function ZeppelinView(props: Props) {
   // The text or the problems of a cell changed, and the navigator must search again.
   const [textRevision, setTextRevision] = createSignal(0);
 
-  const [navigator, setNavigator] = createSignal<Mode>();
-  const [symbol, setSymbol] = createSignal("");
-  const [findRequests, setFindRequests] = createSignal(0);
-  function openNavigator(mode: Mode, name = "") {
-    setSymbol(name);
-    setNavigator(mode);
-    setFindRequests(count => count + 1);
-  }
-
-  const locations = cellLocations({
-    selected, editor: id => handles.get(id), exists: id => byId().has(id), show: id => reveal(id, false),
-  });
-
-  function reveal(id: string, record = true) {
-    const p = byId().get(id);
-    if (!p) return;
-    if (record) locations.remember();
-    if (isCollapsed(p.config ?? undefined)) visibility.setCollapsed(p, false);
-    visibility.showCode(id);
-    places.select(id);
-  }
-
   const intelligence = notebookIntelligence(props.tabKey, note, () => sync.session(), (pid, text) => edits.editText(pid, text), async (id) => {
-    reveal(id);
+    navigation.reveal(id);
     await handles.get(id)?.focus("start");
   }, resolver, () => interpreters.isChecking() || !readFromServer() ? undefined : defaultGroup());
 
@@ -157,6 +130,8 @@ export default function ZeppelinView(props: Props) {
     wasRead: () => setReadFromServer(true), selectFirst,
   });
   const visibility = createCellVisibility(notebook, () => configs);
+  const navigation = createNoteNavigation(notebook, { edits, places, visibility });
+  const { locations, reveal } = navigation;
   noteRead.start();
   onMount(noteRead.reload);
 
@@ -169,7 +144,7 @@ export default function ZeppelinView(props: Props) {
   });
   createEffect(on(path, (_, previous) => { if (previous?.length) announceChange(props.conn); }));
   onCleanup(onRefreshRequest(props.tabKey, noteRead.reload));
-  onCleanup(onFindRequest(props.tabKey, () => openNavigator("Find")));
+  onCleanup(onFindRequest(props.tabKey, () => navigation.open("Find")));
   onMount(() => {
     window.addEventListener("pagehide", drafts.flush);
     window.addEventListener("central-data:flush-drafts", drafts.flush);
@@ -200,7 +175,7 @@ export default function ZeppelinView(props: Props) {
     get title() { return `${props.conn.name} / ${note()?.name ?? props.noteId}`; },
     jump(hit) {
       activateTab(props.tabKey);
-      queueMicrotask(() => { if (!disposed) void openHit(hit); });
+      queueMicrotask(() => { if (!disposed) void navigation.openHit(hit); });
     },
   });
   const passwords = createMemo<ReadonlyMap<string, ReadonlySet<string>>>(known => new Map(paragraphs()
@@ -301,30 +276,6 @@ export default function ZeppelinView(props: Props) {
     await handles.get(pid)?.focus("end");
   }
 
-  /** The result is false if the cell does not have the text of the hit now. */
-  async function openHit(hit: Hit, replacement?: string, record?: boolean): Promise<boolean> {
-    reveal(hit.id, record);
-    const isDone = await handles.get(hit.id)?.select(hit.from, hit.to, hit.text, replacement) === true;
-    if (!isDone) reportInfo("The cell changed. Search again.");
-    return isDone;
-  }
-
-  async function navigate(hit: Hit, replacement?: string, record?: boolean): Promise<boolean> {
-    if (replacement !== undefined && drafts.reviews().has(hit.id)) {
-      reportInfo("Resolve the draft before replacing text.");
-      return false;
-    }
-    const isDone = await openHit(hit, replacement, record);
-    if (isDone && replacement === undefined) setNavigator(undefined);
-    return isDone;
-  }
-
-  function closeNavigator() {
-    setNavigator(undefined);
-    const pid = selected();
-    if (pid) focusBlock(pid);
-  }
-
   function restoreVersion(cell: ZeppelinParagraph, title: string, text: string) {
     if (edits.dirtyIds().has(cell.id) || !drafts.restore(cell, { title, text })) {
       return reportInfo("Save or resolve the current edits first.");
@@ -339,11 +290,6 @@ export default function ZeppelinView(props: Props) {
     setSetting("zeppelin.wrap", setWrap(!wrap()));
   }
 
-  function titleOf(pid: string): string {
-    const cell = byId().get(pid);
-    return cell ? cellTitle(cell) : "";
-  }
-
   const parts: CellParts = {
     conn, notebook, places, edits, configs, visibility, structure, moves, selection, runs, runTimes, interpreters, interpreterMenu,
     forms, intelligence, passwords: pid => passwords().get(pid), wrap,
@@ -353,30 +299,17 @@ export default function ZeppelinView(props: Props) {
     copied: text => { if (text.length <= MAX_COPY_LENGTH) setCopiedTexts(texts => withRecent(texts, text, COPY_LIMIT)); },
     focused: pid => setRecent(pids => withRecent(pids, pid, RECENT_LIMIT)),
   };
-  const onKeyDown = createNoteKeys(parts, { locations, openNavigator });
+  const onKeyDown = createNoteKeys(parts, { locations, openNavigator: navigation.open });
   registerNoteHeader(notebook, {
     path, runs, structure, locations, wrap, toggleWrap,
-    toggleFind: () => (navigator() ? setNavigator(undefined) : openNavigator("Find")),
+    toggleFind: navigation.toggleFind,
     openSettings: panels.settings.open, openMenu: setNoteMenuAt,
   });
 
   return (
     <div class="zeppelin-view" onKeyDown={onKeyDown}>
       <QueueWarning notebook={notebook} runs={runs} />
-      <Show when={panels.templates.isOpen()}><TemplatePanel close={panels.templates.close} /></Show>
-      <Show when={panels.runHistory.isOpen()}>
-        <RunHistory server={serverKey(props.conn)} runs={runTimes.runs()} ids={ids()} label={titleOf} select={places.select}
-          close={panels.runHistory.close} keep={runTimes.keep()} toggle={runTimes.toggleKeep} />
-      </Show>
-      <Show when={panels.explorer.isOpen() && note()}>
-        {current => (
-          <DataExplorer server={serverKey(props.conn)} note={current()} workspace={intelligence.workspace} resolve={resolver()}
-            busy={structure.inspecting() || runs.running() || !!runs.queue()} run={structure.inspect} close={panels.explorer.close} />
-        )}
-      </Show>
-      <Show when={panels.activity.isOpen()}>
-        <SparkActivity active={isVisible()} noteId={props.noteId} ids={ids()} select={places.select} close={panels.activity.close} />
-      </Show>
+      <NotePanelList parts={parts} panels={panels} isVisible={isVisible()} />
       <QueueBar notebook={notebook} runs={runs} selection={selection} copy={structure.copy} />
       <Show when={historyCell()} keyed>
         {pid => (
@@ -389,11 +322,11 @@ export default function ZeppelinView(props: Props) {
           </Show>
         )}
       </Show>
-      <Show when={navigator()} keyed>
+      <Show when={navigation.mode()} keyed>
         {mode => (
-          <NotebookNavigator mode={mode} findRequests={findRequests()} connection={props.conn.id}
-            defaultInterpreter={note()?.defaultInterpreterGroup} symbol={symbol()} handles={handles} recent={recent()}
-            revision={textRevision()} paragraphs={paragraphs()} close={closeNavigator} navigate={navigate} />
+          <NotebookNavigator mode={mode} findRequests={navigation.findRequests()} connection={props.conn.id}
+            defaultInterpreter={note()?.defaultInterpreterGroup} symbol={navigation.symbol()} handles={handles} recent={recent()}
+            revision={textRevision()} paragraphs={paragraphs()} close={navigation.close} navigate={navigation.navigate} />
         )}
       </Show>
       <Show when={error()}>

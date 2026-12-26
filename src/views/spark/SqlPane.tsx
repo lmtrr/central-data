@@ -1,10 +1,8 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
 import { copyOrReport } from "../../clipboard";
-import FilterInput from "../../components/FilterInput";
-import DataTable, { type Col } from "../../components/DataTable";
+import type { Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
-import { ColumnsChooser } from "../../components/ColumnsChooser";
 import PaneHeader from "../../components/PaneHeader";
 import Tabs from "../../components/Tabs";
 import { counted } from "../../format";
@@ -14,6 +12,7 @@ import { reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import FailureReason from "./FailureReason";
+import ListPane from "./ListPane";
 
 const inOrder = (jobIds: number[]) => [...jobIds].sort((a, b) => a - b);
 const jobList = (jobIds: number[]) => inOrder(jobIds).join(", ");
@@ -34,7 +33,6 @@ export default function SqlPane(props: PaneProps) {
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => sql.data()?.find((s) => s.id === selectedId()));
   forgetMissingRow({ list: sql.data, selectedId, row: selected, clear: () => setSelectedId(null) });
-  const [filter, setFilter] = createSignal("");
   reportCount(props, "SQL", () => sql.data()?.length, () => runningCount(sql.data()));
   return (
     <SplitPane
@@ -45,26 +43,12 @@ export default function SqlPane(props: PaneProps) {
       defaultRatio={0.5}
       minPx={280}
       first={
-        <div class="pane">
-          <PaneHeader right={<ColumnsChooser tableKey={`spark-sql:${props.conn().id}`} />}>
-            <span class="pane-title">{sql.data() ? counted(sql.data()!.length, "query", "queries") : "Queries"}</span>
-            <FilterInput class="pane-filter" placeholder="Filter" value={filter()} onChange={setFilter} />
-          </PaneHeader>
-          <DataTable
-            tableKey={`spark-sql:${props.conn().id}`}
-            data={sql.data() ?? []}
-            columns={SQL_COLUMNS}
-            rowKey={(s) => String(s.id)}
-            loading={sql.loading()}
-            error={sql.error()}
-            onRetry={sql.reload}
-            emptyText="No SQL executions"
-            selectedKey={selected() ? String(selected()!.id) : null}
-            onSelect={(s) => setSelectedId(s.id)}
-            filter={filter()}
-            hideChooser
-          />
-        </div>
+        <ListPane
+          tableKey={`spark-sql:${props.conn().id}`}
+          title={sql.data() ? counted(sql.data()!.length, "query", "queries") : "Queries"}
+          list={sql} columns={SQL_COLUMNS} rowKey={(s) => String(s.id)} emptyText="No SQL executions"
+          selectedKey={selected() ? String(selected()!.id) : null} onSelect={(s) => setSelectedId(s.id)}
+        />
       }
       second={
         <Show when={selected()}>

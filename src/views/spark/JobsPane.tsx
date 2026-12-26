@@ -1,5 +1,4 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
 import PaneHeader from "../../components/PaneHeader";
@@ -14,6 +13,7 @@ import DagView from "./DagView";
 import { type PaneProps, reportCount, runningCount } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import FailureReason from "./FailureReason";
+import ListPane from "./ListPane";
 import { STAGE_COLUMNS, stageKey } from "./stageColumns";
 
 const JOB_COLUMNS: Col<JobData>[] = [
@@ -39,7 +39,6 @@ export default function JobsPane(props: PaneProps) {
   const selected = createMemo(() => (jobs.data() ?? []).find((j) => j.id === selectedId()) ?? null);
   forgetMissingRow({ list: jobs.data, selectedId, row: selected, clear: () => setSelectedId(null) });
   const [rightTab, setRightTab] = createSignal("Stages");
-  const [jobFilter, setJobFilter] = createSignal("");
   createEffect(() => {
     const id = props.jumpTo?.();
     if (id == null || !(jobs.data() ?? []).some((j) => j.id === id)) return;
@@ -66,28 +65,12 @@ export default function JobsPane(props: PaneProps) {
       defaultRatio={0.6}
       minPx={280}
       first={
-        <div class="pane">
-          <PaneHeader
-            right={<ColumnsChooser tableKey={`spark-jobs:${props.conn().id}`} />}
-          >
-            <span class="pane-title">{jobs.data() ? counted(jobs.data()!.length, "job") : "Jobs"}</span>
-            <FilterInput class="pane-filter" placeholder="Filter" value={jobFilter()} onChange={setJobFilter} />
-          </PaneHeader>
-          <DataTable
-            tableKey={`spark-jobs:${props.conn().id}`}
-            data={jobs.data() ?? []}
-            columns={JOB_COLUMNS}
-            rowKey={(j) => String(j.id)}
-            loading={jobs.loading()}
-            error={jobs.error()}
-            onRetry={jobs.reload}
-            emptyText="No jobs"
-            selectedKey={selected() ? String(selected()!.id) : null}
-            onSelect={(j) => setSelectedId(j.id)}
-            filter={jobFilter()}
-            hideChooser
-          />
-        </div>
+        <ListPane
+          tableKey={`spark-jobs:${props.conn().id}`}
+          title={jobs.data() ? counted(jobs.data()!.length, "job") : "Jobs"}
+          list={jobs} columns={JOB_COLUMNS} rowKey={(j) => String(j.id)} emptyText="No jobs"
+          selectedKey={selected() ? String(selected()!.id) : null} onSelect={(j) => setSelectedId(j.id)}
+        />
       }
       second={
         <Show when={selected()}>

@@ -35,6 +35,8 @@ import { createNote, ROOT_FOLDER } from "./newNote";
 /** Opens the list of connection types at a place in the window. */
 export type OpenAddMenu = (x: number, y: number, groupId?: string) => void;
 
+export type ConnectionMenus = ReturnType<typeof connectionMenus>;
+
 interface Options {
   explorer: Explorer;
   actions: ConnectionActions;

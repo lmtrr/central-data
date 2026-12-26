@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import dev.centraldata.sidecar.InvalidParamsException
+import dev.centraldata.sidecar.jsonFactory
 import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.nio.file.Files
@@ -65,7 +66,7 @@ class ZeppelinNoteExportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
     private companion object {
         const val PASSWORD_TYPE = "Password"
         // A double would change the digits of a long number of the note.
-        val exactNumbers: ObjectMapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        val exactNumbers: ObjectMapper = JsonMapper.builder(jsonFactory()).enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build()
     }
 }

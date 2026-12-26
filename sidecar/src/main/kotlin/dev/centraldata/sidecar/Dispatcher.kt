@@ -18,7 +18,7 @@ class Dispatcher(private val mapper: ObjectMapper) {
         val request = try {
             mapper.readTree(line)
         } catch (e: Exception) {
-            return RpcResponse(id = null, error = RpcError(RpcErrorCodes.PARSE_ERROR, "Parse error"))
+            return RpcResponse(id = requestId(line), error = RpcError(RpcErrorCodes.PARSE_ERROR, "Cannot read the request: ${e.message}"))
         }
         val id = request.get("id")
         val method = request.get("method")?.takeIf { it.isTextual }?.asText()
@@ -27,6 +27,20 @@ class Dispatcher(private val mapper: ObjectMapper) {
             ?: return RpcResponse(id = id, error = RpcError(RpcErrorCodes.METHOD_NOT_FOUND, "Method not found: $method"))
         return invoke(handler, id, request.get("params"))
     }
+
+    /** The caller waits for an answer with this id. It comes before the part that the parser refuses. */
+    private fun requestId(line: String): JsonNode? = runCatching {
+        mapper.factory.createParser(line).use { parser ->
+            parser.nextToken()
+            while (parser.nextFieldName() != null) {
+                val isId = parser.currentName() == "id"
+                parser.nextToken()
+                if (isId) return mapper.readTree(parser)
+                parser.skipChildren()
+            }
+            null
+        }
+    }.getOrNull()
 
     private fun invoke(handler: RpcHandler, id: JsonNode?, params: JsonNode?): RpcResponse {
         return try {

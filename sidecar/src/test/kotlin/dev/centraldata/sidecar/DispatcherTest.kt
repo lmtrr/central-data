@@ -2,6 +2,7 @@ package dev.centraldata.sidecar
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.IntNode
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -23,6 +24,21 @@ class DispatcherTest {
         val result = call("system.ping").get("result")
         assertNotNull(result.get("version"))
         assertNotNull(result.get("javaVersion"))
+    }
+
+    @Test
+    fun `a request that the app cannot read gets an answer with its id`() {
+        val broken = dispatcher.dispatch("""{"id":7,"jsonrpc":"2.0","method":"system.ping","params":{"text":nothing}}""")
+        assertEquals(7, broken.id?.asInt())
+        assertEquals(RpcErrorCodes.PARSE_ERROR, broken.error?.code)
+    }
+
+    @Test
+    fun `a request can have a text of 40 million characters`() {
+        val large = "x".repeat(40_000_000)
+        val answer = Dispatcher(sidecarMapper()).apply { register("size") { IntNode(it.requireText("text").length) } }
+            .dispatch("""{"id":7,"method":"size","params":{"text":"$large"}}""")
+        assertEquals(large.length, answer.result?.asInt(), answer.error?.message)
     }
 
     @Test

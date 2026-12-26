@@ -3,7 +3,6 @@ package dev.centraldata.sidecar
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.io.BufferedReader
 import java.io.InputStream
@@ -31,7 +30,7 @@ class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifi
 fun main() {
     System.setProperty("java.net.useSystemProxies", "true")
     trustSystemCertificates()
-    val mapper = ObjectMapper().registerKotlinModule()
+    val mapper = sidecarMapper()
     val output = RpcOutput(System.out, mapper)
     // The output has one JSON message in each line. A library that prints a text must not break a message.
     System.setOut(System.err)

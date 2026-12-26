@@ -1,5 +1,5 @@
 plugins {
-    kotlin("jvm") version "2.1.21"
+    kotlin("jvm") version "2.4.21"
     application
 }
 
@@ -15,7 +15,9 @@ configurations.configureEach {
 dependencies {
     implementation("com.fasterxml.jackson.core:jackson-databind:2.22.4")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.4")
-    implementation("org.jetbrains:annotations:26.0.2")
+    // Jackson brings an older version, which cannot read the classes of this compiler.
+    runtimeOnly(kotlin("reflect"))
+    implementation("org.jetbrains:annotations:26.1.0")
     implementation("org.slf4j:slf4j-api:2.0.20")
     implementation("ch.qos.logback:logback-classic:1.5.38")
 
@@ -24,7 +26,7 @@ dependencies {
     // Avro and Parquet need these two only for files with the codecs XZ and Brotli.
     runtimeOnly("org.tukaani:xz:1.13")
     implementation("org.brotli:dec:0.1.2")
-    implementation("org.apache.orc:orc-core:2.1.2")
+    implementation("org.apache.orc:orc-core:2.3.1")
     implementation("org.apache.hive:hive-storage-api:4.1.0")
     implementation("org.apache.commons:commons-csv:1.14.1")
     implementation("commons-io:commons-io:2.22.0")
@@ -36,8 +38,8 @@ dependencies {
     // Version 4 does not work with brokers before 2.1, for example the Kafka of HDP 3.
     implementation("org.apache.kafka:kafka-clients:3.9.2")
     implementation("com.google.protobuf:protobuf-java-util:3.25.5")
-    // Version 7 needs a newer Kotlin compiler. The two libraries are only for the generation of source code.
-    implementation("com.squareup.wire:wire-schema-jvm:6.4.7") {
+    // The two libraries are only for the generation of source code.
+    implementation("com.squareup.wire:wire-schema-jvm:7.2.2") {
         exclude(group = "com.palantir.javapoet")
         exclude(group = "com.squareup", module = "kotlinpoet")
         exclude(group = "com.squareup", module = "kotlinpoet-jvm")

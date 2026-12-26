@@ -71,6 +71,8 @@ sealed class DelimitedPreview(
         return textResult(names + if (hidden == 1) "1 more column" else "$hidden more columns", rows.map { it + null }, mapper)
     }
 
+    // The compiler does not see that the catch block reads the line.
+    @Suppress("ASSIGNED_VALUE_IS_NEVER_READ")
     private fun readRecords(csv: CSVFormat, text: PreviewText, reader: Reader, limit: Int, offset: Int): Pair<List<String>, List<CSVRecord>> {
         // The line in the message of a CSVException is the line of the value, which can be after the start of the row.
         var line = 1L

@@ -525,7 +525,7 @@ class KafkaHandlersTest {
     @Test
     fun `a message without a time has a null time`() {
         assertEquals(5L, kafkaMessage(record(0, 0, null, time = 5)).timestamp)
-        assertNull(kafkaMessage(record(0, 0, null, time = ConsumerRecord.NO_TIMESTAMP.toLong())).timestamp)
+        assertNull(kafkaMessage(record(0, 0, null, time = ConsumerRecord.NO_TIMESTAMP)).timestamp)
     }
 
     @Test

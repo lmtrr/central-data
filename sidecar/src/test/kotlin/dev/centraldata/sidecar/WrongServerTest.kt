@@ -287,7 +287,7 @@ class WrongServerTest {
     /** Gives the port of a server that closes each connection after its answer to one request. */
     private fun closingServer(answer: String): Int = serve {
         val request = it.getInputStream().bufferedReader()
-        while (request.readLine().orEmpty().isNotEmpty()) Unit
+        while (request.readLine().orEmpty().isNotEmpty()) { }
         it.getOutputStream().write(answer.toByteArray())
     }
 

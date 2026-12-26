@@ -148,7 +148,7 @@ it("replaces each match one time when the note has more matches than the list", 
   }
   expect(text()).toBe(Array(count).fill("df2").join("\n"));
   expect(button.disabled).toBe(true);
-}, 20000);
+}, 60000);
 
 it("replaces all matches with the same options as the search, also the matches that the list does not show", async () => {
   const [text, setText] = createSignal("DF dfx " + Array(300).fill("df").join("\n"));

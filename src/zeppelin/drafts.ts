@@ -2,7 +2,13 @@ import { createSignal } from "solid-js";
 import type { ZeppelinParagraph } from "./types";
 
 export type Content = { title: string; text: string };
-type Draft = { base: Content; local: Content; sending?: Content };
+type Draft = {
+  base: Content;
+  local: Content;
+  sending?: Content;
+  /** The server can have these copies, because their saves got no answer. */
+  unanswered?: Content[];
+};
 type Review = { remote: Content; recovered: boolean; local: Content; base?: Content };
 const WRITE_DELAY_MS = 150;
 const UNKNOWN_REASON = "Save not confirmed.";
@@ -192,6 +198,7 @@ export function notebookDrafts(
     const remote = content(p);
     if (draft.sending && same(remote, draft.sending)) return;
     const review = reviews().get(p.id);
+    if (!review && draft.unanswered?.some(copy => same(remote, copy))) draft.base = remote;
     const waits = review || unconfirmed().has(p.id);
     if (waits && !draft.sending && same(remote, draft.local)) return discardMatched(p.id, remote);
     if (review && same(remote, review.remote)) return;
@@ -221,8 +228,10 @@ export function notebookDrafts(
     if (!draft?.sending) return;
     if (success) {
       draft.base = draft.sending;
+      draft.unanswered = undefined;
       confirmed(id);
     } else {
+      draft.unanswered = [...draft.unanswered ?? [], draft.sending];
       setUnconfirmed(previous => new Map(previous).set(id, reason));
     }
     draft.sending = undefined;

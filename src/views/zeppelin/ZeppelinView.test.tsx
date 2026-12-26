@@ -606,6 +606,42 @@ it("retries a failed save with the current code without running it", async () =>
   expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
 });
 
+/** Zeppelin does the save, but the answer does not come back. */
+async function saveWithLostAnswer() {
+  const ui = await draftNote();
+  const server = { id: "a", text: "original" };
+  const original = api.getMockImplementation()!;
+  let lost = 1;
+  api.mockImplementation(async (method, params) => {
+    if (method === "zeppelin.paragraph.get") return { ...server };
+    if (method !== "zeppelin.paragraph.update") return original(method, params);
+    if (server.text !== params.expected.text) return { saved: false, conflict: { ...server } };
+    server.text = params.text;
+    if (lost-- > 0) throw new Error("timed out");
+    return { saved: true };
+  });
+  ui.editor.dispatch({ changes: { from: 0, insert: "my " } });
+  return { ...ui, server };
+}
+
+it("does not ask for a new save when the server has the text of a save without an answer", async () => {
+  const { container, editor, server } = await saveWithLostAnswer();
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(messages().at(-1)?.text).toBe("timed out"));
+  await waitFor(() => expect(container.querySelector(".draft-review")).toBeNull());
+  expect(server.text).toBe("my original");
+  expect(localStorage.length).toBe(0);
+});
+
+it("does not show the own text of a save without an answer as a change of the server", async () => {
+  const { container, editor, server } = await saveWithLostAnswer();
+  fireEvent.blur(editor.contentDOM);
+  editor.dispatch({ changes: { from: 0, insert: "later " } });
+  fireEvent.blur(editor.contentDOM);
+  await waitFor(() => expect(server.text).toBe("later my original"));
+  await waitFor(() => expect(container.querySelector(".draft-review")).toBeNull());
+});
+
 const SAVE_REFUSED = "Insufficient privileges you cannot update this paragraph (HTTP 403)";
 
 async function refusedSave() {

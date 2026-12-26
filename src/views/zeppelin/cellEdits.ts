@@ -97,6 +97,8 @@ export function createCellEdits(notebook: Notebook, historyKey: string) {
       if (result?.saved === false) {
         if (result.conflict?.id !== pid) throw new Error("Cannot verify the server copy.");
         drafts.observe(result.conflict);
+        // The conflict was only with an own save that got no answer.
+        if (!drafts.reviews().has(pid)) void save(pid);
         return;
       }
       revisions.markSaved(pid, sentRev);
@@ -112,6 +114,7 @@ export function createCellEdits(notebook: Notebook, historyKey: string) {
     } finally {
       pendingSaves.delete(pid);
       drafts.settled(pid, savedRev(pid) === sentRev, failure);
+      if (failure !== undefined && !isDisposed()) void verifyServerText(pid);
     }
   }
 

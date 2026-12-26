@@ -25,6 +25,7 @@ private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
 private const val READ_METHOD = "GET"
 internal val REDIRECTS = 300..399
+private val CHARSET_PARAMETER = Regex(";\\s*charset=\"?([^\\s;\"]+)", RegexOption.IGNORE_CASE)
 
 abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     protected val modelMapper: ObjectMapper = mapper.copy()
@@ -209,10 +210,7 @@ internal fun decompressBody(bytes: ByteArray, headers: java.net.http.HttpHeaders
 }
 
 internal fun decodeBody(bytes: ByteArray, headers: java.net.http.HttpHeaders): String {
-    val charset = headers.firstValue("Content-Type").orElse("")
-        .substringAfter("charset=", "")
-        .substringBefore(';').trim()
-        .takeIf { it.isNotEmpty() }
+    val charset = CHARSET_PARAMETER.find(headers.firstValue("Content-Type").orElse(""))?.groupValues?.get(1)
         ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() }
         ?: Charsets.UTF_8
     return String(decompressBody(bytes, headers), charset)

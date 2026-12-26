@@ -177,10 +177,12 @@ class HttpHandlersTest {
 
     @Test
     fun `decodeBody honors content type charset`() {
-        val headers = java.net.http.HttpHeaders.of(
-            mapOf("Content-Type" to listOf("text/plain; charset=ISO-8859-1"))) { _, _ -> true }
-        assertEquals("é", dev.centraldata.sidecar.handlers.decodeBody(
-            "é".toByteArray(java.nio.charset.Charset.forName("ISO-8859-1")), headers))
+        for (parameter in listOf("charset=ISO-8859-1", "charset=\"ISO-8859-1\"", "Charset=iso-8859-1; format=flowed")) {
+            val headers = java.net.http.HttpHeaders.of(
+                mapOf("Content-Type" to listOf("text/plain; $parameter"))) { _, _ -> true }
+            assertEquals("é", dev.centraldata.sidecar.handlers.decodeBody(
+                "é".toByteArray(Charsets.ISO_8859_1), headers), parameter)
+        }
     }
 
     @Test

@@ -109,14 +109,31 @@ class SparkStorageHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     override fun read(body: JsonNode) = readModel<List<RDDStorageInfo>>(body)
 }
 
-class SparkSqlHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+abstract class SparkSqlServiceHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode =
+        try {
+            super.handle(params)
+        } catch (e: HttpStatusException) {
+            val version = if (e.status == HttpURLConnection.HTTP_NOT_FOUND) serverVersion(params) else null
+            val major = version?.substringBefore('.')?.toIntOrNull()
+            if (major == null || major >= FIRST_VERSION) throw e
+            throw RuntimeException("Spark $version does not give the SQL queries of an application. This needs Spark $FIRST_VERSION.0 or later.", e)
+        }
+
+    private fun serverVersion(params: JsonNode?): String? =
+        runCatching { SparkVersionHandler(mapper).handle(params).path("spark").textValue() }.getOrNull()
+
+    private companion object { const val FIRST_VERSION = 3 }
+}
+
+class SparkSqlHandler(mapper: ObjectMapper) : SparkSqlServiceHandler(mapper) {
     // Spark returns only 20 executions when the request has no length.
     override fun pathSuffix(params: JsonNode) = "/sql?details=false&length=$SQL_LIST_LENGTH"
     override fun read(body: JsonNode) = readModel<List<SqlExecutionInfo>>(body)
     companion object { const val SQL_LIST_LENGTH = 1000 }
 }
 
-class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+class SparkSqlExecutionHandler(mapper: ObjectMapper) : SparkSqlServiceHandler(mapper) {
     override fun pathSuffix(params: JsonNode) =
         "/sql/${params.requireText("executionId")}?details=true&planDescription=true"
     override fun read(body: JsonNode) = body

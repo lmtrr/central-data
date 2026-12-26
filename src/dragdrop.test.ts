@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Connection } from "./connections/types";
-import { uploadDroppedFiles, type DropTarget } from "./dragdrop";
+import { installFileDrop, uploadDroppedFiles, type DropTarget } from "./dragdrop";
 import { dispatchSidecarNotification } from "./sidecarEvents";
 import { clearMessages, messages, stopTask, tasks } from "./status";
 import { setState } from "./store";
@@ -11,6 +11,8 @@ const call = vi.hoisted(() => vi.fn());
 const confirmDialog = vi.hoisted(() => vi.fn());
 vi.mock("./sidecar", () => ({ callSidecar: call }));
 vi.mock("./dialogs", () => ({ confirmDialog }));
+const webview = vi.hoisted(() => ({ onDragDropEvent: vi.fn() }));
+vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => webview }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const STOPPED = "-32011: The transfer was stopped.";
@@ -324,4 +326,79 @@ it("uploads with the composed name when the list of the target folder fails", as
   for (const place of [target, s3Target]) await uploadDroppedFiles([`/tmp/${DECOMPOSED}`], place);
   expect(uploads().map((p) => p.path)).toEqual([`/x/${COMPOSED}`]);
   expect(calls("s3.upload").map((p) => p.key)).toEqual([`data/${COMPOSED}`]);
+});
+
+describe("a file drag from the system", () => {
+  let send: (payload: unknown) => void;
+  let under: Element | null;
+  const position = { x: 200, y: 100 };
+  const marked = () => [...document.querySelectorAll(".drop-target")].map((el) => el.id);
+  const byId = (id: string) => document.getElementById(id);
+
+  beforeEach(async () => {
+    document.body.innerHTML = `
+      <div class="tree">
+        <div id="folder" data-drop-kind="zeppelin" data-drop-conn="z" data-drop-path="etl"></div>
+        <div id="other" data-drop-kind="zeppelin" data-drop-conn="z" data-drop-path="ml"></div>
+        <div id="note" data-drop-kind="zeppelin" data-drop-conn="z" data-drop-path="etl" data-drop-file="true"><span id="name"></span></div>
+      </div>
+      <div id="list" data-drop-kind="hdfs" data-drop-conn="h" data-drop-path="/x" data-drop-hides-dot-files="true"></div>
+      <div id="outside"></div>`;
+    under = null;
+    document.elementFromPoint = vi.fn(() => under);
+    upload = () => ({});
+    await installFileDrop();
+    const listener = webview.onDragDropEvent.mock.lastCall![0];
+    send = (payload) => listener({ payload });
+  });
+  afterEach(() => { send({ type: "leave" }); document.body.innerHTML = ""; });
+
+  it("marks the zone under the pointer, and the folder of a note, until the drag leaves", () => {
+    under = byId("list");
+    send({ type: "enter", paths: ["/tmp/a"], position });
+    expect(marked()).toEqual(["list"]);
+    under = byId("name");
+    send({ type: "over", position });
+    expect(marked()).toEqual(["folder"]);
+    under = byId("outside");
+    send({ type: "over", position });
+    expect(marked()).toEqual([]);
+    under = byId("other");
+    send({ type: "over", position });
+    send({ type: "leave" });
+    expect(marked()).toEqual([]);
+  });
+
+  it("finds the zone in the scale of the interface", () => {
+    setState("settings", "uiScale", 125);
+    send({ type: "enter", paths: ["/tmp/a"], position });
+    setState("settings", "uiScale", 100);
+    expect(document.elementFromPoint).toHaveBeenCalledWith(160, 80);
+  });
+
+  it("does not mark a zone and does not upload for a drag that has no files", () => {
+    under = byId("list");
+    send({ type: "enter", paths: [], position });
+    send({ type: "over", position });
+    expect(marked()).toEqual([]);
+    send({ type: "drop", paths: [], position });
+    expect(call).not.toHaveBeenCalled();
+    expect(reported()).toEqual([]);
+  });
+
+  it("uploads the dropped files to the zone, and tells that its list hides a dot file", async () => {
+    under = byId("list");
+    send({ type: "enter", paths: ["/tmp/.env"], position });
+    send({ type: "drop", paths: ["/tmp/.env"], position });
+    expect(marked()).toEqual([]);
+    await vi.waitFor(() => expect(uploads().map((p) => p.path)).toEqual(["/x/.env"]));
+    await vi.waitFor(() => expect(reported()).toEqual([["success", expect.stringContaining("hides the names that start with a dot")]]));
+  });
+
+  it("tells where the user can drop when no zone is under the pointer", () => {
+    under = byId("outside");
+    send({ type: "drop", paths: ["/tmp/a"], position });
+    expect(call).not.toHaveBeenCalled();
+    expect(reported()).toEqual([["info", expect.stringMatching(/^Drop the files on a Zeppelin folder/)]]);
+  });
 });

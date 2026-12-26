@@ -1,38 +1,13 @@
 import type { Transport } from "@codemirror/lsp-client";
 import { answerForClient } from "./clientAnswer";
-import { cellAtLine, isInCell, placeCells, toCellRange, toServerPosition, withCellText, type PlacedCell } from "./placedCell";
-import { mapPositions, singleEdit, type Range, type TextEdit } from "./positions";
+import { NoteDocument, type NotebookLanguage } from "./noteDocument";
+import { cellAtLine, isInCell, placeCells, toCellRange, toServerPosition, type PlacedCell } from "./placedCell";
+import { mapPositions, type TextEdit } from "./positions";
 import { isValidRename } from "./renameCheck";
-
-interface Diagnostic { range: Range; message: string; [key: string]: unknown }
 
 export interface NotebookCell {
   id: string;
   text: string;
-}
-
-export interface NotebookLanguage {
-  languageId: string;
-  fileExtension: string;
-  /** The code before the first cell. It declares the names that the interpreter gives to each paragraph. */
-  prelude: string;
-  /** The answer to a `workspace/configuration` request of the server for one section. */
-  settings(section: string | undefined): unknown;
-  hidesDiagnostic?(message: string): boolean;
-  /** Writes a note document to the workspace folder, for a server that compiles the file on the disk. */
-  saveDocument?(fileName: string, text: string): Promise<unknown>;
-}
-
-interface NoteDocument {
-  key: string;
-  uri: string;
-  fileName: string;
-  cells: PlacedCell[];
-  version: number;
-  sentText: string | null;
-  diagnostics: Diagnostic[];
-  opening: boolean;
-  saveTimer?: ReturnType<typeof setTimeout>;
 }
 
 interface CellAddress {
@@ -45,7 +20,6 @@ type Json = Record<string, any>;
 
 const FULL_SYNC = 1;
 const INCREMENTAL_SYNC = 2;
-const SAVE_DEBOUNCE_MS = 1000;
 // Metals compiles a note before it answers the first requests.
 export const REQUEST_TIMEOUT_MS = 15000;
 
@@ -116,12 +90,11 @@ export class NotebookProxy {
   setCells(noteKey: string, cells: NotebookCell[]): void {
     const note = this.notes.get(noteKey) ?? this.createNote(noteKey);
     for (const cell of note.cells) this.cellAddresses.delete(cell.uri);
-    note.cells = placeCells(cells.map((cell) => {
+    note.setCells(placeCells(cells.map((cell) => {
       const uri = this.cellUri(noteKey, cell.id);
       this.cellAddresses.set(uri, { noteKey, cellId: cell.id });
       return { id: cell.id, uri, text: this.openTexts.get(uri) ?? cell.text };
-    }), this.preludeLines);
-    this.sync(note);
+    }), this.preludeLines));
   }
 
   closeNote(noteKey: string): void {
@@ -139,69 +112,18 @@ export class NotebookProxy {
       this.notify("$/cancelRequest", { id });
       this.toClient({ jsonrpc: "2.0", id, error: { code: -32800, message: "Notebook closed." } });
     }
-    clearTimeout(note.saveTimer);
-    if (note.sentText !== null) this.notify("textDocument/didClose", { textDocument: { uri: note.uri } });
+    note.close();
   }
 
   private createNote(key: string): NoteDocument {
-    const fileName = `${key.replace(/[^A-Za-z0-9_-]/g, "_")}.${this.language.fileExtension}`;
-    const note: NoteDocument = {
-      key, fileName, uri: `${this.workspaceUri}/${fileName}`, cells: [], version: 0, sentText: null, diagnostics: [], opening: false,
-    };
+    const note = new NoteDocument(key, this.workspaceUri, this.language, {
+      notify: (method, params) => this.notify(method, params),
+      isReady: () => this.ready,
+      isIncremental: () => this.incremental,
+      diagnosticsCleared: ({ cells }) => cells.filter(({ uri }) => this.openTexts.has(uri)).forEach(({ uri }) => this.publishCell(uri)),
+    });
     this.notes.set(key, note);
     return note;
-  }
-
-  private documentText(note: NoteDocument): string {
-    return [this.language.prelude, ...note.cells.map((cell) => cell.lines.join("\n"))].join("\n");
-  }
-
-  private sync(note: NoteDocument): void {
-    if (!this.ready || note.opening) return;
-    const text = this.documentText(note);
-    if (text === note.sentText) return;
-    const save = this.language.saveDocument;
-    if (note.sentText === null && save) {
-      // The build server takes a file as a source only when the file is on the disk.
-      note.opening = true;
-      void save(note.fileName, text).catch(() => undefined).then(() => {
-        note.opening = false;
-        if (this.notes.get(note.key) === note) this.send(note, save);
-      });
-      return;
-    }
-    this.send(note, save);
-  }
-
-  private send(note: NoteDocument, save: NotebookLanguage["saveDocument"]): void {
-    const text = this.documentText(note);
-    const textDocument = { uri: note.uri, version: ++note.version };
-    if (note.sentText === null) {
-      this.notify("textDocument/didOpen", { textDocument: { ...textDocument, languageId: this.language.languageId, text } });
-    } else {
-      if (note.diagnostics.length) {
-        note.diagnostics = [];
-        queueMicrotask(() => {
-          if (this.notes.get(note.key) !== note || note.diagnostics.length) return;
-          for (const cell of note.cells) if (this.openTexts.has(cell.uri)) this.publishCell(cell.uri);
-        });
-      }
-      const edit = singleEdit(note.sentText, text);
-      const change = this.incremental ? { range: edit.range, text: edit.newText } : { text };
-      this.notify("textDocument/didChange", { textDocument, contentChanges: [change] });
-      if (save) this.saveLater(note, save);
-    }
-    note.sentText = text;
-  }
-
-  // The server compiles on a save. One save after a pause in the edits keeps the compile count low.
-  private saveLater(note: NoteDocument, save: NonNullable<NotebookLanguage["saveDocument"]>): void {
-    clearTimeout(note.saveTimer);
-    note.saveTimer = setTimeout(() => {
-      void save(note.fileName, note.sentText ?? "").then(() => {
-        if (this.notes.get(note.key) === note) this.notify("textDocument/didSave", { textDocument: { uri: note.uri } });
-      }).catch(() => undefined);
-    }, SAVE_DEBOUNCE_MS);
   }
 
   private notify(method: string, params: Json): void {
@@ -221,11 +143,7 @@ export class NotebookProxy {
 
   private setCellText(uri: string, text: string): void {
     this.openTexts.set(uri, text);
-    const place = this.locate(this.cellAddresses.get(uri) ?? null);
-    if (!place) return;
-    const { note } = place;
-    note.cells = withCellText(note.cells, uri, text);
-    this.sync(note);
+    this.locate(this.cellAddresses.get(uri) ?? null)?.note.setCellText(uri, text);
   }
 
   private takeRequest(id: string | number) {
@@ -250,7 +168,7 @@ export class NotebookProxy {
       case "initialized":
         this.server.send(raw);
         this.ready = true;
-        this.notes.forEach((note) => this.sync(note));
+        this.notes.forEach((note) => note.sync());
         return;
       case "$/cancelRequest":
         this.server.send(raw);

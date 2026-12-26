@@ -20,6 +20,7 @@ const JOB_COLUMNS: Col<JobData>[] = [
   { id: "id", header: LABELS.job.id, kind: "number", accessor: (j) => j.id, width: 70 },
   { id: "status", header: LABELS.job.status, kind: "status", accessor: (j) => j.status, width: 110 },
   { id: "name", header: LABELS.job.name, accessor: (j) => j.name, width: 320, flexible: true },
+  { id: "description", header: LABELS.job.description, accessor: (j) => j.description, width: 200 },
   { id: "submissionTime", header: LABELS.job.submissionTime, kind: "date", accessor: (j) => j.submissionTime, width: 170 },
   {
     id: "tasks", header: LABELS.job.tasks, kind: "progress",

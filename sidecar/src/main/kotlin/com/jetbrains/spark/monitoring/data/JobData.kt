@@ -1,5 +1,5 @@
 package com.jetbrains.spark.monitoring.data
-// Modified by Central Data contributors: stripped IDE renderers, RemoteInfo, message-bundle fields and moshi annotations for standalone use; fixed the JSON property order.
+// Modified by Central Data contributors: stripped IDE renderers, RemoteInfo, message-bundle fields and moshi annotations for standalone use; added the description; fixed the JSON property order.
 
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonPropertyOrder
@@ -10,6 +10,7 @@ import java.util.Date
 data class JobData(
   @JsonAlias("jobId") val id: Int,
   val name: String,
+  val description: String = "",
   val submissionTime: Date? = null,
   var completionTime: Date? = null,
   val stageIds: List<Int> = emptyList(),

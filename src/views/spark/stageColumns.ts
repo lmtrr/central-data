@@ -10,6 +10,7 @@ export const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: (s) => s.id, width: 80 },
   { id: "status", header: LABELS.stage.status, kind: "status", accessor: (s) => s.status, tone: stageTone, width: 100 },
   { id: "name", header: LABELS.stage.name, accessor: (s) => s.name, width: 250, flexible: true },
+  { id: "description", header: LABELS.stage.description, accessor: (s) => s.description, width: 200 },
   {
     id: "duration", header: LABELS.stage.duration, kind: "duration", width: 100,
     accessor: (s) => elapsed(s.firstTaskLaunchedTime, s.completionTime, s.status === "ACTIVE"),

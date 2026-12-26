@@ -163,6 +163,15 @@ it("asks the server for the failed tasks and shows the error of the selected tas
   expect((await screen.findByText("Task 812:")).parentElement!.textContent).toBe("Task 812: ValueError: bad record");
 });
 
+it("shows the description of a job and of its stages", async () => {
+  call.mockImplementation(async (method: string) => method === "spark.jobs"
+    ? [{ id: 3, name: "start at A.java:1", description: "orders batch = 4", stageIds: [FAILED_STAGE.id], status: "SUCCEEDED" }]
+    : [{ ...FAILED_STAGE, description: "read orders" }]);
+  render(() => <JobsPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("orders batch = 4"));
+  await screen.findByText("read orders");
+});
+
 it("marks a metric when the largest task is far from the median", async () => {
   call.mockImplementation(async (method: string) => {
     if (method === "spark.stages") return [FAILED_STAGE];

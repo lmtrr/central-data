@@ -17,6 +17,7 @@ export const LABELS = {
     id: "Job ID",
     status: "Status",
     name: "Name",
+    description: "Description",
     submissionTime: "Submission time",
     completionTime: "Completion time",
     tasks: "Tasks",
@@ -25,6 +26,7 @@ export const LABELS = {
   stage: {
     id: "Stage ID",
     name: "Name",
+    description: "Description",
     duration: "Duration",
     tasks: "Tasks",
     status: "Status",

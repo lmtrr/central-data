@@ -55,6 +55,13 @@ class SparkServerTest {
     }
 
     @Test
+    fun `a job keeps the description that tells its query`() {
+        pages["/api/v1/applications/app-1/jobs"] =
+            """[{"jobId":1,"name":"start at A.java:1","description":"orders\nbatch = 4"},{"jobId":0,"name":"count"}]"""
+        assertEquals(listOf("orders\nbatch = 4", ""), call("spark.jobs")["result"].map { it["description"].asText() })
+    }
+
+    @Test
     fun `a stage without a completed task has no summary`() {
         val answer = call("spark.stage.summary")
         assertTrue(answer.path("result").isNull, "$answer")

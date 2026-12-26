@@ -2,6 +2,7 @@ export interface JobData {
   id: number;
   jobGroup?: string | null;
   name: string;
+  description?: string;
   submissionTime?: number | null;
   completionTime?: number | null;
   stageIds: number[];
@@ -16,6 +17,7 @@ export interface StageData {
   id: number;
   attemptId: number;
   name: string;
+  description?: string;
   status: string;
   numTasks: number;
   numCompleteTasks: number;

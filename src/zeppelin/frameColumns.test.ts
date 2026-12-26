@@ -47,6 +47,16 @@ it("completes a nested struct without replacing its path or including siblings",
   expect(result?.options.map(o => o.label)).toEqual(["city"]);
 });
 
+it("does not give the fields of a column with a space in its name to the struct before it", async () => {
+  const source = frameColumns([{ id: "s", status: "FINISHED", text: "%spark\ndf.printSchema()", results: { msg: [
+    { type: "TEXT", data: ["root", " |-- info: struct (nullable = true)", " |    |-- city: string (nullable = true)",
+      " |-- home address: struct (nullable = true)", " |    |-- code: string (nullable = true)"].join("\n") },
+  ] } }], "scala");
+  const doc = 'df.select("info.c';
+  const result = await source(new CompletionContext(EditorState.create({ doc }), doc.length, false));
+  expect(result?.options.map(o => o.label)).toEqual(["city"]);
+});
+
 it("completes the second quoted column without replacing the first", async () => {
   const source = frameColumns([{ id: "a", status: "FINISHED", text: "%pyspark\ndf.printSchema()",
     results: { msg: [{ type: "TEXT", data: " |-- id: long (nullable = false)\n |-- name: string (nullable = true)" }] } }], "python");

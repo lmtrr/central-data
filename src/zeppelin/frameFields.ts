@@ -2,15 +2,17 @@ import type { Completion } from "@codemirror/autocomplete";
 
 export type Field = Completion & { children?: Field[] };
 
+const PLAIN_NAME = /^[\w$]+$/;
+
 export function schemaFields(name: string, text: string) {
   const fields: Field[] = [];
   const stack: Field[] = [];
-  for (const match of text.matchAll(/^[ \t]*((?:\|    )*)\|-- ([\w$]+): (.+?) \(nullable = (?:true|false)\)\s*$/gm)) {
+  for (const match of text.matchAll(/^[ \t]*((?:\|    )*)\|-- (.+): ([^:]+) \(nullable = (?:true|false)\)\s*$/gm)) {
     const depth = match[1].length / "|    ".length;
     const field: Field = { label: match[2], detail: `${name}: ${match[3]}`, type: "property" };
     if (match[3] === "struct") field.children = [];
-    if (depth === 0) fields.push(field);
-    else stack[depth - 1]?.children?.push(field);
+    // A column with a different name must be written with backticks. It stays on the path, because it can have fields.
+    if (PLAIN_NAME.test(field.label)) (depth === 0 ? fields : stack[depth - 1]?.children)?.push(field);
     stack.length = depth;
     stack.push(field);
   }

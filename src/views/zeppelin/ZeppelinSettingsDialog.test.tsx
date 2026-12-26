@@ -421,11 +421,12 @@ it("asks before a changed interpreter restarts, and sends nothing without a yes"
   expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1);
 });
 
-it("shows an error and sends nothing for a port that is out of range", async () => {
+it("shows an error and sends nothing for an existing process without a host or with a port that is out of range", async () => {
   await open("Interpreter settings");
   fireEvent.click(await screen.findByLabelText("Connect to an existing process"));
   fireEvent.input(screen.getByLabelText("Port"), { target: { value: "70000" } });
   fireEvent.click(screen.getByText("Save"));
+  await screen.findByText(/Cannot save the interpreter "spark": Enter the host of the process\./);
   await screen.findByText(/Cannot save the interpreter "spark": Use a port from 1 to 65535\./);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(calls("zeppelin.interpreter.setting.update")).toEqual([]);

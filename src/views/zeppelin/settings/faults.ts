@@ -5,6 +5,7 @@ import type { ZeppelinInterpreterSetting, ZeppelinRepository } from "../../../ze
 export const MIN_PORT = 1;
 export const MAX_PORT = 65535;
 const PORT_FAULT = `Use a port from ${MIN_PORT} to ${MAX_PORT}.`;
+const HOST_FAULT = "Enter the host of the process.";
 const OWNER_FAULT = "Add at least one owner, or turn off the permission.";
 const NAME_FAULT = "Enter a name.";
 const ARTIFACT_FAULT = "Enter the artifact of each dependency, or remove the dependency.";
@@ -19,6 +20,7 @@ const isPort = (port: number | undefined) =>
 
 function settingFaults({ option, dependencies }: ZeppelinInterpreterSetting): string[] {
   const faults: string[] = [];
+  if (option?.isExistingProcess && !option.host?.trim()) faults.push(HOST_FAULT);
   if (option?.isExistingProcess && !isPort(option.port)) faults.push(PORT_FAULT);
   if (option?.setPermission && !option.owners?.length) faults.push(OWNER_FAULT);
   if (dependencies?.some((d) => !d.groupArtifactVersion.trim())) faults.push(ARTIFACT_FAULT);

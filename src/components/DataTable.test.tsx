@@ -434,6 +434,15 @@ it("shows placeholder rows only during the first load", () => {
   expect(screen.queryByText("Loading…")).toBeNull();
 });
 
+it("finds a name that macOS saved with separate accents", () => {
+  const rows = ["Hu\u00ea\u0301.csv".normalize("NFD"), "other.csv"].map((id) => ({ ...ROWS[0], id }));
+  const { container } = render(() => (
+    <DataTable tableKey="accents" data={rows} columns={[{ id: "id", header: "Name", accessor: (r) => r.id }]} rowKey={(r) => r.id}
+      filter={"hu\u1ebf"} />
+  ));
+  expect([...container.querySelectorAll("tr[data-row]")].map((row) => row.getAttribute("data-row"))).toEqual([rows[0].id]);
+});
+
 it("tells if the table is empty or if the filter hides all rows", () => {
   const [rows, setRows] = createSignal(ROWS.slice(0, 2));
   render(() => <DataTable tableKey="empty" data={rows()} columns={COLUMNS} rowKey={(r) => r.id} filter="other" emptyText="No jobs" />);

@@ -1,11 +1,8 @@
-import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, type JSX } from "solid-js";
-import {
-  createSolidTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type Header, type Row, type SortingState,
-} from "@tanstack/solid-table";
+import { createMemo, createSignal, For, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createSolidTable, getCoreRowModel, getSortedRowModel, type Row } from "@tanstack/solid-table";
 import { copyOrReport } from "../clipboard";
 import { openContextMenu } from "../contextmenu";
 import { exportCsv } from "../csv";
-import { compareSortKeys, sortRows, type SortKey } from "../sortOrder";
 import { trackLoading } from "../status";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
 import type { MenuItem } from "./PopupMenu";
@@ -13,13 +10,16 @@ import { createRightEdge } from "./rightEdge";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
 import { Cell, SkeletonRows } from "./table/Cell";
 import { createCellRange } from "./table/cellRange";
+import { columnDef } from "./table/columnDefs";
 import { createColumnLayout } from "./table/columnLayout";
-import {
-  cellCopyText, cellSortKey, columnWidth, filterTexts, isRightAligned, rowsAsTsv, tsvLine, type Col, type RowSource,
-} from "./table/columns";
+import { cellCopyText, rowsAsTsv, tsvLine, type Col, type RowSource } from "./table/columns";
+import ExportActions from "./table/ExportActions";
 import { createFrozenColumns } from "./table/frozenColumns";
+import HeaderCell from "./table/HeaderCell";
+import { withRowCommands } from "./table/rowMenu";
 import { createRowScroll } from "./table/rowScroll";
 import TablePages from "./table/TablePages";
+import { createTableRows, type TableRowsProps } from "./table/tableRows";
 
 export { usageColumn } from "./table/columns";
 export type { Col, RowSource } from "./table/columns";
@@ -27,16 +27,9 @@ export type { Col, RowSource } from "./table/columns";
 // The same value as the width of .th-chooser in styles.css.
 const CHOOSER_WIDTH = 28;
 
-interface DataTableProps<T> extends RowSelectionProps {
+interface DataTableProps<T> extends RowSelectionProps, TableRowsProps<T> {
   tableKey: string;
-  data: T[];
-  columns: Col<T>[];
   rowKey: (row: T, index: number) => string;
-  /** The table shows pages with this number of rows. */
-  pageSize?: number;
-  /** The sorted and filtered rows of a large result, which a worker makes. */
-  indexRows?: RowSource<T>;
-  onSort?: (sort: SortingState) => void;
   onExport?: (rows: RowSource<T>, columns: Col<T>[]) => void;
   onCopyJson?: (rows: T[], columns: Col<T>[]) => void;
   /** Makes the selection of a range of cells possible. */
@@ -58,34 +51,7 @@ interface DataTableProps<T> extends RowSelectionProps {
   /** The menu of a selection with more than one row. The rows are in the displayed order. */
   rowsMenu?: (rows: T[]) => MenuItem[];
   onRowDragStart?: (row: T, event: DragEvent) => void;
-  filter?: string;
   hideChooser?: boolean;
-  initialSorting?: SortingState;
-}
-
-/** A delete command comes last, so it is never the first item under the pointer. */
-function withRowCommands(copyItems: MenuItem[], commands: MenuItem[]): MenuItem[] {
-  const groups: MenuItem[][] = [[]];
-  for (const item of commands) {
-    if (item.separator) groups.push([]);
-    else if (!item.danger) groups.at(-1)!.push(item);
-  }
-  return [...groups, copyItems, commands.filter((item) => item.danger)]
-    .filter((group) => group.length)
-    .flatMap((group, i) => (i > 0 ? [{ label: "", separator: true }, ...group] : group));
-}
-
-/** Sorts a page of rows. A sort compares each row many times, so it keeps the key of a row. */
-function sortingFn<T>(col: Col<T>) {
-  const keys = new WeakMap<Row<T>, SortKey>();
-  const keyOf = (row: Row<T>) => {
-    const known = keys.get(row);
-    if (known) return known;
-    const key = cellSortKey(col, row.original);
-    keys.set(row, key);
-    return key;
-  };
-  return (a: Row<T>, b: Row<T>) => compareSortKeys(keyOf(a), keyOf(b));
 }
 
 export default function DataTable<T>(props: DataTableProps<T>) {
@@ -99,46 +65,11 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   });
   const visibleCols = layout.visible;
 
-  const columnDefs = createMemo<ColumnDef<T>[]>(() => props.columns.map((c) => ({
-    id: c.id,
-    header: c.header,
-    accessorFn: c.accessor,
-    size: columnWidth(c),
-    sortingFn: sortingFn(c),
-    sortUndefined: false,
-    sortDescFirst: c.kind === "usage" || undefined,
-  })));
-
-  const visibleData = createMemo(() => {
-    const query = (props.filter ?? "").trim().toLowerCase();
-    if (!query) return props.data;
-    const hasQuery = (col: Col<T>, row: T) =>
-      filterTexts(col.kind ?? "text", col.accessor(row)).some((text) => text.toLowerCase().includes(query));
-    return props.data.filter((row) => props.columns.some((col) => hasQuery(col, row)));
-  });
-
-  const [page, setPage] = createSignal(0);
-  const [sorting, setSorting] = createSignal<SortingState>(props.initialSorting ?? []);
-  createEffect(() => props.onSort?.(sorting()));
-  // Build TanStack row objects only for the visible page. Exports use the full sorted result.
-  const ordered = createMemo(() => {
-    if (props.indexRows) return props.indexRows;
-    const rows = visibleData();
-    if (!props.pageSize || !sorting().length) return rows;
-    return sortRows(rows, sorting().flatMap((sort) => {
-      const col = props.columns.find((c) => c.id === sort.id);
-      return col ? [{ key: (row: T) => cellSortKey(col, row), descending: sort.desc }] : [];
-    }));
-  });
-  const windowRows = createMemo(() => {
-    const size = props.pageSize;
-    return size ? ordered().slice(page() * size, (page() + 1) * size) : visibleData();
-  });
-  const pages = () => (props.pageSize ? Math.ceil(ordered().length / props.pageSize) : 1);
-  if (props.pageSize) createEffect(on(ordered, () => setPage(0)));
+  const columnDefs = createMemo(() => props.columns.map(columnDef));
+  const { shown, ordered, sorting, setSorting, page, setPage, pages } = createTableRows(props);
 
   const table = createSolidTable<T>({
-    get data() { return windowRows(); },
+    get data() { return shown(); },
     get columns() { return columnDefs(); },
     getRowId: (row, index) => props.rowKey(row, index),
     getCoreRowModel: getCoreRowModel(),
@@ -287,42 +218,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     openContextMenu(e, withRowCommands(copyItems(row, col), props.rowMenu?.(row) ?? []));
   }
 
-  function HeaderCell(cell: { header: Header<T, unknown>; isLast: boolean }) {
-    const column = cell.header.column;
-    const col = () => props.columns.find((c) => c.id === column.id);
-    const toggleSort = column.getToggleSortingHandler();
-    const direction = () => column.getIsSorted();
-    return (
-      <th
-        class={isRightAligned(col()?.kind) ? "num" : ""}
-        aria-sort={direction() ? (direction() === "asc" ? "ascending" : "descending") : undefined}
-        classList={{ frozen: frozen.offset(column.id) !== undefined }}
-        style={{ width: cell.isLast ? "auto" : `${cell.header.getSize()}px`, left: frozen.offset(column.id) }}
-        title={props.onExport ? "Shift-click or Shift+Enter to add a sort" : undefined}
-        tabIndex={0}
-        onClick={toggleSort}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-          e.preventDefault();
-          toggleSort?.(e);
-        }}
-      >
-        {column.columnDef.header as string}
-        <Show when={direction()}>
-          <span class="sort">{direction() === "asc" ? "↑" : "↓"}
-            {table.getState().sorting.length > 1 && column.getSortIndex() + 1}</span>
-        </Show>
-        <span
-          class="col-resize"
-          title="Drag to change the width. Double-click to reset it."
-          onMouseDown={(e) => { e.stopPropagation(); cell.header.getResizeHandler()(e); }}
-          onClick={(e) => e.stopPropagation()}
-          onDblClick={() => column.resetSize()}
-        />
-      </th>
-    );
-  }
-
   function BodyRow(line: { row: Row<T>; index: number }) {
     const { row } = line;
     return (
@@ -355,26 +250,6 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     <Show when={space.height > 0}><tr class="row-space" style={{ height: `${space.height}px` }} /></Show>
   );
 
-  function ExportActions() {
-    const isEmpty = () => !flatRows().length || !visibleCols().length;
-    return (
-      <>
-        <Show when={visibleCols().length > 1}>
-          <select aria-label="Freeze columns" value={frozen.count()} onChange={(e) => frozen.setCount(Number(e.currentTarget.value))}>
-            <option value="0">Freeze columns</option>
-            <For each={visibleCols().slice(0, -1)}>{(col, index) =>
-              <option value={index() + 1} selected={index() + 1 === frozen.count()} disabled={index() >= frozen.limit()}>Through {col.header}</option>
-            }</For>
-          </select>
-        </Show>
-        <Show when={props.onCopyJson}>
-          <button disabled={isEmpty()} onClick={() => props.onCopyJson?.(exportRows(), visibleCols())}>Copy JSON</button>
-        </Show>
-        <button disabled={isEmpty()} onClick={() => exportAll(visibleCols())}>Export CSV</button>
-      </>
-    );
-  }
-
   return (
     <>
       <div class="table-wrap" classList={{ "more-right": rightEdge.hasMore() }} aria-busy={props.loading ? true : undefined} ref={wrap}>
@@ -403,7 +278,16 @@ export default function DataTable<T>(props: DataTableProps<T>) {
               {(group) => (
                 <tr>
                   <For each={group().headers}>
-                    {(header, index) => <HeaderCell header={header} isLast={index() === group().headers.length - 1} />}
+                    {(header, index) => (
+                      <HeaderCell
+                        header={header}
+                        col={props.columns.find((c) => c.id === header.column.id)}
+                        isLast={index() === group().headers.length - 1}
+                        offset={frozen.offset(header.column.id)}
+                        title={props.onExport ? "Shift-click or Shift+Enter to add a sort" : undefined}
+                        sortCount={sorting().length}
+                      />
+                    )}
                   </For>
                   <Show when={!props.hideChooser && props.columns.length > 0}>
                     <th class="th-chooser">
@@ -437,7 +321,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       </div>
       <Show when={props.pageSize}>
         <TablePages rowCount={ordered().length} page={page()} pages={pages()} loading={props.loading} onPage={setPage}>
-          <Show when={props.onExport}><ExportActions /></Show>
+          <Show when={props.onExport}>
+            <ExportActions
+              columns={visibleCols()}
+              isEmpty={!flatRows().length || !visibleCols().length}
+              frozen={frozen}
+              onCopyJson={props.onCopyJson && (() => props.onCopyJson?.(exportRows(), visibleCols()))}
+              onExportCsv={() => exportAll(visibleCols())}
+            />
+          </Show>
         </TablePages>
       </Show>
     </>

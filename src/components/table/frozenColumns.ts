@@ -33,3 +33,5 @@ export function createFrozenColumns({ viewport, columns, width }: Options) {
   });
   return { limit, count: shownCount, setCount, offset: (id: string): string | undefined => offsets().get(id) };
 }
+
+export type FrozenColumns = ReturnType<typeof createFrozenColumns>;

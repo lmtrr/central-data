@@ -222,10 +222,16 @@ class TransfersTest {
         assertProgress("s3.upload", s3(base) + mapOf("source" to source().path, "overwrite" to true))
     }
 
+    private fun HttpExchange.replyCreated() {
+        responseHeaders.add("x-ms-request-id", "1")
+        reply(201)
+    }
+
     private fun HttpExchange.sendBlobRange() {
         val (first, last) = requestHeaders.getFirst("x-ms-range").removePrefix("bytes=").split("-").map { it.toInt() }
         responseHeaders.add("Content-Range", "bytes $first-$last/$FILE_BYTES")
         responseHeaders.add("ETag", "tag")
+        responseHeaders.add("x-ms-request-id", "1")
         reply(206, content.copyOfRange(first, last + 1))
     }
 
@@ -233,7 +239,8 @@ class TransfersTest {
     fun `the progress of an Azure transfer goes up to the total`() {
         val base = serve {
             it.requestBody.readBytes()
-            if (it.requestMethod == "GET") it.sendBlobRange() else it.reply(201)
+            if (it.requestMethod == "GET") return@serve it.sendBlobRange()
+            it.replyCreated()
         }
         val dest = File(dir, "dest")
         assertProgress("azure.download", azure(base) + ("dest" to dest.path))
@@ -264,7 +271,7 @@ class TransfersTest {
                 testEnd.await()
             }
             it.requestBody.readBytes()
-            it.reply(201)
+            it.replyCreated()
         }
         val upload = start("azure.upload", azure(base) + mapOf("source" to source().path, "overwrite" to true))
         assertEquals(STOPPED, stopAfter(secondBlock, upload))

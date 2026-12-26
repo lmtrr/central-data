@@ -25,6 +25,7 @@ import dev.centraldata.sidecar.RpcException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketException
 import java.net.URI
 import java.net.URLDecoder
 import java.net.http.HttpTimeoutException
@@ -59,6 +60,8 @@ internal fun longRetry(delay: Duration) =
     RequestRetryOptions(RetryPolicyType.EXPONENTIAL, LONG_TRIES, null, delay, MAX_LONG_RETRY_DELAY, null)
 
 private val COPY_ID = HttpHeaderName.fromString("x-ms-copy-id")
+private const val AZURE_HEADER_PREFIX = "x-ms-"
+private const val NO_ANSWER = "HTTP/1.1 header parser received no bytes"
 private val DEFAULT_ANSWER_TIME = Duration.ofSeconds(60)
 private const val DEFAULT_HOST = "blob.core.windows.net"
 private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
@@ -97,9 +100,17 @@ internal class AzureLogin(params: JsonNode) {
 private fun required(params: JsonNode, name: String, label: String): String =
     optionalText(params, name)?.trim() ?: throw InvalidParamsException("The $label is missing. Add it to the connection.")
 
-/** Keeps facts that the SDK does not give: the ID of the last copy that the server started, and the number of requests. */
+/** The answer of a server that is not Azure, for example of a proxy. The SDK does not try again after this failure. */
+private class ForeignAnswerException(status: Int) : RuntimeException("HTTP $status")
+
+/**
+ * Keeps facts that the SDK does not give: the ID of the last copy that the server started, the number of requests, and
+ * the status of the last answer if it is not from Azure.
+ */
 internal class RequestLog : HttpPipelineSyncPolicy() {
     @Volatile var copyId: String? = null
+        private set
+    @Volatile var foreignStatus: Int? = null
         private set
     private val sent = AtomicInteger()
     val count: Int get() = sent.get()
@@ -107,13 +118,25 @@ internal class RequestLog : HttpPipelineSyncPolicy() {
     // The SDK calls this for each try.
     override fun beforeSendingRequest(context: HttpPipelineCallContext) {
         sent.incrementAndGet()
+        foreignStatus = null
     }
 
     override fun afterReceivedResponse(context: HttpPipelineCallContext, response: HttpResponse): HttpResponse {
         if (context.httpRequest.httpMethod == HttpMethod.PUT && response.statusCode == HttpURLConnection.HTTP_ACCEPTED) {
             copyId = response.getHeaderValue(COPY_ID)
         }
+        checkSender(response)
         return response
+    }
+
+    private fun checkSender(response: HttpResponse) {
+        val status = response.statusCode
+        val isFromAzure = response.headers.any { it.name.startsWith(AZURE_HEADER_PREFIX, ignoreCase = true) }
+        foreignStatus = status.takeUnless { isFromAzure }
+        // A gateway can have a failure for a short time. The SDK tries again after HTTP 500 and 503.
+        if (isFromAzure || status >= HttpURLConnection.HTTP_INTERNAL_ERROR) return
+        response.close()
+        throw ForeignAnswerException(status)
     }
 }
 
@@ -146,9 +169,15 @@ internal class AzureAccess(
     } catch (e: Exception) {
         val causes = generateSequence<Throwable>(e) { it.cause }
         val refusal = causes.filterIsInstance<BlobStorageException>().firstOrNull()
-        val message = if (refusal != null) serviceMessage(refusal) else clientMessage(e, causes)
+        val message = log.foreignStatus?.let(::foreignAnswerMessage)
+            ?: refusal?.let(::serviceMessage)
+            ?: clientMessage(e, causes)
         throw AzureException(login.hideSecret(message), refusal?.errorCode, refusal?.statusCode, e)
     }
+
+    private fun foreignAnswerMessage(status: Int): String =
+        "${endpoint.authority} answered with HTTP $status, but it is not Azure Blob Storage. " +
+            "Check the endpoint. A proxy or a login page can also give this answer."
 
     private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
@@ -157,6 +186,8 @@ internal class AzureAccess(
             causes.any { it is UnresolvedAddressException } -> unknownHostMessage((proxy ?: endpoint).host)
             // The JDK ConnectException can have no message.
             causes.any { it is ConnectException } -> "Cannot connect to ${endpoint.authority}${throughProxy(proxy)}"
+            causes.any { it.message == NO_ANSWER || it is SocketException } ->
+                "Cannot reach ${endpoint.authority}${throughProxy(proxy)}. The connection closed without an answer."
             else -> "The Azure request failed: ${cause.message ?: cause.javaClass.simpleName}"
         }
     }

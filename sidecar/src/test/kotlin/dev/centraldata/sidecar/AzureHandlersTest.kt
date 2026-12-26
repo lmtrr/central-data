@@ -18,12 +18,15 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 
 private const val ACCOUNT = "account"
 private const val ACCOUNT_KEY = "dmVyeS1zZWNyZXQtdmFsdWU="
@@ -75,6 +78,12 @@ class AzureHandlersTest {
         reply(status, body.toByteArray(), *headers)
 
     private fun HttpExchange.reply(status: Int, body: ByteArray, vararg headers: Pair<String, String>) {
+        responseHeaders.add("x-ms-request-id", "1")
+        replyWithoutId(status, body, *headers)
+    }
+
+    /** An answer that does not come from Azure. */
+    private fun HttpExchange.replyWithoutId(status: Int, body: ByteArray, vararg headers: Pair<String, String>) {
         for ((name, value) in headers) responseHeaders.add(name, value)
         // The value -1 means that the answer has no body.
         sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())
@@ -252,6 +261,45 @@ class AzureHandlersTest {
         assertTrue(System.nanoTime() - start < Duration.ofSeconds(5).toNanos())
         serve { Thread.sleep(3000) }
         assertEquals("Azure did not answer in 1 s", failure("azure.list", "timeoutSec" to 1))
+    }
+
+    @Test
+    fun `an answer of a different server is a clear failure and not the content of a file`() {
+        val page = "<html>Log in</html>".toByteArray()
+        for (status in listOf(200, 302, 404)) {
+            requests.clear()
+            serve { replyWithoutId(status, page, "Content-Type" to "text/html", "Location" to "https://login.example.com/?sig=abc") }
+            val address = "127.0.0.1:${server!!.address.port}"
+            val expected = "$address answered with HTTP $status, but it is not Azure Blob Storage. " +
+                "Check the endpoint. A proxy or a login page can also give this answer."
+            val key = "key" to "a.txt"
+            val source = "source" to File(dir, "new.txt").apply { writeText("new") }.path
+            val messages = listOf(failure("azure.list"), failure("azure.read", key), failure("azure.delete", key),
+                failure("azure.download", key, "dest" to File(dir, "a").path), failure("azure.upload", key, source),
+                failure("azure.deleteFolder", "prefix" to "data/"))
+            assertEquals(List(messages.size) { expected }, messages)
+            // A new try gives the same answer.
+            assertEquals(messages.size, requests.size)
+            stop()
+        }
+    }
+
+    @Test
+    fun `a failure of a gateway gives its status after the retries`() {
+        serve { replyWithoutId(503, "<html>Unavailable</html>".toByteArray(), "Content-Type" to "text/html") }
+        val message = failure("azure.list")
+        assertTrue(message.startsWith("127.0.0.1:${server!!.address.port} answered with HTTP 503, but"), message)
+        assertTrue(requests.size > 1)
+    }
+
+    @Test
+    fun `a server that closes the connection gives a clear message`() {
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { socket ->
+            thread(isDaemon = true) { runCatching { while (true) socket.accept().close() } }
+            val address = "127.0.0.1:${socket.localPort}"
+            assertEquals("Cannot reach $address. The connection closed without an answer.",
+                failure("azure.list", "endpoint" to "http://$address/$ACCOUNT"))
+        }
     }
 
     @Test

@@ -114,8 +114,8 @@ class HdfsUploadHandler(
         } catch (e: Exception) {
             throw if (isUnanswered(e)) UncheckedRenameException(to, e) else e
         }
-        // A different program can move the file immediately, so a missing file with an ASCII name is not a problem.
-        if (target == null && NOT_ASCII.containsMatchIn(to)) throw UncheckedRenameException(to, RuntimeException(CHANGED_NAME))
+        // A different program can move the file immediately, so a missing file with a usual name is not a problem.
+        if (target == null && SPECIAL_LETTER.containsMatchIn(to)) throw UncheckedRenameException(to, RuntimeException(CHANGED_NAME))
         if (target?.path("type")?.asText() != DIRECTORY) return true
         // A different program created a folder at the target after the check, so HDFS moved the file into this folder.
         onActiveServer(params) { sendRename(it, "$to/${from.substringAfterLast('/')}", from) }
@@ -226,6 +226,8 @@ class HdfsUploadHandler(
         // A DataNode can create the file a short time after a stop ended the request.
         const val DELETE_ATTEMPTS_AFTER_STOP = 6
         const val DELETE_INTERVAL_MS = 200L
-        const val CHANGED_NAME = "HDFS has no file with this name. A gateway without UTF-8 can change the letters of a name."
+        const val CHANGED_NAME = "HDFS has no file with this name. A server or a gateway can change special letters of a name."
+        // A gateway without UTF-8 changes the first group. Ozone writes the second group as HTML.
+        val SPECIAL_LETTER = Regex("[^\\x00-\\x7F]|[&'\"<>]")
     }
 }

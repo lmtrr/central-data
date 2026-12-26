@@ -16,8 +16,6 @@ abstract class HdfsFileAccess(mapper: ObjectMapper) : HdfsHandler(mapper) {
     private fun permissionBits(status: JsonNode): Int? =
         status.path("permission").asText().toIntOrNull(OCTAL)?.let { it and PERMISSION_BITS }
 
-    private fun octalPermission(status: JsonNode): String? = permissionBits(status)?.let(::permissionText)
-
     private fun hasAcl(status: JsonNode): Boolean = status.path("aclBit").asBoolean()
 
     /**
@@ -59,10 +57,7 @@ abstract class HdfsFileAccess(mapper: ObjectMapper) : HdfsHandler(mapper) {
      * An ACL with only the three basic entries is the same as no ACL. REMOVEACL is not safe here: it gives the group the
      * permission from the default ACL of the folder until the next request.
      */
-    private fun removeInheritedAcl(params: JsonNode, temp: String, old: JsonNode) {
-        val permission = permissionBits(old) ?: return
-        // A server with ACLs off refuses SETACL.
-        if (status(params, temp)?.let(::hasAcl) != true) return
+    private fun removeInheritedAcl(params: JsonNode, temp: String, permission: Int) {
         setAcl(params, temp, aclSpec(permission, listOf("group::${symbolic(permission shr GROUP_SHIFT)}")))
     }
 
@@ -78,9 +73,13 @@ abstract class HdfsFileAccess(mapper: ObjectMapper) : HdfsHandler(mapper) {
 
     // The server can apply its umask to the permission of a new file.
     private fun keepPermission(params: JsonNode, temp: String, path: String, old: JsonNode) {
-        val permission = octalPermission(old) ?: return
+        val bits = permissionBits(old) ?: return
+        val permission = permissionText(bits)
         try {
-            removeInheritedAcl(params, temp, old)
+            val new = status(params, temp)
+            // A server with ACLs off refuses SETACL, and Ozone refuses SETPERMISSION.
+            if (new != null && hasAcl(new)) removeInheritedAcl(params, temp, bits)
+            else if (new != null && permissionBits(new) == bits) return
             setPermission(params, temp, permission)
         } catch (e: Exception) {
             throw RuntimeException(

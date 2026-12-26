@@ -121,10 +121,10 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return mapper.createObjectNode()
     }
 
-    protected companion object {
+    private companion object {
         // WebHDFS does not encode these letters in the address. The HTTP client would join a letter and its separate accent,
         // and this is the name of a different file.
         val NOT_ASCII = Regex("[^\\x00-\\x7F]+")
-        private const val STANDBY_EXCEPTION = "StandbyException"
+        const val STANDBY_EXCEPTION = "StandbyException"
     }
 }

@@ -333,6 +333,8 @@ class TransfersTest {
         var allowDelete = true
         val permissions: MutableMap<String, String> = ConcurrentHashMap()
         var allowSetPermission = true
+        /** The permission of each new file. */
+        var newPermission: String? = null
         /** The entries as GETACLSTATUS gives them, without the mask. */
         val acls: MutableMap<String, List<String>> = ConcurrentHashMap()
         var allowSetAcl = true
@@ -376,6 +378,7 @@ class TransfersTest {
         private fun receive(exchange: HttpExchange, path: String) {
             beforeCreate()
             files[path] = ""
+            newPermission?.let { permissions[path] = it }
             defaultAcl?.let { acls[path] = it }
             onData()
             files[path] = exchange.requestBody.readBytes().decodeToString()
@@ -461,6 +464,18 @@ class TransfersTest {
         assertEquals("The app could not give the new file the permission 600 of /remote, so the old file stays. Not the owner.",
             hdfsUpload(hdfs, overwrite = true).error())
         assertEquals(mapOf("/remote" to "old"), hdfs.files)
+    }
+
+    // Ozone gives all files the same permission, and it has no request to change it.
+    @Test
+    fun `an HDFS overwrite does not set a permission that the new file already has`() {
+        val hdfs = FakeHdfs(old = arrayOf("/remote" to "old")).apply {
+            permissions["/remote"] = "666"
+            newPermission = "666"
+            allowSetPermission = false
+        }
+        assertEquals("", hdfsUpload(hdfs, overwrite = true).error())
+        assertEquals(mapOf("/remote" to "new"), hdfs.files)
     }
 
     private fun hdfsWithDefaultAcl() = FakeHdfs(old = arrayOf("/remote" to "old")).apply {
@@ -613,12 +628,15 @@ class TransfersTest {
     }
 
     @Test
-    fun `an HDFS upload tells when a gateway changed the letters of the name`() {
-        val hdfs = FakeHdfs().apply { changeName = { it.replace("đơn", "??") } }
-        assertEquals("The app renamed the file to /đơn.csv, but it could not check the result. " +
-            "HDFS has no file with this name. A gateway without UTF-8 can change the letters of a name.",
-            hdfsUpload(hdfs, overwrite = false, path = "/đơn.csv").error())
-        assertEquals("", hdfsUpload(FakeHdfs(), overwrite = false, path = "/đơn.csv").error())
+    fun `an HDFS upload tells when the server changed the letters of the name`() {
+        // The first change comes from a gateway without UTF-8, and the second one from Ozone.
+        for ((path, changed) in listOf("/đơn.csv" to "/??.csv", "/a'b.csv" to "/a&apos;b.csv")) {
+            val hdfs = FakeHdfs().apply { changeName = { if (it == path) changed else it } }
+            assertEquals("The app renamed the file to $path, but it could not check the result. " +
+                "HDFS has no file with this name. A server or a gateway can change special letters of a name.",
+                hdfsUpload(hdfs, overwrite = false, path = path).error())
+            assertEquals("", hdfsUpload(FakeHdfs(), overwrite = false, path = path).error())
+        }
     }
 
     @Test

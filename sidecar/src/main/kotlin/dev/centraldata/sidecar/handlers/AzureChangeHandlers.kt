@@ -33,7 +33,7 @@ class AzureMkdirHandler(private val mapper: ObjectMapper) : RpcHandler {
         val key = newFolderKey(params)
         val options = BlockBlobSimpleUploadOptions(BinaryData.fromBytes(ByteArray(0))).setRequestConditions(newBlobOnly())
         withAzure(params, metadataLimit(params)) { azure ->
-            refuseExisting(key, onConflict = { if (!isOwnFolder(azure, key)) throw alreadyExists(key, it) }) {
+            refuseExistingBlob(key, onConflict = { if (!isOwnFolder(azure, key)) throw alreadyExists(key, it) }) {
                 azure.call { azure.blob(key).blockBlobClient.uploadWithResponse(options, null, Context.NONE) }
             }
         }

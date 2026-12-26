@@ -23,7 +23,7 @@ class AzureRenameHandler(private val mapper: ObjectMapper, private val retryDela
         withAzure(params, limit = null, longRetry(retryDelay)) { azure ->
             val source = azure.blob(key)
             val properties = azure.call { source.properties }
-            val copyId = refuseExisting(destination, onConflict = { throw conflictError(azure, source, destination, it) }) {
+            val copyId = refuseExistingBlob(destination, onConflict = { throw conflictError(azure, source, destination, it) }) {
                 startCopy(azure, source, properties, destination)
             }
             waitForCopy(azure, key, destination, copyId)

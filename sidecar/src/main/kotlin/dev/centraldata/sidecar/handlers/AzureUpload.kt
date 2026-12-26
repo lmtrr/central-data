@@ -53,7 +53,7 @@ class AzureUploadHandler(
 
     private fun create(key: String, overwrite: Boolean, isOwn: () -> Boolean, change: () -> Unit) {
         if (overwrite) return change()
-        refuseExisting(key, onConflict = { conflict ->
+        refuseExistingBlob(key, onConflict = { conflict ->
             val own = try {
                 isOwn()
             } catch (e: AzureException) {

@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { connExtras } from "./connections/params";
 import type { Connection, ObjectStoreType, WritableFileSystemType } from "./connections/types";
 import { leftOutNote, reportOutcome, transferFiles } from "./folderTransfer";
@@ -146,7 +147,6 @@ async function download(store: RemoteStore, selection: Selection): Promise<void>
   const runner = createTransferRunner();
   let task: number | undefined;
   try {
-    const { open } = await import("@tauri-apps/plugin-dialog");
     const target = await open({ directory: true });
     if (!target) return;
     task = startTask(`Downloading ${selection.subject}…`, undefined, runner.stop);

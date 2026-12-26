@@ -19,8 +19,8 @@ it("does not mark a line that differs only in its line ending", () => {
 });
 
 it("shows both texts when the comparison takes too long", () => {
-  const text = (name: string) => Array.from({ length: 6000 }, (_, i) => `${name} ${i}`).join("\n");
-  const { container } = render(() => <TextDiff before={text("old")} after={text("new")} />);
+  const lines = Array.from({ length: 6000 }, (_, i) => `line ${i}`);
+  const { container } = render(() => <TextDiff before={lines.join("\n")} after={lines.toReversed().join("\n")} />);
   expect(container.textContent).toContain("The comparison took too long");
   expect([container.querySelectorAll("del").length, container.querySelectorAll("ins").length]).toEqual([6000, 6000]);
 });

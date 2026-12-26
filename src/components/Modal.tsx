@@ -2,8 +2,7 @@ import { onCleanup, onMount, type JSX } from "solid-js";
 import { isComposingKey } from "../composition";
 import { confirmDiscard } from "../dialogs";
 
-const TABBABLE = ["button", "input", "select", "textarea", "a[href]", "[tabindex]"]
-  .map((selector) => `${selector}:not(:disabled):not([tabindex="-1"])`).join(", ");
+const TABBABLE = ':is(button, input, select, textarea, a[href], [tabindex]):not(:disabled, [tabindex="-1"])';
 
 interface Props {
   label: string;

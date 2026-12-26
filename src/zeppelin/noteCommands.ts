@@ -1,3 +1,4 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import CopyIcon from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
 import ExternalLink from "lucide-solid/icons/external-link";
@@ -45,7 +46,6 @@ function savedNoteMessage(dest: string, removedValues: number): string {
 async function saveNote(conn: Connection, note: ZeppelinNoteInfo) {
   const name = lastName(note);
   try {
-    const { save } = await import("@tauri-apps/plugin-dialog");
     const dest = await save({ defaultPath: `${name}.zpln` });
     if (!dest) return;
     const { removedValues } = await runTask(`Exporting "${name}"…`, () => callSidecar<{ removedValues: number }>(

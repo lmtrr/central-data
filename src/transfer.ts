@@ -1,3 +1,4 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { counted, formatBytes } from "./format";
 import { callSidecar } from "./sidecar";
 import { listenToSidecar, onSidecarNotification } from "./sidecarEvents";
@@ -145,7 +146,6 @@ export async function deleteFolder<T>(name: string, noun: string, call: Transfer
 /** Asks for the destination, and downloads the file to it. */
 export async function downloadFile(name: string, call: TransferCall): Promise<void> {
   try {
-    const { save } = await import("@tauri-apps/plugin-dialog");
     const dest = await save({ defaultPath: name });
     if (!dest) return;
     const label = `Downloading "${name}"…`;

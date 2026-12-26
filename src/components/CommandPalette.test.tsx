@@ -352,7 +352,7 @@ it("shows an icon for each result", () => {
 
 function movePointer(target: Element, movementX: number) {
   fireEvent.mouseEnter(target);
-  fireEvent(target, Object.assign(new MouseEvent("mousemove", { bubbles: true }), { movementX, movementY: 0 }));
+  fireEvent(target, new MouseEvent("mousemove", { bubbles: true, movementX, movementY: 0 }));
 }
 
 it("highlights the result under the pointer only when the pointer moves", () => {

@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { errorText } from "./errorText";
 import { callSidecar } from "./sidecar";
 import { connExtras } from "./connections/params";
@@ -208,14 +209,12 @@ export async function uploadDroppedFiles(sources: string[], target: DropTarget):
 }
 
 export async function pickAndUpload(target: DropTarget): Promise<void> {
-  const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({ multiple: true });
   const files = Array.isArray(picked) ? picked : picked ? [picked] : [];
   await uploadFiles(files, target);
 }
 
 export async function pickAndUploadFolder(target: DropTarget): Promise<void> {
-  const { open } = await import("@tauri-apps/plugin-dialog");
   const folder = await open({ directory: true });
   if (folder) await uploadDroppedFiles([folder], target);
 }

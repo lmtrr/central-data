@@ -26,27 +26,39 @@ function selectAllText(e: KeyboardEvent) {
   if (textView) selection!.selectAllChildren(textView);
 }
 
+const MODIFIER_KEYS: Record<string, (() => void) | undefined> = {
+  k: () => setPaletteOpen(true),
+  "/": () => { closeOverlays(); showShortcuts(); },
+  ",": openSettingsTab,
+  "=": () => stepUiScale(1),
+  "+": () => stepUiScale(1),
+  "-": () => stepUiScale(-1),
+  0: () => stepUiScale(0),
+  b: toggleSidebar,
+  w: () => { if (state.activeTab) closeTab(state.activeTab); },
+  r: () => { if (state.activeTab) requestRefresh(state.activeTab); },
+  "[": navBack,
+  "]": navForward,
+};
+const FIRST_TO_NINTH = /^[1-9]$/;
+
+function shortcutAction(e: KeyboardEvent): (() => void) | undefined {
+  const key = e.key.toLowerCase();
+  if (FIRST_TO_NINTH.test(key)) {
+    const tab = state.tabs[Number(key) - 1];
+    return tab && (() => activateTab(tab.key));
+  }
+  if (key === "t" && e.shiftKey) return reopenTab;
+  if (key === "f" && !e.shiftKey && !e.altKey) return () => { closeOverlays(); requestFind(state.activeTab); };
+  return MODIFIER_KEYS[key];
+}
+
 export function onShortcut(e: KeyboardEvent) {
   // An editor that handled the key marks the event. On a Mac, Control has the cursor keys of a text field.
   if (e.defaultPrevented || !(e.metaKey || (e.ctrlKey && !isMac))) return;
-  const key = e.key.toLowerCase();
-  if (key === "k") { e.preventDefault(); setPaletteOpen(true); return; }
-  if (key === "f" && !e.shiftKey && !e.altKey) { e.preventDefault(); closeOverlays(); requestFind(state.activeTab); return; }
-  if (key === "a" && !e.shiftKey && !e.altKey) { selectAllText(e); return; }
-  if (key === "/") { e.preventDefault(); closeOverlays(); showShortcuts(); return; }
-  if (key === ",") { e.preventDefault(); openSettingsTab(); return; }
-  if (key === "=" || key === "+") { e.preventDefault(); stepUiScale(1); return; }
-  if (key === "-") { e.preventDefault(); stepUiScale(-1); return; }
-  if (key === "0") { e.preventDefault(); stepUiScale(0); return; }
-  if (key === "b") { e.preventDefault(); toggleSidebar(); return; }
-  if (key === "w") { e.preventDefault(); if (state.activeTab) closeTab(state.activeTab); return; }
-  if (key === "t" && e.shiftKey) { e.preventDefault(); reopenTab(); return; }
-  if (key === "r") { e.preventDefault(); if (state.activeTab) requestRefresh(state.activeTab); return; }
-  if (e.key === "[") { e.preventDefault(); navBack(); return; }
-  if (e.key === "]") { e.preventDefault(); navForward(); return; }
-  const n = Number(e.key);
-  if (n >= 1 && n <= 9) {
-    const tab = state.tabs[n - 1];
-    if (tab) { e.preventDefault(); activateTab(tab.key); }
-  }
+  if (e.key.toLowerCase() === "a" && !e.shiftKey && !e.altKey) { selectAllText(e); return; }
+  const action = shortcutAction(e);
+  if (!action) return;
+  e.preventDefault();
+  action();
 }

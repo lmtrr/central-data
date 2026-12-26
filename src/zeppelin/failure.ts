@@ -97,28 +97,43 @@ function lastState(line: string) {
   return text.slice(text.lastIndexOf("\r") + 1);
 }
 
+const CAUSED_BY = /^Caused by:\s*(?=\S)/;
+
+// The lines of a Python traceback need their indentation.
+function causeOf(indented: string[], lines: string[]): string | undefined {
+  const nested = lines.findLast((line) => CAUSED_BY.test(line));
+  if (nested) return nested.replace(CAUSED_BY, "");
+  const named = pythonCause(indented) ?? lines.findLast((line) => ERROR_LINE.test(line));
+  return named?.replace(/:$/, "") ?? shellCause(lines) ?? lines[0];
+}
+
+function checkFor(cause: string): string | undefined {
+  if (MISSING_INTERPRETER.test(cause)) return MISSING_INTERPRETER_CHECK;
+  const errorClass = /\[([A-Z_]+)(?:\.[A-Z_]+)*\]/.exec(cause)?.[1];
+  return errorClass && checks[errorClass];
+}
+
+/** A text can name more than one application, job or stage. The app then cannot know which one failed. */
+function onlyOne(names: Iterable<string>): string | undefined {
+  const [name, ...others] = new Set(names);
+  return others.length === 0 ? name : undefined;
+}
+
 export function failureDetails(results: ZeppelinResults | null | undefined) {
   if (results?.code !== "ERROR") return null;
   const text = errorText(results);
   const indented = text.split("\n").map(lastState);
   const lines = indented.map(line => line.trim()).filter(Boolean);
-  const cause = lines.findLast(line => /^Caused by:\s*\S/.test(line))?.replace(/^Caused by:\s*/, "")
-    ?? (pythonCause(indented) ?? lines.findLast(line => ERROR_LINE.test(line)))?.replace(/:$/, "")
-    ?? shellCause(lines)
-    ?? lines[0];
+  const cause = causeOf(indented, lines);
   if (!cause) return null;
-  const apps = new Set(text.match(/\b(?:application_\d+_\d+|app-\d+-\d+)\b/g));
-  const jobs = new Set<string>();
-  const stages = new Set<string>();
-  for (const m of text.matchAll(/\bjob\s+(\d+)\b/gi)) jobs.add(m[1]);
-  for (const m of text.matchAll(/\bstage\s+(\d+)(?:\.(\d+))?\b/gi)) stages.add(`${m[1]}.${m[2] ?? "0"}`);
-  const [stage, attempt = "0"] = stages.size === 1 ? [...stages][0].split(".") : [];
-  const errorClass = /\[([A-Z_]+)(?:\.[A-Z_]+)*\]/.exec(cause)?.[1];
+  const stages = [...text.matchAll(/\bstage\s+(\d+)(?:\.(\d+))?\b/gi)].map(([, id, attempt = "0"]) => `${id}.${attempt}`);
+  const [stage, attempt = "0"] = onlyOne(stages)?.split(".") ?? [];
   return {
-    cause, stage, attempt, job: jobs.size === 1 ? [...jobs][0] : undefined,
-    check: MISSING_INTERPRETER.test(cause) ? MISSING_INTERPRETER_CHECK : errorClass && checks[errorClass],
+    cause, stage, attempt,
+    job: onlyOne([...text.matchAll(/\bjob\s+(\d+)\b/gi)].map(([, id]) => id)),
+    check: checkFor(cause),
     isWholeOutput: lines.length === 1 && lines[0] === cause && !!results.msg?.every(isText),
-    application: apps.size === 1 ? [...apps][0] : undefined,
+    application: onlyOne(text.match(/\b(?:application_\d+_\d+|app-\d+-\d+)\b/g) ?? []),
   };
 }
 

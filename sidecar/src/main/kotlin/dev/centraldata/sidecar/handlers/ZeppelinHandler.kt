@@ -31,7 +31,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected fun envelope(body: JsonNode): JsonNode {
         if (!body.hasNonNull("status")) throw UnreadableAnswerException()
         val status = body.get("status").asText()
-        if (status != "OK") {
+        if (status !in SUCCESS_STATUSES) {
             throw RuntimeException(body.text("message") ?: "Zeppelin error ($status)")
         }
         return body.get("body") ?: mapper.nullNode()
@@ -150,6 +150,9 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     protected companion object {
         const val TICKET_PATH = "/security/ticket"
         private val logins = ZeppelinLogins()
+
+        // Zeppelin 0.7 gives "CREATED" for a new note or paragraph.
+        private val SUCCESS_STATUSES = setOf("OK", "CREATED")
 
         // Zeppelin with Shiro form authentication answers a request without a session
         // with a redirect to the login page, not with 401.

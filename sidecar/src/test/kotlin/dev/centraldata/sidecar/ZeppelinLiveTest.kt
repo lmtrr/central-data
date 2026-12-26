@@ -57,6 +57,10 @@ class ZeppelinLiveTest {
     @Volatile private var refusesUpgrade = false
     @Volatile private var answersPings = true
     @Volatile private var answersSettings = true
+    // Zeppelin 0.7 has no REST request for the text of a cell, and 0.7 and 0.8 have none for the name of a note.
+    @Volatile private var oldNote = """{"id":"2N9M2K968","name":"/old","config":{"looknfeel":"default"}}"""
+    @Volatile private var oldCell = """{"id":"p1","title":"t","text":"old","config":{"colWidth":6},"settings":{"params":{"day":"1"},"forms":{}}}"""
+    @Volatile private var refusesWrites = false
     private val handledPongs = LinkedBlockingQueue<ByteBuffer>()
     @Volatile private var upgradeHeaders = emptyList<String>()
 
@@ -70,6 +74,7 @@ class ZeppelinLiveTest {
         override fun onWebSocketText(message: String) {
             val node = mapper.readTree(message)
             received.add(node)
+            if (node["op"].asText() in listOf("COMMIT_PARAGRAPH", "NOTE_UPDATE")) return write(node["op"].asText(), node["data"])
             if (node["op"].asText() == "GET_INTERPRETER_SETTINGS") {
                 if (!answersSettings) return
                 return push("""{"op":"INTERPRETER_SETTINGS","data":{"interpreterSettings":[{"id":"2ABC","name":"spark","group":"spark",
@@ -83,6 +88,19 @@ class ZeppelinLiveTest {
             if (node["data"]["id"].asText() == "pending") return
             push("""{"op":"COMPLETION_LIST","data":{"id":"${node.get("data").get("id").asText()}",
                 "completions":[{"name":"createDataFrame","value":"createDataFrame","meta":"method"}]}}""")
+        }
+
+        private fun write(op: String, data: JsonNode) {
+            if (refusesWrites) return push("""{"op":"AUTH_INFO","data":{"info":"Insufficient privileges to write note."}}""")
+            if (op == "NOTE_UPDATE") {
+                oldNote = data.toString()
+                return
+            }
+            val cell = mapper.createObjectNode().put("id", data["id"].asText())
+                .put("title", data["title"].asText()).put("text", data["paragraph"].asText())
+            cell.set<JsonNode>("config", data["config"])
+            cell.putObject("settings").set<JsonNode>("params", data["params"])
+            oldCell = cell.toString()
         }
 
         override fun onWebSocketPing(payload: ByteBuffer) {
@@ -119,6 +137,10 @@ class ZeppelinLiveTest {
                         response.status = loginStatus
                         if (loginStatus == 200) loginRequired = false
                     }
+                    "/api/notebook/2N9M2K968" -> """{"status":"OK","body":$oldNote}"""
+                    "/api/notebook/2N9M2K968/rename" -> "".also { response.status = 404 }
+                    "/api/notebook/2N9M2K968/paragraph/p1" ->
+                        if (request.method == "GET") """{"status":"OK","body":$oldCell}""" else "".also { response.status = 405 }
                     else -> return false
                 }
                 response.write(true, ByteBuffer.wrap(body.toByteArray()), callback)
@@ -189,6 +211,32 @@ class ZeppelinLiveTest {
         val response = call("zeppelin.live.open", mapOf("url" to "http://127.0.0.1:${connector.localPort}", "noteId" to "n",
             "tunnelHosts" to mapOf("${connector.localPort}" to "zeppelin.test:8080")))
         assertEquals("Cannot open the Zeppelin WebSocket at ws://zeppelin.test:8080/ws: HTTP 403", response.at("/error/message").asText())
+    }
+
+    private fun updateOldCell(): JsonNode = call("zeppelin.paragraph.update", mapOf(
+        "url" to "http://127.0.0.1:${connector.localPort}", "noteId" to "2N9M2K968", "paragraphId" to "p1",
+        "title" to "t", "text" to "new", "expected" to mapOf("title" to "t", "text" to "old")))
+
+    private fun renameOldNote(): JsonNode = call("zeppelin.note.rename", mapOf(
+        "url" to "http://127.0.0.1:${connector.localPort}", "noteId" to "2N9M2K968", "path" to "/a/new"))
+
+    @Test
+    fun `an edit goes through the WebSocket when the server has no REST request for it`() {
+        assertEquals("""{"saved":true}""", updateOldCell()["result"].toString())
+        assertEquals("""{"id":"p1","title":"t","text":"new","config":{"colWidth":6},"settings":{"params":{"day":"1"}}}""", oldCell)
+        assertEquals(0, notifications.size)
+    }
+
+    @Test
+    fun `a rename goes through the WebSocket when the server has no REST request for it`() {
+        assertNull(renameOldNote()["error"])
+        assertEquals("""{"id":"2N9M2K968","name":"/a/new","config":{"looknfeel":"default"}}""", oldNote)
+    }
+
+    @Test
+    fun `a change that the server refuses on the WebSocket gives its reason`() {
+        refusesWrites = true
+        assertEquals("Insufficient privileges to write note.", updateOldCell().at("/error/message").asText())
     }
 
     @Test

@@ -46,7 +46,7 @@ class ZeppelinNoteDuplicateHandler(mapper: ObjectMapper) : ZeppelinNotePathHandl
     }
 }
 
-class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(mapper) {
+class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinSocketHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val path = params.requireText("path")
@@ -56,8 +56,20 @@ class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(
         } catch (e: HttpStatusException) {
             // For an unknown note, a server that has this request also gives a reason.
             if (e.status != HTTP_NOT_FOUND || e.reason != null) throw e
-            throw RuntimeException("Zeppelin 0.8 can rename a note only on its own page. Open the note in the browser to rename it.", e)
+            return renameOnSocket(params, path)
         }
+    }
+
+    /** Zeppelin 0.7 and 0.8 have no REST request for this change. The message also replaces the settings of the note. */
+    private fun renameOnSocket(params: JsonNode, path: String): JsonNode {
+        val noteId = params.requireText("noteId")
+        val note = unwrap("GET", params, "/notebook/$noteId")
+        val data = mapper.createObjectNode().put("id", noteId).put("name", path)
+        data.set<JsonNode>("config", note.path("config"))
+        sendChange(params, "NOTE_UPDATE", data)
+        val name = unwrap("GET", params, "/notebook/$noteId").path("name").asText()
+        if (name != path) throw RuntimeException("Zeppelin did not change the name of the note.")
+        return mapper.nullNode()
     }
 }
 

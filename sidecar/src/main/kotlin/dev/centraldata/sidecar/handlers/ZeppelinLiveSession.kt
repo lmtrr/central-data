@@ -87,7 +87,7 @@ class ZeppelinLiveSession(
 
     /** The settings also contain properties with passwords. Only the names leave this method. */
     fun interpreters(): JsonNode {
-        val reply = ask("GET_INTERPRETER_SETTINGS", mapper.createObjectNode(), ZeppelinRequest(SETTINGS_REPLY))
+        val reply = askSettings()
         val groups = mapper.createArrayNode()
         reply.path("interpreterSettings").forEach { setting ->
             val names = groups.addObject()
@@ -98,6 +98,13 @@ class ZeppelinLiveSession(
         }
         return groups
     }
+
+    /** Zeppelin handles the messages of a connection in order, so the answer to this one comes after the earlier ones. */
+    fun awaitHandled() {
+        askSettings()
+    }
+
+    private fun askSettings() = ask("GET_INTERPRETER_SETTINGS", mapper.createObjectNode(), ZeppelinRequest(SETTINGS_REPLY))
 
     fun saveDefaultInterpreter(group: String) {
         val data = mapper.createObjectNode().put("noteId", noteId)

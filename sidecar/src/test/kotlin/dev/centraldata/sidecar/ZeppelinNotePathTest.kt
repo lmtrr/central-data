@@ -24,12 +24,6 @@ class ZeppelinNotePathTest {
         start()
     }
 
-    // Zeppelin 0.8 gives this answer. A new version also gives the status 404 for an unknown note, but with a message.
-    private fun answerRename(body: String) = server.createContext("/api/notebook/n/rename") { exchange ->
-        exchange.sendResponseHeaders(404, if (body.isEmpty()) -1 else 0)
-        exchange.responseBody.use { it.write(body.toByteArray()) }
-    }
-
     @AfterEach
     fun tearDown() = server.stop(0)
 
@@ -59,15 +53,11 @@ class ZeppelinNotePathTest {
     }
 
     @Test
-    fun `a rename that the server does not know gives a clear message`() {
-        answerRename("")
-        assertEquals("Zeppelin 0.8 can rename a note only on its own page. Open the note in the browser to rename it.",
-            failure("zeppelin.note.rename", "/b"))
-    }
-
-    @Test
     fun `a rename of an unknown note gives the reason of the server`() {
-        answerRename("""{"status":"NOT_FOUND","message":"No such note: n"}""")
+        server.createContext("/api/notebook/n/rename") { exchange ->
+            exchange.sendResponseHeaders(404, 0)
+            exchange.responseBody.use { it.write("""{"status":"NOT_FOUND","message":"No such note: n"}""".toByteArray()) }
+        }
         assertEquals("No such note: n (HTTP 404)", failure("zeppelin.note.rename", "/b"))
     }
 }

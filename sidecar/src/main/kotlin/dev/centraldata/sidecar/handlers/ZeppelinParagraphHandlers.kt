@@ -7,6 +7,7 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.model.ZeppelinParagraph
 import dev.centraldata.sidecar.requireText
 import dev.centraldata.sidecar.requireNode
+import java.net.HttpURLConnection
 
 class ZeppelinParagraphAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
@@ -19,13 +20,13 @@ class ZeppelinParagraphAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper
     }
 }
 
-class ZeppelinParagraphUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+class ZeppelinParagraphUpdateHandler(mapper: ObjectMapper) : ZeppelinSocketHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val id = params.requireText("paragraphId")
         val path = "/notebook/${params.requireText("noteId")}/paragraph/$id"
         val body = mapper.paragraphBody(params)
-        val expected = params.get("expected") ?: return unwrap("PUT", params, path, body)
+        val expected = params.get("expected") ?: return put(params, path, body)
         require(expected.path("title").isTextual && expected.path("text").isTextual)
         // Zeppelin does not offer an atomic conditional update. Check the last known copy before PUT.
         val current = unwrap("GET", params, path)
@@ -41,8 +42,32 @@ class ZeppelinParagraphUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(map
         if (remote["title"] != expected["title"] || remote["text"] != expected["text"]) {
             return reply.put("saved", false).set("conflict", remote)
         }
-        unwrap("PUT", params, path, body)
+        put(params, path, body)
         return reply.put("saved", true)
+    }
+
+    private fun put(params: JsonNode, path: String, body: ObjectNode): JsonNode = try {
+        unwrap("PUT", params, path, body)
+    } catch (e: HttpStatusException) {
+        if (e.status != HttpURLConnection.HTTP_BAD_METHOD) throw e
+        commit(params, path, body)
+    }
+
+    /** Zeppelin 0.7 has no REST request for this change. Its message replaces all fields, so it needs their current values. */
+    private fun commit(params: JsonNode, path: String, body: ObjectNode): JsonNode {
+        val current = unwrap("GET", params, path)
+        val data = mapper.createObjectNode()
+            .put("noteId", params.requireText("noteId"))
+            .put("id", params.requireText("paragraphId"))
+        data.set<JsonNode>("title", body["title"] ?: current["title"])
+        data.set<JsonNode>("paragraph", body["text"] ?: current["text"])
+        data.set<JsonNode>("params", current.at("/settings/params"))
+        data.set<JsonNode>("config", current.path("config"))
+        sendChange(params, "COMMIT_PARAGRAPH", data)
+        val saved = unwrap("GET", params, path)
+        val isSaved = saved.path("text").asText() == data.path("paragraph").asText()
+        if (!isSaved) throw RuntimeException("Zeppelin did not save the text of the cell.")
+        return mapper.nullNode()
     }
 }
 

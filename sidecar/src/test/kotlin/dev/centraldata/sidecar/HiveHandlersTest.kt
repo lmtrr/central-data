@@ -238,6 +238,24 @@ class HiveHandlersTest {
         assertEquals(listOf("id"), plain.get("columns").map { it.get("name").asText() })
     }
 
+    // The metastore changes all column names to lower case.
+    @Test
+    fun `shows the names of a Spark table with their letter case`() {
+        val schema = """{"type":"struct","fields":[{"name":"Id","type":"long","metadata":{}},{"name":"Day","type":"date","metadata":{}}]}"""
+        fun sparkTable(name: String, type: String, provider: String?) = table(name, listOf(FieldSchema("id", type, null)),
+            parameters = listOfNotNull("spark.sql.sources.schema" to schema, provider?.let { "spark.sql.sources.provider" to it }).toMap(),
+            partitionKeys = listOf(FieldSchema("day", "date", null)))
+        val uri = metastoreWith(sparkTable("source", "bigint", "parquet"), sparkTable("serde", "bigint", null),
+            sparkTable("changed", "string", null))
+        fun names(table: String): List<String> = result("hive.table", uri, "database" to "sales", "table" to table)
+            .let { it["columns"] + it["partitionKeys"] }.map { "${it["name"].asText()} ${it["type"].asText()}" }
+
+        assertEquals(listOf("Id bigint", "Day date"), names("source"))
+        assertEquals(listOf("Id bigint", "Day date"), names("serde"))
+        // Hive changed the column after Spark wrote its schema.
+        assertEquals(listOf("id string", "day date"), names("changed"))
+    }
+
     // Spark writes a dummy location when Hive cannot read the table.
     @Test
     fun `gives the path of a Spark data source table as its location`() {

@@ -133,11 +133,23 @@ private fun readColumns(table: Table, view: TrinoView?, mapper: ObjectMapper): T
     val columns = table.sd?.cols.orEmpty()
     val stored = TableColumns(columns.map(::toColumn), table.partitionKeys.orEmpty().map(::toColumn))
     if (view != null && view.columns.isNotEmpty() && isViewPlaceholder(columns)) return TableColumns(view.columns, emptyList())
-    if (!isPlaceholder(columns)) return stored
     val schema = sparkSchema(table.parameters.orEmpty(), mapper) ?: return stored
-    val keyNames = (stored.partitionKeys.map { it.name } + sparkPartitionColumns(table.parameters)).map { it.lowercase() }
+    val isCurrent = isPlaceholder(columns) || sparkProvider(table) != null || isSame(schema, stored)
+    return if (isCurrent) sparkColumns(schema, stored, table.parameters) else stored
+}
+
+/** Hive can change a table after Spark wrote its schema. The metastore does not keep the letter case. */
+private fun isSame(schema: List<HiveColumn>, stored: TableColumns): Boolean {
+    fun definitions(columns: List<HiveColumn>) = columns.map { it.name.lowercase() to it.type?.lowercase() }
+    return definitions(schema) == definitions(stored.columns + stored.partitionKeys)
+}
+
+private fun sparkColumns(schema: List<HiveColumn>, stored: TableColumns, parameters: Map<String, String>): TableColumns {
+    val storedKeys = stored.partitionKeys.map { it.name.lowercase() }
+    val keyNames = storedKeys + sparkPartitionColumns(parameters).map { it.lowercase() }
     val (keys, others) = schema.partition { it.name.lowercase() in keyNames }
-    return TableColumns(others, stored.partitionKeys.ifEmpty { keys })
+    val keyByName = keys.associateBy { it.name.lowercase() }
+    return TableColumns(others, stored.partitionKeys.map { keyByName[it.name.lowercase()] ?: it }.ifEmpty { keys })
 }
 
 private fun toColumn(field: FieldSchema) = HiveColumn(field.name, field.type, field.comment?.ifBlank { null })

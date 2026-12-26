@@ -118,6 +118,11 @@ private fun answerEnd(hasAnswer: Boolean): String = if (hasAnswer) "before the e
 internal fun unknownHostMessage(host: String): String =
     "Cannot find the host $host. Check the name and the network, for example the VPN."
 
+/** Java does not read the host of such an address. Docker networks use names with an underscore. */
+internal fun refusedNameMessage(uri: URI): String =
+    "The app cannot connect to the name ${uri.rawAuthority?.substringAfterLast('@')}, because of its underscore or its form. " +
+        "Use the IP address of the server, or an SSH tunnel."
+
 private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
     val isTunneled = tunneledAuthority(params, uri) != null
     if (isTunneled && isResetDuringConnect(e)) return closedConnectionMessage(uri, params, hasAnswer = false)

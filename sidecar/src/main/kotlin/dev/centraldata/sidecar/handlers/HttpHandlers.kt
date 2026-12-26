@@ -64,6 +64,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         // The timeout of the JDK client includes the time to send the body.
         val limitSec = if (upload == null) timeoutSec(params) else maxOf(timeoutSec(params), UPLOAD_TIMEOUT_SECONDS)
         val uri = URI.create(url)
+        if (uri.host == null) throw InvalidParamsException(refusedNameMessage(uri))
         val requestBuilder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(limitSec))
         tunneledAuthority(params, uri)?.let { requestBuilder.header("Host", it) }
         if (acceptGzip) requestBuilder.header("Accept-Encoding", "gzip")

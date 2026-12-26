@@ -226,6 +226,13 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `a host name with an underscore tells what to use instead`() {
+        val message = call("spark.version", "http://spark_master:18080").at("/error/message").asText()
+        assertEquals("The app cannot connect to the name spark_master:18080, because of its underscore or its form. " +
+            "Use the IP address of the server, or an SSH tunnel.", message)
+    }
+
+    @Test
     fun `a connect timeout names the host and points to a tunnel, and a slow response keeps the timeout message`() {
         val uri = java.net.URI.create("http://192.0.2.10:8088/ws/v1/cluster/info")
         val unreachable = dev.centraldata.sidecar.handlers.requestFailure(

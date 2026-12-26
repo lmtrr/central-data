@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasCode, joinParagraphText, parseInterpreter } from "./directive";
+import { hasCode, joinParagraphText, parseInterpreter, splitParagraph } from "./directive";
 import { languageFor } from "./languages";
 
 describe("parseInterpreter", () => {
@@ -55,5 +55,27 @@ describe("joinParagraphText", () => {
   it("joins with a single newline", () => {
     expect(joinParagraphText("a\n\n", "\nb")).toBe("a\nb");
     expect(joinParagraphText("a", "b")).toBe("a\nb");
+  });
+});
+
+describe("splitParagraph", () => {
+  const split = (textWithCursor: string) => {
+    const cursor = textWithCursor.indexOf("|");
+    const parts = splitParagraph(textWithCursor.replace("|", ""), cursor);
+    return parts && [parts.first, parts.second];
+  };
+
+  it("gives both parts the interpreter and its options", () => {
+    expect(split("%spark(pool=x)\na\n|b")).toEqual(["%spark(pool=x)\na", "%spark(pool=x)\nb"]);
+    expect(split("a|\nb")).toEqual(["a", "b"]);
+  });
+
+  it("splits a cell with code on the interpreter line", () => {
+    expect(split("%sh ls\n|pwd")).toEqual(["%sh ls", "%sh\npwd"]);
+    expect(split("%sh(a=b) ls |-l")).toEqual(["%sh(a=b) ls ", "%sh(a=b)\n-l"]);
+  });
+
+  it("does not split when one part has no code", () => {
+    for (const text of ["|a", "a|", "a\n|\n", "%md\n|a", "%m|d\na", "%sh |ls", "%s|h ls"]) expect(split(text), text).toBeNull();
   });
 });

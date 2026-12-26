@@ -55,10 +55,9 @@ export function joinParagraphText(a: string, b: string, defaultInterpreter?: str
 export function splitParagraph(text: string, cursor: number) {
   const first = text.slice(0, cursor);
   const rest = text.slice(cursor);
-  const start = directiveLineEnd(text);
-  if (start === null) return null;
-  const directive = text.slice(0, start);
-  if (!first.slice(directive.length).trim() || !rest.trim()) return null;
+  if (!first.slice(codeStart(text)).trim() || !rest.trim()) return null;
+  const match = DIRECTIVE.exec(text);
+  const directive = match ? `%${match[1]}${match[2] ?? ""}\n` : "";
   return {
     first: first.replace(/\n$/, ""),
     second: (parseInterpreter(rest) ? "" : directive) + rest.replace(/^\n/, ""),

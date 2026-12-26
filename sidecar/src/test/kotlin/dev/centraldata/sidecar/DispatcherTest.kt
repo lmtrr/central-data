@@ -103,7 +103,7 @@ class DispatcherTest {
     @Test
     fun `an answer has no half of an emoji, because the shell refuses the full message then`() {
         val output = ByteArrayOutputStream()
-        val cut = mapper.readTree("""{"cut \ud83d":["a \ud83d","\ude00 b","\ud83d\ude00"]}""")
+        val cut = mapper.valueToTree<JsonNode>(mapOf("cut \ud83d" to listOf("a \ud83d", "\ude00 b", "\ud83d\ude00")))
         RpcOutput(output, mapper).write(RpcResponse(id = null, result = cut, error = RpcError(1, "\ud83d")))
         val answer = mapper.readTree(output.toByteArray())
         assertEquals("{\"cut ?\":[\"a ?\",\"? b\",\"\ud83d\ude00\"]}", answer["result"].toString())

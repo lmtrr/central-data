@@ -96,6 +96,7 @@ Behind Apache Knox, use the address of the topology, and enter your login in the
   For a cluster with instance fleets, the numbers of the instances are capacity units.
   The view does not refresh automatically, because EMR has low request limits. EMR Serverless and EMR on EKS are not supported.
 - **Kafka:** Browse topics, partitions, messages and consumer groups with their lag.
+  The message list also shows the messages of aborted and open transactions.
   The list of topics marks topics with missing replicas, and topics with a partition that has no leader.
   **New topic…** creates a topic with optional settings. Without a number of partitions or replicas, the broker uses its default values.
   **Delete Topic…** in the menu of a topic deletes it with all its messages after confirmation. Kafka deletes in the background, so the list can show the topic again for a short time.

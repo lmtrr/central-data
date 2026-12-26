@@ -8,8 +8,10 @@ import dev.centraldata.sidecar.RpcErrorCodes
 import dev.centraldata.sidecar.RpcException
 import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
+import java.net.HttpURLConnection.HTTP_NOT_FOUND
 
 private val CONTAINER_ID = Regex("container_(e\\d+_)?\\d+_\\d+_\\d+_\\d+")
+private val NODE_ID = Regex("[\\w.\\-\\[\\]:]+")
 private val ATTEMPT_ID = Regex("appattempt_\\d+_\\d+_\\d+")
 
 internal fun registerYarnLogs(dispatcher: Dispatcher, mapper: ObjectMapper, failover: StandbyFailover) {
@@ -51,7 +53,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
         var nodeFailure: Exception? = null
         for (source in LogSource.entries.filter { params.optionalText(it.urlParam) != null }) {
             try {
-                return YarnLogFiles(source.name, logFiles(fetchJson(params, source, "/containers/$id/logs")))
+                return YarnLogFiles(source.name, files(params, source, id))
             } catch (e: Exception) {
                 if (source == LogSource.HISTORY) throw RuntimeException("The JobHistory server did not give the logs. ${e.message}")
                 nodeFailure = e
@@ -62,20 +64,53 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
             "After the end of an application, YARN can move them. Set the JobHistory URL in the connection to read them. Reason: $reason")
     }
 
+    private fun files(params: JsonNode?, source: LogSource, id: String): List<YarnLogFile> {
+        val files = { logFiles(fetchJson(params, source, "/containers/$id/logs")) }
+        if (source == LogSource.NODE) return files()
+        return orFromPage(params, "", 1, files) { it.files() }
+    }
+
+    /** An old JobHistory server does not know the address of the REST service. */
+    private fun <T> orFromPage(params: JsonNode?, file: String, size: Long, read: () -> T, readPage: (YarnLogPage) -> T): T {
+        try {
+            return read()
+        } catch (e: HttpStatusException) {
+            val folder = logPages(params)
+            if (e.status != HTTP_NOT_FOUND || folder == null) throw e
+            val html = getBytes(params.requireText(LogSource.HISTORY.urlParam), "$folder/$file?start=-$size",
+                login(params, LogSource.HISTORY), params)
+            val page = YarnLogPage(String(html, Charsets.UTF_8))
+            page.problem?.let { throw RuntimeException(it) }
+            return readPage(page)
+        }
+    }
+
+    private fun logPages(params: JsonNode?): String? {
+        val node = params.optionalText("nodeId")?.takeIf { NODE_ID.matches(it) } ?: return null
+        val user = params.optionalText("logUser") ?: return null
+        val id = containerId(params)
+        return "/jobhistory/logs/$node/$id/$id/${encodeUrlPart(user)}"
+    }
+
     fun log(params: JsonNode?): LogChunk {
         val source = LogSource.entries.find { it.name == params.requireText("source") }
             ?: throw InvalidParamsException("source must be NODE or HISTORY")
         val file = encodeUrlPart(params.requireText("file"))
-        val path = "/containerlogs/${containerId(params)}/$file"
         return readYarnLog(params?.get("byteLength")?.asLong() ?: DEFAULT_LOG_BYTES, params?.get("offset")?.asLong()) { size ->
             try {
-                fetch(params, source, "$path?size=-$size")
+                tail(params, source, file, size)
             } catch (e: Exception) {
                 // YARN can move the log to the JobHistory server while the user follows it.
                 if (source == LogSource.HISTORY || params.optionalText(LogSource.HISTORY.urlParam) == null) throw e
-                fetch(params, LogSource.HISTORY, "$path?size=-$size")
+                tail(params, LogSource.HISTORY, file, size)
             }
         }
+    }
+
+    private fun tail(params: JsonNode?, source: LogSource, file: String, size: Long): YarnLogTail {
+        val tail = { yarnLogTail(fetch(params, source, "/containerlogs/${containerId(params)}/$file?size=-$size"), size) }
+        if (source == LogSource.NODE) return tail()
+        return orFromPage(params, "$file/", size, tail) { it.tail() }
     }
 
     private fun fetch(params: JsonNode?, source: LogSource, path: String): ByteArray =
@@ -104,14 +139,14 @@ private fun logFiles(body: JsonNode): List<YarnLogFile> {
         .distinctBy { it.name }
 }
 
-/** Reads a part of a log. YARN can only give the last bytes of a log, thus `fetch` gets a number of bytes. */
-internal fun readYarnLog(byteLength: Long, offset: Long?, fetch: (Long) -> ByteArray): LogChunk {
-    val tail = yarnLogTail(fetch(byteLength), byteLength)
+/** Reads a part of a log. YARN can only give the last bytes of a log, thus `readTail` gets a number of bytes. */
+internal fun readYarnLog(byteLength: Long, offset: Long?, readTail: (Long) -> YarnLogTail): LogChunk {
+    val tail = readTail(byteLength)
     if (offset == null) return tail.chunk(tail.start, tail.bytes.size.toLong())
     if (offset >= tail.total) return LogChunk(tail.total, tail.total, tail.total, "")
     if (offset >= tail.start) return tail.chunk(offset, byteLength)
     val size = tail.total - offset
-    return yarnLogTail(fetch(size), size).chunk(offset, byteLength)
+    return readTail(size).chunk(offset, byteLength)
 }
 
 private data class YarnLog(val total: Long, val text: String)
@@ -149,7 +184,7 @@ internal fun logChunk(start: Long, bytes: ByteArray, total: Long): LogChunk {
 }
 
 // The last bytes of a YARN log. The log can grow between two requests, so the start comes from the answer.
-private class YarnLogTail(val total: Long, val bytes: ByteArray) {
+internal class YarnLogTail(val total: Long, val bytes: ByteArray) {
     val start: Long = maxOf(0L, total - bytes.size)
 
     fun chunk(offset: Long, maxBytes: Long): LogChunk {
@@ -160,7 +195,7 @@ private class YarnLogTail(val total: Long, val bytes: ByteArray) {
 }
 
 // In ISO-8859-1 one character is one byte, so the text positions are byte positions.
-private fun yarnLogTail(body: ByteArray, requested: Long): YarnLogTail {
+internal fun yarnLogTail(body: ByteArray, requested: Long): YarnLogTail {
     val log = parseYarnLog(String(body, Charsets.ISO_8859_1), requested)
     return YarnLogTail(log.total, log.text.toByteArray(Charsets.ISO_8859_1))
 }

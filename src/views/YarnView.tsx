@@ -207,7 +207,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
                   <Tabs tabs={DETAIL_TABS} active={detailTab()} onSelect={setDetailTab} />
                   <Show when={detailTab() === "Attempts"}><Attempts conn={conn} appId={app().id} /></Show>
                   <Show when={detailTab() === "Logs"}>
-                    <YarnLogs conn={conn} appId={app().id} active={isActive(app())} />
+                    <YarnLogs conn={conn} appId={app().id} user={app().user} active={isActive(app())} />
                   </Show>
                   <Show when={detailTab() === "Details"}><DetailGrid rows={appDetails(app())} /></Show>
                 </div>

@@ -37,7 +37,7 @@ function nodeAddress(link: string | null | undefined): string | undefined {
   }
 }
 
-export default function YarnLogs(props: { conn: () => Connection; appId: string; active: boolean }) {
+export default function YarnLogs(props: { conn: () => Connection; appId: string; user?: string | null; active: boolean }) {
   const [containerId, setContainerId] = createSignal<string | null>(null);
   const [file, setFile] = createSignal<string | null>(null);
   const attempts = sparkQuery<YarnAttempt[]>(
@@ -49,15 +49,16 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
 
   const containers = createMemo(() => {
     const masters = (attempts.data() ?? []).filter((a) => a.containerId).reverse()
-      .map((a) => ({ id: a.containerId!, label: `Application master, attempt ${a.id}`, link: a.logsLink }));
+      .map((a) => ({ id: a.containerId!, label: `Application master, attempt ${a.id}`, link: a.logsLink, nodeId: a.nodeId }));
     // The query keeps the containers of the last application until the attempts of the next one arrive.
     const others = ((readsContainers() && running.data()) || []).filter((c) => !masters.some((m) => m.id === c.id))
-      .map((c) => ({ id: c.id, label: `Container ${Number(c.id.split("_").at(-1))} on ${c.nodeId}`, link: c.logUrl }));
+      .map((c) => ({ id: c.id, label: `Container ${Number(c.id.split("_").at(-1))} on ${c.nodeId}`, link: c.logUrl, nodeId: c.nodeId }));
     return [...masters, ...others];
   });
   const container = createMemo(() => containers().find((c) => c.id === containerId()) ?? containers()[0]);
   const place = () => ({
     containerId: container()?.id, nodeUrl: nodeAddress(container()?.link), historyUrl: props.conn().jobHistoryUrl,
+    nodeId: container()?.nodeId, logUser: props.user,
   });
   const files = cachedQuery(() => [props.conn().id, "yarn.log.files", place()], readFiles, APPS_STALE_MS, () => !!container());
   async function readFiles() {

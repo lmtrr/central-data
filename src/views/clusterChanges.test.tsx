@@ -138,7 +138,7 @@ it("offers no next part of a compressed file that has no gzip name", async () =>
   expect(screen.queryByText("Show more")).toBeNull();
 });
 
-const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
+const app = (id: string, state: string, finalStatus: string) => ({ id, name: id, user: "ann", state, finalStatus, progress: 0, startedTime: 1, elapsedTime: 1 });
 
 it("shows YARN applications by state and stops only an active one after a confirmation", async () => {
   answer({ "yarn.applications": [app("run", "RUNNING", "UNDEFINED"), app("bad", "FINISHED", "FAILED"), app("good", "FINISHED", "SUCCEEDED")] });
@@ -220,7 +220,7 @@ it("reads the logs of a YARN application, also of its running containers", async
   await waitFor(() => expect(calls("yarn.log").at(-1)).toMatchObject({ containerId: "c_0007", file: "syslog" }));
   fireEvent.change(screen.getByLabelText("Log file"), { target: { value: "launch.sh" } });
   await waitFor(() => expect(calls("yarn.log").at(-1)).toMatchObject({
-    containerId: "c_0007", nodeUrl: "https://other:8044", file: "launch.sh",
+    containerId: "c_0007", nodeUrl: "https://other:8044", nodeId: "other:1", logUser: "ann", file: "launch.sh",
   }));
   expect(screen.getByText("Container 7 on other:1")).toBeTruthy();
 });

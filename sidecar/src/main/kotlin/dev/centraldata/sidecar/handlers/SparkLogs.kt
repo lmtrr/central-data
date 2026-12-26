@@ -159,7 +159,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         }
         // YARN can move the logs to the JobHistory server after the end of an application.
         val sources = listOfNotNull(fromNode, fromHistory).let { if (executorActive) it else it.reversed() }
-        return readYarnLog(byteLength, offset) { size -> firstAnswer(sources, "?size=-$size") }
+        return readYarnLog(byteLength, offset) { size -> yarnLogTail(firstAnswer(sources, "?size=-$size"), size) }
     }
 
     private fun firstAnswer(sources: List<(String) -> ByteArray>, query: String): ByteArray {

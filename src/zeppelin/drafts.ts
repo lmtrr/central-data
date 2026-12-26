@@ -6,6 +6,7 @@ type Draft = { base: Content; local: Content; sending?: Content };
 type Review = { remote: Content; recovered: boolean; local: Content; base?: Content };
 const WRITE_DELAY_MS = 150;
 const UNKNOWN_REASON = "Save not confirmed.";
+const KEY_PREFIX = "zeppelin.draft:";
 
 export function content(p: ZeppelinParagraph): Content {
   return { title: p.title ?? "", text: p.text ?? "" };
@@ -13,6 +14,26 @@ export function content(p: ZeppelinParagraph): Content {
 
 export function same(a: Content, b: Content) {
   return a.title === b.title && a.text === b.text;
+}
+
+const isContent = (value: unknown): value is Content => {
+  const { title, text } = (value ?? {}) as Partial<Content>;
+  return typeof title === "string" && typeof text === "string";
+};
+
+/** Gives undefined when the stored value has a different format. */
+function parseCopy(raw: string): { local: Content; base?: Content } | undefined {
+  const saved = JSON.parse(raw);
+  if (!isContent(saved)) return;
+  const base = (saved as { base?: unknown }).base;
+  return {
+    local: { title: saved.title, text: saved.text },
+    base: isContent(base) ? { title: base.title, text: base.text } : undefined,
+  };
+}
+
+function without<T>(map: ReadonlyMap<string, T>, id: string): ReadonlyMap<string, T> {
+  return map.has(id) ? new Map([...map].filter(([other]) => other !== id)) : map;
 }
 
 export function notebookDrafts(
@@ -25,10 +46,10 @@ export function notebookDrafts(
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const written = new Map<string, string>();
   const failedWrites = new Set<string>();
-  const [reviews, setReviews] = createSignal(new Map<string, Review>());
+  const [reviews, setReviews] = createSignal<ReadonlyMap<string, Review>>(new Map());
   const [unconfirmed, setUnconfirmed] = createSignal<ReadonlyMap<string, string>>(new Map());
-  const key = (id: string) => `zeppelin.draft:${JSON.stringify([connection, note, id])}`;
-  const prefix = `zeppelin.draft:${JSON.stringify([connection, note]).slice(0, -1)},`;
+  const key = (id: string) => KEY_PREFIX + JSON.stringify([connection, note, id]);
+  const notePrefix = `${KEY_PREFIX}${JSON.stringify([connection, note]).slice(0, -1)},`;
   let warned = false;
 
   function storageError() {
@@ -37,50 +58,60 @@ export function notebookDrafts(
     warn("Local draft storage is unavailable. Keep this tab open until the server saves your edits.");
   }
 
-  function persist(id: string) {
-    clearTimeout(timers.get(id));
-    timers.delete(id);
+  /** Gives undefined after a failure of the storage. */
+  function withStorage<T>(action: () => T): T | undefined {
     try {
-      const draft = drafts.get(id);
-      if (draft) {
-        const retry = written.has(id) || failedWrites.has(id);
-        if (retry && (written.get(id) ?? null) !== localStorage.getItem(key(id))) {
-          failedWrites.add(id);
-          storageError();
-          return;
-        }
-        const raw = JSON.stringify({ ...draft.local, base: draft.base });
-        localStorage.setItem(key(id), raw);
-        written.set(id, raw);
-      } else {
-        // A previous tab can finish its save after this note has opened again.
-        if (written.get(id) === localStorage.getItem(key(id))) localStorage.removeItem(key(id));
-        written.delete(id);
-      }
-      failedWrites.delete(id);
+      return action();
     } catch {
-      failedWrites.add(id);
       storageError();
     }
   }
 
-  function release(id: string) {
-    setReviews(previous => {
-      if (!previous.has(id)) return previous;
-      const next = new Map(previous);
-      next.delete(id);
-      return next;
-    });
+  /** Gives false when a different tab changed the copy. */
+  function write(id: string, draft: Draft): boolean {
+    const isRetry = written.has(id) || failedWrites.has(id);
+    if (isRetry && (written.get(id) ?? null) !== localStorage.getItem(key(id))) return false;
+    const raw = JSON.stringify({ ...draft.local, base: draft.base });
+    localStorage.setItem(key(id), raw);
+    written.set(id, raw);
+    return true;
   }
 
-  function confirmed(id: string) {
-    setUnconfirmed(previous => {
-      if (!previous.has(id)) return previous;
-      const next = new Map(previous);
-      next.delete(id);
-      return next;
-    });
+  function erase(id: string): boolean {
+    // A previous tab can finish its save after this note has opened again.
+    if (written.get(id) === localStorage.getItem(key(id))) localStorage.removeItem(key(id));
+    written.delete(id);
+    return true;
   }
+
+  function persist(id: string) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    const draft = drafts.get(id);
+    if (withStorage(() => (draft ? write(id, draft) : erase(id)))) {
+      failedWrites.delete(id);
+      return;
+    }
+    failedWrites.add(id);
+    storageError();
+  }
+
+  function readStored(id: string) {
+    const raw = localStorage.getItem(key(id));
+    const copy = raw ? parseCopy(raw) : undefined;
+    if (raw && copy) written.set(id, raw);
+    return copy;
+  }
+
+  /** Gives the cell of a stored copy of this note. */
+  function storedId(name: string): string | undefined {
+    if (!name.startsWith(notePrefix)) return;
+    const id = JSON.parse(name.slice(KEY_PREFIX.length))[2];
+    return typeof id === "string" && key(id) === name ? id : undefined;
+  }
+
+  const release = (id: string) => setReviews(previous => without(previous, id));
+  const confirmed = (id: string) => setUnconfirmed(previous => without(previous, id));
 
   function discard(id: string) {
     drafts.delete(id);
@@ -115,21 +146,12 @@ export function notebookDrafts(
       copies.set(id, draft.local);
       if (timers.has(id)) persist(id);
     }
-    try {
-      for (const name of Object.keys(localStorage)) {
-        if (!name.startsWith(prefix)) continue;
-        try {
-          const id = JSON.parse(name.slice("zeppelin.draft:".length))[2];
-          if (typeof id !== "string" || key(id) !== name || present.has(id) || copies.has(id)) continue;
-          const raw = localStorage.getItem(name);
-          if (!raw) continue;
-          const copy = JSON.parse(raw);
-          if (typeof copy?.text !== "string" || typeof copy.title !== "string") continue;
-          written.set(id, raw);
-          copies.set(id, { title: copy.title, text: copy.text });
-        } catch { storageError(); }
-      }
-    } catch { storageError(); }
+    const names = withStorage(() => Object.keys(localStorage)) ?? [];
+    for (const id of names.map(name => withStorage(() => storedId(name)))) {
+      if (id === undefined || present.has(id) || copies.has(id)) continue;
+      const copy = withStorage(() => readStored(id));
+      if (copy) copies.set(id, copy.local);
+    }
     return [...copies].map(([id, copy]) => ({ id, ...copy }));
   }
 
@@ -151,24 +173,17 @@ export function notebookDrafts(
     // The stored copy can be older, because the write is delayed or storage is not available.
     const draft = drafts.get(p.id);
     if (draft) return reopen(p, draft);
-    try {
-      const raw = localStorage.getItem(key(p.id));
-      if (!raw) return p;
-      const saved = JSON.parse(raw);
-      if (typeof saved?.title !== "string" || typeof saved.text !== "string") return p;
-      const local = { title: saved.title, text: saved.text };
-      written.set(p.id, raw);
-      const base = content(p);
-      if (same(local, base)) {
-        discard(p.id);
-        return p;
-      }
-      const original = typeof saved.base?.title === "string" && typeof saved.base.text === "string" ?
-        { title: saved.base.title as string, text: saved.base.text as string } : undefined;
-      drafts.set(p.id, { base: original ?? base, local });
-      setReviews(prev => new Map(prev).set(p.id, { remote: base, recovered: true, local, base: original }));
-      return { ...p, ...local };
-    } catch { storageError(); return p; }
+    const stored = withStorage(() => readStored(p.id));
+    if (!stored) return p;
+    const { local, base } = stored;
+    const remote = content(p);
+    if (same(local, remote)) {
+      discard(p.id);
+      return p;
+    }
+    drafts.set(p.id, { base: base ?? remote, local });
+    setReviews(prev => new Map(prev).set(p.id, { remote, recovered: true, local, base }));
+    return { ...p, ...local };
   }
 
   function observe(p: ZeppelinParagraph) {
@@ -220,7 +235,7 @@ export function notebookDrafts(
     has: (id: string) => drafts.has(id),
     flush(event?: Event) {
       const pending = new Set([...failedWrites, ...timers.keys()]);
-      pending.forEach(id => persist(id));
+      pending.forEach(persist);
       if (failedWrites.size && event?.cancelable) event.preventDefault();
     },
     acceptLocal(id: string) {

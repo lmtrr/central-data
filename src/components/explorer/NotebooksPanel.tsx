@@ -3,12 +3,12 @@ import FilePlus from "lucide-solid/icons/file-plus";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import type { Connection } from "../../connections/types";
 import { openMenuBelow } from "../../contextmenu";
+import { createNote } from "../../zeppelin/noteCommands";
 import { filterNotesTree } from "../../zeppelin/noteTree";
 import FilterField from "../FilterField";
 import { focusFirstRow, moveInTree, treeKeyHandler } from "../treeKeys";
 import TypeIcon from "../TypeIcon";
 import { connectionTooltip, type Explorer } from "./explorer";
-import { createNote, ROOT_FOLDER } from "./newNote";
 import { zeppelinConnections } from "./noteLists";
 import { Chevron } from "./rows";
 import ZeppelinNotes from "./ZeppelinNotes";
@@ -36,7 +36,7 @@ export default function NotebooksPanel(props: { explorer: Explorer }) {
   }
 
   function newNoteFrom(button: HTMLElement) {
-    const create = (conn: Connection) => void createNote(notes, conn, ROOT_FOLDER);
+    const create = (conn: Connection) => void createNote(conn);
     const conns = zeppelinConnections();
     if (conns.length === 1) return create(conns[0]);
     openMenuBelow(button, conns.map((conn) => ({ label: conn.name, onClick: () => create(conn) })));

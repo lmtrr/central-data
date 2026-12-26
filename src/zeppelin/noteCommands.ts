@@ -58,6 +58,34 @@ async function saveNote(conn: Connection, note: ZeppelinNoteInfo) {
 
 const pathProblem = (path: string) => (!path || path.endsWith("/") ? "Enter a path that ends with the name of the note." : null);
 
+/** The server can have the change also after a failure, for example when only the answer is lost. */
+async function changeNotes(conn: Connection, change: () => Promise<void>) {
+  try {
+    await change();
+  } catch (e) {
+    reportError(e);
+  } finally {
+    announceChange(conn);
+  }
+}
+
+const cleanName = (text: string) => text.trim().replace(/^\/+|\/+$/g, "");
+
+/** Asks for a name, makes the note in the folder and opens it. The root folder has an empty path. */
+export async function createNote(conn: Connection, folder = "") {
+  const answer = await promptDialog({
+    title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create",
+    problem: (text) => (cleanName(text) ? null : "Enter a name for the note."),
+  });
+  if (answer === null) return;
+  const name = cleanName(answer);
+  const path = `${folder}/${name}`;
+  await changeNotes(conn, async () => {
+    const id = await callSidecar<string>("zeppelin.note.create", { url: conn.url, ...connExtras(conn), path }, conn.id);
+    openNote(conn, { id, name, path });
+  });
+}
+
 async function duplicateNote(conn: Connection, note: ZeppelinNoteInfo) {
   const notes = queryClient.getQueryData<ZeppelinNoteInfo[]>(noteListQuery(conn).queryKey) ?? [note];
   const usedPaths = new Set(notes.map(absolutePath));
@@ -71,13 +99,10 @@ async function duplicateNote(conn: Connection, note: ZeppelinNoteInfo) {
   });
   if (answer === null) return;
   const path = withOneSlash(answer);
-  try {
+  await changeNotes(conn, async () => {
     const id = await callSidecar<string>("zeppelin.note.duplicate", { ...noteParams(conn, note), path }, conn.id);
-    announceChange(conn);
     openNote(conn, { id, name: path, path });
-  } catch (e) {
-    reportError(e);
-  }
+  });
 }
 
 async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
@@ -90,12 +115,9 @@ async function renameNote(conn: Connection, note: ZeppelinNoteInfo) {
     problem: pathProblem,
   });
   if (path === null || path === oldPath) return;
-  try {
+  await changeNotes(conn, async () => {
     await callSidecar("zeppelin.note.rename", { ...noteParams(conn, note), path }, conn.id);
-    announceChange(conn);
-  } catch (e) {
-    reportError(e);
-  }
+  });
 }
 
 async function deleteNote(conn: Connection, note: ZeppelinNoteInfo) {
@@ -106,13 +128,10 @@ async function deleteNote(conn: Connection, note: ZeppelinNoteInfo) {
     danger: true,
   });
   if (!confirmed) return;
-  try {
+  await changeNotes(conn, async () => {
     await callSidecar("zeppelin.note.delete", noteParams(conn, note), conn.id);
     discardTab(noteTabKey(conn.id, note.id));
-    announceChange(conn);
-  } catch (e) {
-    reportError(e);
-  }
+  });
 }
 
 /** The commands of one note, for the tree and for the list of notes. */

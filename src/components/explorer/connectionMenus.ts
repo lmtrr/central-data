@@ -26,11 +26,11 @@ import { openLocalFile } from "../../openFile";
 import { compareNames } from "../../sortOrder";
 import { moveConnection, moveGroup } from "../../connections/changes";
 import { setSetting, state } from "../../store";
+import { createNote } from "../../zeppelin/noteCommands";
 import type { MenuItem } from "../PopupMenu";
 import type { ConnectionActions } from "./connectionActions";
 import { openConnection, refreshItem, searchItem, SEPARATOR, type Explorer } from "./explorer";
 import { connectionsIn, groupKey, groupOf, parentOf, sortMode } from "./groupTree";
-import { createNote, ROOT_FOLDER } from "./newNote";
 
 /** Opens the list of connection types at a place in the window. */
 export type OpenAddMenu = (x: number, y: number, groupId?: string) => void;
@@ -106,7 +106,7 @@ export function connectionMenus({ explorer, actions, openAddMenu, onEdit }: Opti
   ];
 
   const noteItems = (conn: Connection): MenuItem[] => [
-    { label: "New Note…", icon: FilePlus, onClick: () => void createNote(explorer.notes, conn, ROOT_FOLDER) },
+    { label: "New Note…", icon: FilePlus, onClick: () => void createNote(conn) },
     { label: "Upload from Disk…", icon: Upload, onClick: () => void pickAndUpload({ kind: "zeppelin", connId: conn.id, path: "" }) },
   ];
 

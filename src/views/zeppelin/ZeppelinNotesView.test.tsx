@@ -195,3 +195,20 @@ it.each(["/", "/reports/"])("does not rename a note to a path without a name: %s
   expect((await screen.findByRole("alert")).textContent).toBe("Enter a path that ends with the name of the note.");
   await answer("Cancel");
 });
+
+it.each([
+  ["Rename or Move…", "zeppelin.note.rename", "/sales/weekly"],
+  ["Duplicate…", "zeppelin.note.duplicate", "/sales/weekly"],
+  ["Delete…", "zeppelin.note.delete", null],
+])("reads the notes again after a failure of %s, because the server can have the change", async (label, method, path) => {
+  fireEvent.contextMenu(await screen.findByText("daily"));
+  const lists = () => call.mock.calls.filter(([name]) => name === "zeppelin.notes").length;
+  const before = lists();
+  const original = call.getMockImplementation()!;
+  call.mockImplementation(async (name: string) => { if (name === method) throw new Error("timed out"); return original(name); });
+  menus.items.find((item) => item.label === label)!.onClick!();
+  await screen.findByRole("alertdialog");
+  resolveDialog(path ?? true);
+  await waitFor(() => expect(messages().at(-1)?.text).toBe("timed out"));
+  await waitFor(() => expect(lists()).toBe(before + 1));
+});

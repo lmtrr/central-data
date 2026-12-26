@@ -3,10 +3,9 @@ import { counted } from "../../format";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { watchIndex } from "../../zeppelin/indexEvents";
-import { callSidecar } from "../../sidecar";
 import { connExtras } from "../../connections/params";
 import { queryFrom } from "../spark/query";
-import { noteCommands } from "../../zeppelin/noteCommands";
+import { createNote, noteCommands } from "../../zeppelin/noteCommands";
 import { noteListQuery, noteTabKey, noteTitle, openNote, updateNoteTabs } from "../../zeppelin/noteList";
 import FilterInput from "../../components/FilterInput";
 import DataTable, { type Col } from "../../components/DataTable";
@@ -15,9 +14,7 @@ import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 import { declarations } from "./noteSearch";
 import { onRefreshRequest } from "../../refresh";
-import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";
-import { reportError } from "../../status";
 import { requestAppSelection } from "../../viewRequests";
 import CodeXml from "lucide-solid/icons/code-xml";
 import FilePlus from "lucide-solid/icons/file-plus";
@@ -156,30 +153,12 @@ export default function ZeppelinNotesView(props: { conn: Connection; tabKey: str
     requestAppSelection(noteTabKey(props.conn.id, note.id), String(cell));
   }
 
-  async function create() {
-    const cleanPath = (text: string) => text.trim().replace(/^\/+|\/+$/g, "");
-    const answer = await promptDialog({
-      title: "New note", placeholder: "Folder/Note name", confirmLabel: "Create",
-      problem: (text) => (cleanPath(text) ? null : "Enter a name for the note."),
-    });
-    if (answer === null) return;
-    const path = cleanPath(answer);
-    try {
-      const id = await callSidecar<string>("zeppelin.note.create",
-        { url: props.conn.url, ...connExtras(props.conn), path: `/${path}` }, props.conn.id);
-      window.dispatchEvent(new CustomEvent(NOTES_CHANGED_EVENT, { detail: props.conn.id }));
-      open({ id, name: path, path: `/${path}` });
-    } catch (e) {
-      reportError(e);
-    }
-  }
-
   return (
     <div class="editor" data-drop-kind="zeppelin" data-drop-conn={props.conn.id} data-drop-path="" data-drop-label="Import notes into Zeppelin">
       <Show when={inspect()} keyed>{note => <SavedTables conn={props.conn} note={note} close={() => setInspect(undefined)} />}</Show>
       <div class="toolbar">
         <FilterInput placeholder="Filter notes" value={filter()} onChange={setFilter} />
-        <button onClick={() => void create()}><FilePlus size={13} /> New note</button>
+        <button onClick={() => void createNote(props.conn)}><FilePlus size={13} /> New note</button>
         <button aria-pressed={codeSearch()} title="Find the notes that declare a table, a function or a variable"
           onClick={() => setCodeSearch(!codeSearch())}><CodeXml size={13} /> Search declarations</button>
       </div>

@@ -11,11 +11,10 @@ import { pickAndUpload } from "../../dragdrop";
 import { dragOut } from "../../dragout";
 import { state } from "../../store";
 import { filterNotesTree, type NoteNode } from "../../zeppelin/noteTree";
-import { noteCommands } from "../../zeppelin/noteCommands";
+import { createNote, noteCommands } from "../../zeppelin/noteCommands";
 import { noteTabKey, openNote } from "../../zeppelin/noteList";
 import type { MenuItem } from "../PopupMenu";
 import { commonItems, SEPARATOR, type Explorer } from "./explorer";
-import { createNote } from "./newNote";
 import { Chevron, FolderIcon, StatusRow } from "./rows";
 import { indentStyle } from "./treeState";
 
@@ -32,7 +31,7 @@ const isActiveNote = (conn: Connection, node: NoteNode) =>
 function menuItems(explorer: Explorer, conn: Connection, node: NoteNode): MenuItem[] {
   if (node.note) return [...noteCommands(conn, node.note), SEPARATOR, ...commonItems(explorer, conn)];
   return [
-    { label: "New Note…", icon: FilePlus, onClick: () => void createNote(explorer.notes, conn, node.path) },
+    { label: "New Note…", icon: FilePlus, onClick: () => void createNote(conn, node.path) },
     { label: "Upload from Disk…", icon: Upload, onClick: () => void pickAndUpload({ kind: "zeppelin", connId: conn.id, path: node.path }) },
     { label: "Copy Folder Path", icon: CopyIcon, onClick: () => copyOrReport(`/${node.path}`) },
     SEPARATOR,

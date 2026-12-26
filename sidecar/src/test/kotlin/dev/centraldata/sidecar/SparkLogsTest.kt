@@ -169,6 +169,34 @@ class SparkLogsTest {
     }
 
     @Test
+    fun `only the node address of the connection gets the login for a YARN log`() {
+        val yarnLog = "LogType:stderr\nLogLength:4\nLogContents:\none\n"
+        val received = mutableListOf<Received>()
+        val node = recorder(received) { yarnLog }
+        val history = recorder(mutableListOf()) { executorsWithYarnLog(node, active = true) }
+        val addresses = login + mapOf("jobHistoryUrl" to "")
+        assertEquals("one\n", logs(history, addresses + mapOf("nodeManagerUrl" to ""))["text"].asText())
+        assertEquals(listOf(null), received.map { it.authorization })
+        assertEquals("one\n", logs(history, addresses + mapOf("nodeManagerUrl" to node))["text"].asText())
+        assertTrue(received.last().authorization != null)
+    }
+
+    @Test
+    fun `the log of a YARN container comes first from the server that has it`() {
+        for (active in listOf(true, false)) {
+            val received = mutableListOf<Received>()
+            val yarn = recorder(received) { "LogType:stderr\nLogLength:4\nLogContents:\none\n" }
+            val spark = recorder(mutableListOf()) { executorsWithYarnLog(yarn, active) }
+            logs(spark, mapOf("nodeManagerUrl" to yarn, "jobHistoryUrl" to yarn))
+            val owner = if (active) "node" else "history"
+            assertEquals(listOf("/ws/v1/$owner/containerlogs/container_1/stderr"), received.map { it.path })
+        }
+    }
+
+    private fun executorsWithYarnLog(node: String, active: Boolean) =
+        """[{"id":"1","hostPort":"h:1","isActive":$active,"executorLogs":{"stderr":"$node/node/containerlogs/container_1/me/stderr"}}]"""
+
+    @Test
     fun `a log on the server of the connection uses its tunnel and its login`() {
         val received = mutableListOf<Received>()
         val tunnel = recorder(received) { path ->

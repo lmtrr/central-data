@@ -12,6 +12,7 @@ import java.io.IOException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.Callable
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -147,6 +148,16 @@ class DownloadDestinationTest {
         val target = LocalDestination(destination("a.csv"), isNew = true)
         for (text in listOf("first", "second")) target.save { Files.writeString(it, text) }
         assertEquals("second", Files.readString(target.path))
+    }
+
+    @Test
+    fun `a replaced file keeps its permission`() {
+        val file = Files.writeString(dir.resolve("a.csv"), "first")
+        val private = PosixFilePermissions.fromString("rw-------")
+        Files.setPosixFilePermissions(file, private)
+        LocalDestination(file).save { Files.writeString(it, "second") }
+        assertEquals("second", Files.readString(file))
+        assertEquals(private, Files.getPosixFilePermissions(file))
     }
 
     @Test

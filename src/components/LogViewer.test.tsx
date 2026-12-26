@@ -292,7 +292,7 @@ const LONG_LINE = "x".repeat(9_999);
 
 it("keeps the visible lines, the match and the error in place when a follow removes the oldest lines", async () => {
   vi.useFakeTimers();
-  let file = `ERROR 0\n${`${LONG_LINE}\n`.repeat(198)}ERROR 1\nERROR 2\n`;
+  let file = `ERROR 0\n${`${LONG_LINE}\n`.repeat(160)}ERROR 1\nERROR 2\n${`${LONG_LINE}\n`.repeat(38)}`;
   mount(async ({ offset = 0 }) => chunk(offset, file.slice(offset), file.length));
   await vi.advanceTimersByTimeAsync(100);
   const scroller = screen.getByRole("region");
@@ -301,23 +301,24 @@ it("keeps the visible lines, the match and the error in place when a follow remo
   fireEvent.input(search, { target: { value: "error" } });
   fireEvent.keyDown(search, { key: "Enter" });
   fireEvent.click(screen.getByText("Follow"));
-  scroller.scrollTop = 5000;
+  scroller.scrollTop = 15_000;
   fireEvent.scroll(scroller);
 
-  // The new text removes "ERROR 0" and three long lines.
+  // The new text removes "ERROR 0" and 53 long lines.
   file += `${LONG_LINE}\n`.repeat(4);
   await vi.advanceTimersByTimeAsync(2000);
   expect(screen.queryByText("ERROR 0")).toBeNull();
   expect(current()).toBe("ERROR 1");
-  expect(scroller.scrollTop).toBe(5000 - 4 * 100);
+  expect(scroller.scrollTop).toBe(15_000 - 54 * 100);
 
   const next = screen.getByTitle("Go to the next error");
   fireEvent.click(next);
   fireEvent.click(next);
   expect(current()).toBe("ERROR 2");
-  file += `${LONG_LINE}\n`;
+  file += `${LONG_LINE}\n`.repeat(52);
   await vi.advanceTimersByTimeAsync(2000);
   expect(current()).toBe("ERROR 2");
+  expect(scroller.scrollTop).toBe(15_000 - (54 + 52) * 100);
 });
 
 it("goes to the end of a log that grew by more than the page keeps, and does not read all of it", async () => {

@@ -41,8 +41,9 @@ describe("appendChunk", () => {
     const text = line.repeat(20_000);
     const bytes = 199 * 20_000;
     const next = keepEnd({ start: 0, end: bytes + 4, text: `${text}new\n` });
-    expect(next.text).toBe(line.repeat(19_999) + "new\n");
-    expect(next).toMatchObject({ start: 199, end: bytes + 4 });
+    expect(next.text).toBe(line.repeat(14_999) + "new\n");
+    expect(next).toMatchObject({ start: 199 * 5_001, end: bytes + 4 });
+    expect(keepEnd(next)).toBe(next);
   });
 
   it("seeds an empty state", () => {

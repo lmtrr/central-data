@@ -16,11 +16,13 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 // A log that the user follows for a long time would fill the memory.
 export const MAX_LOG_CHARS = 2_000_000;
+// Each cut moves all lines of the page, which takes time. One cut thus removes the text of many steps.
+const CHARS_AFTER_CUT = 1_500_000;
 
 /** Removes the oldest lines of a log that is too long. */
 export function keepEnd(state: LogState): LogState {
   if (state.text.length <= MAX_LOG_CHARS) return state;
-  const cut = state.text.indexOf("\n", state.text.length - MAX_LOG_CHARS) + 1;
+  const cut = state.text.indexOf("\n", state.text.length - CHARS_AFTER_CUT) + 1;
   if (cut === 0) return state;
   return { ...state, start: state.start + encoder.encode(state.text.slice(0, cut)).length, text: state.text.slice(cut) };
 }

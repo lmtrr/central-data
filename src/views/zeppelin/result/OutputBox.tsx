@@ -10,7 +10,8 @@ const END_TOLERANCE = 8;
 
 /** The frame of one output. The user can change its height, and a text follows its newest line. */
 export default function OutputBox(props: {
-  label: string; output: ZeppelinMsg; resizable: boolean; height?: number; setHeight: (height: number) => void; children: JSX.Element;
+  label: string; output: ZeppelinMsg; resizable: boolean; height?: number; setHeight: (height: number) => void;
+  children: (isAtEnd: () => boolean) => JSX.Element;
 }) {
   let box!: HTMLDivElement;
   const [preview, setPreview] = createSignal<number>();
@@ -24,7 +25,7 @@ export default function OutputBox(props: {
     <div ref={box} class="output-box" classList={{ text: isText(), sized: height() !== undefined }}
       onScroll={() => { isAtEnd = box.scrollHeight - box.clientHeight - box.scrollTop <= END_TOLERANCE; }}
       style={{ height: height() === undefined ? undefined : `${height()}px` }}>
-      {props.children}
+      {props.children(() => isAtEnd)}
     </div>
     <Show when={props.resizable}>
       <ResizeHandle orientation="horizontal" label={props.label}

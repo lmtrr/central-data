@@ -62,9 +62,9 @@ export default function ResultView(props: Props) {
   const shownOutputs = createMemo(() => (failureDetails(props.results)?.isWholeOutput ? [] : outputs()));
 
   // The view of an output stays when a running cell sends more data, so the choices of the user in it also stay.
-  const Output = (item: { output: ZeppelinMsg; index: number }) => (
+  const Output = (item: { output: ZeppelinMsg; index: number; isAtEnd: () => boolean }) => (
     <Switch fallback={<pre class="result-text">{item.output.data}</pre>}>
-      <Match when={typeOf(item.output) === "TEXT"}><TextOutput data={item.output.data ?? ""} /></Match>
+      <Match when={typeOf(item.output) === "TEXT"}><TextOutput data={item.output.data ?? ""} isAtEnd={item.isAtEnd} /></Match>
       <Match when={typeOf(item.output) === "TABLE"}>
         <TableOutput data={item.output.data ?? ""} tableKey={`${props.noteKey}:${props.paragraphId}:${item.index}`}
           config={props.config} outputIndex={item.index} setChart={props.setChart} />
@@ -88,7 +88,7 @@ export default function ResultView(props: Props) {
             height={outputHeight(props.config, i, output().type)}
             setHeight={(height) => props.setHeight?.(i, height, output().type)}
           >
-            <Output output={output()} index={i} />
+            {(isAtEnd) => <Output output={output()} index={i} isAtEnd={isAtEnd} />}
           </OutputBox>
         )}
       </Index>

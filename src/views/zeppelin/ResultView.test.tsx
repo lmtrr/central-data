@@ -47,6 +47,39 @@ it("keeps all output of a running cell visible when more output arrives", () => 
   expect(app.container.querySelector("pre")?.textContent).toBe(`${log}the end`);
 });
 
+it("shows the newest lines of a long output that grows, and holds the shown lines while the user reads above", () => {
+  const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `step ${from + i} of the job\n`).join("");
+  const [data, setData] = createSignal(lines(0, 10));
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: data() }] }} noteKey="n" paragraphId="p" />);
+  const text = () => app.container.querySelector("pre")!.textContent!;
+  const box = app.container.querySelector(".output-box")!;
+  Object.defineProperty(box, "scrollHeight", { value: 1000 });
+  setData(lines(0, 5000));
+  expect(text().startsWith("step ")).toBe(true);
+  expect(text()).not.toContain("step 9 of");
+  expect(text().endsWith("step 4999 of the job\n")).toBe(true);
+  setData(lines(0, 12_000));
+  expect(text().endsWith("step 11999 of the job\n")).toBe(true);
+
+  box.scrollTop = 10;
+  fireEvent.scroll(box);
+  const first = text().split("\n")[0];
+  setData(lines(0, 20_000));
+  expect(text().split("\n")[0]).toBe(first);
+
+  fireEvent.click(app.getByText("Show all output"));
+  expect(text()).toBe(lines(0, 20_000));
+});
+
+it("shows the start of a new run after a long output", () => {
+  const [data, setData] = createSignal("");
+  const app = render(() => <ResultView results={{ msg: [{ type: "TEXT", data: data() }] }} noteKey="n" paragraphId="p" />);
+  setData("old line\n".repeat(10_000));
+  setData("new line\n");
+  expect(app.container.querySelector("pre")!.textContent).toBe("new line\n");
+  expect(app.queryByText("Show all output")).toBeNull();
+});
+
 it("keeps the filter of a table when a running cell sends more rows", () => {
   const [data, setData] = createSignal("city\nHue\nHanoi\n");
   const app = render(() => <ResultView results={{ msg: [{ type: "TABLE", data: data() }] }} noteKey="n" paragraphId="stream" />);

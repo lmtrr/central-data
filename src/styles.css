@@ -1660,6 +1660,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .note-failure button { height: auto; margin-left: var(--s-2); padding: 0; background: none; border: none; color: var(--accent); }
 .show-code { margin: 0 0 var(--s-1) var(--cm-text-inset); }
 .result-more { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
+.result-more:first-child { margin: 0 0 var(--s-2); }
 .result-text {
   margin: 0;
   font-family: var(--mono);

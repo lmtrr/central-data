@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createComputed, createMemo, createSignal, on, Show } from "solid-js";
 import { AnsiUp } from "ansi_up";
 import { themeName, type ThemeName } from "../../../appearance";
 import { lastState } from "../../../colorCodes";
@@ -59,22 +59,46 @@ function terminalText(data: string, limit: number): string {
   return text;
 }
 
-/** The text of a cell with its terminal colors. A long text shows its first part. */
-export default function TextOutput(props: { data: string }) {
+/** The start of the line at this position, or of the last line when the text has no later line. */
+function lineStart(data: string, position: number): number {
+  const next = data.indexOf("\n", position) + 1;
+  if (next > 0 && next < data.length) return next;
+  return data.lastIndexOf("\n", data.length - 2) + 1;
+}
+
+/**
+ * The text of a cell with its terminal colors. A long text shows its first part. A text that grows while the user looks
+ * at its end shows its last part.
+ */
+export default function TextOutput(props: { data: string; isAtEnd: () => boolean }) {
   const [limit, setLimit] = createSignal(TEXT_STEP);
-  const text = createMemo(() => terminalText(props.data, limit()));
+  const [start, setStart] = createSignal(0);
+  createComputed(on(() => props.data, (data, before) => {
+    if (before === undefined) return;
+    if (data.length < before.length) return setStart(0);
+    if (!props.isAtEnd() || terminalText(data.slice(start()), limit()).length <= limit()) return;
+    // Half of the limit stays, so the start does not move with each new line.
+    setStart(Math.max(start(), lineStart(data, data.length - limit() / 2)));
+  }));
+  const text = createMemo(() => terminalText(props.data.slice(start()), limit()));
   const visible = createMemo(() => {
     if (text().length <= limit()) return text();
     const end = /[\uD800-\uDBFF]/.test(text()[limit() - 1]) ? limit() - 1 : limit();
     return text().slice(0, end);
   });
+  function showAll() {
+    setLimit(Infinity);
+    setStart(0);
+  }
+  const ShowAll = () => <button onClick={showAll}>Show all output</button>;
   return <>
+    <Show when={start() > 0}><div class="result-more"><ShowAll /></div></Show>
     {/* eslint-disable-next-line solid/no-innerhtml -- ansi_up escapes the HTML of the text */}
     <pre class="result-text" innerHTML={ansiFor(themeName()).ansi_to_html(visible())} />
     <Show when={text().length > limit()}>
       <div class="result-more">
         <button onClick={() => setLimit(n => n + TEXT_STEP)}>Show more output</button>
-        <button onClick={() => setLimit(Infinity)}>Show all output</button>
+        <Show when={start() === 0}><ShowAll /></Show>
       </div>
     </Show>
   </>;

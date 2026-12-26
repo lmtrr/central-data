@@ -1,14 +1,11 @@
 import { createSignal } from "solid-js";
 import { isTauri } from "@tauri-apps/api/core";
+import { placeBelow, type MenuPlace } from "./components/menuPlace";
 import type { MenuItem } from "./components/PopupMenu";
 
-export interface FallbackMenu {
-  x: number;
-  y: number;
+export interface FallbackMenu extends MenuPlace {
   items: MenuItem[];
 }
-
-const MENU_GAP = 6;
 
 export const [fallbackMenu, setFallbackMenu] = createSignal<FallbackMenu | null>(null);
 
@@ -20,8 +17,7 @@ export function openContextMenu(e: MouseEvent, items: MenuItem[]): void {
 }
 
 export function openMenuBelow(button: HTMLElement, items: MenuItem[]): void {
-  const { left, bottom } = button.getBoundingClientRect();
-  setFallbackMenu({ x: left, y: bottom + MENU_GAP, items });
+  setFallbackMenu({ ...placeBelow(button), items });
 }
 
 export async function copyText(text: string): Promise<void> {

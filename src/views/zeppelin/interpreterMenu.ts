@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { placeBelow, type MenuPlace } from "../../components/menuPlace";
 import type { MenuItem } from "../../components/PopupMenu";
 import { confirmDialog } from "../../dialogs";
 import { reportError, reportInfo } from "../../status";
@@ -18,9 +19,7 @@ import type { createNoteInterpreters } from "./noteInterpreters";
 const WAIT_FOR_RUN = "Wait for the current run to finish before you change the default interpreter.";
 const WAIT_FOR_DEFAULT = "Wait for the current change of the default interpreter to finish.";
 
-interface OpenMenu {
-  x: number;
-  y: number;
+interface OpenMenu extends MenuPlace {
   items: MenuItem[];
 }
 
@@ -75,7 +74,7 @@ export function createInterpreterMenu(notebook: Notebook, { edits, runs, structu
 
   async function openInterpreterMenu(pid: string, button: HTMLElement) {
     if (loading() === pid) return;
-    const { left, bottom } = button.getBoundingClientRect();
+    const place = placeBelow(button);
     setLoading(pid);
     // The menu does not wait for this read.
     const read = defaultGroup() ? interpreters.updateDefault() : undefined;
@@ -84,7 +83,7 @@ export function createInterpreterMenu(notebook: Notebook, { edits, runs, structu
       const p = cellById(pid);
       if (isDisposed() || !p || loading() !== pid || runs.isLocked(p)) return;
       const shownDefault = defaultGroup();
-      const opened = { x: left, y: bottom + 2, items: interpreterItems(p, available) };
+      const opened = { ...place, items: interpreterItems(p, available) };
       setMenu(opened);
       void read?.then(() => { if (defaultGroup() !== shownDefault) refreshMenu(opened, pid, available); });
     } catch (e) {

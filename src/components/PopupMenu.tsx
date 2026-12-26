@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, onCleanup, onMount, Show, type Compo
 import { Dynamic } from "solid-js/web";
 
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import { closeOnOutsideClick, type MenuPlace } from "./menuPlace";
 
 const ICON_SIZE = 14;
 const ARROW_SIZE = 12;
@@ -18,11 +19,9 @@ const DIRECTION_TIME_MS = 100;
 export const inWindow = (start: number, size: number, windowSize: number) =>
   Math.max(WINDOW_MARGIN, Math.min(start, windowSize - size - WINDOW_MARGIN));
 
-interface Props {
+interface Props extends MenuPlace {
   items: MenuItem[];
   onClose: () => void;
-  x: number;
-  y: number;
   // For a submenu: the left edge of the parent, and the action that returns to the parent.
   parentLeft?: number;
   onBack?: () => void;
@@ -70,9 +69,7 @@ export default function PopupMenu(props: Props) {
   let pointerPath: PointerPosition[] = [];
   let wait: ReturnType<typeof setTimeout> | undefined;
 
-  function outside(e: MouseEvent) {
-    if (!(e.target as HTMLElement).closest(".popup")) props.onClose();
-  }
+  closeOnOutsideClick(".popup", () => props.opener, () => props.onClose());
 
   function clamp() {
     if (!el) return;
@@ -186,14 +183,12 @@ export default function PopupMenu(props: Props) {
     el?.focus();
     // A submenu that the keyboard opened starts on its first item.
     if (props.onBack) move(1);
-    window.addEventListener("mousedown", outside);
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", close);
     window.addEventListener("wheel", onWheel, { passive: true });
   });
   onCleanup(() => {
     cancelWait();
-    window.removeEventListener("mousedown", outside);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("blur", close);
     window.removeEventListener("wheel", onWheel);
@@ -260,6 +255,7 @@ export default function PopupMenu(props: Props) {
             items={props.items[open.index].submenu ?? []}
             x={open.x}
             y={open.y}
+            opener={props.opener}
             parentLeft={open.parentLeft}
             onClose={props.onClose}
             onBack={() => setSubmenu(null)}

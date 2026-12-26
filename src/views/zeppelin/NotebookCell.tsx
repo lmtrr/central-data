@@ -9,6 +9,7 @@ import Play from "lucide-solid/icons/play";
 import Square from "lucide-solid/icons/square";
 import X from "lucide-solid/icons/x";
 import CodeEditor from "../../components/CodeEditor";
+import { placeBelow, type MenuPlace } from "../../components/menuPlace";
 import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import { openContextMenu } from "../../contextmenu";
@@ -68,7 +69,7 @@ export interface CellParts {
   dropMark: (index: number) => string;
   showDrop: (index: number | undefined) => void;
   menuItems: (cell: ZeppelinParagraph) => MenuItem[];
-  openMenu: (menu: { x: number; y: number; pid: string }) => void;
+  openMenu: (menu: MenuPlace & { pid: string }) => void;
   reveal: (pid: string) => void;
   editCode: (pid: string) => Promise<void>;
   /** The text or the problems of a cell changed. */
@@ -239,10 +240,10 @@ function CellContent(props: ContentProps) {
                 <button
                   class="icon-btn para-menu-btn"
                   title="Cell actions"
+                  aria-haspopup="menu"
                   onClick={(e) => {
                     e.stopPropagation();
-                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    parts.openMenu({ x: r.left, y: r.bottom + 2, pid });
+                    parts.openMenu({ ...placeBelow(e.currentTarget), pid });
                   }}
                 ><Ellipsis size={13} /></button>
               </div>

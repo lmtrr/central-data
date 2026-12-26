@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import type { MenuPlace } from "../../components/menuPlace";
 import PopupMenu from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import { onFindRequest } from "../../find";
@@ -108,8 +109,8 @@ export default function ZeppelinView(props: Props) {
 
   const [gapIndex, setGapIndex] = createSignal<number | null>(null);
   const [dropIndex, setDropIndex] = createSignal<number>();
-  const [noteMenuAt, setNoteMenuAt] = createSignal<{ x: number; y: number } | null>(null);
-  const [cellMenuAt, setCellMenuAt] = createSignal<{ x: number; y: number; pid: string } | null>(null);
+  const [noteMenuAt, setNoteMenuAt] = createSignal<MenuPlace | null>(null);
+  const [cellMenuAt, setCellMenuAt] = createSignal<MenuPlace & { pid: string } | null>(null);
   const [copiedTexts, setCopiedTexts] = createSignal<string[]>([]);
   const [wrap, setWrap] = createSignal(setting("zeppelin.wrap", false));
   const historyKey = `zeppelin.history:${props.tabKey}`;
@@ -413,18 +414,18 @@ export default function ZeppelinView(props: Props) {
       </Show>
       <Show when={noteMenuAt()}>
         {at => (
-          <PopupMenu x={at().x} y={at().y} onClose={() => setNoteMenuAt(null)}
+          <PopupMenu {...at()} onClose={() => setNoteMenuAt(null)}
             items={noteMenu(parts, panels, { texts: copiedTexts, clear: () => setCopiedTexts([]) })} />
         )}
       </Show>
       <Show when={cellMenuAt()}>
         {at => {
           const cell = byId().get(at().pid);
-          return cell && <PopupMenu x={at().x} y={at().y} items={parts.menuItems(cell)} onClose={() => setCellMenuAt(null)} />;
+          return cell && <PopupMenu x={at().x} y={at().y} opener={at().opener} items={parts.menuItems(cell)} onClose={() => setCellMenuAt(null)} />;
         }}
       </Show>
       <Show when={interpreterMenu.menu()}>
-        {menu => <PopupMenu x={menu().x} y={menu().y} items={menu().items} onClose={interpreterMenu.close} />}
+        {menu => <PopupMenu {...menu()} onClose={interpreterMenu.close} />}
       </Show>
       <Show when={panels.settings.isOpen()}>
         <ZeppelinSettingsDialog conn={props.conn} note={note()} noteId={props.noteId} groups={groups()}

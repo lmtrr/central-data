@@ -9,12 +9,12 @@ import SettingsIcon from "lucide-solid/icons/settings";
 import Square from "lucide-solid/icons/square";
 import WrapText from "lucide-solid/icons/text-wrap";
 import { registerBreadcrumb, registerHeaderActions, registerTabStatus, unregisterHeaderChrome } from "../../breadcrumb";
+import { placeBelow, type MenuPlace } from "../../components/menuPlace";
 import type { cellLocations } from "./cellLocations";
 import type { createCellRuns } from "./cellRuns";
 import type { createCellStructure } from "./cellStructure";
 import type { Notebook } from "./notebook";
 
-const MENU_GAP = 2;
 
 interface Options {
   /** The folders and the name of the note. */
@@ -26,7 +26,7 @@ interface Options {
   toggleWrap: () => void;
   toggleFind: () => void;
   openSettings: () => void;
-  openMenu: (at: { x: number; y: number }) => void;
+  openMenu: (place: MenuPlace) => void;
 }
 
 /** The buttons, the path and the status of the note in the header of the window. */
@@ -35,11 +35,6 @@ export function registerNoteHeader({ tabKey, cells, select }: Notebook, options:
   onCleanup(() => unregisterHeaderChrome(tabKey));
 
   const failedIndex = createMemo(() => (runs.running() ? -1 : cells().findIndex((p) => p.status === "ERROR")));
-
-  function openMenuBelow(button: HTMLElement) {
-    const { left, bottom } = button.getBoundingClientRect();
-    openMenu({ x: left, y: bottom + MENU_GAP });
-  }
 
   createEffect(() => {
     registerTabStatus(tabKey, (
@@ -64,7 +59,7 @@ export function registerNoteHeader({ tabKey, cells, select }: Notebook, options:
         <button class={`icon-btn ${wrap() ? "active" : ""}`} title="Soft wrap" onClick={toggleWrap}><WrapText /></button>
         <button class="icon-btn" title="Clear all outputs" onClick={() => void structure.clearOutputs()}><Paintbrush /></button>
         <button class="icon-btn" title="Dependencies and interpreter settings" onClick={openSettings}><SettingsIcon /></button>
-        <button class="icon-btn" title="More" onClick={(e) => openMenuBelow(e.currentTarget)}><Ellipsis /></button>
+        <button class="icon-btn" title="More" aria-haspopup="menu" onClick={(e) => openMenu(placeBelow(e.currentTarget))}><Ellipsis /></button>
       </>
     ));
   });

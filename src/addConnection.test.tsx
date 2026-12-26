@@ -41,5 +41,8 @@ it("opens the menu below the button on the start page", async () => {
   fireEvent.click(button);
   await screen.findByLabelText("Search services");
   const menu = document.querySelector<HTMLElement>(".add-conn-menu")!;
-  expect([menu.style.left, menu.style.top]).toEqual(["600px", "86px"]);
+  expect([menu.style.left, menu.style.top]).toEqual(["600px", "82px"]);
+  fireEvent.mouseDown(button);
+  fireEvent.click(button);
+  expect(document.querySelector(".add-conn-menu")).toBeNull();
 });

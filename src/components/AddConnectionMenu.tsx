@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { isComposingKey } from "../composition";
 import { connectionMenu, flatMenu, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
+import { closeOnOutsideClick, type MenuPlace } from "./menuPlace";
 import { pointerMoved } from "./pointer";
 import { inWindow } from "./PopupMenu";
 import { themeName } from "../appearance";
@@ -68,9 +69,7 @@ export function MenuIcon(props: { icon: string }) {
   );
 }
 
-interface Props {
-  x: number;
-  y: number;
+interface Props extends MenuPlace {
   onPick: (id: string) => void;
   onClose: () => void;
 }
@@ -103,18 +102,14 @@ export default function AddConnectionMenu(props: Props) {
     else if (e.key === "Escape") props.onClose();
   }
 
-  function outside(e: MouseEvent) {
-    if (!(e.target as HTMLElement).closest(".add-conn-menu")) props.onClose();
-  }
+  closeOnOutsideClick(".add-conn-menu", () => props.opener, () => props.onClose());
   onMount(() => {
-    window.addEventListener("mousedown", outside);
     setPosition({
       x: inWindow(props.x, menu.offsetWidth, window.innerWidth),
       y: inWindow(props.y, menu.offsetHeight, window.innerHeight),
     });
     inputEl?.focus();
   });
-  onCleanup(() => window.removeEventListener("mousedown", outside));
 
   return (
     <div

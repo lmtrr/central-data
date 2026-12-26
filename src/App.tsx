@@ -60,7 +60,7 @@ export default function App() {
       <DialogHost />
       <Show when={fallbackMenu()}>
         {(m) => (
-          <PopupMenu x={m().x} y={m().y} items={m().items} onClose={() => setFallbackMenu(null)} />
+          <PopupMenu {...m()} onClose={() => setFallbackMenu(null)} />
         )}
       </Show>
     </div>

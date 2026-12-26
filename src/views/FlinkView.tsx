@@ -4,7 +4,7 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import FilterInput from "../components/FilterInput";
 import DataTable, { usageColumn, type Col } from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
-import PopupMenu from "../components/PopupMenu";
+import MenuButton from "../components/MenuButton";
 import DetailHeader from "../components/DetailHeader";
 import Segmented from "../components/Segmented";
 import SplitPane from "../components/SplitPane";
@@ -200,29 +200,13 @@ function Checkpoints(props: JobPaneProps) {
 }
 
 function SavepointButton(props: { onSavepoint: (stop: boolean) => void }) {
-  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
-
-  function open(button: HTMLElement) {
-    const { left, bottom } = button.getBoundingClientRect();
-    setMenuAt({ x: left, y: bottom + 2 });
-  }
-
   return (
-    <>
-      <button onClick={(e) => open(e.currentTarget)}>Savepoint…</button>
-      <Show when={menuAt()}>
-        {(at) => (
-          <PopupMenu
-            x={at().x} y={at().y}
-            onClose={() => setMenuAt(null)}
-            items={[
-              { label: "Make a Savepoint…", onClick: () => props.onSavepoint(false) },
-              { label: "Stop with a Savepoint…", danger: true, onClick: () => props.onSavepoint(true) },
-            ]}
-          />
-        )}
-      </Show>
-    </>
+    <MenuButton items={[
+      { label: "Make a Savepoint…", onClick: () => props.onSavepoint(false) },
+      { label: "Stop with a Savepoint…", danger: true, onClick: () => props.onSavepoint(true) },
+    ]}>
+      Savepoint…
+    </MenuButton>
   );
 }
 

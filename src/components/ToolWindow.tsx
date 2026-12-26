@@ -14,13 +14,13 @@ import NotebooksPanel from "./explorer/NotebooksPanel";
 import { createNoteLists } from "./explorer/noteLists";
 import { createTreeState } from "./explorer/treeState";
 import { createTunnels } from "./explorer/tunnels";
+import { placeBelow, type MenuPlace } from "./menuPlace";
 
-const MENU_GAP = 6;
-const DEFAULT_MENU_PLACE = 40;
+const DEFAULT_MENU_PLACE: MenuPlace = { x: 40, y: 40 };
 const ZEPPELIN_DEFAULTS = { zeppelinAnonymous: true, zeppelinNotify: true, zeppelinNotifySec: 60 };
 
 interface OpenDialog { conn: Connection; isNew: boolean }
-interface AddMenu { x: number; y: number; groupId?: string }
+interface AddMenu extends MenuPlace { groupId?: string }
 
 /** The side bar with the connections or the notebooks, and the dialog of a connection. */
 export default function ToolWindow() {
@@ -37,8 +37,7 @@ export default function ToolWindow() {
 
   // A click from the keyboard has no mouse position.
   function openAddMenuBelow(button?: HTMLElement) {
-    const place = button?.getBoundingClientRect();
-    openAddMenu(place?.left ?? DEFAULT_MENU_PLACE, place ? place.bottom + MENU_GAP : DEFAULT_MENU_PLACE);
+    setAddMenu(button ? placeBelow(button) : DEFAULT_MENU_PLACE);
   }
 
   function addConnection(menuId: string, groupId?: string) {
@@ -116,7 +115,7 @@ export default function ToolWindow() {
       </Show>
       <Show when={addMenu()}>
         {(menu) => (
-          <AddConnectionMenu x={menu().x} y={menu().y} onPick={(id) => addConnection(id, menu().groupId)} onClose={() => setAddMenu(null)} />
+          <AddConnectionMenu x={menu().x} y={menu().y} opener={menu().opener} onPick={(id) => addConnection(id, menu().groupId)} onClose={() => setAddMenu(null)} />
         )}
       </Show>
     </>

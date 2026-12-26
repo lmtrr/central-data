@@ -8,43 +8,32 @@ import { onRefreshRequest } from "../refresh";
 import {
   AUTO_REFRESH_CHOICES, autoRefreshConnection, autoRefreshSeconds, invalidateConnection, setAutoRefreshSeconds, startAutoRefresh,
 } from "../views/spark/query";
-import PopupMenu from "./PopupMenu";
+import MenuButton from "./MenuButton";
 import RefreshButton from "./RefreshButton";
 
 function MonitorActions(props: { connId: string; openPage?: () => void }) {
   const [seconds, setSeconds] = createSignal(autoRefreshSeconds(props.connId));
-  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   const refresh = () => void invalidateConnection(props.connId);
   startAutoRefresh(seconds, () => autoRefreshConnection(props.connId));
-
-  function openMenu(button: HTMLElement) {
-    const { left, bottom } = button.getBoundingClientRect();
-    setMenuAt({ x: left, y: bottom + 2 });
-  }
 
   return (
     <>
       <RefreshButton connId={props.connId} onClick={refresh} />
-      <button class="icon-btn labeled" title="Auto-refresh" onClick={(e) => openMenu(e.currentTarget)}>
+      <MenuButton
+        class="icon-btn labeled"
+        title="Auto-refresh"
+        items={AUTO_REFRESH_CHOICES.map((choice) => ({
+          label: choice.label,
+          checked: seconds() === choice.seconds,
+          onClick: () => { setSeconds(choice.seconds); setAutoRefreshSeconds(props.connId, choice.seconds); },
+        }))}
+      >
         <Clock size={14} />
         <span>{seconds() === 0 ? "Auto-refresh: Off" : `Every ${seconds()} s`}</span>
         <ChevronDown size={12} />
-      </button>
+      </MenuButton>
       <Show when={props.openPage}>
         <button class="icon-btn" title="Open in browser" onClick={() => props.openPage?.()}><ExternalLink /></button>
-      </Show>
-      <Show when={menuAt()}>
-        {(at) => (
-          <PopupMenu
-            x={at().x} y={at().y}
-            onClose={() => setMenuAt(null)}
-            items={AUTO_REFRESH_CHOICES.map((choice) => ({
-              label: choice.label,
-              checked: seconds() === choice.seconds,
-              onClick: () => { setSeconds(choice.seconds); setAutoRefreshSeconds(props.connId, choice.seconds); },
-            }))}
-          />
-        )}
       </Show>
     </>
   );

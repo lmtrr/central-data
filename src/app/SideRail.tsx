@@ -40,9 +40,9 @@ export default function SideRail() {
       </Show>
       <div class="rail-spacer" />
       <button class="rail-btn" title="Settings" aria-label="Settings" onClick={openSettingsTab}><SettingsIcon /></button>
-      <button class="rail-btn" title="Help" aria-label="Help" onClick={(e) => {
+      <button class="rail-btn" title="Help" aria-label="Help" aria-haspopup="menu" onClick={(e) => {
         const { right, bottom } = e.currentTarget.getBoundingClientRect();
-        setFallbackMenu({ x: right, y: bottom, items: [
+        setFallbackMenu({ x: right, y: bottom, opener: e.currentTarget, items: [
           { label: "Keyboard Shortcuts", accelerator: "CmdOrCtrl+/", onClick: showShortcuts },
           { label: "User Guide", onClick: () => void openLink(README_URL) },
         ] });

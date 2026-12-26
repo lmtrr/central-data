@@ -180,3 +180,17 @@ it.each(["spark3", "hive"])("formats the SQL of the group %s", async group => {
   shortcut("%sql\nselect 1", "l", [], interpreterResolver(group, GROUPS));
   await vi.waitFor(() => expect(view.state.doc.toString()).toMatch(/^%sql\nSELECT\s+1$/));
 });
+
+it.each([
+  ["keeps the letters of a column name that is also a word of SQL",
+    "select x as type, comment, data, user from t order by x nulls first",
+    "SELECT x AS type, comment, data, user FROM t ORDER BY x NULLS FIRST"],
+  ["keeps the letters of the time window and of a function",
+    "select window.start, window, offset, transform(xs, x -> x + 1) from t", "SELECT window.start, window, offset, transform(xs, x -> x + 1) FROM t"],
+  ["keeps the pipe operator", "from t |> where a > 1 |> select a", "FROM t |> WHERE a > 1 |> SELECT a"],
+  ["accepts a cast with colons and a struct type",
+    "select a::string, cast(b as struct<x:int,y:date>) from t", "SELECT a::string, cast(b AS struct < x:int, y:date >) FROM t"],
+])("%s when it formats Spark SQL", async (_rule, source, expected) => {
+  await formatSparkSql(editor(`%spark.sql\n${source}`));
+  expect(view.state.doc.toString().replace(/\s+/g, " ")).toBe(`%spark.sql ${expected}`);
+});

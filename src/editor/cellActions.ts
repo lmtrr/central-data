@@ -104,9 +104,9 @@ export async function formatSparkSql(view: EditorView) {
   if (!sql.trim()) return;
   if (/\$\{/.test(sql)) return reportInfo("Formatting skipped. This cell contains a Zeppelin form.");
   try {
-    const { formatDialect, spark } = await import("sql-formatter");
+    const { formatSpark } = await import("./sparkFormat");
     if (view.state.doc !== doc || !view.dom.isConnected) return;
-    const formatted = formatDialect(sql, { dialect: spark, keywordCase: "upper" }) + (sql.endsWith("\n") ? "\n" : "");
+    const formatted = formatSpark(sql) + (sql.endsWith("\n") ? "\n" : "");
     if (formatted === sql) return;
     view.dispatch({
       changes: { from: start, to: doc.length, insert: formatted },

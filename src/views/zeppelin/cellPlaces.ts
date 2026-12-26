@@ -77,6 +77,16 @@ export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinPara
     if (pendingFocus && handle) registerEditor(pid, handle);
   }
 
+  /** An element loses the focus when a new order of the cells moves it in the page. */
+  function keepFocus(change: () => void) {
+    const focused = document.activeElement;
+    const activeEditor = [...handles.values()].find(handle => handle.isActive());
+    change();
+    if (document.activeElement !== document.body) return;
+    if (activeEditor) return activeEditor.refocus();
+    if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
+  }
+
   function scrollTo(pid: string) {
     const el = blockEls.get(pid);
     if (!el || !scroller) return;
@@ -164,7 +174,7 @@ export function createCellPlaces(notebook: Notebook, isOpen: (cell: ZeppelinPara
 
   return {
     selected, setSelected, select, follow, moveSelection, focusBlock,
-    handles, registerEditor, leaveEditor, prepareFocus,
+    handles, registerEditor, leaveEditor, prepareFocus, keepFocus,
     /** The cell must show its editor now. */
     needsEditor: (pid: string) => !observer || pid === pendingFocus?.pid,
     narrow, layout, setBlock, setMount, setScroller, watch,

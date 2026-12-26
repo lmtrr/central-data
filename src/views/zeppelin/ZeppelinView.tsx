@@ -57,13 +57,6 @@ const withRecent = (items: string[], item: string, limit: number) => [item, ...i
 
 const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
-/** An element loses the focus when a new order of the cells moves it in the page. */
-function keepFocus(change: () => void) {
-  const focused = document.activeElement;
-  change();
-  const isLost = document.activeElement === document.body;
-  if (isLost && focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
-}
 
 interface Props {
   conn: Connection;
@@ -76,7 +69,7 @@ export default function ZeppelinView(props: Props) {
   const conn = () => props.conn;
   const isVisible = () => props.active !== false;
   const [note, updateNote] = createSignal<ZeppelinNote | null>(null);
-  const setNote = (next: NoteChange) => keepFocus(() => updateNote(next));
+  const setNote = (next: NoteChange) => places.keepFocus(() => updateNote(next));
   const [error, setError] = createSignal<string | null>(null);
   const [readFromServer, setReadFromServer] = createSignal(false);
   const removed404 = new Set<string>();

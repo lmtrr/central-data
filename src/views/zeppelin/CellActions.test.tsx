@@ -69,6 +69,27 @@ it.each(["ArrowDown", "ArrowUp"])("keeps the focus in a cell that moves with the
   expect(document.activeElement).toBe(title);
 });
 
+it("keeps the cursor in its place when another client moves the cell", async () => {
+  const { ui, event } = await open(abc());
+  const editor = ui.container.querySelectorAll<HTMLElement>(".cm-content")[1];
+  const view = EditorView.findFromDOM(editor)!;
+  view.focus();
+  view.dispatch({ selection: { anchor: 1 } });
+  const cursor = () => {
+    const { anchorNode, anchorOffset } = document.getSelection()!;
+    return [editor.contains(anchorNode), anchorOffset];
+  };
+  expect(cursor()).toEqual([true, 1]);
+  event("PARAGRAPH_MOVED", { id: "b", index: 2 });
+  await waitFor(() => expect([...ui.container.querySelectorAll(".cm-content")].indexOf(editor)).toBe(2));
+  expect(document.activeElement).toBe(editor);
+  expect(cursor()).toEqual([true, 1]);
+  // One event can bring a new order and a shorter text.
+  event("NOTE", { note: { id: "n", name: "Test", paragraphs: [["b", ""], ["a", "a"], ["c", "c"]].map(([id, text]) => ({ id, status: "READY", text })) } });
+  await waitFor(() => expect(editor.textContent).toBe(""));
+  expect(document.activeElement).toBe(editor);
+});
+
 it("sends quick moves of a cell one after the other, and keeps the last place", async () => {
   const { ui, calls, event } = await open(abc());
   const replies: (() => void)[] = [];

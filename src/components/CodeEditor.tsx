@@ -21,6 +21,9 @@ export interface EditorHandle {
   flush(): Promise<void>;
   replace(text: string): void;
   focus(at: "start" | "end"): Promise<void>;
+  isActive(): boolean;
+  /** Takes the focus again with the same cursor. */
+  refocus(): void;
 }
 
 interface Props {
@@ -244,6 +247,15 @@ export default function CodeEditor(props: Props) {
       if (!view) return;
       view.focus();
       view.dispatch({ selection: { anchor: at === "start" ? 0 : view.state.doc.length }, scrollIntoView: true });
+    },
+    isActive: () => view !== undefined && view.contentDOM === document.activeElement,
+    refocus() {
+      if (!view?.dom.isConnected) return;
+      view.focus();
+      // The browser put the cursor at the start. The view does not see that when its element moved in the page.
+      const { anchor, head } = view.state.selection.main;
+      const [from, to] = [view.domAtPos(anchor), view.domAtPos(head)];
+      document.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
     },
   });
 

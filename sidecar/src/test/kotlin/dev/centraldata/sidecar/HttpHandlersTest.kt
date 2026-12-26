@@ -146,7 +146,18 @@ class HttpHandlersTest {
             val queues = call("yarn.scheduler", base).get("result").get("queues")
             stop()
             assertEquals(listOf("root", "root.etl"), queues.map { it.get("name").asText() }, children)
+            assertEquals(listOf("root", "root.etl"), queues.map { it.get("path").asText() }, children)
         }
+    }
+
+    // Seen with Hadoop 2.10. Hadoop 3.3 and later give "queuePath".
+    @Test
+    fun `yarn scheduler makes the path of a capacity queue that has only a name`() {
+        val base = stub("/ws/v1/cluster/scheduler",
+            """{"scheduler":{"schedulerInfo":{"type":"capacityScheduler","queueName":"root","queues":{"queue":[
+                {"queueName":"prod","queues":{"queue":[{"queueName":"etl"}]}},{"queueName":"dev"}]}}}}""")
+        val queues = call("yarn.scheduler", base).get("result").get("queues")
+        assertEquals(listOf("root", "root.prod", "root.prod.etl", "root.dev"), queues.map { it.get("path").asText() })
     }
 
     @Test

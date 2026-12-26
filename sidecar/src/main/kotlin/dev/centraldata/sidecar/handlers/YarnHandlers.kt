@@ -127,11 +127,12 @@ data class YarnScheduler(val type: String, val queues: List<YarnQueue>)
 // Capacity queues nest under "queues", fair queues under "childQueues". The FIFO scheduler has one queue without a name.
 internal fun flattenQueues(info: JsonNode): List<YarnQueue> {
     val rows = mutableListOf<YarnQueue>()
-    fun visit(queue: JsonNode, depth: Int) {
-        rows.add(queueRow(queue, depth))
-        childQueues(queue).forEach { visit(it, depth + 1) }
+    fun visit(queue: JsonNode, depth: Int, parentPath: String?) {
+        val row = queueRow(queue, depth, parentPath)
+        rows.add(row)
+        childQueues(queue).forEach { visit(it, depth + 1, row.path) }
     }
-    visit(info.get("rootQueue") ?: info, 0)
+    visit(info.get("rootQueue") ?: info, 0, null)
     return rows
 }
 
@@ -142,13 +143,17 @@ private fun childQueues(queue: JsonNode): List<JsonNode> {
     return (if (list.isArray) list.toList() else listOf(list)).filter { it.has("queueName") }
 }
 
-private fun queueRow(queue: JsonNode, depth: Int): YarnQueue {
+// The name of a fair queue is its full path. Before Hadoop 3.3, a capacity queue has only the last part of its path.
+private fun pathFromName(name: String, parentPath: String?): String =
+    if (parentPath == null || name.startsWith("$parentPath.")) name else "$parentPath.$name"
+
+private fun queueRow(queue: JsonNode, depth: Int, parentPath: String?): YarnQueue {
     val name = queue.get("queueName")?.asText() ?: DEFAULT_QUEUE
     val used = queue.get("resourcesUsed") ?: queue.get("usedResources")
     val applications = queue.get("numApplications") ?: queue.get("numActiveApps")
     return YarnQueue(
         name = name,
-        path = queue.get("queuePath")?.asText() ?: name,
+        path = queue.get("queuePath")?.asText() ?: pathFromName(name, parentPath),
         depth = depth,
         state = (queue.get("state") ?: queue.get("qstate"))?.asText(),
         capacity = queue.get("capacity")?.asDouble(),

@@ -18,6 +18,7 @@ import org.apache.hadoop.hive.metastore.api.Table as HiveTable
 
 private const val PARTITION_PAGE = 1000
 private val ALL_PARTITIONS_LIMIT = Duration.ofMinutes(2)
+private const val ENCODED_CHARACTERS = "\"#%'*/:=?\\\u007F{[]^"
 
 /** The results have the same form as the results of the `hive` methods. */
 internal fun registerGlue(dispatcher: Dispatcher, mapper: ObjectMapper) {
@@ -64,7 +65,7 @@ private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
     }
     val names = mutableListOf<String>()
     for (page in pages) {
-        page.partitions().mapTo(names) { partition -> keys.zip(partition.values()).joinToString("/") { (k, v) -> "$k=$v" } }
+        page.partitions().mapTo(names) { partitionName(keys, it.values()) }
         checkPartitionCount(names.size)
         // Glue gives no order, so a part of the partitions cannot show the newest ones.
         check(System.nanoTime() < end) {
@@ -73,6 +74,14 @@ private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
     }
     return newestPartitions(names, params)
 }
+
+private fun partitionName(keys: List<String>, values: List<String>): String =
+    keys.zip(values).joinToString("/") { (key, value) -> "$key=${encodedLikeHive(value)}" }
+
+/** The metastore of Hive encodes the values. Without this, a value with a slash looks like two values. */
+private fun encodedLikeHive(value: String): String = value.map {
+    if (it < ' ' || it in ENCODED_CHARACTERS) "%%%02X".format(it.code) else it.toString()
+}.joinToString("")
 
 private fun asHiveTable(table: Table) = HiveTable().apply {
     tableName = table.name()

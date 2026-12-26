@@ -67,6 +67,17 @@ class GlueHandlersTest {
     }
 
     @Test
+    fun `a partition name has the encoding of Hive, so a value can have a slash`() {
+        serve { action, _ ->
+            200 to if (action == "GetTable") {
+                """{"Table":{"Name":"orders","DatabaseName":"shop","PartitionKeys":[{"Name":"day"},{"Name":"rate"}]}}"""
+            } else """{"Partitions":[{"Values":["2026/01/02","50%"]}]}"""
+        }
+        val result = call("glue.partitions", "table" to "orders", "limit" to 1)["result"]
+        assertEquals("day=2026%2F01%2F02/rate=50%25", result["names"][0].asText())
+    }
+
+    @Test
     fun `a filter applies to the partitions before the limit`() {
         serve { action, _ ->
             200 to if (action == "GetTable") """{"Table":{"Name":"orders","DatabaseName":"shop","PartitionKeys":[{"Name":"country"}]}}"""

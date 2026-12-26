@@ -14,20 +14,20 @@ configurations.configureEach {
 
 dependencies {
     implementation("com.fasterxml.jackson.core:jackson-databind:2.18.12")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.3")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.12")
     implementation("org.jetbrains:annotations:26.0.2")
-    implementation("org.slf4j:slf4j-api:2.0.16")
+    implementation("org.slf4j:slf4j-api:2.0.20")
     implementation("ch.qos.logback:logback-classic:1.5.38")
 
-    implementation("org.apache.parquet:parquet-hadoop:1.15.2")
-    implementation("org.apache.avro:avro:1.12.0")
+    implementation("org.apache.parquet:parquet-hadoop:1.18.2")
+    implementation("org.apache.avro:avro:1.12.2")
     // Avro and Parquet need these two only for files with the codecs XZ and Brotli.
     runtimeOnly("org.tukaani:xz:1.13")
     implementation("org.brotli:dec:0.1.2")
     implementation("org.apache.orc:orc-core:2.1.2")
     implementation("org.apache.hive:hive-storage-api:4.1.0")
-    implementation("org.apache.commons:commons-csv:1.12.0")
-    implementation("commons-io:commons-io:2.17.0")
+    implementation("org.apache.commons:commons-csv:1.14.1")
+    implementation("commons-io:commons-io:2.22.0")
     // Only the Thrift API is in use. The other packages are for the metastore server, and many of them have known faults.
     implementation("org.apache.hive:hive-standalone-metastore-common:4.1.0") { isTransitive = false }
     implementation("org.apache.thrift:libthrift:0.25.0") { isTransitive = false }
@@ -71,7 +71,7 @@ dependencies {
     }
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testImplementation("org.apache.parquet:parquet-avro:1.15.2")
+    testImplementation("org.apache.parquet:parquet-avro:1.18.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     testImplementation("org.eclipse.jetty.websocket:jetty-websocket-jetty-server:12.0.41")
 }

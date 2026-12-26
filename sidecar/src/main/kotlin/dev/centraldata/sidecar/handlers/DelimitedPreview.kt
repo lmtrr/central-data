@@ -60,7 +60,7 @@ sealed class DelimitedPreview(
 
     private fun table(text: PreviewText, reader: BufferedReader, quote: Char?, limit: Int, mapper: ObjectMapper, offset: Int): JsonNode {
         val csv = CSVFormat.DEFAULT.builder().setDelimiter(delimiter(reader)).setQuote(quote).setHeader().setSkipHeaderRecord(true)
-            .setAllowMissingColumnNames(true).build()
+            .setAllowMissingColumnNames(true).get()
         val (headers, records) = readRecords(csv, text, reader, limit, offset)
         val columns = maxOf(headers.size, records.maxOfOrNull(::usedColumns) ?: 0)
         val shown = minOf(columns, headers.size + MAX_EXTRA_COLUMNS)

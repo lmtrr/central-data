@@ -470,6 +470,17 @@ it("keeps the send dialog and its content after an error", async () => {
   expect(dialogButton("Send").disabled).toBe(false);
 });
 
+it.each<[string, () => void]>([
+  ["the partition", () => fireEvent.change(screen.getByLabelText("Partition", { selector: ".modal select" }), { target: { value: "1" } })],
+  ["the tombstone choice", () => fireEvent.click(screen.getByLabelText("No value (tombstone)"))],
+])("asks before it closes the send dialog after a change of %s", async (_, change) => {
+  await openSendDialog();
+  change();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(dialogRequest()).toMatchObject({ title: "Discard your changes?" });
+  resolveDialog(null);
+});
+
 it("tells that a message is not encoded only when the connection has a registry", async () => {
   await openSendDialog();
   expect(screen.queryByText(/does not encode the message/)).toBeNull();

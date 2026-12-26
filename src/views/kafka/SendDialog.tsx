@@ -28,7 +28,7 @@ export default function KafkaSendDialog(props: Props) {
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  const content = () => JSON.stringify([key(), value(), headers()]);
+  const content = () => JSON.stringify([partition(), key(), value(), tombstone(), headers()]);
   const firstContent = content();
 
   // A closed dialog cannot show the error of a message that is on its way.

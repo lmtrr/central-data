@@ -6,7 +6,7 @@ import type { MenuItem } from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
 import type { SparkApplication } from "../../format";
 import { clearMessages, messages } from "../../status";
-import { setSetting } from "../../store";
+import { setSetting, setting } from "../../store";
 import { pendingAppSelection, requestAppSelection } from "../../viewRequests";
 import { queryClient } from "./query";
 import ConsolePane from "./ConsolePane";
@@ -759,4 +759,20 @@ it("counts the items again for the closed tabs when the application completes", 
   completed = true;
   await queryClient.invalidateQueries({ queryKey: ["s"] });
   await waitFor(() => expect(screen.getByLabelText("1 stage").textContent).toBe("1"));
+});
+
+it("asks for the applications of the chosen state, and keeps at least one state", async () => {
+  call.mockResolvedValue([]);
+  render(() => <SparkConnectionView conn={{ ...conn, id: "states" }} tabKey="conn:states" />);
+  const requestedState = () => call.mock.calls.findLast(([method]) => method === "spark.applications")?.[1].status;
+  const toggle = async (label: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "State" }));
+    fireEvent.click(await screen.findByText(label));
+  };
+  await waitFor(() => expect(call).toHaveBeenCalled());
+  expect(requestedState()).toBeUndefined();
+  await toggle("Completed");
+  await waitFor(() => expect(requestedState()).toBe("running"));
+  await toggle("Running");
+  expect(setting("states:states", [])).toEqual(["RUNNING"]);
 });

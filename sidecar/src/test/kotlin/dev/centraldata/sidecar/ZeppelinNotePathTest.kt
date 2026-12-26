@@ -5,16 +5,21 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
+import java.nio.file.Path
+import kotlin.io.path.writeText
 
 class ZeppelinNotePathTest {
     private val mapper = sidecarMapper()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/api/notebook") { exchange ->
-            val reply = """{"status":"error","message":"Internal server error"}""".toByteArray()
-            exchange.sendResponseHeaders(500, reply.size.toLong())
-            exchange.responseBody.use { it.write(reply) }
+            val isList = exchange.requestMethod == "GET"
+            val reply = if (isList) """{"status":"OK","body":[{"id":"m","path":"/a/used"}]}"""
+                else """{"status":"error","message":"Internal server error"}"""
+            exchange.sendResponseHeaders(if (isList) 200 else 500, 0)
+            exchange.responseBody.use { it.write(reply.toByteArray()) }
         }
         start()
     }
@@ -22,8 +27,8 @@ class ZeppelinNotePathTest {
     @AfterEach
     fun tearDown() = server.stop(0)
 
-    private fun failure(method: String, path: String): String? {
-        val params = mapOf("url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "path" to path)
+    private fun failure(method: String, path: String, extra: Map<String, String> = emptyMap()): String? {
+        val params = mapOf("url" to "http://127.0.0.1:${server.address.port}", "noteId" to "n", "path" to path) + extra
         return dispatcher.dispatch(mapper.writeValueAsString(mapOf("id" to 1, "method" to method, "params" to params))).error?.message
     }
 
@@ -35,5 +40,15 @@ class ZeppelinNotePathTest {
             for (path in listOf("/100% done", "/a/../b", "/a/.", "/" + "x".repeat(254))) assertEquals(rules, failure(method, path), path)
             assertEquals("Internal server error (HTTP 500)", failure(method, "/plain. name"))
         }
+    }
+
+    @Test
+    fun `the path of another note gives a clear message`(@TempDir folder: Path) {
+        val message = "Another note has the path \"/a/used\" already. Use a different path."
+        for (method in listOf("zeppelin.note.create", "zeppelin.note.duplicate", "zeppelin.note.rename")) {
+            assertEquals(message, failure(method, "/a/used"))
+        }
+        val source = folder.resolve("used.zpln").apply { writeText("""{"name":"used","paragraphs":[]}""") }
+        assertEquals(message, failure("zeppelin.note.import", "", mapOf("source" to "$source", "folder" to "/a")))
     }
 }

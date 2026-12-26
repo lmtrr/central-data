@@ -103,7 +103,7 @@ private class ZeppelinFormCode(private val text: String) {
     }
 }
 
-class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
+class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         val source = java.io.File(params.requireText("source"))
@@ -115,7 +115,7 @@ class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) 
             ?: source.nameWithoutExtension
         val notePath = "/" + listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")
         val encoded = java.net.URLEncoder.encode(notePath, Charsets.UTF_8).replace("+", "%20")
-        val noteId = unwrap("POST", params, "/notebook/import?notePath=$encoded", note)
+        val noteId = explainPath(params, notePath) { unwrap("POST", params, "/notebook/import?notePath=$encoded", note) }
         return mapper.createObjectNode().put("noteId", noteId.asText()).put("path", notePath)
     }
 }

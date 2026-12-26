@@ -184,9 +184,10 @@ private fun clientMessage(e: SdkClientException, service: String, address: URI, 
     val causes = generateSequence<Throwable>(e) { it.cause }
     connectionMessage(causes, proxy, tunnelTarget)?.let { return it }
     certificateMessage(e, address.authority)?.let { return it }
+    if (isPlainTextAnswer(e)) return plainEndpointMessage(address)
     if (causes.any { it is JsonProcessingException }) return invalidJsonMessage(urlWithoutSecrets(null, address))
     if (causes.any { it is XMLStreamException }) return invalidXmlMessage(urlWithoutSecrets(null, address))
-    if (causes.any { it is NoHttpResponseException || it is SocketException }) return closedConnectionMessage(address, proxy, tunnelTarget)
+    if (causes.any { it is NoHttpResponseException || it is SocketException || it.message == TLS_CONNECTION_CLOSED }) return closedConnectionMessage(address, proxy, tunnelTarget)
     val cause = causes.firstOrNull { it is IOException } ?: return message
     return "The $service request failed: ${cause.message ?: cause.javaClass.simpleName}"
 }

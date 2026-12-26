@@ -182,13 +182,14 @@ internal class AzureAccess(
 
     private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
         certificateMessage(e, endpoint.authority)?.let { return it }
+        if (isPlainTextAnswer(e)) return plainEndpointMessage(endpoint)
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
         return when {
             causes.any { it is HttpTimeoutException } -> "Azure did not answer in time${throughProxy(proxy)}"
             causes.any { it is UnresolvedAddressException } -> unknownHostMessage((proxy ?: endpoint).host)
             // The JDK ConnectException can have no message.
             causes.any { it is ConnectException } -> "Cannot connect to ${endpoint.authority}${throughProxy(proxy)}"
-            causes.any { it.message == NO_ANSWER || it is SocketException } ->
+            causes.any { it.message == NO_ANSWER || it.message == TLS_CONNECTION_CLOSED || it is SocketException } ->
                 "Cannot reach ${endpoint.authority}${throughProxy(proxy)}. The connection closed without an answer."
             else -> "The Azure request failed: ${cause.message ?: cause.javaClass.simpleName}"
         }

@@ -17,7 +17,7 @@ class UnreadableAnswerException(cause: Throwable? = null) : RuntimeException(
     "The server sent an answer that this app cannot read. Check the address and the type of the connection. " +
         "This version of the server is possibly not supported.", cause)
 
-private const val PLAIN_TEXT_ANSWER = "Unrecognized SSL message, plaintext connection?"
+private val PLAIN_TEXT_ANSWERS = setOf("Unrecognized SSL message, plaintext connection?", "Unsupported or unrecognized SSL message")
 private const val NOT_HTTP_ANSWER = "Invalid status line"
 private val CONNECTION_URL_PARAMS =
     listOf("baseUrl", "url", REGISTRY_URL, "masterUrl", "nodeManagerUrl", "jobHistoryUrl", LogSource.HISTORY.urlParam, "dataNodeUrl")
@@ -33,7 +33,7 @@ internal fun openChangeFailure(e: java.io.IOException, uri: URI, params: JsonNod
 
 internal fun wrongProtocolFailure(e: java.io.IOException, uri: URI, params: JsonNode?): RuntimeException? {
     val authority = realAuthority(params, uri)
-    if (causes(e).any { it is javax.net.ssl.SSLException && it.message == PLAIN_TEXT_ANSWER }) {
+    if (isPlainTextAnswer(e)) {
         val advice = if (isConnectionAddress(params, uri)) " Use http:// in the address of the connection." else ""
         return RuntimeException("$authority does not use HTTPS.$advice", e)
     }
@@ -44,6 +44,11 @@ internal fun wrongProtocolFailure(e: java.io.IOException, uri: URI, params: Json
     val advice = if (uri.scheme == "http") ", or use https:// in the address" else ""
     return RuntimeException("$authority did not answer with HTTP. Check the port of the connection$advice.", e)
 }
+
+internal fun isPlainTextAnswer(e: Throwable): Boolean =
+    causes(e).any { it is javax.net.ssl.SSLException && it.message in PLAIN_TEXT_ANSWERS }
+
+internal fun plainEndpointMessage(endpoint: URI): String = "${endpoint.authority} does not use HTTPS. Use http:// in the endpoint."
 
 /** A server can also name the address of a different server, for example of a DataNode. */
 private fun isConnectionAddress(params: JsonNode?, uri: URI): Boolean =

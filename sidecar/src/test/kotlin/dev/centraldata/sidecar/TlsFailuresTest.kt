@@ -11,13 +11,19 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Path
 import java.security.cert.CertificateExpiredException
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
+import kotlin.concurrent.thread
 
-class CertificateFailuresTest {
+private const val CLIENT_HELLO_BYTES = 16 * 1024
+
+class TlsFailuresTest {
     @TempDir lateinit var dir: Path
 
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -44,14 +50,46 @@ class CertificateFailuresTest {
         return mapper.valueToTree<JsonNode>(dispatcher.dispatch(mapper.writeValueAsString(request))).at("/error/message").asText()
     }
 
+    private fun s3(address: String) =
+        mapOf("endpoint" to "https://$address", "region" to "us-east-1", "bucket" to "b", "username" to "a", "password" to "b")
+
+    private fun azure(address: String) =
+        mapOf("endpoint" to "https://$address/acc", "username" to "acc", "password" to "a2V5", "container" to "c")
+
+    /** Accepts connections and sends [answer] to each one. */
+    private fun withServer(answer: String, check: (String) -> Unit) = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { socket ->
+        thread {
+            while (runCatching { socket.accept().use { reply(it, answer) } }.isSuccess) continue
+        }
+        check("127.0.0.1:${socket.localPort}")
+    }
+
+    private fun reply(client: Socket, answer: String) {
+        // Unread data makes the system reset the connection, and then the client does not get the answer.
+        client.getInputStream().read(ByteArray(CLIENT_HELLO_BYTES))
+        client.getOutputStream().write(answer.toByteArray())
+        client.shutdownOutput()
+        client.getInputStream().readAllBytes()
+    }
+
+    @Test
+    fun `an https endpoint of a server without TLS names the mistake`() = withServer("HTTP/1.1 400 Bad Request\r\n\r\n") { address ->
+        val expected = "$address does not use HTTPS. Use http:// in the endpoint."
+        assertEquals(listOf(expected, expected), listOf(failure("s3.list", s3(address)), failure("azure.list", azure(address))))
+    }
+
+    @Test
+    fun `a server that closes the TLS connection is not reachable`() = withServer("") { address ->
+        val expected = "Cannot reach $address. The connection closed without an answer."
+        assertEquals(listOf(expected, expected), listOf(failure("s3.list", s3(address)), failure("azure.list", azure(address))))
+    }
+
     @Test
     fun `each client tells how to trust an unknown certificate`() {
         val address = "127.0.0.1:${start(serverTls(dir, "ip:127.0.0.1"))}"
-        val s3 = mapOf("endpoint" to "https://$address", "region" to "us-east-1", "bucket" to "b", "username" to "a", "password" to "b")
-        val azure = mapOf("endpoint" to "https://$address/acc", "username" to "acc", "password" to "a2V5", "container" to "c")
         val failures = listOf(
             failure("spark.version", mapOf("baseUrl" to "https://$address")),
-            failure("s3.list", s3), failure("azure.list", azure),
+            failure("s3.list", s3(address)), failure("azure.list", azure(address)),
             failure("kafka.topics", mapOf("bootstrapServers" to address, "tls" to true)),
         )
         assertEquals(List(failures.size) {

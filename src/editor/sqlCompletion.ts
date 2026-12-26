@@ -10,7 +10,7 @@ const normalize = (s: string) => s.replace(/`([\w$]+)`/g, "$1").toLowerCase();
 const path = /^[\w$]+(?:\.[\w$]+)*$/;
 type Node = ReturnType<typeof syntaxTree>["topNode"];
 type Token = { name: string; text: string; from: number; to: number; group?: Node; projection?: string[] };
-type Source = { ref: string; fields: string[] };
+type Source = { ref: string; fields: string[]; isFilter: boolean };
 
 const PARSE_LIMIT_MS = 200;
 
@@ -49,7 +49,7 @@ function projected(scope: Scope | undefined, fields: Map<string, string[]>) {
   const { tokens, local } = scope;
   const select = tokens.findIndex(t => /^select$/i.test(t.text));
   if (select < 0) return [];
-  const refs = sources(tokens, fields, local);
+  const refs = outputSources(tokens, fields, local);
   const output = new Set<string>();
   let item: Token[] = [];
   for (let i = select + 1; i <= tokens.length; i++) {
@@ -129,22 +129,24 @@ function queryScope(state: EditorState, node: Node, pos: number, fields: Map<str
   return { tokens: branch, local };
 }
 
-function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>) {
+function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>,
+  created: ReadonlySet<string>) {
   const diagnostics: Diagnostic[] = [];
   const report = (token: Token, message: string) => diagnostics.push({
     from: token.from, to: token.to, message, severity: "warning", source: "Local Spark schema",
   });
   const select = tokens.findIndex(t => /^select$/i.test(t.text));
   const from = tokens.findIndex(t => /^from$/i.test(t.text));
-  if (select < 0 || from <= select || tokens.slice(from).some(t => /^(using|lateral|natural|,|pivot)$/i.test(t.text))) return [];
+  if (select < 0 || from <= select || tokens.slice(from).some(t => /^(using|lateral|natural|,|pivot|unpivot)$/i.test(t.text))) return [];
   if (tokens.some(t => t.name === "Parens" && /\bselect\b/i.test(t.text))) return [];
-  const refs = sources(tokens, fields);
+  const refs = outputSources(tokens, fields);
   if (!refs.length) return [];
   for (let i = from; i < tokens.length; i++) {
     if (!/^(from|join)$/i.test(tokens[i].text)) continue;
     const table = tokens[i + 1];
     const id = normalize(table.text);
-    if (id.includes(".") && !fields.has(id) && listed.has(id.slice(0, id.lastIndexOf(".")))) {
+    // The name can have a form such as ${day}. Zeppelin puts a value there before it runs the query.
+    if (!id.includes("$") && id.includes(".") && !fields.has(id) && !created.has(id) && listed.has(id.slice(0, id.lastIndexOf(".")))) {
       report(table, `${table.text} is not in the local table list. Refresh SHOW TABLES to check.`);
     }
   }
@@ -173,15 +175,28 @@ function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: Rea
   return diagnostics;
 }
 
+/** The names of the tables and views that the statements of this cell create. */
+function createdTables(statements: Token[][]) {
+  const names = new Set<string>();
+  for (const tokens of statements) {
+    // The first statement of a cell can start with the name of its interpreter.
+    const create = tokens.findIndex(token => /^create$/i.test(token.text));
+    const name = tokens.slice(create + 1).find(token => token.name.endsWith("Identifier"));
+    if (create >= 0 && name) names.add(normalize(name.text));
+  }
+  return names;
+}
+
 export function sqlDiagnostics(columns: Map<string, string[]>, listed: ReadonlySet<string>) {
   const fields = new Map([...columns].map(([key, names]) => [normalize(key), names]));
   return linter(({ state }) => {
     const warnings: Diagnostic[] = [];
-    for (let node = parsedTree(state).topNode.firstChild; node; node = node.nextSibling) {
-      if (node.name !== "Statement") continue;
+    const statements = parsedTree(state).topNode.getChildren("Statement");
+    const created = createdTables(statements.map(node => simpleTokens(state, node, true) ?? []));
+    for (const node of statements) {
       const tokens = simpleTokens(state, node);
       if (!tokens) continue;
-      warnings.push(...checkSelect(tokens, fields, listed));
+      warnings.push(...checkSelect(tokens, fields, listed, created));
       if (!tokens.some(t => /^select$/i.test(t.text))) continue;
       const limited = tokens.some(t => /^limit$/i.test(t.text));
       for (const [i, token] of tokens.entries()) {
@@ -207,9 +222,15 @@ function sources(tokens: Token[], schema: Map<string, string[]>, local?: Map<str
     const ref = alias?.name === "Identifier" || alias?.name === "QuotedIdentifier" ? alias.text : table.text;
     if (found.some(s => normalize(s.ref) === normalize(ref))) return [];
     const key = normalize(table.text);
-    found.push({ ref, fields: table.projection ?? local?.get(key) ?? schema.get(key) ?? [] });
+    const isFilter = /^(semi|anti)$/i.test(tokens[i - 1]?.text);
+    found.push({ ref, fields: table.projection ?? local?.get(key) ?? schema.get(key) ?? [], isFilter });
   }
   return found;
+}
+
+/** The right side of a semi or anti join has no columns in the result. */
+function outputSources(tokens: Token[], schema: Map<string, string[]>, local?: Map<string, string[]>) {
+  return sources(tokens, schema, local).filter(source => !source.isFilter);
 }
 
 function joinOptions(left: Source[], right: Source): Completion[] {

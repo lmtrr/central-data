@@ -25,6 +25,7 @@ it.each([
   ["SELECT z.amount FROM db.orders o", "z.amount: Unknown alias"],
   ["SELECT amount FROM db.missing", "db.missing: db.missing is not"],
   ["SELECT id FROM db.orders; SELECT missing FROM db.people", "missing: missing is not"],
+  ["SELECT p.name FROM db.orders o LEFT SEMI JOIN db.people p ON o.id = p.id", "p.name: Unknown alias"],
   ["SELECT * FROM db.orders CROSS JOIN db.people", "CROSS JOIN: Cross join can multiply"],
   ["SELECT amount FROM db.orders ORDER BY amount", "ORDER BY: Global sort"],
 ])("reports a local schema warning for %s", async (sql, message) => {
@@ -42,6 +43,12 @@ it.each([
   "SELECT row_number() OVER (PARTITION BY o.id ORDER BY o.amount) AS seq FROM db.orders o",
   "SELECT amount FROM db.orders UNION ALL SELECT name FROM db.people",
   "WITH x AS (SELECT amount AS cost FROM db.orders) SELECT cost FROM x",
+  "SELECT id FROM db.orders o LEFT SEMI JOIN db.people p ON o.id = p.id",
+  "SELECT id FROM db.orders o ANTI JOIN db.people p ON o.id = p.id",
+  "SELECT field FROM db.orders UNPIVOT (value FOR field IN (amount))",
+  "SELECT id FROM db.orders_${day}",
+  "CREATE TABLE IF NOT EXISTS db.daily AS SELECT id FROM db.orders; SELECT id FROM db.daily",
+  "CREATE OR REPLACE VIEW `db`.`recent` AS SELECT id FROM db.orders UNION SELECT ID FROM db.people; SELECT id FROM db.recent",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));
 
 it("checks a statement at the end of a long cell", async () => {

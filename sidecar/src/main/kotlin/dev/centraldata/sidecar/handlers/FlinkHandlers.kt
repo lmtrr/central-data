@@ -8,7 +8,6 @@ import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URLEncoder
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -73,7 +72,7 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     }
 
     private fun load(params: JsonNode?, vertexId: String): VertexLoad? {
-        val path = "${jobPath(params)}/vertices/${encodeSegment(vertexId)}/subtasks/metrics?get=$BUSY_TIME,$BACKPRESSURED_TIME&agg=max"
+        val path = "${jobPath(params)}/vertices/${encodeUrlPart(vertexId)}/subtasks/metrics?get=$BUSY_TIME,$BACKPRESSURED_TIME&agg=max"
         val metrics = optional { get(params, path) } ?: return null
         // Flink gives the text "NaN" for the busy time of a source.
         fun percent(name: String) = metrics.find { it.text("id") == name }?.path("max")?.takeIf { it.isNumber }
@@ -117,7 +116,7 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     // Without a task manager, the logs are those of the JobManager.
     private fun logsPath(params: JsonNode?): String {
         val taskManagerId = params.optionalText("taskManagerId") ?: return "/jobmanager/logs"
-        return "/taskmanagers/${encodeSegment(taskManagerId)}/logs"
+        return "/taskmanagers/${encodeUrlPart(taskManagerId)}/logs"
     }
 
     fun logFiles(params: JsonNode?): List<FlinkLogFile> =
@@ -132,7 +131,7 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
         // Flink always sends the complete file, so a file without new lines is not read again.
         val size = logFiles(params).find { it.name == file }?.size
         if (offset != null && size != null && offset >= size) return LogChunk(size, size, size, "")
-        return readStream(params.requireText("baseUrl"), "${logsPath(params)}/${encodeSegment(file)}",
+        return readStream(params.requireText("baseUrl"), "${logsPath(params)}/${encodeUrlPart(file)}",
             basicCredentials(params), params) { body, headers ->
             val total = headers.firstValueAsLong("Content-Length").orElse(size ?: 0)
             val start = (offset ?: (total - byteLength)).coerceIn(0, total)
@@ -156,5 +155,3 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
             body.path("history").map(::flinkCheckpoint))
     }
 }
-
-private fun encodeSegment(text: String) = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")

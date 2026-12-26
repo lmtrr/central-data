@@ -114,7 +114,7 @@ class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(
         val name = note.get("name")?.asText()?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: source.nameWithoutExtension
         val notePath = "/" + listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")
-        val encoded = java.net.URLEncoder.encode(notePath, Charsets.UTF_8).replace("+", "%20")
+        val encoded = encodeUrlPart(notePath)
         val noteId = explainPath(params, notePath) { unwrap("POST", params, "/notebook/import?notePath=$encoded", note) }
         return mapper.createObjectNode().put("noteId", noteId.asText()).put("path", notePath)
     }

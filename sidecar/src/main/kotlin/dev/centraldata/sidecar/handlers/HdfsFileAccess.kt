@@ -72,7 +72,7 @@ abstract class HdfsFileAccess(mapper: ObjectMapper) : HdfsHandler(mapper) {
 
     private fun setAcl(params: JsonNode, path: String, aclSpec: String) {
         // WebHDFS gives an answer without a body here.
-        val response = bytes(params, opUrl(params, "SETACL", "&aclspec=${encode(aclSpec)}", path), "PUT")
+        val response = bytes(params, opUrl(params, "SETACL", "&aclspec=${encodeUrlPart(aclSpec)}", path), "PUT")
         if (response.statusCode() !in 200..299) throw failure(params, response)
     }
 

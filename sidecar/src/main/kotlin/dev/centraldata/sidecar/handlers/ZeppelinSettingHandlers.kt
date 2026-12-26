@@ -38,7 +38,7 @@ class ZeppelinInterpreterRestartHandler(mapper: ObjectMapper) : ZeppelinHandler(
         requireNotNull(params) { "params are required" }
         val body = mapper.createObjectNode()
         params.get("noteId")?.takeIf { it.isTextual }?.let { body.put("noteId", it.asText()) }
-        return unwrap("PUT", params, "/interpreter/setting/restart/${params.requireText("settingId")}", body)
+        return unwrap("PUT", params, "/interpreter/setting/restart/${encodeUrlPart(params.requireText("settingId"))}", body)
     }
 }
 
@@ -60,14 +60,14 @@ class ZeppelinSettingUpdateHandler(mapper: ObjectMapper) : ZeppelinHandler(mappe
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
         return unwrap("PUT", params,
-            "/interpreter/setting/${params.requireText("settingId")}", params.requireNode("setting"))
+            "/interpreter/setting/${encodeUrlPart(params.requireText("settingId"))}", params.requireNode("setting"))
     }
 }
 
 class ZeppelinSettingDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return unwrap("DELETE", params, "/interpreter/setting/${params.requireText("settingId")}")
+        return unwrap("DELETE", params, "/interpreter/setting/${encodeUrlPart(params.requireText("settingId"))}")
     }
 }
 
@@ -88,6 +88,6 @@ class ZeppelinRepositoryAddHandler(mapper: ObjectMapper) : ZeppelinHandler(mappe
 class ZeppelinRepositoryDeleteHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        return unwrap("DELETE", params, "/interpreter/repository/${params.requireText("repositoryId")}")
+        return unwrap("DELETE", params, "/interpreter/repository/${encodeUrlPart(params.requireText("repositoryId"))}")
     }
 }

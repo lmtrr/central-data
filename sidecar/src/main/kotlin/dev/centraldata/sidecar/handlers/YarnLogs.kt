@@ -8,7 +8,6 @@ import dev.centraldata.sidecar.RpcErrorCodes
 import dev.centraldata.sidecar.RpcException
 import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
-import java.net.URLEncoder
 
 private val CONTAINER_ID = Regex("container_(e\\d+_)?\\d+_\\d+_\\d+_\\d+")
 private val ATTEMPT_ID = Regex("appattempt_\\d+_\\d+_\\d+")
@@ -66,7 +65,7 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
     fun log(params: JsonNode?): LogChunk {
         val source = LogSource.entries.find { it.name == params.requireText("source") }
             ?: throw InvalidParamsException("source must be NODE or HISTORY")
-        val file = URLEncoder.encode(params.requireText("file"), Charsets.UTF_8).replace("+", "%20")
+        val file = encodeUrlPart(params.requireText("file"))
         val path = "/containerlogs/${containerId(params)}/$file"
         return readYarnLog(params?.get("byteLength")?.asLong() ?: DEFAULT_LOG_BYTES, params?.get("offset")?.asLong()) { size ->
             try {

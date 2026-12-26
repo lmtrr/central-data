@@ -102,7 +102,7 @@ class HdfsUploadHandler(
     }
 
     private fun renameUrl(params: JsonNode, from: String, to: String, options: String = ""): String =
-        opUrl(params, "RENAME", "&destination=${encode(to)}$options", from)
+        opUrl(params, "RENAME", "&destination=${encodeUrlPart(to)}$options", from)
 
     private fun rename(params: JsonNode, from: String, to: String, transfer: Transfer): Boolean =
         sendRename(params, from, to) && staysAt(params, from, to, transfer)

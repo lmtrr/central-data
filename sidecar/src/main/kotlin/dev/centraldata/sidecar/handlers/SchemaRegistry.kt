@@ -10,7 +10,6 @@ import org.apache.avro.Schema
 import org.apache.avro.generic.GenericDatumReader
 import org.apache.avro.io.DecoderFactory
 import java.net.HttpURLConnection
-import java.net.URLEncoder
 import java.nio.ByteBuffer
 
 private const val MAGIC_BYTE: Byte = 0
@@ -54,7 +53,7 @@ internal data class SubjectSchema(val id: Int, val version: Int, val versions: L
     val schema: String, val references: List<String>)
 
 private fun versionsPath(subject: String): String =
-    "/subjects/${URLEncoder.encode(subject, Charsets.UTF_8).replace("+", "%20")}/versions"
+    "/subjects/${encodeUrlPart(subject)}/versions"
 
 // The registry gives no type for Avro.
 private fun schemaType(reply: JsonNode): String = reply.path("schemaType").asText(AVRO)

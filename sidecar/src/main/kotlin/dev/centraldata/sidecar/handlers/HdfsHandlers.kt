@@ -81,7 +81,7 @@ class HdfsRenameHandler(mapper: ObjectMapper) : HdfsHandler(mapper) {
         if (response.statusCode() == HttpURLConnection.HTTP_OK) throw RuntimeException("$destination already exists.")
         // The server can become active before the rename, and then nothing checked the destination.
         failure(params, response).let { if (it is ServerUnavailableException) throw it }
-        return change(params, "RENAME", "PUT", "&destination=${encode(destination)}", "HDFS did not rename the item.")
+        return change(params, "RENAME", "PUT", "&destination=${encodeUrlPart(destination)}", "HDFS did not rename the item.")
     }
 }
 

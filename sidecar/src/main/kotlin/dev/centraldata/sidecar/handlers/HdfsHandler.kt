@@ -8,7 +8,6 @@ import dev.centraldata.sidecar.requireText
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
@@ -26,9 +25,9 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             ?: throw InvalidParamsException("path must start with /")
 
     protected fun opUrl(params: JsonNode, op: String, extra: String = "", path: String = fsPath(params)): String {
-        val encodedPath = path.split("/").joinToString("/") { encode(it) }
+        val encodedPath = path.split("/").joinToString("/") { encodeUrlPart(it) }
         val user = params.optionalText("hdfsUser")
-        val userParam = if (user == null) "" else "&user.name=${encode(user)}"
+        val userParam = if (user == null) "" else "&user.name=${encodeUrlPart(user)}"
         return params.requireText("baseUrl").trimEnd('/') + "/webhdfs/v1" + encodedPath.trimEnd('/') +
             "?op=$op$extra$userParam"
     }
@@ -70,7 +69,7 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             in 200..299 -> content(params, response).get("Location")?.asText()
             in REDIRECTS -> response.headers().firstValue("Location").orElse(null)
             else -> throw failure(params, response)
-        }?.replace(NOT_ASCII) { encode(it.value) } ?: throw RuntimeException("WebHDFS did not return a data location")
+        }?.replace(NOT_ASCII) { encodeUrlPart(it.value) } ?: throw RuntimeException("WebHDFS did not return a data location")
         val uri = response.uri().resolve(address)
         val dataNode = params.optionalText("dataNodeUrl")
             ?: return "$uri"
@@ -120,8 +119,6 @@ abstract class HdfsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         if (json(params, opUrl(params, op, extra), method).get("boolean")?.asBoolean() != true) throw RuntimeException(refused)
         return mapper.createObjectNode()
     }
-
-    protected fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
 
     private companion object {
         // WebHDFS does not encode these letters in the address. The HTTP client would join a letter and its separate accent,

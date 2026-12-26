@@ -194,6 +194,35 @@ class SparkLogsTest {
         assertTrue(received.last().authorization != null)
     }
 
+    // A master without `spark.ui.reverseProxy` answers each unknown path with its own page.
+    @Test
+    fun `the log comes from the worker when the master is not a proxy`() {
+        val worker = recorder(mutableListOf()) { SPARK_LOG }
+        val master = recorder(mutableListOf()) { path ->
+            if (path == "/json/") """{"workers":[{"id":"worker-1","webuiaddress":"$worker"}]}""" else "<!DOCTYPE html><html></html>"
+        }
+        val history = recorder(mutableListOf()) { executorsWithLog(worker) }
+        assertEquals("abc", logs(history, mapOf("masterUrl" to master))["text"].asText())
+    }
+
+    @Test
+    fun `a log link without a host is a path on the master`() {
+        val received = mutableListOf<Received>()
+        val master = recorder(received) { path ->
+            if (path.endsWith("/allexecutors")) executorsWithLog("/proxy/worker-1") else SPARK_LOG
+        }
+        val history = recorder(mutableListOf()) { executorsWithLog("/proxy/worker-1") }
+        assertEquals("abc", logs(history, login + mapOf("masterUrl" to master))["text"].asText())
+        assertEquals("/proxy/worker-1/log/", received.last().path)
+        assertTrue(received.last().authorization != null)
+
+        assertEquals("abc", logs("$master/proxy/app-1", emptyMap())["text"].asText())
+        assertEquals("/proxy/worker-1/log/", received.last().path)
+
+        val failure = assertThrows(IllegalStateException::class.java) { logs(history, emptyMap()) }
+        assertTrue("Set the Spark master URL" in failure.message!!, failure.message)
+    }
+
     private fun tunnelHosts(vararg servers: Pair<String, String>) =
         "tunnelHosts" to servers.associate { (url, authority) -> url.substringAfterLast(':') to authority }
 

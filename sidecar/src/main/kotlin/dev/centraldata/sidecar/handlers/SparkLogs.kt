@@ -72,7 +72,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val owner = STANDALONE_DRIVER.find(logUri.rawQuery.orEmpty())?.value
             ?: "appId=${encode(appId)}&executorId=${encode(executorId)}"
         val query = "$owner&logType=${encode(logType)}&$range"
-        return mapper.valueToTree(parseLogChunk(workerLog(params, logUri, query, credentials)))
+        return mapper.valueToTree(workerLog(params, logUri, query, credentials))
     }
 
     private fun executor(params: JsonNode, baseUrl: String, id: String, credentials: BasicCredentials?): ExecutorSummary? {
@@ -83,13 +83,33 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return known.firstOrNull { it.id == id }
     }
 
-    private fun workerLog(params: JsonNode, logUri: URI, query: String, credentials: BasicCredentials?): String {
+    private fun workerLog(params: JsonNode, logUri: URI, query: String, credentials: BasicCredentials?): LogChunk {
         val masterUrl = params.optionalText("masterUrl")
-        val workerId = masterUrl?.let { workerIdFor(it, logUri, credentials, params) }
-        if (workerId != null) {
-            return getText(masterUrl.trimEnd('/') + "/proxy/$workerId", "/log/?$query", credentials, params)
-        }
         val logPath = "${logUri.rawPath.replace(LOG_PAGE_SEGMENT, "log/")}?$query"
+        if (logUri.host == null) {
+            return parseLogChunk(getText(masterUrl ?: masterOf(params), logPath, credentials, params))
+        }
+        val workerId = masterUrl?.let { workerIdFor(it, logUri, credentials, params) }
+            ?: return parseLogChunk(directLog(params, logUri, logPath, credentials))
+        val throughMaster = getText(masterUrl.trimEnd('/') + "/proxy/$workerId", "/log/?$query", credentials, params)
+        // A master without `spark.ui.reverseProxy` answers each unknown path with its own page.
+        return try {
+            parseLogChunk(throughMaster)
+        } catch (_: UnreadableAnswerException) {
+            parseLogChunk(directLog(params, logUri, logPath, credentials))
+        }
+    }
+
+    /** The master, when the connection is an application behind the proxy of the master. */
+    private fun masterOf(params: JsonNode): String {
+        val baseUrl = params.requireText("baseUrl")
+        if (PROXIED_APPLICATION in baseUrl) return baseUrl.substringBefore(PROXIED_APPLICATION)
+        throw RuntimeException("The log is behind the proxy of the Spark master. " +
+            "Set the Spark master URL in the connection to read the log.")
+    }
+
+    private fun directLog(params: JsonNode, logUri: URI, logPath: String, credentials: BasicCredentials?): String {
+        val masterUrl = params.optionalText("masterUrl")
         // The address in the log link comes from the application, so only the user's own addresses get the login.
         val ownAddress = listOfNotNull(params.requireText("baseUrl"), masterUrl).map(URI::create)
             .find { isSameServer(it, logUri, params) }
@@ -114,7 +134,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         if (e.status != HttpURLConnection.HTTP_UNAUTHORIZED || !hasLogin) throw e
         throw RuntimeException("The log needs a login (HTTP ${e.status}). The app did not send your login to ${logUri.authority}, " +
             "because this address comes from the application and not from the connection. " +
-            "For a standalone cluster, set the Spark Master UI URL in the connection to read the log through the master.")
+            "For a standalone cluster, set the Spark master URL in the connection to read the log through the master.")
     }
 
     private fun yarnLogChunk(
@@ -173,6 +193,7 @@ class SparkLogsHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     companion object {
         const val NO_PORT = -1
+        const val PROXIED_APPLICATION = "/proxy/app-"
         const val WORKERS_CACHE_MS = 60_000L
         const val EXECUTORS_CACHE_MS = 30_000L
         val LOG_PAGE_SEGMENT = Regex("logPage/?$")

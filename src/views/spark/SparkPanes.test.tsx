@@ -163,13 +163,23 @@ it("asks the server for the failed tasks and shows the error of the selected tas
   expect((await screen.findByText("Task 812:")).parentElement!.textContent).toBe("Task 812: ValueError: bad record");
 });
 
-it("shows the description of a job and of its stages", async () => {
+it("shows the description of a job and of a stage", async () => {
   call.mockImplementation(async (method: string) => method === "spark.jobs"
-    ? [{ id: 3, name: "start at A.java:1", description: "orders batch = 4", stageIds: [FAILED_STAGE.id], status: "SUCCEEDED" }]
+    ? [{ id: 3, name: "start at A.java:1", description: "orders batch = 4", stageIds: [], status: "SUCCEEDED" }]
     : [{ ...FAILED_STAGE, description: "read orders" }]);
   render(() => <JobsPane conn={() => conn} app={app} />);
-  fireEvent.click(await screen.findByText("orders batch = 4"));
+  await screen.findByText("orders batch = 4");
+  cleanup();
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("scan"));
   await screen.findByText("read orders");
+});
+
+it("does not count the skipped tasks of a job", async () => {
+  call.mockImplementation(async (method: string) => method === "spark.jobs"
+    ? [{ id: 3, name: "count", stageIds: [], status: "SUCCEEDED", numTasks: 5, numCompletedTasks: 1, numSkippedTasks: 4 }] : []);
+  render(() => <JobsPane conn={() => conn} app={app} />);
+  await screen.findByText("1/1");
 });
 
 it("marks a metric when the largest task is far from the median", async () => {

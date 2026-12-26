@@ -157,7 +157,7 @@ it("only monitors the chosen application and pauses polling in hidden tabs", asy
   setState("connections", [{ id: "s", type: "spark-history", name: "History", url: "http://localhost", authType: "none" }]);
   call.mockImplementation(async method => {
     if (method === "spark.applications") return [{ id: "a", name: "Example", attempts: [{ attemptId: "2" }] }];
-    if (method === "spark.jobs") return [{ id: 12, name: "count", status: "RUNNING", stageIds: [4], numTasks: 5, numCompletedTasks: 2 }];
+    if (method === "spark.jobs") return [{ id: 12, name: "count", status: "RUNNING", stageIds: [4], numTasks: 9, numCompletedTasks: 2, numSkippedTasks: 4 }];
     return [{ id: "1", active: true, activeTasks: 3, failedTasks: 0, memoryUsed: 42 }, { id: "driver", active: true }];
   });
   const { container, getByLabelText } = render(() => <SparkActivity noteId="n" ids={[]} select={vi.fn()} active={active()} close={() => {}} />);
@@ -169,6 +169,7 @@ it("only monitors the chosen application and pauses polling in hidden tabs", asy
   await vi.advanceTimersByTimeAsync(50);
   expect(call).toHaveBeenCalledWith("spark.jobs", expect.objectContaining({ appId: "a", attemptId: "2" }), "s");
   expect(container.textContent).toContain("12: count");
+  expect(container.textContent).toContain("2 of 5");
   expect(container.querySelector(".metric")?.textContent).toBe("Active executors1");
   setActive(false);
   call.mockClear();

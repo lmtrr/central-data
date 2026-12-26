@@ -9,9 +9,13 @@ export interface JobData {
   status: string;
   numTasks: number;
   numCompletedTasks: number;
+  numSkippedTasks?: number;
   totalTasks: number;
   [k: string]: unknown;
 }
+
+/** Spark also counts the tasks that it skipped, because it had their result already. */
+export const tasksToRun = (job: JobData) => job.numTasks - (job.numSkippedTasks ?? 0);
 
 export interface StageData {
   id: number;

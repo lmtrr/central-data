@@ -7,7 +7,7 @@ import Tabs from "../../components/Tabs";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import { LABELS } from "../../spark/labels";
 import { counted, elapsed } from "../../format";
-import type { JobData, StageData } from "../../spark/types";
+import { tasksToRun, type JobData, type StageData } from "../../spark/types";
 import type { DagResult } from "../../spark/dag";
 import { appDetailStaleMs, appParams, sparkQuery } from "./query";
 import DagView from "./DagView";
@@ -24,7 +24,7 @@ const JOB_COLUMNS: Col<JobData>[] = [
   { id: "submissionTime", header: LABELS.job.submissionTime, kind: "date", accessor: (j) => j.submissionTime, width: 170 },
   {
     id: "tasks", header: LABELS.job.tasks, kind: "progress",
-    accessor: (j) => j.numCompletedTasks, progressTotal: (j) => j.numTasks, width: 140,
+    accessor: (j) => j.numCompletedTasks, progressTotal: tasksToRun, width: 140,
   },
   {
     id: "duration", header: LABELS.job.duration, kind: "duration", width: 100,

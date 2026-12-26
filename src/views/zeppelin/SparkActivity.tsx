@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Connection } from "../../connections/types";
 import { formatBytes, formatDuration, formatUsage, type SparkApplication } from "../../format";
-import type { ExecutorSummary, JobData } from "../../spark/types";
+import { tasksToRun, type ExecutorSummary, type JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 import PanelHeader from "../../components/PanelHeader";
@@ -121,7 +121,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
               </Show></td>
               <td title={job.name}>{job.id}: {job.name}</td>
               <td><StatusLabel status={job.status} /></td>
-              <td class="num">{job.numCompletedTasks} of {job.numTasks}</td>
+              <td class="num">{job.numCompletedTasks} of {tasksToRun(job)}</td>
               <td>{job.stageIds.join(", ")}</td>
             </tr>}</For></tbody>
           </table></div>

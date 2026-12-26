@@ -163,6 +163,7 @@ function TaskDistribution(props: StageQueryProps) {
 type MetricKind = "number" | "bytes" | "ns" | "ms" | "date" | "text";
 
 const STAGE_METRIC_KEYS: [keyof StageData, string, MetricKind][] = [
+  ["description", LABELS.stage.description, "text"],
   ["numTasks", LABELS.stage.tasks, "number"],
   ["executorRunTime", LABELS.stage.executorRunTime, "ms"],
   ["executorCpuTime", LABELS.stage.executorCpuTime, "ns"],

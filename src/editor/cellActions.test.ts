@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { formatSparkSql, importSparkSymbol } from "./cellActions";
 import { baseExtensions, cellActions } from "./kit";
 import { refactor } from "./refactor";
-import { parseInterpreter } from "../zeppelin/helpers";
+import { parseInterpreter } from "../zeppelin/directive";
 import { interpreterResolver, type InterpreterResolver } from "../zeppelin/interpreters";
 
 const GROUPS = [

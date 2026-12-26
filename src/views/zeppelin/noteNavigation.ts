@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { reportInfo } from "../../status";
-import { isCollapsed } from "../../zeppelin/helpers";
+import { isCollapsed } from "../../zeppelin/cellConfig";
 import type { createCellEdits } from "./cellEdits";
 import { cellLocations } from "./cellLocations";
 import type { createCellPlaces } from "./cellPlaces";

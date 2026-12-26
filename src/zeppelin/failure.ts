@@ -1,5 +1,5 @@
 import { withoutColorCodes } from "../colorCodes";
-import { DIRECTIVE } from "./helpers";
+import { DIRECTIVE } from "./directive";
 import type { ZeppelinMsg, ZeppelinResults } from "./types";
 
 const checks: Record<string, string> = {

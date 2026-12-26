@@ -7,7 +7,7 @@ import { sidebarMode } from "../../sidebar";
 import { connectionById, connectionLoads, state } from "../../store";
 import { serverAddress } from "../../views/serverSignal";
 import { queryClient } from "../../views/spark/query";
-import { notesTree, type NoteNode } from "../../zeppelin/helpers";
+import { notesTree, type NoteNode } from "../../zeppelin/noteTree";
 import { noteListQuery, updateNoteTabs } from "../../zeppelin/noteList";
 import type { TreeState } from "./treeState";
 

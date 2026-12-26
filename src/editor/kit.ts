@@ -16,7 +16,7 @@ import { directiveHighlight } from "./directive";
 import { cellTemplates } from "./templates";
 import { refactor } from "./refactor";
 import { formatSparkSql, importSparkSymbol, organizeSparkImports } from "./cellActions";
-import { languageFor } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
 import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 
 export { Compartment, EditorState, Transaction } from "@codemirror/state";

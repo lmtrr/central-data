@@ -1,6 +1,7 @@
 import { language } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
-import { languageFor, parseInterpreter } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
+import { parseInterpreter } from "../zeppelin/directive";
 import type { ZeppelinParagraph } from "../zeppelin/types";
 import { languageExtension } from "./languages";
 

@@ -1,4 +1,4 @@
-import { parseTsv } from "./helpers";
+import { parseTsv } from "./tsv";
 import { writtenInterpreter, type ResultInterpreter } from "./interpreters";
 import type { ZeppelinParagraph } from "./types";
 

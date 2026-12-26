@@ -2,7 +2,7 @@ import { createMemo, For, Index, Match, Show, Switch } from "solid-js";
 import { openLink } from "../../links";
 import { state } from "../../store";
 import { failureDetails, failureLine, historyLinks } from "../../zeppelin/failure";
-import { outputHeight } from "../../zeppelin/helpers";
+import { outputHeight } from "../../zeppelin/cellConfig";
 import type { ChosenChart } from "../../zeppelin/savedChart";
 import type { ZeppelinMsg, ZeppelinParagraphConfig, ZeppelinResults } from "../../zeppelin/types";
 import HtmlOutput from "./result/HtmlOutput";

@@ -6,7 +6,8 @@ import LoaderCircle from "lucide-solid/icons/loader-circle";
 import X from "lucide-solid/icons/x";
 import { serverTime } from "../../zeppelin/serverClock";
 import { executionTime, formatElapsed, formatRunTime } from "../../zeppelin/execution";
-import { isTerminal, parseZeppelinDate } from "../../zeppelin/helpers";
+import { isTerminal } from "../../zeppelin/runState";
+import { parseZeppelinDate } from "../../zeppelin/serverDate";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 const MAX_PERCENT = 100;

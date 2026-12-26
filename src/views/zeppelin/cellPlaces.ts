@@ -1,6 +1,6 @@
 import { createSignal, onCleanup } from "solid-js";
 import type { EditorHandle } from "../../components/CodeEditor";
-import { columnWidth, FULL_WIDTH_COLUMNS } from "../../zeppelin/helpers";
+import { columnWidth, FULL_WIDTH_COLUMNS } from "../../zeppelin/cellConfig";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { CellLayout } from "./CellGrip";
 import type { Notebook } from "./notebook";

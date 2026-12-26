@@ -3,7 +3,7 @@ import { indentUnit } from "@codemirror/language";
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { reportInfo } from "../status";
-import { languageFor } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
 
 function reject(message: string) {
   reportInfo(message);

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
-import { DEFAULT_OUTPUT_HEIGHT } from "../../../zeppelin/helpers";
+import { DEFAULT_OUTPUT_HEIGHT } from "../../../zeppelin/cellConfig";
 import type { ZeppelinMsg } from "../../../zeppelin/types";
 import ResizeHandle from "../ResizeHandle";
 

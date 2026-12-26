@@ -1,4 +1,4 @@
-import { withOutputConfig } from "./helpers";
+import { withOutputConfig } from "./cellConfig";
 import type { ZeppelinOutputConfig, ZeppelinParagraphConfig } from "./types";
 
 export interface ChartColumn { index: number; header: string }

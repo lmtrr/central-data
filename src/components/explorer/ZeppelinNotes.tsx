@@ -10,7 +10,7 @@ import { openContextMenu } from "../../contextmenu";
 import { pickAndUpload } from "../../dragdrop";
 import { dragOut } from "../../dragout";
 import { state } from "../../store";
-import { filterNotesTree, type NoteNode } from "../../zeppelin/helpers";
+import { filterNotesTree, type NoteNode } from "../../zeppelin/noteTree";
 import { noteCommands } from "../../zeppelin/noteCommands";
 import { noteTabKey, openNote } from "../../zeppelin/noteList";
 import type { MenuItem } from "../PopupMenu";

@@ -1,5 +1,5 @@
 import { isNumber } from "../sortOrder";
-import { parseTsv } from "./helpers";
+import { parseTsv } from "./tsv";
 
 const SAMPLE_LENGTH = 64 * 1024;
 const NO_VALUE = /^\s*(?:null|nan)?\s*$/i;

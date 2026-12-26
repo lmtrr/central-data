@@ -3,7 +3,7 @@ import { diffLines } from "diff";
 import { copyOrReport } from "../../clipboard";
 import { counted, formatDuration, formatTime } from "../../format";
 import { catalogResults, catalogTables, planChecks, quote } from "../../zeppelin/catalog";
-import { parseTsv } from "../../zeppelin/helpers";
+import { parseTsv } from "../../zeppelin/tsv";
 import { interpreterResolver, type InterpreterResolver, type ResultInterpreter } from "../../zeppelin/interpreters";
 import type { ZeppelinNote } from "../../zeppelin/types";
 import type { SparkWorkspace } from "../../zeppelin/workspace";

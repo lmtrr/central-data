@@ -1,6 +1,6 @@
 import { indentUnit, StreamLanguage } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
-import { languageFor } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
 
 const PYTHON_INDENT = "    ";
 

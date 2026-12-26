@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { indexedRows, indexResult, resultIndexer } from "./resultIndex";
-import { parseTsv } from "./helpers";
+import { parseTsv } from "./tsv";
 
 const data = "name\tcode\r\nA\t10\r\na\t2\r\nB\t\r\nA\t2";
 const request = { revision: 1, query: "", column: -1, sorting: [] };

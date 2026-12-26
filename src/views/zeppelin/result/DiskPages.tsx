@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { reportError } from "../../../status";
-import { parseTsv } from "../../../zeppelin/helpers";
+import { parseTsv } from "../../../zeppelin/tsv";
 import { isNumeric, sampleRows } from "../../../zeppelin/resultSample";
 
 /** Reads a large result from a temporary file, page by page, in the original order. */

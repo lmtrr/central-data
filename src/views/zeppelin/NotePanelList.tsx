@@ -1,5 +1,5 @@
 import { lazy, Show } from "solid-js";
-import { cellTitle } from "../../zeppelin/helpers";
+import { cellTitle } from "../../zeppelin/directive";
 import { serverKey } from "../../zeppelin/serverClock";
 import type { CellParts } from "./NotebookCell";
 import type { NotePanels } from "./notePanels";

@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { isExecuting } from "../../zeppelin/helpers";
+import { isExecuting } from "../../zeppelin/runState";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 const PERCENT_MAX = 100;

@@ -1,4 +1,5 @@
-import { isTerminal, parseZeppelinDate } from "../../zeppelin/helpers";
+import { isTerminal } from "../../zeppelin/runState";
+import { parseZeppelinDate } from "../../zeppelin/serverDate";
 import type { ZeppelinParagraph, ZeppelinParagraphJob } from "../../zeppelin/types";
 import type { createCellEdits } from "./cellEdits";
 import type { Notebook } from "./notebook";

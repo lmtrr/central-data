@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import type { Connection } from "../connections/types";
 import { formatServerClock, formatTime } from "../format";
-import { parseZeppelinDate } from "./helpers";
+import { parseZeppelinDate } from "./serverDate";
 import type { ZeppelinNoteJobs } from "./types";
 
 const MS_PER_MINUTE = 60_000;

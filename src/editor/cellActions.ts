@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { forEachDiagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
 import { reportError, reportInfo } from "../status";
-import { parseInterpreter } from "../zeppelin/helpers";
+import { parseInterpreter } from "../zeppelin/directive";
 
 const imports = new Map([
   ["F", "from pyspark.sql import functions as F"],

@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
-import { isCollapsed, isExecuting } from "../../zeppelin/helpers";
+import { isCollapsed } from "../../zeppelin/cellConfig";
+import { isExecuting } from "../../zeppelin/runState";
 import type { ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
 import type { createCellConfigs } from "./cellConfigs";
 import type { Notebook } from "./notebook";

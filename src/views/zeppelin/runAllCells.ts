@@ -1,5 +1,5 @@
 import { createEffect, createSignal } from "solid-js";
-import { isExecuting, isTerminal } from "../../zeppelin/helpers";
+import { isExecuting, isTerminal } from "../../zeppelin/runState";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 
 /** The cells of Run all that did not finish yet, as they were before the run. */

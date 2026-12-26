@@ -1,6 +1,6 @@
 import { reportError, reportInfo } from "../../status";
 import type { formEdits } from "../../zeppelin/forms";
-import { hasCode } from "../../zeppelin/helpers";
+import { hasCode } from "../../zeppelin/directive";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { createCellConfigs } from "./cellConfigs";
 import type { createCellEdits } from "./cellEdits";

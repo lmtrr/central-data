@@ -1,6 +1,6 @@
 import { batch, createMemo, createSignal } from "solid-js";
 import { reportError } from "../../status";
-import { columnWidth } from "../../zeppelin/helpers";
+import { columnWidth } from "../../zeppelin/cellConfig";
 import { trackSave } from "../../zeppelin/runningSaves";
 import type { ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
 import type { Notebook } from "./notebook";

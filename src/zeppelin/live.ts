@@ -1,6 +1,6 @@
 import { callSidecar } from "../sidecar";
 import { listenToSidecar, onSidecarNotification, SIDECAR_EXIT_METHOD } from "../sidecarEvents";
-import { isTerminal } from "./helpers";
+import { isTerminal } from "./runState";
 import type { InterpreterGroup } from "./interpreters";
 import type { ZeppelinMsg, ZeppelinNote, ZeppelinParagraph, ZeppelinParagraphSettings } from "./types";
 

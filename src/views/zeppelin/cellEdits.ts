@@ -3,7 +3,7 @@ import { errorText } from "../../errorText";
 import { reportError } from "../../status";
 import { setting } from "../../store";
 import { content, notebookDrafts, same } from "../../zeppelin/drafts";
-import { reconcileNote, sameRevs, takeServerText, type ParagraphRevState } from "../../zeppelin/helpers";
+import { reconcileNote, sameRevs, takeServerText, type ParagraphRevState } from "../../zeppelin/serverCopy";
 import { trackSave } from "../../zeppelin/runningSaves";
 import { createSaveQueue } from "../../zeppelin/saveQueue";
 import type { ZeppelinParagraph } from "../../zeppelin/types";

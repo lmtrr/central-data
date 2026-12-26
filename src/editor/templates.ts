@@ -1,7 +1,7 @@
 import { snippetCompletion, type CompletionSource } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
-import { languageFor } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
 import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 import { setting, setSetting } from "../store";
 

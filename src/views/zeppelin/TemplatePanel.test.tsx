@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { baseExtensions, cellActions } from "../../editor/kit";
 import { setState } from "../../store";
 import TemplatePanel from "./TemplatePanel";
-import { parseInterpreter } from "../../zeppelin/helpers";
+import { parseInterpreter } from "../../zeppelin/directive";
 
 afterEach(() => { cleanup(); setState("settings", {}); });
 

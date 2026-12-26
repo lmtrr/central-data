@@ -1,7 +1,8 @@
 import type { Connection } from "../../connections/types";
 import { reportError, reportInfo } from "../../status";
 import type { formEdits } from "../../zeppelin/forms";
-import { cellTitle, hasCode, isExecuting } from "../../zeppelin/helpers";
+import { cellTitle, hasCode } from "../../zeppelin/directive";
+import { isExecuting } from "../../zeppelin/runState";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { createCellConfigs } from "./cellConfigs";
 import type { createCellEdits } from "./cellEdits";

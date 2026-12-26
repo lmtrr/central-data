@@ -1,6 +1,6 @@
 import { batch } from "solid-js";
 import type { formEdits, FormValues } from "../../zeppelin/forms";
-import { isExecuting, isTerminal } from "../../zeppelin/helpers";
+import { isExecuting, isTerminal } from "../../zeppelin/runState";
 import { usesNoteDefault } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { Notebook } from "./notebook";

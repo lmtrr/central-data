@@ -11,7 +11,7 @@ import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
 import { isNumber } from "../../sortOrder";
 import { reportError } from "../../status";
-import { parseTsv } from "../../zeppelin/helpers";
+import { parseTsv } from "../../zeppelin/tsv";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
 
 type Table = { id: number; cell: number; headers: string[]; pages: number; total: number; matches?: number };

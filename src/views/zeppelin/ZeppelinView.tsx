@@ -9,7 +9,7 @@ import { setSetting, setting } from "../../store";
 import { activateTab, setTabTitle } from "../../tabs";
 import { onAppSelection } from "../../viewRequests";
 import { formEdits, passwordNames } from "../../zeppelin/forms";
-import { is404 } from "../../zeppelin/helpers";
+import { is404 } from "../../zeppelin/errors";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { announceChange } from "../../zeppelin/noteCommands";
 import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";

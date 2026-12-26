@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { setSetting, setState } from "../store";
 import { queryClient } from "../views/spark/query";
-import { parseInterpreter } from "../zeppelin/helpers";
+import { parseInterpreter } from "../zeppelin/directive";
 import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
 import DatabaseWindow from "./DatabaseWindow";
 

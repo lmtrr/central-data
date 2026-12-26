@@ -1,7 +1,8 @@
 import type { MenuItem } from "../../components/PopupMenu";
 import { copyOrReport } from "../../clipboard";
 import { openLink } from "../../links";
-import { columnWidth, isCollapsed, isExecuting } from "../../zeppelin/helpers";
+import { columnWidth, isCollapsed } from "../../zeppelin/cellConfig";
+import { isExecuting } from "../../zeppelin/runState";
 import { noteLink, sharedNoteLink } from "../../zeppelin/noteList";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import { isDisabled } from "./CellStatus";

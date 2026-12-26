@@ -1,4 +1,4 @@
-import { DIRECTIVE, parseInterpreter } from "./helpers";
+import { DIRECTIVE, parseInterpreter } from "./directive";
 import type { ZeppelinInterpreterSetting, ZeppelinParagraph } from "./types";
 
 export interface InterpreterGroup {

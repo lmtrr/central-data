@@ -1,4 +1,4 @@
-import { languageFor } from "../zeppelin/helpers";
+import { languageFor } from "../zeppelin/languages";
 import type { NotebookLanguage } from "./notebookProxy";
 
 export type ServerKind = "python" | "scala";

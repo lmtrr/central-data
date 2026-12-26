@@ -1,7 +1,8 @@
 import { createSignal } from "solid-js";
 import { confirmDialog } from "../../dialogs";
 import { reportError, reportInfo } from "../../status";
-import { isExecuting, isTerminal, joinParagraphText, splitParagraph } from "../../zeppelin/helpers";
+import { isExecuting, isTerminal } from "../../zeppelin/runState";
+import { joinParagraphText, splitParagraph } from "../../zeppelin/directive";
 import type { ZeppelinParagraph, ZeppelinParagraphConfig } from "../../zeppelin/types";
 import type { createCellEdits } from "./cellEdits";
 import type { createCellRuns } from "./cellRuns";

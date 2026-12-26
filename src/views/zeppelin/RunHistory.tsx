@@ -4,7 +4,7 @@ import Segmented from "../../components/Segmented";
 import StatusIcon from "../../components/StatusIcon";
 import { counted, formatDuration, statusLabel } from "../../format";
 import { formatRunTime, type RunRecord } from "../../zeppelin/execution";
-import { parseZeppelinDate } from "../../zeppelin/helpers";
+import { parseZeppelinDate } from "../../zeppelin/serverDate";
 import ServerTime from "./ServerTime";
 
 const MIN_PRIOR_SUCCESSES = 3;

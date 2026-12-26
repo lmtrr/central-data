@@ -3,7 +3,7 @@ import FilePlus from "lucide-solid/icons/file-plus";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import type { Connection } from "../../connections/types";
 import { openMenuBelow } from "../../contextmenu";
-import { filterNotesTree } from "../../zeppelin/helpers";
+import { filterNotesTree } from "../../zeppelin/noteTree";
 import FilterField from "../FilterField";
 import { focusFirstRow, moveInTree, treeKeyHandler } from "../treeKeys";
 import TypeIcon from "../TypeIcon";

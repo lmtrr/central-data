@@ -1,0 +1,89 @@
+import { languageFor } from "./languages";
+import { type ResultInterpreter, writtenInterpreter } from "./interpreters";
+import type { ZeppelinParagraph } from "./types";
+
+const VIEW_PATTERNS = [
+  /\.create(?:OrReplace)?(?:Global)?TempView\(\s*["']([\w.]+)["']/g,
+  /\.registerTempTable\(\s*["']([\w.]+)["']/g,
+  /\bcreate\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:view|table)\s+(?:if\s+not\s+exists\s+)?`?([\w.]+)`?/gi,
+];
+
+/** The views and the tables that the paragraphs of a note make. */
+export function tablesMadeIn(texts: string[]): string[] {
+  const names = new Set<string>();
+  for (const text of texts) {
+    for (const pattern of VIEW_PATTERNS) {
+      for (const match of text.matchAll(pattern)) names.add(match[1]);
+    }
+  }
+  return [...names].sort();
+}
+
+// A projection or a join can give a column a different name or a different source.
+const SINGLE_TABLE = /^\s*(?:%[\w.-]+\s+)?select\s+\*\s+from\s+`?([\w.]+)`?(?:\s+limit\s+\d+)?\s*;?\s*$/i;
+
+export function resultColumns(paragraphs: ZeppelinParagraph[]): Map<string, string[]> {
+  const columns = new Map<string, string[]>();
+  for (const paragraph of paragraphs) {
+    const table = SINGLE_TABLE.exec(paragraph.text ?? "")?.[1];
+    if (!table || paragraph.status !== "FINISHED") continue;
+    const data = paragraph.results?.msg?.find(msg => msg.type === "TABLE")?.data;
+    if (!data) continue;
+    const header = data.split("\n", 1)[0].trim();
+    if (header) columns.set(table, header.split("\t"));
+  }
+  return columns;
+}
+
+const OBJECT_NAME = /^[\w$]+(?:\.[\w$]+)*$/;
+const SHOW = /^show\s+(catalogs|databases|schemas|tables|views|functions)(?:\s+(?:in|from)\s+([\w$.]+))?$/i;
+const DESCRIBE = /^(?:desc(?:ribe)?(?:\s+table)?|show\s+columns\s+(?:in|from))\s+([\w$.]+)$/i;
+
+/** Reuse metadata the user has already requested. Never run SQL to populate a menu. */
+export function sqlCatalog(paragraphs: ZeppelinParagraph[], interpreter: ResultInterpreter = writtenInterpreter) {
+  const sql = paragraphs.filter(p => p.status === "FINISHED" &&
+    languageFor(interpreter(p)) === "sql");
+  const columns = resultColumns(sql);
+  const relations = new Set(columns.keys());
+  const functions = new Set<string>();
+  for (const p of sql) {
+    const query = (p.text ?? "").replace(/^\s*%[\w.-]+\s+/, "").trim().replace(/;$/, "").trimEnd()
+      .replace(/`([\w$]+)`/g, "$1");
+    const show = SHOW.exec(query);
+    const describe = DESCRIBE.exec(query);
+    if (!show && !describe) continue;
+    const data = p.results?.msg?.find(msg => msg.type === "TABLE")?.data;
+    if (!data) continue;
+    const [header, ...lines] = data.trimEnd().split(/\r?\n/);
+    const fields = header.toLowerCase().split("\t");
+    const index = fields.findIndex(field => field === "tablename" || field === "viewname");
+    const type = show?.[1].toLowerCase();
+    const names = new Set<string>();
+    for (const line of lines) {
+      if (line.startsWith("#")) break;
+      const row = line.split("\t");
+      const name = row[0]?.trim();
+      if (describe) {
+        if (OBJECT_NAME.test(name)) names.add(name);
+        continue;
+      }
+      if (type === "functions") {
+        if (OBJECT_NAME.test(name)) functions.add(name);
+        continue;
+      }
+      const table = index < 0 ? name : row[index];
+      const temporary = row[fields.indexOf("istemporary")]?.toLowerCase() === "true";
+      const db = temporary ? undefined : show?.[2] ?? (index > 0 ? name : undefined);
+      const key = db ? `${db}.${table}` : table;
+      if (table && OBJECT_NAME.test(key)) {
+        if (!columns.has(key)) columns.set(key, []);
+        if (type === "tables" || type === "views") relations.add(key);
+      }
+    }
+    if (describe && names.size) {
+      columns.set(describe[1], [...names]);
+      relations.add(describe[1]);
+    }
+  }
+  return { columns, functions: [...functions], relations };
+}

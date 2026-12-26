@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Compartment, EditorSelection, Extension } from "@codemirror/state";
 import type { DecorationSet, EditorView } from "@codemirror/view";
-import { parseInterpreter } from "../zeppelin/helpers";
+import { parseInterpreter } from "../zeppelin/directive";
 import type { InterpreterResolver } from "../zeppelin/interpreters";
 
 const DEBOUNCE_SAVE_MS = 800;

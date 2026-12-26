@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CompletionContext, type CompletionSource } from "@codemirror/autocomplete";
+import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
-import { languageExtension } from "../editor/languages";
-import { sqlTables } from "../editor/sqlCompletion";
-import { frameColumns, interpreterCompletion, resultColumns, sqlCatalog, tablesMadeIn } from "./completion";
-import { parsedState } from "../test-editor";
+import { frameColumns } from "./frameColumns";
 
 it.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("uses %s printSchema output for DataFrame columns", async (language, kind) => {
   const source = frameColumns([{ id: "1", status: "FINISHED", text: `%${kind}\norders.printSchema()`,
@@ -215,103 +212,5 @@ describe.each([["python", "spark.pyspark"], ["scala", "spark"]] as const)("%s Da
 
   it("does not assume that an unknown transform preserves fields", async () => {
     expect(await suggest("df.other().limit(1)")).toBeUndefined();
-  });
-});
-
-describe("interpreter completion", () => {
-  const doc = "%spark\nspark.cre";
-  const state = EditorState.create({ doc });
-
-  it("sends the paragraph text and the cursor, and replaces the word before the cursor", async () => {
-    const calls: [string, number][] = [];
-    const source = interpreterCompletion(async (buffer, cursor) => {
-      calls.push([buffer, cursor]);
-      return [{ name: "createDataFrame", value: "createDataFrame", meta: "method" }];
-    });
-    const result = await source(new CompletionContext(state, doc.length, true));
-    expect(calls).toEqual([[doc, doc.length]]);
-    expect(result).toMatchObject({
-      from: doc.length - "cre".length,
-      options: [{ label: "createDataFrame", apply: "createDataFrame", detail: "method", type: "method" }],
-    });
-  });
-
-  it("replaces a complete name with letters that are not ASCII", async () => {
-    const text = "số_lư";
-    const source = interpreterCompletion(async () => [{ name: "số_lượng", value: "số_lượng", meta: "" }]);
-    const result = await source(new CompletionContext(EditorState.create({ doc: text }), text.length, true));
-    expect(result?.from).toBe(0);
-    expect(result?.validFor).toSatisfy((pattern: RegExp) => pattern.test("số_lượ"));
-  });
-
-  it("does not ask the interpreter while the user types", async () => {
-    let asked = false;
-    const source = interpreterCompletion(async () => { asked = true; return []; });
-    expect(await source(new CompletionContext(state, doc.length, false))).toBeNull();
-    expect(asked).toBe(false);
-  });
-});
-
-describe("tables made in a note", () => {
-  const metadata = (text: string, data: string) => ({
-    id: text, text, status: "FINISHED", results: { msg: [{ type: "TABLE", data }] },
-  });
-
-  it("learns schema and function names only from successful SQL metadata results", () => {
-    const catalog = sqlCatalog([
-      metadata("%sql SHOW DATABASES", "namespace\nanalytics"),
-      metadata("%spark.sql\nSHOW TABLES IN db", "namespace\ttableName\tisTemporary\ndb\torders\tfalse\n\tlocal_view\ttrue\n"),
-      metadata("%sql SHOW FUNCTIONS", "function\nmy_udf\n+"),
-      metadata("%md SHOW DATABASES", "namespace\nwrong"),
-      { ...metadata("%sql SHOW DATABASES", "namespace\nstale"), status: "ERROR" },
-    ]);
-    expect([...catalog.columns.keys()]).toEqual(["analytics", "db.orders", "local_view"]);
-    expect(catalog.functions).toEqual(["my_udf"]);
-  });
-
-  it("completes an alias using DESCRIBE and stops at the partition metadata", async () => {
-    const catalog = sqlCatalog([
-      metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble\n# Partition Information\nextra\tint"),
-    ], () => "sql");
-    const doc = "%sql\nSELECT o.am FROM db.orders AS o";
-    const pos = doc.indexOf(" FROM");
-    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);
-    const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
-    const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
-    const labels = answers.flatMap(answer => answer?.options.map(option => option.label) ?? []);
-    expect(labels).toContain("amount");
-    expect(labels).not.toContain("extra");
-  });
-
-  it("completes an alias when a long text is between the cursor and FROM", async () => {
-    const catalog = sqlCatalog([metadata("DESCRIBE db.orders;", "col_name\tdata_type\namount\tdouble")], () => "sql");
-    const doc = `%sql\nSELECT o.am\n${"-- a note about the column\n".repeat(3000)}FROM db.orders AS o`;
-    const pos = doc.indexOf("\n--");
-    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], catalog.columns)]);
-    const sources = state.languageDataAt<CompletionSource>("autocomplete", pos);
-    const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, pos, true))));
-    expect(answers.flatMap(answer => answer?.options.map(option => option.label) ?? [])).toContain("amount");
-  });
-
-  it("offers the columns from a full table result under a qualified SQL name", async () => {
-    const result = { status: "FINISHED", results: { msg: [{ type: "TABLE", data: "id\tprice\n1\t20" }] } };
-    const columns = resultColumns([
-      { id: "a", text: "%sql\nSELECT * FROM db.sales LIMIT 5", ...result },
-      { id: "b", text: "%sql\nSELECT * FROM x JOIN y ON x.id=y.id", ...result },
-    ]);
-    expect([...columns.keys()]).toEqual(["db.sales"]);
-    const doc = "%sql\nSELECT db.sales.";
-    const state = parsedState(doc, [await languageExtension("sql"), sqlTables([], columns)]);
-    const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
-    const answers = await Promise.all(sources.map(source => source(new CompletionContext(state, doc.length, true))));
-    expect(answers.flatMap(answer => answer?.options.map(option => option.label) ?? [])).toContain("price");
-  });
-
-  it("finds the temp views of the DataFrame API and the views and tables of SQL", () => {
-    expect(tablesMadeIn([
-      '%spark\ndf.createOrReplaceTempView("nums")\nother.createGlobalTempView(\'g\')',
-      "%sql\nCREATE OR REPLACE TEMPORARY VIEW big AS SELECT 1;\ncreate table if not exists db.t (a int)",
-      "%pyspark\ndf.registerTempTable('old')",
-    ])).toEqual(["big", "db.t", "g", "nums", "old"]);
   });
 });

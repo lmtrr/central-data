@@ -9,7 +9,7 @@ import { EXPORT_BATCH_SIZE, exportCsv } from "../../../csv";
 import { counted } from "../../../format";
 import { sortKey, sortRows } from "../../../sortOrder";
 import { reportError, reportSuccess } from "../../../status";
-import { parseTsv } from "../../../zeppelin/helpers";
+import { parseTsv } from "../../../zeppelin/tsv";
 import { columnIndex } from "../../../zeppelin/resultIndex";
 import { CHART_ROW_LIMIT, isNumeric, sampleRows } from "../../../zeppelin/resultSample";
 import type { ChosenChart } from "../../../zeppelin/savedChart";

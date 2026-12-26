@@ -1,4 +1,4 @@
-import { sameRevs, type ParagraphRevState } from "../../zeppelin/helpers";
+import { sameRevs, type ParagraphRevState } from "../../zeppelin/serverCopy";
 
 // An id that is not in the snapshot had no edit when the read started.
 const NO_REVS: ParagraphRevState = { localRev: 0, savedRev: 0 };

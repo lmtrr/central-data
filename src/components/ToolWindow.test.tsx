@@ -895,3 +895,22 @@ it("shows no arrow for a disabled connection, because its content is not in the 
   expect(["on", "off"].map(hasArrow)).toEqual([true, false]);
   expect(container.querySelector('[data-id="off"]')!.hasAttribute("aria-expanded")).toBe(false);
 });
+
+it("duplicates and removes a connection, and adds and removes a group, with the command keys", async () => {
+  setState({ connections: [kafka("first")], groups: [{ id: "g", name: "Lab" }] });
+  render(() => <><ToolWindow /><DialogHost /></>);
+  const names = () => state.connections.map((c) => c.name);
+
+  fireEvent.keyDown(await row("first"), { key: "d", metaKey: true });
+  expect(names()).toHaveLength(2);
+  const copy = names().find((name) => name !== "first")!;
+  fireEvent.keyDown(await row(copy), { key: "Backspace", metaKey: true });
+  await answer("", "Remove");
+  await waitFor(() => expect(names()).toEqual(["first"]));
+
+  fireEvent.keyDown(await row("Lab"), { key: "N", metaKey: true, shiftKey: true });
+  expect(state.groups.map((g) => [g.name, g.parentId])).toEqual([["Lab", undefined], ["New Group", "g"]]);
+  fireEvent.keyDown(await row("Lab"), { key: "Backspace", metaKey: true });
+  await answer("", "Remove Group");
+  await waitFor(() => expect(state.groups.map((g) => [g.name, g.parentId])).toEqual([["New Group", undefined]]));
+});

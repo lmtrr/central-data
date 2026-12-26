@@ -1241,6 +1241,34 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `a parquet file with two columns of the same name has a clear error`() {
+        val fields = listOf("required int32 id;", "required group g { required int32 id; required int32 id; }")
+        for ((index, schema) in listOf(fields[0] + fields[0], fields[1]).withIndex()) {
+            val file = File(dir, "same$index.parquet")
+            val type = MessageTypeParser.parseMessageType("message m { $schema }")
+            ExampleParquetWriter.builder(Path(file.toURI())).withType(type).build().use { writer ->
+                val row = SimpleGroupFactory(type).newGroup()
+                val group = if (index == 0) row else row.addGroup(0)
+                group.add(0, 1)
+                group.add(1, 2)
+                writer.write(row)
+            }
+            assertEquals("The file has two columns with the name \"id\". The app cannot read these columns.", previewFailure(file))
+        }
+    }
+
+    @Test
+    fun `a parquet file with damaged values tells that the file is damaged`() {
+        val schema = SchemaBuilder.record("r").fields().requiredString("name").endRecord()
+        val file = File(dir, "values.parquet")
+        AvroParquetWriter.builder<GenericRecord>(LocalOutputFile(file.toPath())).withSchema(schema).withDictionaryEncoding(false).build()
+            .use { it.write(GenericData.Record(schema).apply { put("name", "abc") }) }
+        val damaged = file.readText(Charsets.ISO_8859_1).replaceFirst("\u0003\u0000\u0000\u0000abc", "\u0003\u0000\u0000\u0070abc")
+        file.writeText(damaged, Charsets.ISO_8859_1)
+        assertEquals("The file is damaged, or it is not a Parquet file.", previewFailure(file))
+    }
+
+    @Test
     fun `a parquet list shows its values without the names of the inner groups`() {
         val schema = MessageTypeParser.parseMessageType(
             "message spark_schema { required group tags (LIST) { repeated group list { optional int32 element; } } }")
@@ -1354,6 +1382,12 @@ class FilePreviewTest {
             required int64 d (INTEGER(64,true)); required int32 e (INTEGER(8,false)); required int32 f (INTEGER(16,false));
         }""").fields.map(::parquetTypeName)
         assertEquals(listOf("tinyint", "smallint", "int", "bigint", "smallint", "int"), types)
+    }
+
+    @Test
+    fun `a parquet column that is always null has the type void`() {
+        val type = MessageTypeParser.parseMessageType("message m { optional int32 nothing (UNKNOWN); }").fields.single()
+        assertEquals("void", parquetTypeName(type))
     }
 
     @Test

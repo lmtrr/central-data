@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode
 import com.google.protobuf.InvalidProtocolBufferException
 import org.apache.avro.InvalidAvroMagicException
 import org.apache.orc.FileFormatException
+import org.apache.parquet.io.ParquetDecodingException
 import shaded.parquet.org.apache.thrift.TException
 import java.io.EOFException
 import java.io.File
@@ -63,5 +64,5 @@ internal fun <T> decodeFile(format: String, size: Long, decode: () -> T): T {
 // The decoders often put a general exception around the one that tells the reason.
 private fun Exception.isDamage() = generateSequence<Throwable>(this) { it.cause }.any {
     it is EOFException || it is ZipException || it is TException || it is InvalidProtocolBufferException ||
-        it is FileFormatException || it is InvalidAvroMagicException
+        it is FileFormatException || it is InvalidAvroMagicException || it is ParquetDecodingException
 }

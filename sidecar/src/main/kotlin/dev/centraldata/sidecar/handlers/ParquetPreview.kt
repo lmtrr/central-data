@@ -11,6 +11,7 @@ import org.apache.parquet.hadoop.example.GroupReadSupport
 import org.apache.parquet.hadoop.metadata.ParquetMetadata
 import org.apache.parquet.io.InputFile
 import org.apache.parquet.io.LocalInputFile
+import org.apache.parquet.schema.GroupType
 import java.io.File
 
 object ParquetPreview : PreviewFormat {
@@ -53,6 +54,7 @@ object ParquetPreview : PreviewFormat {
     private fun table(builder: ParquetReader.Builder<Group>, footer: ParquetMetadata, limit: Int,
                       mapper: ObjectMapper, offset: Int = 0, note: String? = null): JsonNode {
         refuseUnknownCodec(footer)
+        refuseSameNames(footer.fileMetaData.schema)
         val rows = PreviewRows(limit)
         builder.build().use { reader ->
             for (i in 0 until offset) reader.read() ?: break
@@ -62,6 +64,15 @@ object ParquetPreview : PreviewFormat {
         }
         val sizeNote = rows.sizeNote { offset + rows.size < footer.blocks.sumOf { it.rowCount } }
         return result("parquet", columns(footer), rows, mapper, sizeNote ?: note.takeIf { rows.size < limit })
+    }
+
+    // The library finds the values of a column by its name.
+    private fun refuseSameNames(group: GroupType) {
+        val names = mutableSetOf<String>()
+        group.fields.firstOrNull { !names.add(it.name) }?.let {
+            throw RuntimeException("The file has two columns with the name \"${it.name}\". The app cannot read these columns.")
+        }
+        group.fields.filterIsInstance<GroupType>().forEach(::refuseSameNames)
     }
 
     private fun columnsOnly(footer: ParquetMetadata, mapper: ObjectMapper, note: String? = null): JsonNode =

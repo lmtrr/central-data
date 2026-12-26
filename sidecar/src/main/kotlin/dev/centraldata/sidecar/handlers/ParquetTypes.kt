@@ -13,6 +13,7 @@ import org.apache.parquet.schema.LogicalTypeAnnotation.MapLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimeLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.TimestampLogicalTypeAnnotation
 import org.apache.parquet.schema.LogicalTypeAnnotation.UUIDLogicalTypeAnnotation
+import org.apache.parquet.schema.LogicalTypeAnnotation.UnknownLogicalTypeAnnotation
 import org.apache.parquet.schema.PrimitiveType
 import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
 import org.apache.parquet.schema.Type
@@ -70,6 +71,7 @@ private fun primitiveTypeName(type: PrimitiveType): String = when (val annotatio
     is UUIDLogicalTypeAnnotation -> "uuid"
     is Float16LogicalTypeAnnotation -> "float"
     is IntervalLogicalTypeAnnotation -> "interval"
+    is UnknownLogicalTypeAnnotation -> "void"
     null, is BsonLogicalTypeAnnotation -> plainTypeName(type.primitiveTypeName)
     else -> "string"
 }

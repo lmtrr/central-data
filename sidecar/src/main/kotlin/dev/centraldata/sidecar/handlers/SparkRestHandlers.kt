@@ -29,6 +29,14 @@ abstract class SparkAppHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         return mapper.valueToTree<JsonNode>(read(body))
     }
 
+    protected fun nullWhenMissing(read: () -> JsonNode): JsonNode =
+        try {
+            read()
+        } catch (e: HttpStatusException) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            mapper.nullNode()
+        }
+
     protected open fun pathSuffix(params: JsonNode): String = ""
     protected abstract fun read(body: JsonNode): Any
 }
@@ -43,13 +51,7 @@ class SparkVersionHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
 /** The result is null when the server does not have the application. */
 class SparkApplicationHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
-    override fun handle(params: JsonNode?): JsonNode =
-        try {
-            super.handle(params)
-        } catch (e: HttpStatusException) {
-            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
-            mapper.nullNode()
-        }
+    override fun handle(params: JsonNode?): JsonNode = nullWhenMissing { super.handle(params) }
 
     override fun read(body: JsonNode) = readModel<ApplicationInfo>(body).withKnownTimes()
 }
@@ -83,7 +85,10 @@ class SparkStageTasksHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
     companion object { const val TASK_LIST_LENGTH = 500 }
 }
 
+/** The result is null when no task of the stage ended with success. */
 class SparkStageSummaryHandler(mapper: ObjectMapper) : SparkAppHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode = nullWhenMissing { super.handle(params) }
+
     override fun pathSuffix(params: JsonNode) =
         "/stages/${params.requireText("stageId")}/${params.requireText("stageAttemptId")}/taskSummary?quantiles=0,0.25,0.5,0.75,1"
     override fun read(body: JsonNode) = body

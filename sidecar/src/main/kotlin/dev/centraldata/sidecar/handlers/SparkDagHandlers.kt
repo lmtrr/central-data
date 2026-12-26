@@ -37,30 +37,37 @@ internal fun parseDag(html: String): DagResult {
     return DagResult(stages, edges)
 }
 
-class SparkDagJobHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
+abstract class SparkDagHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         requireNotNull(params) { "params are required" }
-        val jobId = params.requireText("jobId")
-        val html = getText(dagBaseUrl(params),
-            dagAppPath(params) + "jobs/job/?id=$jobId", basicCredentials(params), params)
-        return mapper.valueToTree(parseDag(html))
+        return mapper.valueToTree(parseDag(graphPage(params, page(params))))
+    }
+
+    protected abstract fun page(params: JsonNode): String
+
+    // The UI of a running application has the same pages without the path of the history server, and redirects that path.
+    private fun graphPage(params: JsonNode, page: String): String {
+        val baseUrl = params.requireText("baseUrl")
+        val credentials = basicCredentials(params)
+        return try {
+            getText(baseUrl, historyPath(params) + page, credentials, params)
+        } catch (e: HttpStatusException) {
+            if (e.status !in REDIRECTS) throw e
+            getText(baseUrl, "/$page", credentials, params)
+        }
     }
 }
 
-class SparkDagStageHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
-    override fun handle(params: JsonNode?): JsonNode {
-        requireNotNull(params) { "params are required" }
-        val stageId = params.requireText("stageId")
-        val attempt = params.requireText("stageAttemptId")
-        val html = getText(dagBaseUrl(params),
-            dagAppPath(params) + "stages/stage/?id=$stageId&attempt=$attempt", basicCredentials(params), params)
-        return mapper.valueToTree(parseDag(html))
-    }
+class SparkDagJobHandler(mapper: ObjectMapper) : SparkDagHandler(mapper) {
+    override fun page(params: JsonNode) = "jobs/job/?id=${params.requireText("jobId")}"
 }
 
-private fun dagBaseUrl(params: JsonNode): String = params.requireText("baseUrl")
+class SparkDagStageHandler(mapper: ObjectMapper) : SparkDagHandler(mapper) {
+    override fun page(params: JsonNode) =
+        "stages/stage/?id=${params.requireText("stageId")}&attempt=${params.requireText("stageAttemptId")}"
+}
 
-private fun dagAppPath(params: JsonNode): String {
+private fun historyPath(params: JsonNode): String {
     val appId = params.requireText("appId")
     val attemptId = params.optionalText("attemptId").orEmpty()
     if (attemptId.isEmpty()) return "/history/$appId/"

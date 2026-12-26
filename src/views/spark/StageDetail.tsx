@@ -119,7 +119,7 @@ function skewRatio(values: number[]): number | undefined {
 }
 
 function TaskDistribution(props: StageQueryProps) {
-  const summary = sparkQuery<TaskSummary>(props.conn, "spark.stage.summary", props.params, props.staleMs);
+  const summary = sparkQuery<TaskSummary | null>(props.conn, "spark.stage.summary", props.params, props.staleMs);
   const rows = createMemo(() => {
     const data = summary.data();
     if (!data) return [];

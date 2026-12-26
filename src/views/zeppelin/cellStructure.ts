@@ -10,6 +10,11 @@ import type { createCellVisibility } from "./cellVisibility";
 import type { Notebook } from "./notebook";
 
 const JOIN_REFUSED = "Cannot join cells that use different interpreters.";
+const JOIN_STOPPED = "The join stopped. Check both cells. The app did not delete the second cell.";
+
+const isSameCell = (cell: ZeppelinParagraph | undefined, expected: ZeppelinParagraph) =>
+  cell?.id === expected.id && (cell.text ?? "") === (expected.text ?? "") &&
+  (cell.title ?? "") === (expected.title ?? "") && !isExecuting(cell.status);
 
 export interface CellCopy { title: string; text: string; config?: ZeppelinParagraphConfig }
 
@@ -21,6 +26,15 @@ interface Options {
   prepareFocus: () => (pid: string) => void;
   /** Removes the deleted cell from the notebook. The order is from before the deletion. */
   forget: (pid: string, order: string[]) => void;
+}
+
+function hasSameOutput(prior: ZeppelinParagraph | undefined, cell: ZeppelinParagraph): boolean {
+  if (!prior || prior.dateStarted !== cell.dateStarted || prior.dateFinished !== cell.dateFinished) return false;
+  if (prior.results === cell.results) return true;
+  const before = prior.results?.msg ?? [];
+  const after = cell.results?.msg ?? [];
+  return prior.results?.code === cell.results?.code && before.length === after.length &&
+    before.every((msg, i) => msg.type === after[i].type && msg.data === after[i].data);
 }
 
 /** Adds, copies, splits, joins and deletes cells. */
@@ -39,19 +53,8 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     if (text.includes("${") || text.includes(";")) return reportError("This name cannot be used in a generated cell.");
     setInspecting(true);
     try {
-      const id = await api<string>("zeppelin.paragraph.add", { noteId, title: "Data explorer", text });
-      if (isDisposed()) return;
-      if (!id || typeof id !== "string") throw new Error("Zeppelin did not confirm the new cell.");
-      const cell = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id });
-      if (isDisposed()) return;
-      if (cell.id !== id || cell.text !== text || isExecuting(cell.status) || isTerminal(cell.status)) {
-        throw new Error("The inspection cell changed. Check it before running.");
-      }
-      const n = note();
-      if (n && !cellById(id)) setNote({ ...n, paragraphs: [...n.paragraphs, drafts.recover(cell)] });
-      if (cellById(id)?.text !== text || edits.dirtyIds().has(id) || runs.running() || runs.queue()) {
-        throw new Error("The notebook changed. Check the inspection cell before running.");
-      }
+      const id = await addInspection(text);
+      if (!id) return;
       select(id);
       await runs.run(id);
     } catch (error) {
@@ -60,6 +63,24 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     } finally {
       setInspecting(false);
     }
+  }
+
+  /** Adds a cell with this text and gives its ID, or null when the note closed. It throws when someone changed the cell. */
+  async function addInspection(text: string): Promise<string | null> {
+    const id = await api<string>("zeppelin.paragraph.add", { noteId, title: "Data explorer", text });
+    if (isDisposed()) return null;
+    if (!id || typeof id !== "string") throw new Error("Zeppelin did not confirm the new cell.");
+    const cell = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id });
+    if (isDisposed()) return null;
+    if (cell.id !== id || cell.text !== text || isExecuting(cell.status) || isTerminal(cell.status)) {
+      throw new Error("The inspection cell changed. Check it before running.");
+    }
+    const n = note();
+    if (n && !cellById(id)) setNote({ ...n, paragraphs: [...n.paragraphs, drafts.recover(cell)] });
+    if (cellById(id)?.text !== text || edits.dirtyIds().has(id) || runs.running() || runs.queue()) {
+      throw new Error("The notebook changed. Check the inspection cell before running.");
+    }
+    return id;
   }
 
   function copyCell(p: ZeppelinParagraph): CellCopy {
@@ -123,52 +144,59 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     }
   }
 
-  async function joinCells(pid: string) {
-    const ps = cells();
-    const i = ps.findIndex((p) => p.id === pid);
-    if (i < 0 || i + 1 >= ps.length) return;
-    const [first, second] = [ps[i], ps[i + 1]].map(p => copyCell(p).text);
-    if (joinParagraphText(first, second, note()?.defaultInterpreterGroup) === null) return reportInfo(JOIN_REFUSED);
-    const hasResults = (ps[i + 1].results?.msg?.length ?? 0) > 0;
-    if (hasResults && !(await confirmDialog({
+  const idAfter = (pid: string) => ids()[ids().indexOf(pid) + 1];
+
+  const joinedText = (first: string, second: string) =>
+    joinParagraphText(first, second, note()?.defaultInterpreterGroup);
+
+  async function confirmJoin(second: ZeppelinParagraph) {
+    if (!second.results?.msg?.length) return true;
+    return confirmDialog({
       title: "Join cells?",
       message: "The next cell has results. The join deletes that cell and its results.",
       confirmLabel: "Join",
       danger: true,
-    }))) return;
-    const saved = await Promise.all([edits.flush(ps[i].id), edits.flush(ps[i + 1].id)]);
+    });
+  }
+
+  async function joinCells(pid: string) {
+    const cell = cellById(pid);
+    const next = cellById(idAfter(pid));
+    if (!cell || !next) return;
+    if (joinedText(copyCell(cell).text, copyCell(next).text) === null) return reportInfo(JOIN_REFUSED);
+    if (!await confirmJoin(next)) return;
+    const saved = await Promise.all([edits.flush(pid), edits.flush(next.id)]);
     if (isDisposed() || !saved.every(Boolean)) return;
-    const a = cellById(pid);
-    const b = cellById(ps[i + 1].id);
-    if (!a || !b || ids()[ids().indexOf(pid) + 1] !== b.id) return;
-    const pending = edits.dirtyIds();
-    if (pending.has(a.id) || pending.has(b.id) || isExecuting(a.status) || isExecuting(b.status)) {
+    const first = cellById(pid);
+    const second = cellById(next.id);
+    if (!first || !second || idAfter(pid) !== second.id) return;
+    if ([first, second].some((p) => edits.dirtyIds().has(p.id) || isExecuting(p.status))) {
       return reportInfo("Wait for both cells to finish saving and running before joining.");
     }
-    const merged = joinParagraphText(a.text ?? "", b.text ?? "", note()?.defaultInterpreterGroup);
-    if (merged === null) return reportInfo(JOIN_REFUSED);
-    const joinedRev = edits.rev(a.id) + 1;
-    const secondRev = edits.rev(b.id);
-    const unchanged = (cell: ZeppelinParagraph | undefined, expected: ZeppelinParagraph) =>
-      cell?.id === expected.id && (cell.text ?? "") === (expected.text ?? "") &&
-      (cell.title ?? "") === (expected.title ?? "") && !isExecuting(cell.status);
-    const joined = { ...a, text: merged };
-    const canDelete = () => {
-      const dirty = edits.dirtyIds();
-      return !isDisposed() && ids()[ids().indexOf(pid) + 1] === b.id &&
-        !dirty.has(pid) && !dirty.has(b.id) && edits.rev(pid) === joinedRev && edits.rev(b.id) === secondRev &&
-        unchanged(cellById(pid), joined) && unchanged(cellById(b.id), b);
-    };
-    const stopped = "The join stopped. Check both cells. The app did not delete the second cell.";
+    const text = joinedText(first.text ?? "", second.text ?? "");
+    if (text === null) return reportInfo(JOIN_REFUSED);
+    await replaceWithJoined({ ...first, text }, second);
+  }
+
+  /** Tells if the notebook still has the joined cell and the second cell as the join left them. */
+  function joinCheck(joined: ZeppelinParagraph, second: ZeppelinParagraph) {
+    const parts = [joined, second];
+    const revisions = [edits.rev(joined.id) + 1, edits.rev(second.id)];
+    return () => !isDisposed() && idAfter(joined.id) === second.id && parts.every((part, i) =>
+      !edits.dirtyIds().has(part.id) && edits.rev(part.id) === revisions[i] && isSameCell(cellById(part.id), part));
+  }
+
+  async function replaceWithJoined(joined: ZeppelinParagraph, second: ZeppelinParagraph) {
+    const canDelete = joinCheck(joined, second);
     try {
-      editor(a.id)?.replace(merged);
-      await edits.editText(a.id, merged);
-      if (!canDelete()) return reportInfo(stopped);
+      editor(joined.id)?.replace(joined.text!);
+      await edits.editText(joined.id, joined.text!);
+      if (!canDelete()) return reportInfo(JOIN_STOPPED);
       // REST polling can miss another writer's edits until the next notebook refresh.
-      const [first, second] = await Promise.all([a.id, b.id].map(paragraphId =>
-        api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId })));
-      if (!canDelete() || !unchanged(first, joined) || !unchanged(second, b)) return reportInfo(stopped);
-      await api("zeppelin.paragraph.delete", { noteId, paragraphId: b.id });
+      const onServer = await Promise.all([joined, second].map(({ id }) =>
+        api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id })));
+      if (!canDelete() || !isSameCell(onServer[0], joined) || !isSameCell(onServer[1], second)) return reportInfo(JOIN_STOPPED);
+      await api("zeppelin.paragraph.delete", { noteId, paragraphId: second.id });
     } catch (e) {
       reportError(e);
     } finally {
@@ -187,15 +215,7 @@ export function createCellStructure(notebook: Notebook, { edits, runs, visibilit
     });
     if (!confirmed || isDisposed()) return;
     const original = new Map(n.paragraphs.map(p => [p.id, p]));
-    function sameOutput(cell: ZeppelinParagraph) {
-      const prior = original.get(cell.id);
-      if (!prior || prior.dateStarted !== cell.dateStarted || prior.dateFinished !== cell.dateFinished) return false;
-      if (prior.results === cell.results) return true;
-      const before = prior.results?.msg ?? [];
-      const after = cell.results?.msg ?? [];
-      return prior.results?.code === cell.results?.code && before.length === after.length &&
-        before.every((msg, i) => msg.type === after[i].type && msg.data === after[i].data);
-    }
+    const sameOutput = (cell: ZeppelinParagraph) => hasSameOutput(original.get(cell.id), cell);
     if (cells().length !== original.size || !cells().every(sameOutput)) {
       return reportInfo("The notebook changed. Check the outputs before clearing them.");
     }

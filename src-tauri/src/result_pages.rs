@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn decimals_preserve_precision_sign_and_equal_values() {
         let mut snapshot = Snapshot::create(
-            "1e400\n.10000000000000000001\n+.1\n0.10\n-0\n-1e-400\n-2.03\n-2.0301",
+            "1e400\n10\n9.75\n.10000000000000000001\n+.1\n0.10\n-0\n-1e-400\n-2.03\n-2.0301",
         )
         .unwrap();
         let options = serde_json::from_value(serde_json::json!({"mode":"numeric"})).unwrap();
@@ -571,7 +571,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             snapshot.read(0).unwrap(),
-            "-2.0301\n-2.03\n-1e-400\n-0\n+.1\n0.10\n.10000000000000000001\n1e400\n"
+            "-2.0301\n-2.03\n-1e-400\n-0\n+.1\n0.10\n.10000000000000000001\n9.75\n10\n1e400\n"
         );
     }
 
@@ -787,10 +787,11 @@ mod tests {
     #[test]
     fn reads_pages_out_of_order_without_splitting_utf8_or_blank_rows() {
         let first = "01\t\u{e9}\r\n\n".repeat(PAGE_ROWS / 2);
-        let mut snapshot = Snapshot::create(&(first.clone() + "last\t")).unwrap();
-        assert_eq!(snapshot.read(1).unwrap(), "last\t");
+        let mut snapshot = Snapshot::create(&(first.repeat(2) + "last\t")).unwrap();
+        assert_eq!(snapshot.read(2).unwrap(), "last\t");
+        assert_eq!(snapshot.read(1).unwrap(), first);
         assert_eq!(snapshot.read(0).unwrap(), first);
-        assert!(snapshot.read(2).is_err());
+        assert!(snapshot.read(3).is_err());
         assert!(Snapshot::create(&first).unwrap().read(1).is_err());
     }
 }

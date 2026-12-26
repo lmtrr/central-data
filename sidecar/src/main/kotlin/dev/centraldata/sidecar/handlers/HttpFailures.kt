@@ -121,7 +121,7 @@ internal fun unknownHostMessage(host: String): String =
 /** Java does not read the host of such an address. Docker networks use names with an underscore. */
 internal fun refusedNameMessage(uri: URI): String =
     "The app cannot connect to the name ${uri.rawAuthority?.substringAfterLast('@')}, because of its underscore or its form. " +
-        "Use the IP address of the server, or an SSH tunnel."
+        "Use the IP address of the server."
 
 private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
     val isTunneled = tunneledAuthority(params, uri) != null

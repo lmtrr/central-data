@@ -229,7 +229,7 @@ class HttpHandlersTest {
     fun `a host name with an underscore tells what to use instead`() {
         val message = call("spark.version", "http://spark_master:18080").at("/error/message").asText()
         assertEquals("The app cannot connect to the name spark_master:18080, because of its underscore or its form. " +
-            "Use the IP address of the server, or an SSH tunnel.", message)
+            "Use the IP address of the server.", message)
     }
 
     @Test

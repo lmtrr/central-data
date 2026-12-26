@@ -255,6 +255,8 @@ class S3HandlersTest {
         for (endpoint in listOf("localhost:9000", "minio", "ftp://host")) {
             assertEquals("The endpoint must be an http or https URL", failure("s3.list", "endpoint" to endpoint))
         }
+        assertEquals("The app cannot connect to the name minio_server:9000, because of its underscore or its form. " +
+            "Use the IP address of the server.", failure("s3.list", "endpoint" to "http://minio_server:9000"))
     }
 
     @Test

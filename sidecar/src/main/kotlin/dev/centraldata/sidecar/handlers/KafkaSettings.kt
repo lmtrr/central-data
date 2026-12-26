@@ -34,6 +34,8 @@ internal val CLOSE_TIMEOUT = Duration.ofSeconds(1)
 private const val FETCH_MAX_BYTES = 16 * 1024 * 1024
 // close() waits for the open prefetch, so the default of 500 ms makes each read slower.
 private const val FETCH_MAX_WAIT_MS = 100
+// The start of the error of the Kafka client when the system knows none of the host names.
+private const val UNKNOWN_HOSTS = "No resolvable bootstrap urls"
 
 // This is not a data class, because toString() must not show the password.
 internal class KafkaSettings(
@@ -122,6 +124,9 @@ internal class KafkaSettings(
         throw RuntimeException("Kafka does not let this user read this topic")
     } catch (e: KafkaException) {
         val configError = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is ConfigException }
+        if (configError?.message?.startsWith(UNKNOWN_HOSTS) == true) {
+            throw RuntimeException("Cannot find the host of Kafka at $bootstrapServers. Check the name and the network, for example the VPN.")
+        }
         if (configError != null) throw InvalidParamsException(configError.message ?: "Invalid Kafka settings")
         throw RuntimeException(e.message ?: e.javaClass.simpleName)
     }

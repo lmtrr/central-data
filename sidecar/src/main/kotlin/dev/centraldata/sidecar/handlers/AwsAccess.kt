@@ -112,8 +112,10 @@ internal fun <T> withAws(
 
 internal fun endpoint(params: JsonNode): URI? {
     val text = params.optionalName("endpoint") ?: return null
-    return runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.host != null }
+    val uri = runCatching { URI(text) }.getOrNull()?.takeIf { it.scheme in ENDPOINT_SCHEMES && it.rawAuthority != null }
         ?: throw InvalidParamsException("The endpoint must be an http or https URL")
+    if (uri.host == null) throw InvalidParamsException(refusedNameMessage(uri))
+    return uri
 }
 
 internal fun defaultEndpoint(hostPrefix: String, region: Region): URI =

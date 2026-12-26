@@ -194,6 +194,12 @@ class KafkaHandlersTest {
     }
 
     @Test
+    fun `an unknown host is reported with its name`() {
+        val message = call("kafka.topics", "bootstrapServers" to "kafka.invalid:9092")["error"]["message"].asText()
+        assertEquals("Cannot find the host of Kafka at kafka.invalid:9092. Check the name and the network, for example the VPN.", message)
+    }
+
+    @Test
     fun `a list with an unknown host is not a refused connection`() {
         val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
         val servers = "127.0.0.1:$port,kafka.invalid:9092"

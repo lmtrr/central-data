@@ -105,6 +105,15 @@ it.each([
   expect(view.state.selection.ranges.map((range) => view.state.sliceDoc(range.from, range.to))).toEqual(["value", "value"]);
 });
 
+it("puts an extracted variable above the statement at the end of a long cell", async () => {
+  const start = "%pyspark\n" + "print(1)\n".repeat(1000);
+  const doc = `${start}df2 = (df\n    .where(a > 1))`;
+  view = new EditorView({ doc, parent: document.body, extensions: [baseExtensions, await languageExtension("pyspark")],
+    selection: { anchor: doc.indexOf("a > 1"), head: doc.length - 2 } });
+  refactor(view, "pyspark", false);
+  expect(view.state.sliceDoc(start.length)).toBe("value = a > 1\ndf2 = (df\n    .where(value))");
+});
+
 it.each([["python", "if True:\n  a()\n  b()"], ["scala", "if (true) {\n  a()\n  b()\n}"]])("wraps lines for %s", (language, expected) => {
   editor("a()\nb()\nc()");
   view.dispatch({ selection: { anchor: 0, head: 8 } });

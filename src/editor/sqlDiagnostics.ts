@@ -1,6 +1,7 @@
 import { linter, type Diagnostic } from "@codemirror/lint";
+import { parsedTree } from "./parsedTree";
 import {
-  type Fields, isIdentifier, isTablePath, normalize, normalizedFields, outputSources, parsedTree, selectIndex, type Source, sourceNamed,
+  type Fields, isIdentifier, isTablePath, normalize, normalizedFields, outputSources, selectIndex, type Source, sourceNamed,
   type Token, tokensOf,
 } from "./sqlScope";
 

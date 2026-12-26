@@ -1,10 +1,10 @@
 import { snippetCompletion, type CompletionSource } from "@codemirror/autocomplete";
-import { syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { codeStart } from "../zeppelin/directive";
 import { languageFor } from "../zeppelin/languages";
 import { sparkLanguage, type InterpreterResolver } from "../zeppelin/interpreters";
 import { setting, setSetting } from "../store";
+import { parsedTree } from "./parsedTree";
 
 function template(label: string, detail: string, code: string) {
   return snippetCompletion(code, { label, detail, type: "snippet", section: "Cell templates" });
@@ -52,7 +52,7 @@ export function cellTemplates(resolve: InterpreterResolver) {
     const prefix = state.sliceDoc(line.from, word.from);
     const isAfterDirective = line.number === 1 && /\s$/.test(prefix) && codeStart(prefix) === prefix.length;
     if (prefix.trim() && !isAfterDirective) return null;
-    let node = syntaxTree(state).resolveInner(pos, -1);
+    let node = parsedTree(state).resolveInner(pos, -1);
     for (;;) {
       if (/comment|string/i.test(node.name)) return null;
       if (!node.parent) break;

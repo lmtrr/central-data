@@ -1,7 +1,7 @@
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
+import { parsedTree } from "./parsedTree";
 
-type Node = ReturnType<typeof syntaxTree>["topNode"];
+type Node = ReturnType<typeof parsedTree>["topNode"];
 /** The columns of each table, by the normalized name of the table. */
 export type Fields = Map<string, string[]>;
 export type Token = { name: string; text: string; from: number; to: number; group?: Node; projection?: string[] };
@@ -9,7 +9,6 @@ export type Source = { ref: string; fields: string[]; isFilter: boolean };
 export type Scope = { tokens: Token[]; local: Fields };
 type Query = { state: EditorState; pos: number; fields: Fields };
 
-const PARSE_LIMIT_MS = 200;
 const MAX_QUERY_DEPTH = 12;
 const TABLE_PATH = /^[\w$]+(?:\.[\w$]+)*$/;
 const SELECT = /^select$/i;
@@ -23,12 +22,6 @@ export const selectIndex = (tokens: Token[]) => tokens.findIndex(token => SELECT
 
 const isSetOperation = (token: Token) => token.name === "Keyword" && /^(union|except|intersect)$/i.test(token.text);
 const contains = ({ from, to }: { from: number; to: number }, pos: number) => from < pos && pos < to;
-
-// The editor parses a long or slow cell in parts. A part of the tree hides statements,
-// and it hides the FROM clause after the cursor.
-export function parsedTree(state: EditorState) {
-  return ensureSyntaxTree(state, state.doc.length, PARSE_LIMIT_MS) ?? syntaxTree(state);
-}
 
 export function tokensOf(state: EditorState, node: Node): Token[] {
   const tokens: Token[] = [];

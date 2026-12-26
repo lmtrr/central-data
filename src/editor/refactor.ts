@@ -1,9 +1,10 @@
 import { isolateHistory } from "@codemirror/commands";
-import { indentUnit, syntaxTree } from "@codemirror/language";
+import { indentUnit } from "@codemirror/language";
 import { EditorSelection, type EditorState, type Line } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { reportInfo } from "../status";
 import { languageFor } from "../zeppelin/languages";
+import { parsedTree } from "./parsedTree";
 
 function reject(message: string) {
   reportInfo(message);
@@ -15,7 +16,7 @@ const indentOf = (line: Line) => /^\s*/.exec(line.text)![0];
 const PYTHON_BLOCKS = new Set(["Script", "Body"]);
 
 function pythonStatement(state: EditorState, position: number): Line {
-  let node = syntaxTree(state).resolveInner(position, 1);
+  let node = parsedTree(state).resolveInner(position, 1);
   while (node.parent && !PYTHON_BLOCKS.has(node.parent.name)) node = node.parent;
   return state.doc.lineAt(node.parent ? node.from : position);
 }

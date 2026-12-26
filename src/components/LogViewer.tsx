@@ -47,6 +47,12 @@ export default function LogViewer(props: Props) {
   let stickToBottom = true;
   let followTimer: ReturnType<typeof setInterval> | undefined;
 
+  function clearLog() {
+    setLog(EMPTY_LOG);
+    setMatchIndex(0);
+    setErrorLine(null);
+  }
+
   function scrollToEnd() {
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
@@ -62,8 +68,7 @@ export default function LogViewer(props: Props) {
       if (requested !== props.target()) return;
       // The server started a new file with the same name, so the old offsets have no meaning.
       if (offset !== undefined && chunk.total < log().end) {
-        setLog(EMPTY_LOG);
-        setErrorLine(null);
+        clearLog();
         return await load();
       }
       const heightBefore = scroller?.scrollHeight ?? 0;
@@ -159,8 +164,7 @@ export default function LogViewer(props: Props) {
   }
 
   createEffect(on(props.target, (current) => {
-    setLog(EMPTY_LOG);
-    setErrorLine(null);
+    clearLog();
     setError(null);
     setNotice(null);
     setLoading(false);

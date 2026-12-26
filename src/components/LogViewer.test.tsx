@@ -253,3 +253,19 @@ it("does not tell that a log is empty when it could not read the log", async () 
   await screen.findByText(/The server is gone/);
   expect(screen.queryByText("No log output")).toBeNull();
 });
+
+it("starts at the first match when another log opens", async () => {
+  const logs: Record<string, string> = { one: "error 1\nerror 2\nerror 3", two: "ok\nerror 4\nerror 5" };
+  const [name, setName] = createSignal("one");
+  render(() => <LogViewer target={name} fileName={name} controls={null}
+    reader={() => { const text = logs[name()]; return async () => chunk(0, text); }} />);
+  await screen.findByText("error 3");
+  const search = screen.getByPlaceholderText("Search");
+  fireEvent.input(search, { target: { value: "error" } });
+  fireEvent.keyDown(search, { key: "Enter", shiftKey: true });
+  screen.getByText("3/3");
+  setName("two");
+  await screen.findByText("error 5");
+  screen.getByText("1/2");
+  expect(current()).toBe("error 4");
+});

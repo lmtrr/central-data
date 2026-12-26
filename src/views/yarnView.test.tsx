@@ -48,6 +48,15 @@ it("shows the applications of a queue and of the queues below it", async () => {
   await screen.findByText("other");
 });
 
+it("shows no time and no zero for an application that YARN hides from the user", async () => {
+  open({ "yarn.applications": [{ ...app("hidden", "root.prod"), startedTime: 0, elapsedTime: 0, runningContainers: 0 }] });
+  const row = (await screen.findByText("hidden")).closest("tr")!;
+  expect(row.textContent).not.toContain("1970");
+  expect(row.textContent).not.toContain("0 ms");
+  fireEvent.click(row);
+  expect((await screen.findByText("Running containers")).nextElementSibling?.textContent).toBe("—");
+});
+
 it("filters the nodes and the queues, each with its own text", async () => {
   open({
     "yarn.nodes": [{ id: "node-1:8041" }, { id: "node-2:8041" }],

@@ -40,7 +40,11 @@ export interface YarnApp {
   memorySeconds?: number;
   vcoreSeconds?: number;
 }
-const count = (value: number | undefined) => (value == null || value < 0 ? null : value);
+// YARN gives the start time 0 for an application that its access rules hide from the user.
+const startOf = (app: YarnApp) => app.startedTime || null;
+// An application that ended has the value -1.
+const countOf = (app: YarnApp, value: number | undefined) => (!app.startedTime || value == null || value < 0 ? null : value);
+const elapsedOf = (app: YarnApp) => (app.startedTime ? app.elapsedTime : null);
 
 export const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "id", header: "ID", accessor: (a) => a.id, width: 240 },
@@ -50,8 +54,8 @@ export const APP_COLUMNS: Col<YarnApp>[] = [
   { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },
   { id: "finalStatus", header: "Final status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
   { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 120 },
-  { id: "startedTime", header: "Start time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
-  { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: (a) => a.elapsedTime, width: 100 },
+  { id: "startedTime", header: "Start time", kind: "date", accessor: startOf, width: 170 },
+  { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: elapsedOf, width: 100 },
   { id: "applicationType", header: "Type", accessor: (a) => a.applicationType, width: 90 },
 ];
 
@@ -68,14 +72,14 @@ export function appDetails(app: YarnApp): Detail[] {
     ["Type", text(app.applicationType)],
     ["State", text(app.state), { status: true }],
     ["Final status", text(app.finalStatus), { status: true }],
-    ["Start time", formatTime(app.startedTime || null)],
+    ["Start time", formatTime(startOf(app))],
     ["Finish time", formatTime(app.finishedTime || null)],
-    ["Elapsed", formatDuration(app.elapsedTime)],
+    ["Elapsed", formatDuration(elapsedOf(app))],
     ["Tracking URL", text(app.trackingUrl), { wide: true }],
     ["Application master", text(app.amHostHttpAddress)],
-    ["Running containers", text(count(app.runningContainers))],
-    ["Allocated memory", formatBytes(megabytes(count(app.allocatedMB)))],
-    ["Allocated VCores", text(count(app.allocatedVCores))],
+    ["Running containers", text(countOf(app, app.runningContainers))],
+    ["Allocated memory", formatBytes(megabytes(countOf(app, app.allocatedMB)))],
+    ["Allocated VCores", text(countOf(app, app.allocatedVCores))],
     ["Memory use (MB-seconds)", text(app.memorySeconds)],
     ["CPU use (VCore-seconds)", text(app.vcoreSeconds)],
   ];

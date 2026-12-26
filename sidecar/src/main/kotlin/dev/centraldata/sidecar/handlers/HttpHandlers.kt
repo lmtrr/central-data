@@ -24,6 +24,7 @@ internal const val MISSING_PASSWORD =
 private const val BYTE_ORDER_MARK = '\uFEFF'
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
+private val HADOOP_CLASS = Regex("""^(?:org\.apache\.hadoop\.[\w.$]+: )+""")
 private const val READ_METHOD = "GET"
 private val PROXIED_YARN_APPLICATION = Regex("/proxy/(application_\\d+_\\d+)")
 internal val REDIRECTS = 300..399
@@ -210,7 +211,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
 
     protected fun failureReason(body: ByteArray, headers: java.net.http.HttpHeaders): String? {
         val reply = runCatching { mapper.readTree(decodeBody(body, headers)) }.getOrNull()
-        return (reply?.at("/RemoteException/message")?.asText(null)?.ifBlank { null }
+        return (reply?.at("/RemoteException/message")?.asText(null)?.replace(HADOOP_CLASS, "")?.ifBlank { null }
             ?: reply?.get("errors")?.let(::flinkErrorReason) ?: reply?.get("message")?.asText(null))
             ?.lineSequence()?.takeWhile { !it.startsWith(STACK_TRACE_LINE) }?.joinToString("\n")
             ?.take(MAX_REASON_LENGTH)?.ifBlank { null }

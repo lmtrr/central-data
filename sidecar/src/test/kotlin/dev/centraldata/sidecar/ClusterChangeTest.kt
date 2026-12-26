@@ -122,6 +122,12 @@ class ClusterChangeTest {
     }
 
     @Test
+    fun `the reason of YARN has no name of a Java class`() {
+        answer = { 503 to """{"RemoteException":{"message":"org.apache.hadoop.yarn.exceptions.YarnException: User other does not have privilege"}}""" }
+        assertEquals("User other does not have privilege (HTTP 503)", error(call("yarn.containers", "attemptId" to "appattempt_1_0001_000001")))
+    }
+
+    @Test
     fun `a refused move of a YARN application tells the possible reasons`() {
         val move = arrayOf("appId" to "application_1_0002", "queue" to "root.prod")
         answer = { 503 to """{"RemoteException":{"exception":"UndeclaredThrowableException"}}""" }

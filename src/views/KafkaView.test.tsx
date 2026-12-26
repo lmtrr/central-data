@@ -598,11 +598,11 @@ it("leaves the partitions and the replication of a new topic to the broker by de
 });
 
 it("keeps the topic dialog and its content after an error", async () => {
-  overrides["kafka.topic.create"] = new Error("The topic orders exists already");
+  overrides["kafka.topic.create"] = new Error("The topic orders already exists.");
   await openTopicDialog();
   fill("Name", "orders");
   fireEvent.click(dialogButton("Create"));
-  expect((await screen.findByRole("alert")).textContent).toContain("The topic orders exists already");
+  expect((await screen.findByRole("alert")).textContent).toContain("The topic orders already exists.");
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("orders");
   expect(dialogButton("Create").disabled).toBe(false);
 });

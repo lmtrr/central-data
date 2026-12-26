@@ -49,7 +49,7 @@ internal fun createTopic(admin: Admin, topic: NewTopic): Map<String, Any> {
     try {
         admin.createTopics(listOf(topic)).values().getValue(topic.name()).await()
     } catch (e: TopicExistsException) {
-        throw RuntimeException("The topic ${topic.name()} exists already")
+        throw RuntimeException("The topic ${topic.name()} already exists.")
     } catch (e: TopicAuthorizationException) {
         throw RuntimeException("Kafka does not let this user create the topic ${topic.name()}")
     }

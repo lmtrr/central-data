@@ -422,7 +422,7 @@ class KafkaChangeHandlersTest {
 
     @Test
     fun `a topic that Kafka does not create gives the reason`() {
-        assertEquals("The topic $TOPIC exists already", createError(TopicExistsException("exists")))
+        assertEquals("The topic $TOPIC already exists.", createError(TopicExistsException("exists")))
         assertEquals("Kafka does not let this user create the topic $TOPIC", createError(TopicAuthorizationException(setOf(TOPIC))))
         assertEquals("Only 1 broker is registered.", createError(InvalidReplicationFactorException("Only 1 broker is registered.")))
     }

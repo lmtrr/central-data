@@ -4,9 +4,9 @@ import {
   tokensOf,
 } from "./sqlScope";
 
-// The checks understand only one SELECT with simple joins.
+// The checks understand only one SELECT with simple joins. "VERSION AS OF 3" and a sample come before the alias of a table.
 const OTHER_QUERY = /^(union|except|intersect|with)$/i;
-const OTHER_JOIN = /^(using|lateral|natural|,|pivot|unpivot)$/i;
+const OTHER_SOURCE = /^(using|lateral|natural|,|pivot|unpivot|of|tablesample)$/i;
 
 const hasField = (source: Source, field: string) => source.fields.some(name => name.toLowerCase() === field);
 
@@ -22,7 +22,7 @@ export function sqlDiagnostics(columns: Fields, listed: ReadonlySet<string>) {
 function schemaWarnings(tokens: Token[], fields: Fields, listed: ReadonlySet<string>): Diagnostic[] {
   const select = selectIndex(tokens);
   const from = tokens.findIndex(token => /^from$/i.test(token.text));
-  if (from <= select || tokens.slice(from).some(token => OTHER_JOIN.test(token.text))) return [];
+  if (from <= select || tokens.slice(from).some(token => OTHER_SOURCE.test(token.text))) return [];
   if (tokens.some(token => token.name === "Parens" && /\bselect\b/i.test(token.text))) return [];
   const refs = outputSources(tokens, fields);
   if (!refs.length) return [];

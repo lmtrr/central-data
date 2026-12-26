@@ -47,6 +47,8 @@ it.each([
   "SELECT id FROM db.orders o ANTI JOIN db.people p ON o.id = p.id",
   "SELECT field FROM db.orders UNPIVOT (value FOR field IN (amount))",
   "SELECT id FROM db.orders_${day}",
+  "SELECT o.id FROM db.orders VERSION AS OF 3 o",
+  "SELECT o.id FROM db.orders TABLESAMPLE (10 PERCENT) o",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));
 
 it("checks a statement at the end of a long cell", async () => {

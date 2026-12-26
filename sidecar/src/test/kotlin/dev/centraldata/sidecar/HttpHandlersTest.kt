@@ -115,6 +115,24 @@ class HttpHandlersTest {
     }
 
     @Test
+    fun `the reason of Spark is plain text`() {
+        fun message(type: String, body: String): String {
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                exchange.responseHeaders.add("Content-Type", type)
+                exchange.sendResponseHeaders(403, body.length.toLong())
+                exchange.responseBody.use { it.write(body.toByteArray()) }
+            }
+            server.start()
+            val params = mapOf("baseUrl" to "http://127.0.0.1:${server.address.port}", "appId" to "app-1")
+            return call("spark.jobs", params).at("/error/message").asText().also { server.stop(0) }
+        }
+        assertEquals("user \"ann\" is not authorized (HTTP 403)", message("text/plain", "user \"ann\" is not authorized"))
+        assertEquals("closed (HTTP 403)", message("text/plain", """{"message":"closed"}"""))
+        assertTrue(message("text/html", "<html>Forbidden</html>").startsWith("HTTP 403 from"))
+    }
+
+    @Test
     fun `username without password is invalid params`() {
         val response = call("spark.applications",
             mapOf("baseUrl" to "http://127.0.0.1:1", "username" to "admin"))

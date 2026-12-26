@@ -23,6 +23,7 @@ internal const val MISSING_PASSWORD =
     "This connection has a user name but no password. Edit the connection and enter the password."
 private const val BYTE_ORDER_MARK = '\uFEFF'
 private const val MAX_REASON_LENGTH = 1000
+private const val MAX_PLAIN_REASON_LENGTH = 300
 private const val STACK_TRACE_LINE = "\tat "
 private val HADOOP_CLASS = Regex("""^(?:org\.apache\.hadoop\.[\w.$]+: )+""")
 private const val READ_METHOD = "GET"
@@ -206,15 +207,21 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         return id.takeIf { it in path && "/proxy/$it" !in path }
     }
 
-    // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list.
+    // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list. Spark sends only the text.
     protected fun failureReason(response: HttpResponse<ByteArray>): String? = failureReason(response.body(), response.headers())
 
     protected fun failureReason(body: ByteArray, headers: java.net.http.HttpHeaders): String? {
-        val reply = runCatching { mapper.readTree(decodeBody(body, headers)) }.getOrNull()
-        return (reply?.at("/RemoteException/message")?.asText(null)?.replace(HADOOP_CLASS, "")?.ifBlank { null }
-            ?: reply?.get("errors")?.let(::flinkErrorReason) ?: reply?.get("message")?.asText(null))
+        val text = runCatching { decodeBody(body, headers) }.getOrNull() ?: return null
+        val reply = runCatching { mapper.readTree(text) }.getOrNull()?.takeIf { it.isObject } ?: return plainReason(text, headers)
+        return (reply.at("/RemoteException/message")?.asText(null)?.replace(HADOOP_CLASS, "")?.ifBlank { null }
+            ?: reply.get("errors")?.let(::flinkErrorReason) ?: reply.get("message")?.asText(null))
             ?.lineSequence()?.takeWhile { !it.startsWith(STACK_TRACE_LINE) }?.joinToString("\n")
             ?.take(MAX_REASON_LENGTH)?.ifBlank { null }
+    }
+
+    private fun plainReason(text: String, headers: java.net.http.HttpHeaders): String? {
+        if (!headers.firstValue("Content-Type").orElse("").startsWith("text/plain")) return null
+        return text.trim().takeIf { it.isNotEmpty() && it.length <= MAX_PLAIN_REASON_LENGTH && '\n' !in it }
     }
 
     protected fun getText(baseUrl: String, path: String, credentials: BasicCredentials? = null,

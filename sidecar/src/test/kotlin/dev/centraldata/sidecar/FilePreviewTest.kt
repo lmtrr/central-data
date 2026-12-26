@@ -7,9 +7,12 @@ import dev.centraldata.sidecar.handlers.CsvPreview
 import dev.centraldata.sidecar.handlers.ParquetPreview
 import dev.centraldata.sidecar.handlers.PreviewLimits
 import dev.centraldata.sidecar.handlers.RemoteFile
+import dev.centraldata.sidecar.handlers.parquetTypeName
 import dev.centraldata.sidecar.handlers.previewFormat
 import dev.centraldata.sidecar.handlers.previewRemoteFile
 import dev.centraldata.sidecar.handlers.registerHandlers
+import org.apache.avro.LogicalType
+import org.apache.avro.LogicalTypes
 import org.apache.avro.Schema
 import org.apache.avro.SchemaBuilder
 import org.apache.avro.file.CodecFactory
@@ -43,8 +46,10 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.EOFException
 import java.io.File
 import java.io.FileWriter
+import java.nio.ByteBuffer
 import java.sql.Timestamp
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -485,8 +490,11 @@ class FilePreviewTest {
                 .append("day", 19_724).append("at", 1_704_164_645_123_456L)
                 .append("local", 1_704_164_645_123L).append("price", 12_345L))
         }
+        val data = preview(file)
         assertEquals("""["2024-01-02","2024-01-02T03:04:05.123456Z","2024-01-02T03:04:05.123","123.45"]""",
-            preview(file)["rows"][0].toString())
+            data["rows"][0].toString())
+        assertEquals(listOf("date", "timestamp with local time zone", "timestamp", "decimal(12,2)"),
+            data["schema"].map { it["type"].asText() })
     }
 
     @Test
@@ -500,7 +508,9 @@ class FilePreviewTest {
                 .append("small", 4_000_000_000L.toInt()).append("large", 18_000_000_000_000_000_000UL.toLong())
                 .append("low", 7L).append("at", 3_600_000_000_001L))
         }
-        assertEquals("""[4000000000,"18000000000000000000",7,"01:00:00.000000001"]""", preview(file)["rows"][0].toString())
+        val data = preview(file)
+        assertEquals("""[4000000000,"18000000000000000000",7,"01:00:00.000000001"]""", data["rows"][0].toString())
+        assertEquals(listOf("bigint", "decimal(20,0)", "decimal(20,0)", "time"), data["schema"].map { it["type"].asText() })
     }
 
     @Test
@@ -1335,6 +1345,52 @@ class FilePreviewTest {
             })
         }
         assertEquals("""[["0001-01-01","0001-01-01T00:00"]]""", preview(file)["rows"].toString())
+    }
+
+    @Test
+    fun `a small integer of a parquet file has the name of its SQL type`() {
+        val types = MessageTypeParser.parseMessageType("""message m {
+            required int32 a (INTEGER(8,true)); required int32 b (INTEGER(16,true)); required int32 c (INTEGER(32,true));
+            required int64 d (INTEGER(64,true)); required int32 e (INTEGER(8,false)); required int32 f (INTEGER(16,false));
+        }""").fields.map(::parquetTypeName)
+        assertEquals(listOf("tinyint", "smallint", "int", "bigint", "smallint", "int"), types)
+    }
+
+    @Test
+    fun `preview avro file shows dates, times and decimals as values`() {
+        val logical = { type: Schema.Type, value: LogicalType -> value.addToSchema(Schema.create(type)) }
+        val schema = SchemaBuilder.record("r").fields()
+            .name("day").type(logical(Schema.Type.INT, LogicalTypes.date())).noDefault()
+            .name("at").type(logical(Schema.Type.LONG, LogicalTypes.timestampMicros())).noDefault()
+            .name("local").type(logical(Schema.Type.LONG, LogicalTypes.localTimestampMillis())).noDefault()
+            .name("time").type(logical(Schema.Type.INT, LogicalTypes.timeMillis())).noDefault()
+            .name("price").type(logical(Schema.Type.BYTES, LogicalTypes.decimal(6, 2))).noDefault().endRecord()
+        val file = File(dir, "logical.avro")
+        DataFileWriter(GenericDatumWriter<GenericRecord>(schema)).use { writer ->
+            writer.create(schema, file)
+            writer.append(GenericData.Record(schema).also {
+                it.put("day", 19_724)
+                it.put("at", 1_704_164_645_123_456L)
+                it.put("local", 1_704_164_645_123L)
+                it.put("time", 3_600_000)
+                it.put("price", ByteBuffer.wrap(byteArrayOf(-1, 0x6A)))
+            })
+        }
+        assertEquals("""["2024-01-02","2024-01-02T03:04:05.123456Z","2024-01-02T03:04:05.123","01:00","-1.50"]""",
+            preview(file)["rows"][0].toString())
+    }
+
+    @Test
+    fun `an orc file shows its column types and the zone of a timestamp with a zone`() {
+        val file = writeOrc("zone.orc", "struct<at:timestamp with local time zone,price:decimal(5,2)>") { batch ->
+            (batch.cols[0] as TimestampColumnVector).set(0, Timestamp.from(Instant.parse("2024-01-02T03:04:05.5Z")))
+            batch.cols[1].apply { noNulls = false; isNull[0] = true }
+            batch.size = 1
+        }
+        val data = preview(file)
+        assertEquals("""["2024-01-02T03:04:05.500Z",null]""", data["rows"][0].toString())
+        assertEquals("""[{"name":"at","type":"timestamp with local time zone"},{"name":"price","type":"decimal(5,2)"}]""",
+            data["schema"].toString())
     }
 
     // Hive can write an empty ORC file for a bucket without rows.

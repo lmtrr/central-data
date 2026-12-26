@@ -103,3 +103,9 @@ it.each([
   ["a Hive connection without an address", fileWith({ type: "hive", hive: {} })],
   ["an SFTP connection without a host", fileWith({ type: "sftp", sftp: {} })],
 ])("refuses %s", (_, text) => expect(() => parseConnections(text)).toThrow());
+
+it("puts the groups of a circle on the top level, because no other group shows them", () => {
+  const groups = [{ id: "a", name: "A", parentId: "b" }, { id: "b", name: "B", parentId: "a" }, { id: "c", name: "C", parentId: "a" }];
+  expect(parseConnections(serializeConnections({ connections: [], groups })).groups)
+    .toEqual([{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C", parentId: "a" }]);
+});

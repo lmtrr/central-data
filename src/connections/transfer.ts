@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addImported } from "./changes";
 import { state } from "../store";
-import type { ConnectionGroup } from "./groups";
+import { isInsideGroup, type ConnectionGroup } from "./groups";
 import { withHdfsUrls } from "./serviceAddress";
 import { CONNECTION_TYPE_LABELS, type Connection } from "./types";
 
@@ -85,6 +85,12 @@ export function serializeConnections({ connections, groups }: ConnectionFile): s
   }, null, 2);
 }
 
+// The sidebar starts at the top level, so it does not show groups that contain each other.
+function withoutCircles(groups: ConnectionGroup[]): ConnectionGroup[] {
+  return groups.map(({ id, name, parentId }) =>
+    parentId === undefined || isInsideGroup(groups, parentId, id) ? { id, name } : { id, name, parentId });
+}
+
 export function parseConnections(text: string): ConnectionFile {
   let file: unknown;
   try {
@@ -103,7 +109,7 @@ export function parseConnections(text: string): ConnectionFile {
   }
   return {
     connections: connections.map((conn) => withHdfsUrls(knownFields(conn))),
-    groups: groups.map(({ id, name, parentId }) => ({ id, name, ...(isText(parentId) ? { parentId } : {}) })),
+    groups: withoutCircles(groups.map(({ id, name, parentId }) => ({ id, name, ...(isText(parentId) ? { parentId } : {}) }))),
   };
 }
 

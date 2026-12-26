@@ -67,7 +67,8 @@ object OrcPreview : PreviewFormat {
     // In UTC mode a TIMESTAMP keeps its written date and time in each time zone.
     private fun open(path: Path, fileSystem: FileSystem, conf: Configuration): Reader {
         try {
-            return OrcFile.createReader(path, OrcFile.readerOptions(conf).useUTCTimestamp(true).filesystem(fileSystem))
+            return OrcFile.createReader(path, OrcFile.readerOptions(conf).useUTCTimestamp(true)
+                .convertToProlepticGregorian(true).filesystem(fileSystem))
         } catch (e: IOException) {
             // ORC can read the end of a cut file as a footer without types. Only the message tells this.
             throw if (e.message.orEmpty().startsWith(MISSING_TYPES)) DamagedFileException(FORMAT, e) else e

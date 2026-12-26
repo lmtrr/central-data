@@ -23,6 +23,7 @@ import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector
 import org.apache.hadoop.hive.common.type.HiveDecimal
+import org.apache.hadoop.hive.ql.exec.vector.DateColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.DoubleColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector
@@ -44,7 +45,9 @@ import java.io.File
 import java.io.FileWriter
 import java.sql.Timestamp
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import org.apache.hadoop.hive.ql.exec.vector.ListColumnVector
 import org.apache.hadoop.hive.ql.exec.vector.MapColumnVector
@@ -56,6 +59,7 @@ import org.apache.parquet.example.data.simple.NanoTime
 import org.apache.parquet.example.data.simple.SimpleGroupFactory
 import org.apache.parquet.hadoop.example.ExampleParquetWriter
 import org.apache.parquet.io.LocalOutputFile
+import org.apache.parquet.io.api.Binary
 import org.apache.parquet.schema.MessageTypeParser
 
 private const val TOO_LARGE = "A row or the first rows are larger than 32 MB. The app cannot show them as a table."
@@ -1239,6 +1243,98 @@ class FilePreviewTest {
             writer.write(row)
         }
         assertEquals("[[[1,null]]]", preview(file)["rows"].toString())
+    }
+
+    @Test
+    fun `a parquet map with keys that are not text shows its entries`() {
+        val schema = MessageTypeParser.parseMessageType("""message spark_schema {
+            optional group names (MAP) {
+              repeated group key_value { required int32 key; optional binary value (UTF8); }
+            }
+            optional group prices (MAP) {
+              repeated group key_value {
+                required group key { optional int32 a; }
+                optional group value (LIST) { repeated group list { optional int32 element (DECIMAL(5,2)); } }
+              }
+            }
+            required int32 id;
+        }""")
+        val file = File(dir, "maps.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(schema).build().use { writer ->
+            val row = SimpleGroupFactory(schema).newGroup().append("id", 7)
+            val names = row.addGroup("names")
+            names.addGroup("key_value").append("key", 1).append("value", "one")
+            names.addGroup("key_value").append("key", 2)
+            val price = row.addGroup("prices").addGroup("key_value")
+            price.addGroup("key").append("a", 1)
+            price.addGroup("value").addGroup("list").append("element", 150)
+            writer.write(row)
+        }
+        val data = preview(file)
+        assertEquals("""[[{"1":"one","2":null},{"{a=1}":["1.50"]},7]]""", data["rows"].toString())
+        assertEquals(listOf("map<int,string>", "map<struct<a:int>,array<decimal(5,2)>>", "int"), data["schema"].map { it["type"].asText() })
+    }
+
+    @Test
+    fun `parquet lists of other writers show their elements`() {
+        val schema = MessageTypeParser.parseMessageType("""message m {
+            repeated int32 plain;
+            required group two_level (LIST) { repeated int32 item; }
+            required group pairs (LIST) { repeated group array { required int32 a; } }
+        }""")
+        val file = File(dir, "lists.parquet")
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(schema).build().use { writer ->
+            val row = SimpleGroupFactory(schema).newGroup().append("plain", 1).append("plain", 2)
+            row.addGroup("two_level").append("item", 3)
+            row.addGroup("pairs").addGroup("array").append("a", 4)
+            writer.write(row)
+            val empty = SimpleGroupFactory(schema).newGroup()
+            empty.addGroup("two_level")
+            empty.addGroup("pairs")
+            writer.write(empty)
+        }
+        val data = preview(file)
+        assertEquals("""[[[1,2],[3],[{"a":4}]],[[],[],[]]]""", data["rows"].toString())
+        assertEquals(listOf("array<int>", "array<int>", "array<struct<a:int>>"), data["schema"].map { it["type"].asText() })
+    }
+
+    @Test
+    fun `a parquet file shows an id, a short float and an interval as values`() {
+        val schema = MessageTypeParser.parseMessageType("""message m {
+            required fixed_len_byte_array(16) id (UUID);
+            required fixed_len_byte_array(2) half (FLOAT16);
+            required fixed_len_byte_array(12) every (INTERVAL);
+            required fixed_len_byte_array(3) price (DECIMAL(6,2));
+            required binary raw;
+        }""")
+        val file = File(dir, "fixed.parquet")
+        val bytes = { values: List<Int> -> Binary.fromConstantByteArray(ByteArray(values.size) { values[it].toByte() }) }
+        ExampleParquetWriter.builder(Path(file.toURI())).withType(schema).build().use { writer ->
+            writer.write(SimpleGroupFactory(schema).newGroup()
+                .append("id", bytes((0..15).toList())).append("half", bytes(listOf(0x00, 0x3E)))
+                .append("every", bytes(listOf(1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0)))
+                .append("price", bytes(listOf(0xFF, 0xFF, 0x6A))).append("raw", bytes(listOf(1, 2, 3))))
+        }
+        val data = preview(file)
+        assertEquals("""["00010203-0405-0607-0809-0a0b0c0d0e0f",1.5,"1 months 2 days 3 ms","-1.50","AQID"]""",
+            data["rows"][0].toString())
+        assertEquals(listOf("uuid", "float", "interval", "decimal(6,2)", "binary"), data["schema"].map { it["type"].asText() })
+    }
+
+    @Test
+    fun `an orc file keeps a date and a time before the calendar change`() {
+        val file = File(dir, "old.orc")
+        val schema = TypeDescription.fromString("struct<day:date,at:timestamp>")
+        val options = OrcFile.writerOptions(Configuration()).setSchema(schema).useUTCTimestamp(true).setProlepticGregorian(true)
+        val start = LocalDate.of(1, 1, 1).toEpochDay()
+        OrcFile.createWriter(Path(file.toURI()), options).use { writer ->
+            writer.addRowBatch(schema.createRowBatch().also { batch ->
+                (batch.cols[0] as DateColumnVector).also { it.changeCalendar(true, false) }.vector[0] = start
+                (batch.cols[1] as TimestampColumnVector).also { it.changeCalendar(true, false) }.time[0] = TimeUnit.DAYS.toMillis(start)
+                batch.size = 1
+            })
+        }
+        assertEquals("""[["0001-01-01","0001-01-01T00:00"]]""", preview(file)["rows"].toString())
     }
 
     // Hive can write an empty ORC file for a bucket without rows.

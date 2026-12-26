@@ -19,7 +19,7 @@ dependencies {
     implementation("org.slf4j:slf4j-api:2.0.16")
     implementation("ch.qos.logback:logback-classic:1.5.38")
 
-    implementation("org.apache.parquet:parquet-avro:1.15.2")
+    implementation("org.apache.parquet:parquet-hadoop:1.15.2")
     implementation("org.apache.avro:avro:1.12.0")
     // Avro and Parquet need these two only for files with the codecs XZ and Brotli.
     runtimeOnly("org.tukaani:xz:1.13")
@@ -71,6 +71,7 @@ dependencies {
     }
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("org.apache.parquet:parquet-avro:1.15.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     testImplementation("org.eclipse.jetty.websocket:jetty-websocket-jetty-server:12.0.41")
 }

@@ -1419,6 +1419,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .palette-label { flex: none; max-width: 70%; }
 .palette-item > :last-child { margin-left: auto; }
 .palette-item mark { background: none; color: var(--accent); }
+.palette-item.active mark { color: var(--accent-hover); }
 .palette-heading { padding: var(--s-2) var(--s-2) var(--s-1); color: var(--muted); font-size: var(--label-size); font-weight: 500; }
 /* The heading comes back into view with the first item of its section. */
 .palette-heading + .palette-item { scroll-margin-top: 28px; }
@@ -1595,6 +1596,7 @@ table.data th.th-chooser { padding: 0; overflow: visible; }
 .note-hit:not(.run-row, .declaration-hit) span { display: inline-block; width: 64px; color: var(--muted); }
 .note-hit:hover { background: var(--hover); }
 .note-hit.active { background: var(--selected); }
+.note-hit.active span { color: var(--text); }
 .note-hit.run-row {
   display: grid; align-items: center; gap: var(--s-2h);
   min-width: min-content;

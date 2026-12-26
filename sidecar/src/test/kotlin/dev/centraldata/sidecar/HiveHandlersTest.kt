@@ -369,6 +369,24 @@ class HiveHandlersTest {
     }
 
     @Test
+    fun `a server of a different type gives the advice to check the port`() {
+        val tlsAlert = byteArrayOf(0x15, 3, 3, 0, 2, 2, 70)
+        for (greeting in listOf("SSH-2.0-OpenSSH_9.0\r\n".toByteArray(), "HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray(), tlsAlert)) {
+            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+                thread(isDaemon = true) {
+                    server.accept().use {
+                        it.getOutputStream().write(greeting)
+                        it.getInputStream().readAllBytes()
+                    }
+                }
+                val address = "thrift://127.0.0.1:${server.localPort}"
+                assertEquals("The server at $address did not answer as a Hive Metastore. Check the port. " +
+                    "A server that requires Kerberos or TLS is not supported", failure("hive.databases", address).get("message").asText())
+            }
+        }
+    }
+
+    @Test
     fun `refuses an invalid address`() {
         for (uri in listOf("", "localhost:9083", "http://localhost:9083", "thrift://localhost", "thrift://localhost:70000", "thrift://a:1,b:2")) {
             val error = failure("hive.databases", uri)

@@ -148,8 +148,7 @@ private const val DEFAULT_QUEUE = "default"
 class YarnSchedulerHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
         val body = cluster(params, "/scheduler")
-        val info = body.get("scheduler")?.get("schedulerInfo")
-            ?: throw RuntimeException("Unexpected scheduler response format")
+        val info = body.get("scheduler")?.get("schedulerInfo") ?: throw UnreadableAnswerException()
         return mapper.valueToTree(YarnScheduler(info.get("type")?.asText().orEmpty(), flattenQueues(info)))
     }
 }

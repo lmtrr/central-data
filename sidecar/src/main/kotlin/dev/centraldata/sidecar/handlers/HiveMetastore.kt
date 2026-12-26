@@ -32,6 +32,7 @@ private const val NO_FILTER = ""
 private const val MAX_TIMEOUT_SECONDS = 24 * 60 * 60L
 internal const val HIVE_MILLIS_PER_SECOND = 1000L
 private const val MIN_CONNECT_TIMEOUT_MS = 1000
+private const val SUPPORT_LIMIT = "A server that requires Kerberos or TLS is not supported"
 
 private data class MetastoreAddress(val host: String, val port: Int) {
     override fun toString() = "thrift://$host:$port"
@@ -60,7 +61,7 @@ internal fun <T> withMetastore(params: JsonNode?, read: (HiveMetastore) -> T): T
     return socket.use {
         try {
             val metastore = HiveMetastore(TBinaryProtocol(socket))
-            metastore.sendUser()
+            refuseOtherServer(address) { metastore.sendUser() }
             read(metastore)
         } catch (e: TTransportException) {
             throw RuntimeException(transportFailure(e, address, timeoutSec), e)
@@ -68,6 +69,15 @@ internal fun <T> withMetastore(params: JsonNode?, read: (HiveMetastore) -> T): T
             throw RuntimeException("The server at $address did not answer as a Hive Metastore: ${e.message}", e)
         }
     }
+}
+
+/** The first bytes of a different server give a text with an impossible length, or a protocol error. */
+private fun refuseOtherServer(address: MetastoreAddress, firstCall: () -> Unit) = try {
+    firstCall()
+} catch (e: TException) {
+    val isOtherServer = e is TProtocolException || (e as? TTransportException)?.type == TTransportException.MESSAGE_SIZE_LIMIT
+    if (!isOtherServer) throw e
+    throw RuntimeException("The server at $address did not answer as a Hive Metastore. Check the port. $SUPPORT_LIMIT", e)
 }
 
 // One attempt for each address. All attempts together stay in the timeout.
@@ -97,8 +107,7 @@ private fun transportFailure(e: TTransportException, address: MetastoreAddress, 
         return "The Hive Metastore at $address did not answer in $timeoutSec s"
     }
     val reason = (e.cause ?: e).message?.trimEnd('.') ?: "connection closed"
-    return "The connection to the Hive Metastore at $address failed: $reason. " +
-        "A server that requires Kerberos or TLS is not supported"
+    return "The connection to the Hive Metastore at $address failed: $reason. $SUPPORT_LIMIT"
 }
 
 /**

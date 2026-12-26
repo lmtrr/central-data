@@ -12,7 +12,7 @@ import { formatTime } from "../format";
 import { state } from "../store";
 import { treeIndent } from "../tree";
 import { loadedNoteTitle } from "../zeppelin/noteList";
-import { shareSnapshot, snapshots } from "../zeppelin/workspace";
+import { shareSnapshot, snapshots } from "../zeppelin/workspaceStore";
 import FilterField from "./FilterField";
 import { focusFirstRow, moveInTree, treeKeyHandler } from "./treeKeys";
 import TypeIcon from "./TypeIcon";

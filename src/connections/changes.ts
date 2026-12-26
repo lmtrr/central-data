@@ -4,7 +4,7 @@ import { forgetPins } from "../pinnedFolders";
 import { removeRecentConnection, removeRecentItems } from "../recentItems";
 import { connectionById, connectionTabKey, saveState, setConnectionLoads, setState, state } from "../store";
 import { closeTab } from "../tabs";
-import { forgetWorkspaces } from "../zeppelin/workspace";
+import { forgetWorkspaces } from "../zeppelin/workspaceStore";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./groups";
 import { migrateConnection } from "./migrate";
 import type { Connection } from "./types";

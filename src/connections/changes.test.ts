@@ -5,7 +5,7 @@ import { addGroup, moveConnection, moveGroup, removeConnection, removeGroup, ren
 import type { Connection } from "./types";
 
 const forgetWorkspaces = vi.hoisted(() => vi.fn());
-vi.mock("../zeppelin/workspace", () => ({ forgetWorkspaces }));
+vi.mock("../zeppelin/workspaceStore", () => ({ forgetWorkspaces }));
 
 const conn = (id: string, more: Partial<Connection> = {}): Connection =>
   ({ id, name: id, type: "yarn", url: `http://${id}:8088`, authType: "none", ...more });

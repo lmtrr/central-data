@@ -1,5 +1,6 @@
 import type { SqlCatalog } from "./sqlCatalog";
-import type { SparkWorkspace, WorkspaceTable } from "./workspace";
+import type { WorkspaceTable } from "./tableMetadata";
+import type { SparkWorkspace } from "./workspace";
 
 const idOf = (path: string) => path.toLowerCase();
 const namesOf = (table: WorkspaceTable) => table.fields.map(field => field.name);

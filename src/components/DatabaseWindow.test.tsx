@@ -6,7 +6,8 @@ import { fallbackMenu, setFallbackMenu } from "../contextmenu";
 import { setSetting, setState } from "../store";
 import { queryClient } from "../views/spark/query";
 import { parseInterpreter } from "../zeppelin/directive";
-import { shareSnapshot, snapshots, sparkWorkspace } from "../zeppelin/workspace";
+import { sparkWorkspace } from "../zeppelin/workspace";
+import { shareSnapshot, snapshots } from "../zeppelin/workspaceStore";
 import DatabaseWindow from "./DatabaseWindow";
 
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => {}));

@@ -18,7 +18,8 @@ import { pinnedFolders, togglePin } from "../pinnedFolders";
 import { setState } from "../store";
 import { openFolder } from "../viewRequests";
 import { queryClient } from "./spark/query";
-import ObjectStoreView, { normalizePrefix, parentPrefix } from "./ObjectStoreView";
+import { normalizePrefix, parentPrefix } from "./objectFolder";
+import ObjectStoreView from "./ObjectStoreView";
 
 const call = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());

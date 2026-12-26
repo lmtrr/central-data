@@ -226,3 +226,60 @@ it("drops an unconfirmed draft when the server copy shows that the save worked",
   expect(drafts.has("a")).toBe(false);
   expect(matched).toHaveBeenCalledWith("a", { title: "Title", text: "sent" });
 });
+
+it("keeps an edit back to the old text while a save of a newer text runs", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "sent" });
+  drafts.sending(cell);
+  drafts.edit(cell, { text: cell.text });
+  drafts.settled("a", true);
+  expect(drafts.has("a")).toBe(true);
+  expect(drafts.sending({ ...cell, text: "sent" })).toEqual({
+    expected: { title: "Title", text: "sent" }, local: { title: "Title", text: "original" },
+  });
+});
+
+it("drops the draft and its stored copy when an edit restores the old text", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "typed" });
+  drafts.flush();
+  drafts.edit(cell, { text: cell.text });
+  expect(drafts.has("a")).toBe(false);
+  expect(localStorage).toHaveLength(0);
+});
+
+it("ignores a stored draft that is damaged and warns only for unreadable text", () => {
+  const stored = (raw: string) => {
+    localStorage.clear();
+    const drafts = open();
+    drafts.edit(cell, { text: "typed" });
+    drafts.flush();
+    localStorage.setItem(localStorage.key(0)!, raw);
+    const warn = vi.fn();
+    const next = notebookDrafts("local", "note", warn);
+    return [next.recover(cell).text, next.has("a"), next.missing([]), warn.mock.calls.length];
+  };
+  for (const raw of ["null", "{}", '{"title":"T"}', '{"text":"x"}']) {
+    expect(stored(raw), raw).toEqual(["original", false, [], 0]);
+  }
+  expect(stored("{")).toEqual(["original", false, [], 1]);
+});
+
+it("recovers a stored draft of an old version that has no base", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "typed" });
+  drafts.flush();
+  localStorage.setItem(localStorage.key(0)!, '{"title":"Title","text":"typed","base":{"title":"Title"}}');
+  const next = open();
+  expect(next.recover(cell).text).toBe("typed");
+  expect(next.reviews().get("a")?.base).toBeUndefined();
+});
+
+it("ignores the answer of a save that this note did not start", () => {
+  const drafts = open();
+  drafts.edit(cell, { text: "typed" });
+  drafts.settled("a", true);
+  drafts.settled("b", false);
+  expect(drafts.sending(cell)?.expected.text).toBe("original");
+  expect(drafts.unconfirmed().size).toBe(0);
+});

@@ -12,8 +12,6 @@ import org.apache.http.conn.routing.HttpRoute
 import org.apache.http.conn.routing.HttpRoutePlanner
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
-import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.awscore.exception.AwsServiceException
 import software.amazon.awssdk.core.SdkRequest
@@ -49,6 +47,9 @@ private const val DATA_START_BYTES = 1024
 private val DATA_START = Regex("^[\\s\uFEFF]*\\{|<(\\w+:)?ListBucketResult\\b")
 private const val NO_CREDENTIALS = "Unable to load credentials"
 private const val WRONG_REGION = "AuthorizationHeaderMalformed"
+/** AWS gives the status 400 for an expired token. */
+private val REFUSED_LOGIN_STATUSES = setOf(
+    HttpURLConnection.HTTP_BAD_REQUEST, HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN)
 
 /** [address] is the endpoint of the connection, or the default endpoint of the service. */
 internal class AwsAccess(
@@ -104,10 +105,8 @@ internal fun <T> withAws(
     try {
         return action(access)
     } catch (e: SdkException) {
+        if (e is AwsServiceException && e.statusCode() in REFUSED_LOGIN_STATUSES) AwsLogins.forget(access.credentials)
         throw RuntimeException(failureMessage(e, service, limit, address, proxy, tunnelTarget), e)
-    } finally {
-        // An AWS client does not close a provider that it did not create.
-        (access.credentials as? AutoCloseable)?.close()
     }
 }
 
@@ -134,24 +133,11 @@ private fun credentials(params: JsonNode): AwsCredentialsProvider {
     val accessKey = params.optionalName("username")
     val secretKey = params.optionalText("password")
     if (accessKey == null && secretKey == null) {
-        return params.optionalName("profile")?.let(::profileCredentials)
-            ?: DefaultCredentialsProvider.builder().build()
+        return AwsLogins.of(params.optionalName("profile"))
     }
     if (accessKey == null) throw InvalidParamsException("The access key ID is missing. Enter the two keys or no key.")
     if (secretKey == null) throw InvalidParamsException("The secret access key is missing. Enter the two keys or no key.")
     return StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
-}
-
-private fun profileCredentials(name: String): AwsCredentialsProvider {
-    val provider = ProfileCredentialsProvider.create(name)
-    try {
-        provider.resolveCredentials()
-        return provider
-    } catch (e: RuntimeException) {
-        provider.close()
-        throw RuntimeException(
-            "The AWS profile \"$name\" has no usable credentials. Check its name, or sign in to it.", e)
-    }
 }
 
 internal fun throughProxy(proxy: URI?): String = proxy?.let { " through the proxy ${it.authority}" }.orEmpty()

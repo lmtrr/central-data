@@ -12,6 +12,7 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -232,6 +233,53 @@ class S3HandlersTest {
         call("s3.list", "username" to "", "password" to "", "profile" to "staging")
         assertTrue(requests.single().auth!!.contains("Credential=AKIDSTAGING/"), requests.single().auth)
         assertEquals("token-1", requests.single().sessionToken)
+    }
+
+    @Test
+    fun `the program of a profile runs once for several requests, and again after the server refuses its keys`() {
+        var status = 200
+        serve { it.reply(status, listing("")) }
+        val runs = File(dir, "runs")
+        val program = File(dir, "login.sh").apply {
+            writeText("#!/bin/sh\necho run >> '$runs'\n" +
+                """echo '{"Version":1,"AccessKeyId":"AKIDPROGRAM","SecretAccessKey":"x"}'""")
+            setExecutable(true)
+        }
+        writeProfiles("[program]\ncredential_process=$program\n")
+        fun list() = call("s3.list", "username" to "", "password" to "", "profile" to "program")
+        repeat(3) { list() }
+        assertTrue(requests.last().auth!!.contains("Credential=AKIDPROGRAM/"), requests.last().auth)
+        assertEquals(1, runs.readLines().size)
+        status = 403
+        list()
+        status = 200
+        list()
+        assertEquals(2, runs.readLines().size)
+    }
+
+    @Test
+    fun `a profile gets its new keys after a change of the file`() {
+        serve { it.reply(200, listing("")) }
+        for (key in listOf("AKIDOLD", "AKIDNEW")) {
+            writeProfiles("[changed]\naws_access_key_id=$key\naws_secret_access_key=x\n")
+            // The SDK looks for a change of the file after one second at the earliest.
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                do {
+                    call("s3.list", "username" to "", "password" to "", "profile" to "changed")
+                } while (!requests.last().auth!!.contains("Credential=$key/"))
+            }
+        }
+    }
+
+    @Test
+    fun `a profile that cannot log in tells the reason`() {
+        writeProfiles("[expired]\ncredential_process=sh -c 'echo run login >&2; exit 3'\n[half]\naws_access_key_id=A\n")
+        fun message(profile: String) =
+            call("s3.list", "username" to "", "password" to "", "profile" to profile)["error"]["message"].asText()
+        assertEquals("The AWS profile \"expired\" has no usable credentials. " +
+            "Command returned non-zero exit value (3) with error message: run login", message("expired"))
+        assertEquals("The AWS profile \"half\" has no usable credentials. " +
+            "Profile property 'aws_secret_access_key' was not configured for 'half'.", message("half"))
     }
 
     @Test

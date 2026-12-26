@@ -7,7 +7,7 @@ import type { StageData } from "../../spark/types";
 const stageTone = (stage: StageData) => (stage.status === "ACTIVE" ? "running" : undefined);
 
 // The logs of Spark use the same form, for example "stage 7.1" for the first retry.
-const stageNumber = ({ id, attemptId }: StageData) => (attemptId ? `${id}.${attemptId}` : id);
+export const stageNumber = ({ id, attemptId }: StageData) => (attemptId ? `${id}.${attemptId}` : id);
 
 export const STAGE_COLUMNS: Col<StageData>[] = [
   { id: "id", header: LABELS.stage.id, kind: "number", accessor: stageNumber, width: 80 },

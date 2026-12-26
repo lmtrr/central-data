@@ -14,7 +14,7 @@ import { type PaneProps, reportCount, runningCount } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import FailureReason from "./FailureReason";
 import ListPane from "./ListPane";
-import { STAGE_COLUMNS, stageKey } from "./stageColumns";
+import { STAGE_COLUMNS, stageKey, stageNumber } from "./stageColumns";
 
 const JOB_COLUMNS: Col<JobData>[] = [
   { id: "id", header: LABELS.job.id, kind: "number", accessor: (j) => j.id, width: 70 },
@@ -86,7 +86,7 @@ export default function JobsPane(props: PaneProps) {
               <Tabs tabs={["Stages", "DAG"]} active={rightTab()} onSelect={setRightTab} />
             </PaneHeader>
             <For each={jobStages()?.filter((stage) => stage.failureReason)}>
-              {(stage) => <FailureReason title={`Stage ${stage.id}`} text={stage.failureReason!} />}
+              {(stage) => <FailureReason title={`Stage ${stageNumber(stage)}`} text={stage.failureReason!} />}
             </For>
             <Show when={rightTab() === "Stages"}>
               <Show when={jobStages()}>

@@ -154,6 +154,17 @@ it("tells the attempts of a stage apart in the list and in the details", async (
   expect((await screen.findByText("Attempt ID")).nextElementSibling?.textContent).toBe("1");
 });
 
+it("names the attempt of each failure of a job", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.stages") return [FAILED_STAGE, SECOND_ATTEMPT];
+    return method === "spark.jobs" ? [{ id: 3, name: "count", status: "FAILED", stageIds: [7], numTasks: 1, numCompletedTasks: 0 }] : [];
+  });
+  render(() => <JobsPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("count"));
+  await screen.findByText("Stage 7.1:");
+  screen.getByText("Stage 7:");
+});
+
 it("asks the server for the failed tasks and shows the error of the selected task", async () => {
   const task = (id: number, status: string) => ({ id, index: id, attempt: 0, status, duration: 5, executorId: "1", host: "node-1" });
   call.mockImplementation(async (method: string, params: { tasks?: string }) => {

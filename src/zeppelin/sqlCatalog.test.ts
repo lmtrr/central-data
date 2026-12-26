@@ -22,6 +22,26 @@ describe("tables made in a note", () => {
     expect(catalog.functions).toEqual(["my_udf"]);
   });
 
+  it.each([
+    ["SHOW VIEWS", "namespace\tviewName\tisTemporary\ndb\torders\tfalse", "db.orders"],
+    ["SHOW TABLES FROM hive.db;", "tableName\norders", "hive.db.orders"],
+    ["DESC orders", "col_name\tdata_type\nid\tint", "orders"],
+    ["DESCRIBE TABLE `db`.`orders`", "col_name\tdata_type\nid\tint", "db.orders"],
+    ["SHOW COLUMNS IN orders", "col_name\nid", "orders"],
+    ["SELECT * FROM `orders`;", "id\n1", "orders"],
+  ])("knows a table from the answer of %s", (query, data, table) => {
+    expect([...sqlCatalog([metadata(`%sql ${query}`, data)]).relations]).toEqual([table]);
+  });
+
+  it.each([
+    ["SHOW DATABASES", "namespace\ndb"],
+    ["SHOW TABLES", "namespace\ttableName\tisTemporary\ndb\tbad-name\tfalse"],
+    ["SELECT * FROM orders WHERE id = 1", "id\n1"],
+    ["DESCRIBE orders", ""],
+  ])("knows no table from the answer of %s", (query, data) => {
+    expect([...sqlCatalog([metadata(`%sql ${query}`, data)]).relations]).toEqual([]);
+  });
+
   it("reads the result of a cell that has interpreter options", () => {
     const { columns } = sqlCatalog([
       metadata("%spark.sql(limit=10)\nDESCRIBE db.orders", "col_name\tdata_type\namount\tdouble"),

@@ -29,6 +29,40 @@ it("rejects a stale range even after the last visible preview line", async () =>
   expect(dialog).toBeNull();
 });
 
+const edit = (from: [number, number], to: [number, number], newText = "x") => ({
+  range: { start: { line: from[0], character: from[1] }, end: { line: to[0], character: to[1] } }, newText,
+});
+
+it.each([
+  ["overlap", [edit([0, 0], [0, 3]), edit([0, 2], [0, 4])]],
+  ["end before their start", [edit([1, 1], [0, 1])]],
+  ["start before the first line", [edit([-1, 0], [0, 1])]],
+  ["end after the last line", [edit([1, 0], [2, 0])]],
+  ["have a position that is not a number", [edit([0, NaN], [0, 1])]],
+])("refuses edits that %s", async (_reason, edits) => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  workspace.register("a", "python", "abcd\nef", vi.fn());
+  const pending = workspace.reviewRename({ changes: { a: edits } });
+  expect(dialogRequest()).toBeNull();
+  expect(await pending).toBe(false);
+});
+
+it("previews an edit of more than one line, and counts the edits that the preview does not show", async () => {
+  const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
+  workspace.register("a", "python", "one(\n  df)\ndf", vi.fn());
+  workspace.register("b", "python", "df df\n".repeat(12), vi.fn());
+  const inB = Array.from({ length: 12 }, (_, line) => [edit([line, 0], [line, 2]), edit([line, 3], [line, 5])]).flat();
+  const pending = workspace.reviewRename({ changes: { a: [edit([0, 3], [1, 4], "[rows")], b: inB } });
+  const dialog = dialogRequest();
+  resolveDialog(null);
+  await pending;
+  expect(dialog?.title).toBe("Rename: 25 edits in 2 cells");
+  expect(dialog?.edits?.slice(0, 2)).toEqual([
+    { label: "a:1", before: "one(\n  df)", after: "one[rows)" }, { label: "b:1", before: "df df", after: "x x" },
+  ]);
+  expect(dialog?.message).toBe("2 more changes");
+});
+
 it.each(["apply", "cancel", "edited"])("previews rename changes before accepting them: %s", async action => {
   const workspace = new NotebookWorkspace(new LSPClient(), vi.fn());
   workspace.register("cell:a", "python", "print(df)", vi.fn());

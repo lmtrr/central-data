@@ -108,12 +108,14 @@ class ZeppelinNoteImportHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(
         requireNotNull(params) { "params are required" }
         val source = java.io.File(params.requireText("source"))
         if (!source.isFile) throw InvalidParamsException("File not found: $source")
-        val note = runCatching { mapper.readTree(source) }.getOrNull()?.takeIf { it.isObject && it.has("paragraphs") }
+        val note = (runCatching { mapper.readTree(source) }.getOrNull() as? ObjectNode)?.takeIf { it.has("paragraphs") }
             ?: throw RuntimeException("The file is not a Zeppelin note.")
         val folder = params.optionalText("folder").orEmpty().trim('/')
         val name = note.get("name")?.asText()?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: source.nameWithoutExtension
         val notePath = "/" + listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")
+        // Zeppelin 0.8 and older versions ignore the parameter and use this field.
+        note.put("name", notePath)
         val encoded = encodeUrlPart(notePath)
         val noteId = explainPath(params, notePath) { unwrap("POST", params, "/notebook/import?notePath=$encoded", note) }
         return mapper.createObjectNode().put("noteId", noteId.asText()).put("path", notePath)

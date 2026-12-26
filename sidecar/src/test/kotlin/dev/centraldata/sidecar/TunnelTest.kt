@@ -16,12 +16,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Path
-import java.security.KeyStore
-import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
-
-private const val KEY_PASSWORD = "changeit"
 
 class TunnelTest {
     private val mapper = ObjectMapper().registerKotlinModule()
@@ -35,21 +30,6 @@ class TunnelTest {
         SSLContext.setDefault(defaultContext)
         System.clearProperty("javax.net.ssl.trustStore")
         System.clearProperty("javax.net.ssl.trustStorePassword")
-    }
-
-    private fun tlsContextFor(host: String, dir: Path): SSLContext {
-        val file = dir.resolve("server.p12")
-        val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
-        val process = ProcessBuilder(keytool, "-genkeypair", "-alias", "server", "-keyalg", "EC", "-dname", "CN=test",
-            "-ext", "san=dns:$host", "-storetype", "PKCS12", "-keystore", file.toString(), "-storepass", KEY_PASSWORD)
-            .redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        check(process.waitFor() == 0) { output }
-        val store = KeyStore.getInstance(file.toFile(), KEY_PASSWORD.toCharArray())
-        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-            .apply { init(store, KEY_PASSWORD.toCharArray()) }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, trust.trustManagers, null) }
     }
 
     /** Answers with the Host header as the user of the only application. */
@@ -73,7 +53,7 @@ class TunnelTest {
 
     @Test
     fun `an https server behind a tunnel is checked against its own name`(@TempDir dir: Path) {
-        val context = tlsContextFor("resourcemanager.test", dir)
+        val context = serverTls(dir, "dns:resourcemanager.test")
         SSLContext.setDefault(context)
         val port = start(HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
             .apply { httpsConfigurator = HttpsConfigurator(context) })
@@ -95,9 +75,9 @@ class TunnelTest {
 
     @Test
     fun `an https S3 server behind a tunnel is checked against its own name`(@TempDir dir: Path) {
-        val context = tlsContextFor("minio.invalid", dir)
+        val context = serverTls(dir, "dns:minio.invalid")
         // The HTTP client of AWS reads these properties and not the default context.
-        System.setProperty("javax.net.ssl.trustStore", dir.resolve("server.p12").toString())
+        System.setProperty("javax.net.ssl.trustStore", dir.resolve(KEY_STORE_NAME).toString())
         System.setProperty("javax.net.ssl.trustStorePassword", KEY_PASSWORD)
         val port = start(HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             httpsConfigurator = HttpsConfigurator(context)

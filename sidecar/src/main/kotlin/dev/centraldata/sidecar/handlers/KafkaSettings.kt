@@ -117,7 +117,7 @@ internal class KafkaSettings(
     } catch (e: SaslAuthenticationException) {
         throw RuntimeException("Kafka refused the SASL login: ${e.message}")
     } catch (e: SslAuthenticationException) {
-        throw RuntimeException("The TLS connection to Kafka failed: ${e.cause?.message ?: e.message}")
+        throw RuntimeException(certificateMessage(e, bootstrapServers) ?: "The TLS connection to Kafka failed: ${e.cause?.message ?: e.message}")
     } catch (e: GroupAuthorizationException) {
         throw RuntimeException("Kafka does not let this user read this group")
     } catch (e: TopicAuthorizationException) {

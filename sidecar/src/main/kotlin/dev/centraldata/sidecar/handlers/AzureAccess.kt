@@ -181,6 +181,7 @@ internal class AzureAccess(
             "Check the endpoint. A proxy or a login page can also give this answer."
 
     private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
+        certificateMessage(e, endpoint.authority)?.let { return it }
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
         return when {
             causes.any { it is HttpTimeoutException } -> "Azure did not answer in time${throughProxy(proxy)}"

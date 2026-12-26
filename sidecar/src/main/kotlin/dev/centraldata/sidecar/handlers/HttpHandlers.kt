@@ -98,6 +98,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             throw requestFailure(e, request.uri(), limitSec(request, params), params)
         } catch (e: java.io.IOException) {
             wrongProtocolFailure(e, request.uri(), params)?.let { throw it }
+            certificateMessage(e, realAuthority(params, request.uri()))?.let { throw RuntimeException(it, e) }
             // After a change, the server possibly did the request, so only a read counts as not done.
             if (request.method() != READ_METHOD) throw openChangeFailure(e, request.uri(), params, hasAnswer)
             throw proxyFailure(e, request.uri(), params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e

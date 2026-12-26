@@ -183,6 +183,7 @@ private fun clientMessage(e: SdkClientException, service: String, address: URI, 
     }
     val causes = generateSequence<Throwable>(e) { it.cause }
     connectionMessage(causes, proxy, tunnelTarget)?.let { return it }
+    certificateMessage(e, address.authority)?.let { return it }
     if (causes.any { it is JsonProcessingException }) return invalidJsonMessage(urlWithoutSecrets(null, address))
     if (causes.any { it is XMLStreamException }) return invalidXmlMessage(urlWithoutSecrets(null, address))
     if (causes.any { it is NoHttpResponseException || it is SocketException }) return closedConnectionMessage(address, proxy, tunnelTarget)

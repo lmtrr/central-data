@@ -887,3 +887,11 @@ it("deletes the password of a removed connection only after its last save, which
   save.resolve();
   await waitFor(() => expect(deleted().length).toBeGreaterThan(0));
 });
+
+it("shows no arrow for a disabled connection, because its content is not in the tree", () => {
+  setState("connections", [{ ...zeppelin("on"), id: "on" }, { ...zeppelin("off"), id: "off", enabled: false }]);
+  const { container } = render(() => <ToolWindow />);
+  const hasArrow = (id: string) => container.querySelector(`[data-id="${id}"] .tree-chev svg`) !== null;
+  expect(["on", "off"].map(hasArrow)).toEqual([true, false]);
+  expect(container.querySelector('[data-id="off"]')!.hasAttribute("aria-expanded")).toBe(false);
+});

@@ -31,8 +31,8 @@ const GHOST_ICON_SIZE = 14;
 // The tree does not know the home folder of an SFTP server, so a file has no destination there.
 const dropKindInTree = (type: ConnectionType) => (isDropKind(type) && type !== "sftp" ? type : undefined);
 
-const hasChildren = (conn: Connection) =>
-  conn.type === "zeppelin" || conn.type === "spark-history" || pinnedFolders(conn.id).length > 0;
+const hasChildren = (conn: Connection) => conn.enabled !== false &&
+  (conn.type === "zeppelin" || conn.type === "spark-history" || pinnedFolders(conn.id).length > 0);
 
 interface Props {
   explorer: Explorer;
@@ -246,7 +246,7 @@ export default function ConnectionsPanel(props: Props) {
           {(conn) => (
             <>
               <ConnRow conn={conn} depth={level.depth} />
-              <Show when={conn.enabled !== false && isConnOpen(conn)}>
+              <Show when={isConnOpen(conn)}>
                 <ConnChildren conn={conn} depth={level.depth + 1} />
               </Show>
             </>

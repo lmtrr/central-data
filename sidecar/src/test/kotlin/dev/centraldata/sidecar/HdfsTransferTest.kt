@@ -103,6 +103,24 @@ class HdfsTransferTest {
         assertEquals(3, result.get("bytes").asInt())
     }
 
+    // The HttpFS server of Hadoop 2 ignores "noredirect".
+    @Test
+    fun `a server can send the file at once in place of the address of a DataNode`() {
+        val content = """{"Location":"http://127.0.0.1:1/other"}"""
+        val base = webHdfs { it.reply(404, ByteArray(0)) }
+        server!!.removeContext("/webhdfs")
+        server!!.createContext("/webhdfs") {
+            it.responseHeaders.add("Content-Type", "application/octet-stream")
+            it.replyAsGateway(content)
+        }
+        val read = call("hdfs.read", mapOf("baseUrl" to base, "path" to "/f.json"))
+        assertEquals(content, read.at("/result/text").asText(), read.toString())
+        val dest = File(dir, "f.json")
+        val download = call("hdfs.download", mapOf("baseUrl" to base, "path" to "/f.json", "dest" to dest.absolutePath))
+        assertEquals(content.length, download.at("/result/bytes").asInt(), download.toString())
+        assertEquals(content, dest.readText())
+    }
+
     private fun readGzip(content: ByteArray, vararg extra: Pair<String, Any>): JsonNode {
         val base = webHdfs { it.reply(200, content) }
         return call("hdfs.read", mapOf("baseUrl" to base, "path" to "/f.txt.gz", "gzip" to true, "length" to MB) + extra)

@@ -40,9 +40,7 @@ class HdfsUploadHandler(
         val temp = tempSibling(path)
         // The new file must not be open to more users than the old file, also during the transfer.
         val permission = old?.let(::createPermission)?.let { "&permission=$it" }.orEmpty()
-        val target = transfer.interruptible {
-            dataUrl(params, "&overwrite=false$permission", op = "CREATE", method = "PUT", path = temp)
-        }
+        val target = transfer.interruptible { createUrl(params, "&overwrite=false$permission", temp) }
         try {
             transfer.interruptible { write(params, source, target, transfer) }
             transfer.refuseStop()

@@ -208,7 +208,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
     // Zeppelin puts the reason of a failure in "message", Hadoop in a RemoteException object, and Flink in a list.
     protected fun failureReason(response: HttpResponse<ByteArray>): String? = failureReason(response.body(), response.headers())
 
-    private fun failureReason(body: ByteArray, headers: java.net.http.HttpHeaders): String? {
+    protected fun failureReason(body: ByteArray, headers: java.net.http.HttpHeaders): String? {
         val reply = runCatching { mapper.readTree(decodeBody(body, headers)) }.getOrNull()
         return (reply?.at("/RemoteException/message")?.asText(null)?.ifBlank { null }
             ?: reply?.get("errors")?.let(::flinkErrorReason) ?: reply?.get("message")?.asText(null))

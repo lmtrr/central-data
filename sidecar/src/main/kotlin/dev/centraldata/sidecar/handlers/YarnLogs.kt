@@ -123,9 +123,9 @@ private const val YARN_LOG_END = "End of LogType:"
 /** One character of the body is one byte. The server sends a maximum of `requested` bytes of the log. */
 private fun parseYarnLog(body: String, requested: Long): YarnLog {
     val total = YARN_LOG_LENGTH.find(body)?.groupValues?.get(1)?.toLong()
-        ?: throw RuntimeException("Unexpected YARN log response format")
+        ?: throw UnreadableAnswerException()
     val contents = body.indexOf("LogContents:")
-    if (contents < 0) throw RuntimeException("Unexpected YARN log response format")
+    if (contents < 0) throw UnreadableAnswerException()
     var text = body.substring(contents + "LogContents:".length)
     if (text.startsWith("\r\n")) text = text.substring(2)
     else if (text.startsWith("\n")) text = text.substring(1)

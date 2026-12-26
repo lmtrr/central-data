@@ -140,13 +140,16 @@ data class DagStage(val stageId: Int, val skipped: Boolean, val dot: String)
 data class DagEdge(val from: Long, val to: Long)
 data class DagResult(val stages: List<DagStage>, val edges: List<DagEdge>)
 
+private const val MISSING_GRAPH =
+    "The page of the Spark server has no graph. A proxy can need a login, or the server has removed the data."
+
 internal fun parseDag(html: String): DagResult {
     val document = org.jsoup.Jsoup.parse(html)
     val metadata = document.getElementById("dag-viz-metadata")
-        ?: throw RuntimeException("DAG metadata not found in the page")
+        ?: throw RuntimeException(MISSING_GRAPH)
     val stages = metadata.getElementsByClass("stage-metadata").map { element ->
         val dot = element.getElementsByClass("dot-file").first()?.text()
-            ?: throw RuntimeException("DAG stage without dot content")
+            ?: throw RuntimeException(MISSING_GRAPH)
         DagStage(
             stageId = element.attr("stage-id").toInt(),
             skipped = element.attr("skipped") == "true",
@@ -199,7 +202,7 @@ data class LogChunk(val start: Long, val end: Long, val total: Long, val text: S
 private val LOG_HEADER = Regex("==== Bytes (\\d+)-(\\d+) of (\\d+) of .* ====(\\r?\\n)?")
 
 internal fun parseLogChunk(body: String): LogChunk {
-    val match = LOG_HEADER.find(body) ?: throw RuntimeException("Unexpected log response format")
+    val match = LOG_HEADER.find(body) ?: throw UnreadableAnswerException()
     val (start, end, total) = match.destructured
     return LogChunk(start.toLong(), end.toLong(), total.toLong(), body.substring(match.range.last + 1))
 }

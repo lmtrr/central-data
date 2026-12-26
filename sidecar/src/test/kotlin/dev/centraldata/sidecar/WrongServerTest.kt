@@ -88,6 +88,21 @@ class WrongServerTest {
     }
 
     @Test
+    fun `a login page in place of a graph or a log gives a clear message`() {
+        reply = HTML_PAGE
+        assertEquals("The page of the Spark server has no graph. A proxy can need a login, or the server has removed the data.",
+            failure("spark.dag.job", "jobId" to "1"))
+        assertEquals(UNREADABLE, failure("yarn.log", "source" to "HISTORY", "historyUrl" to url, "file" to "stderr",
+            "containerId" to "container_1766_0001_01_000001"))
+    }
+
+    @Test
+    fun `a login without a password tells what is missing`() {
+        assertEquals("This connection has a user name but no password. Edit the connection and enter the password.",
+            failure("spark.applications", "username" to "ann"))
+    }
+
+    @Test
     fun `the URL of a web page has the real address and no login`() {
         reply = HTML_PAGE
         assertEquals(webPage("http://rm1:8088/ws/v1/cluster/info"),

@@ -16,6 +16,9 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Base64
 
+// For example, a file with exported connections has no passwords.
+internal const val MISSING_PASSWORD =
+    "This connection has a user name but no password. Edit the connection and enter the password."
 private const val BYTE_ORDER_MARK = '\uFEFF'
 private const val MAX_REASON_LENGTH = 1000
 private const val STACK_TRACE_LINE = "\tat "
@@ -192,9 +195,8 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         val username = params?.get("username")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
         val password = params?.get("password")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
         if (username == null && password == null) return null
-        if (username == null || password == null) {
-            throw InvalidParamsException("username and password must be given together")
-        }
+        if (username == null) throw InvalidParamsException("A password needs a user name")
+        if (password == null) throw InvalidParamsException(MISSING_PASSWORD)
         return BasicCredentials(username, password)
     }
 }

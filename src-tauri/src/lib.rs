@@ -142,7 +142,6 @@ pub fn run() {
             passwords::secret_reveal,
             backend::tunnel_open,
             backend::tunnel_close,
-            backend::tunnel_info,
             ssh_hosts::ssh_hosts,
             drag_download::drag_file_promise,
             quit::set_transfers_running,

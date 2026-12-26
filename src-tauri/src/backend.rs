@@ -195,12 +195,6 @@ pub fn tunnel_close(state: tauri::State<'_, SidecarState>, connection_id: String
     state.tunnels.close(&connection_id);
 }
 
-#[tauri::command]
-pub fn tunnel_info(state: tauri::State<'_, SidecarState>, connection_id: String) -> Option<Value> {
-    let (ssh_host, local_port) = state.tunnels.info(&connection_id)?;
-    Some(serde_json::json!({ "sshHost": ssh_host, "localPort": local_port }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

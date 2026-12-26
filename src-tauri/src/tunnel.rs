@@ -225,12 +225,6 @@ impl TunnelState {
             .retain(|id, gate| map.contains_key(id) || Arc::strong_count(gate) > 1 || remembers_failure(id, gate));
     }
 
-    pub fn info(&self, connection_id: &str) -> Option<(String, u16)> {
-        let mut map = self.map.lock().expect("tunnel map");
-        map.get_mut(connection_id)
-            .and_then(|t| t.alive().then(|| (t.ssh_host.clone(), t.lease.local_port)))
-    }
-
     pub fn close(&self, connection_id: &str) {
         let mut map = self.map.lock().expect("tunnel map");
         self.open_gates
@@ -365,10 +359,10 @@ mod tests {
         state.close("queued");
         release.wait();
         let results = [first.join().unwrap(), second.join().unwrap()];
-        let registered = state.info("queued");
+        let registered = state.map.lock().unwrap().contains_key("queued");
         state.close_all();
         assert!(results.iter().all(Result::is_err), "{results:?}");
-        assert!(registered.is_none());
+        assert!(!registered);
     }
 
     #[test]
@@ -515,10 +509,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             state.close("conn-3");
             let opened = opener.join().unwrap();
-            let registered = state.info(&tunnel_id);
+            let registered = state.map.lock().unwrap().contains_key(&tunnel_id);
             state.close_all();
             assert!(opened.is_err(), "{tunnel_id}: {opened:?}");
-            assert!(registered.is_none());
+            assert!(!registered);
         }
     }
 

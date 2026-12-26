@@ -29,8 +29,11 @@ internal fun realUrl(params: JsonNode?, uri: URI): String {
     return "${uri.scheme}://$authority" + "$uri".substringAfter(uri.rawAuthority)
 }
 
-internal fun usesProxy(params: JsonNode?, uri: URI): Boolean =
-    proxyFor(params, uri)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
+/** The host and the port of the proxy for a request to [uri], or null without a proxy. */
+internal fun proxyAddress(params: JsonNode?, uri: URI): java.net.InetSocketAddress? =
+    proxyFor(params, uri)?.select(uri).orEmpty().firstNotNullOfOrNull { it.address() as? java.net.InetSocketAddress }
+
+internal fun usesProxy(params: JsonNode?, uri: URI): Boolean = proxyAddress(params, uri) != null
 
 // The proxy cannot reach the local port of a tunnel.
 private fun proxyFor(params: JsonNode?, uri: URI): java.net.ProxySelector? =

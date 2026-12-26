@@ -94,7 +94,7 @@ internal class StandbyFailover {
             return inner.handle(withServers(params, urls[second], urls[first])).also { activeIndexes[servers] = second }
         } catch (e: ServerUnavailableException) {
             if (!e.isFrom(urls[second])) throw e
-            throw RuntimeException(listOf(failure, e).joinToString(" ") { it.message.orEmpty().trimEnd('.') + "." })
+            throw RuntimeException(setOf(failure.message, e.message).joinToString(" ") { it.orEmpty().trimEnd('.') + "." })
         } catch (e: Exception) {
             if (isAnswer(e)) activeIndexes[servers] = second
             throw e

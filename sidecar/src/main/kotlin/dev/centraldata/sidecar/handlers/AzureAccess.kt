@@ -176,11 +176,14 @@ internal class AzureAccess(
         throw AzureException(login.hideSecret(message), refusal?.errorCode, refusal?.statusCode, e)
     }
 
-    private fun foreignAnswerMessage(status: Int): String =
-        "${endpoint.authority} answered with HTTP $status, but it is not Azure Blob Storage. " +
+    private fun foreignAnswerMessage(status: Int): String {
+        if (status == HttpURLConnection.HTTP_PROXY_AUTH) return proxyLoginMessage(proxy?.authority)
+        return "${endpoint.authority} answered with HTTP $status, but it is not Azure Blob Storage. " +
             "Check the endpoint. A proxy or a login page can also give this answer."
+    }
 
     private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
+        proxy?.let { proxyMessage(e, endpoint.authority, it.authority) }?.let { return it }
         certificateMessage(e, endpoint.authority)?.let { return it }
         if (isPlainTextAnswer(e)) return plainEndpointMessage(endpoint)
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"

@@ -11,6 +11,7 @@ import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.RpcHandler
 import dev.centraldata.sidecar.optionalText
 import org.apache.commons.io.input.ProxyInputStream
+import java.net.HttpURLConnection
 import java.net.URI
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -88,7 +89,7 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             hasAnswer = true
             handler.apply(info)
         }
-        return try {
+        val response = try {
             httpClientFor(params, request.uri(), cookieKey).send(request, observed.withStallLimit())
         } catch (e: java.net.http.HttpTimeoutException) {
             // The client gives a copy of the exception without its type.
@@ -99,10 +100,14 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         } catch (e: java.io.IOException) {
             wrongProtocolFailure(e, request.uri(), params)?.let { throw it }
             certificateMessage(e, realAuthority(params, request.uri()))?.let { throw RuntimeException(it, e) }
+            proxyFailure(e, request.uri(), params)?.let { throw it }
             // After a change, the server possibly did the request, so only a read counts as not done.
             if (request.method() != READ_METHOD) throw openChangeFailure(e, request.uri(), params, hasAnswer)
-            throw proxyFailure(e, request.uri(), params) ?: closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e
+            throw closedConnectionFailure(e, request.uri(), params, hasAnswer) ?: e
         }
+        if (response.statusCode() != HttpURLConnection.HTTP_PROXY_AUTH) return response
+        (response.body() as? java.io.InputStream)?.close()
+        throw proxyLoginFailure(request.uri(), params)
     }
 
     /** The client gives a stream before the data arrives, so its reader gets the errors of the connection. */

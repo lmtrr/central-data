@@ -299,7 +299,7 @@ class StandbyFailoverTest {
         val port = rawServer { it.readRequest(); it.getOutputStream().write(refusal) }.localPort
         val message = error(call("hdfs.status", "baseUrl" to "https://nn1:9871", "path" to "/",
             "proxy" to mapOf("mode" to "http", "host" to "127.0.0.1", "port" to port)))
-        assertTrue(message.contains("Tunnel failed, got: 403"), message)
+        assertEquals("The proxy 127.0.0.1:$port refused the connection to nn1:9871 (HTTP 403).", message)
     }
 
     @Test

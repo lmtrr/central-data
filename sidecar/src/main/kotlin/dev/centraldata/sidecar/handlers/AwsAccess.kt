@@ -158,7 +158,7 @@ internal fun throughProxy(proxy: URI?): String = proxy?.let { " through the prox
 private fun failureMessage(
     e: SdkException, service: String, limit: Duration?, address: URI, proxy: URI?, tunnelTarget: URI?,
 ): String = when (e) {
-    is AwsServiceException -> serviceMessage(e, service)
+    is AwsServiceException -> serviceMessage(e, service, proxy)
     is ApiCallTimeoutException -> "$service did not answer in ${limit?.seconds} s" +
         throughProxy(proxy)
     is SdkClientException -> clientMessage(e, service, address, proxy, tunnelTarget)
@@ -166,7 +166,8 @@ private fun failureMessage(
 }
 
 // The answer to a HEAD request has no body, so it has no error code.
-private fun serviceMessage(e: AwsServiceException, service: String): String {
+private fun serviceMessage(e: AwsServiceException, service: String, proxy: URI?): String {
+    if (e.statusCode() == HttpURLConnection.HTTP_PROXY_AUTH) return proxyLoginMessage(proxy?.authority)
     val details = e.awsErrorDetails()
     val code = details?.errorCode()?.takeIf { it.isNotBlank() }
     val message = details?.errorMessage()?.takeIf { it.isNotBlank() }

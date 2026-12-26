@@ -502,4 +502,28 @@ class KafkaHandlersTest {
         assertTrue(message.truncated)
         assertFalse(message.valueBinary)
     }
+
+    @Test
+    fun `one partition keeps the order of its offsets when a producer sets an older time`() {
+        val records = texts(0, 0L..3L) { 100 - it }
+        val page = read(consumer(mapOf(0 to 4L), records), "from" to "latest", "partition" to 0)
+        assertEquals(listOf(3L, 2L, 1L, 0L), page.messages.map { it.offset })
+    }
+
+    @Test
+    fun `a message without a time has a null time`() {
+        assertEquals(5L, kafkaMessage(record(0, 0, null, time = 5)).timestamp)
+        assertNull(kafkaMessage(record(0, 0, null, time = ConsumerRecord.NO_TIMESTAMP.toLong())).timestamp)
+    }
+
+    @Test
+    fun `a message with more headers than the limit is marked`() {
+        fun messageWith(headers: Int) = kafkaMessage(record(0, 0, null).also { record ->
+            repeat(headers) { record.headers().add("h$it", "v$it".toByteArray()) }
+        })
+        assertFalse(messageWith(100).truncated)
+        val cut = messageWith(101)
+        assertTrue(cut.truncated)
+        assertEquals("h99" to "v99", cut.headers.last().let { it.key to it.value })
+    }
 }

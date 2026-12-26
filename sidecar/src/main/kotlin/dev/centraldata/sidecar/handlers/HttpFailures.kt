@@ -2,6 +2,7 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import dev.centraldata.sidecar.optionalText
+import java.net.HttpURLConnection
 import java.net.URI
 
 open class HttpStatusException(val status: Int, val uri: String, val reason: String? = null) : RuntimeException(when {
@@ -9,6 +10,11 @@ open class HttpStatusException(val status: Int, val uri: String, val reason: Str
     reason != null -> "$reason (HTTP $status)"
     else -> "HTTP $status from $uri"
 })
+
+/** Kerberos is the only login that the server accepts. This is usual for a secure Hadoop cluster. */
+class KerberosLoginException(uri: String) : HttpStatusException(HttpURLConnection.HTTP_UNAUTHORIZED, uri) {
+    override val message = "The server needs a Kerberos login, which this app does not support. (HTTP $status)"
+}
 
 class InvalidJsonException(message: String, cause: Throwable) : RuntimeException(message, cause)
 

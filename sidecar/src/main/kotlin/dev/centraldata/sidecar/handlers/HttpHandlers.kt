@@ -164,8 +164,16 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
         }
     }
 
-    protected fun statusFailure(response: HttpResponse<*>, params: JsonNode?, reason: String? = null) =
-        HttpStatusException(response.statusCode(), realUrl(params, response.uri()), reason ?: redirectReason(response, params))
+    protected fun statusFailure(response: HttpResponse<*>, params: JsonNode?, reason: String? = null): HttpStatusException {
+        val url = realUrl(params, response.uri())
+        if (needsKerberos(response)) return KerberosLoginException(url)
+        return HttpStatusException(response.statusCode(), url, reason ?: redirectReason(response, params))
+    }
+
+    private fun needsKerberos(response: HttpResponse<*>): Boolean {
+        val logins = response.headers().allValues("WWW-Authenticate")
+        return logins.isNotEmpty() && logins.all { it.startsWith("Negotiate", ignoreCase = true) }
+    }
 
     private fun redirectReason(response: HttpResponse<*>, params: JsonNode?): String? {
         if (response.statusCode() !in REDIRECTS) return null

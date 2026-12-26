@@ -30,6 +30,7 @@ class WrongServerTest {
     private var contentType = "application/json"
     private var status = 200
     private var location: String? = null
+    private var loginSchemes = emptyList<String>()
     private var closesUpgrades = false
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
@@ -38,6 +39,7 @@ class WrongServerTest {
             val bytes = reply.toByteArray()
             exchange.responseHeaders.add("Content-Type", contentType)
             location?.let { exchange.responseHeaders.add("Location", it) }
+            loginSchemes.forEach { exchange.responseHeaders.add("WWW-Authenticate", it) }
             // The value -1 means that the answer has no body.
             exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
             exchange.use { if (bytes.isNotEmpty()) it.responseBody.write(bytes) }
@@ -94,6 +96,26 @@ class WrongServerTest {
             failure("spark.dag.job", "jobId" to "1"))
         assertEquals(UNREADABLE, failure("yarn.log", "source" to "HISTORY", "historyUrl" to url, "file" to "stderr",
             "containerId" to "container_1766_0001_01_000001"))
+    }
+
+    @Test
+    fun `a server that accepts only Kerberos is named as not supported`() {
+        status = 401
+        loginSchemes = listOf("Negotiate")
+        val expected = "The server needs a Kerberos login, which this app does not support. (HTTP 401)"
+        for (method in listOf("yarn.version", "hdfs.status", "spark.version")) {
+            assertEquals(expected, call(method).at("/error/message").asText(), method)
+        }
+        loginSchemes = listOf("Negotiate", "Basic realm=\"hadoop\"")
+        assertEquals("HTTP 401 from $url/ws/v1/cluster/info: authentication failed", call("yarn.version").at("/error/message").asText())
+    }
+
+    @Test
+    fun `a Zeppelin login that a login page intercepts names the page`() {
+        status = 302
+        location = "https://login.example.com/sso?token=secret"
+        val message = call("zeppelin.version", "zeppelinUser" to "dev", "zeppelinPassword" to "p").at("/error/message").asText()
+        assertTrue(message.startsWith("The server redirects this request to https://login.example.com/sso."), message)
     }
 
     @Test

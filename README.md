@@ -10,6 +10,7 @@ ORC can seek to a row. The other readers skip earlier records on each request.
 
 Add a connection for Spark History, Spark Standalone, YARN, Flink, HDFS, SFTP, local files, Hive Metastore, AWS Glue, AWS EMR, Kafka, S3, Azure Blob Storage or Zeppelin.
 For HTTPS and TLS, the app also trusts the certificates that you or your administrator trust for TLS on this Mac.
+The app does not support a Kerberos login.
 A trust with a limit, for example to one host name, does not count.
 Passwords and secret keys stay in the macOS keychain. The app reads the keychain only for a connection with a login.
 **Settings > Export** writes the connections and groups to a JSON file without passwords and secret keys.

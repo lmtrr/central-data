@@ -143,7 +143,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             throw ZeppelinLoginRefusedException(user)
         }
         if (response.statusCode() !in 200..299) {
-            throw HttpStatusException(response.statusCode(), realUrl(params, request.uri()))
+            throw statusFailure(response, params)
         }
     }
 

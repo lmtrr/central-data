@@ -2,6 +2,7 @@ package dev.centraldata.sidecar
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.core.JsonGenerator
+import com.fasterxml.jackson.core.util.JsonGeneratorDelegate
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.io.BufferedReader
@@ -11,13 +12,26 @@ import java.io.OutputStream
 import java.io.BufferedOutputStream
 import java.util.concurrent.Executors
 
+/**
+ * Writes a question mark for a half of a surrogate pair, for example of an emoji that a server cut.
+ * The shell refuses the full message when it has such a half, and then the caller waits for nothing.
+ */
+private class WholeCharacters(generator: JsonGenerator) : JsonGeneratorDelegate(generator, false) {
+    override fun writeFieldName(name: String) = super.writeFieldName(whole(name))
+
+    override fun writeString(text: String?) = super.writeString(text?.let(::whole))
+
+    private fun whole(text: String): String =
+        if (text.none { it.isSurrogate() }) text else String(text.toByteArray(Charsets.UTF_8), Charsets.UTF_8)
+}
+
 class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifier {
     private val out = BufferedOutputStream(output)
 
     @Synchronized
     fun write(message: Any) {
         // Each generator owns one JSON line. The pipe stays open for later replies.
-        mapper.factory.createGenerator(out).disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET).use {
+        WholeCharacters(mapper.factory.createGenerator(out).disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)).use {
             mapper.writeValue(it, message)
         }
         out.write('\n'.code)

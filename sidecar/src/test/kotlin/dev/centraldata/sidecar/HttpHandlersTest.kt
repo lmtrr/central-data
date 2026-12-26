@@ -239,6 +239,9 @@ class HttpHandlersTest {
             java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), uri, 15).message!!
         assert(unreachable.startsWith("Cannot reach 192.0.2.10:8088.")) { unreachable }
         assert(unreachable.contains("tunnel")) { unreachable }
+        val shortLimit = dev.centraldata.sidecar.handlers.requestFailure(
+            java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), uri, 5).message!!
+        assertTrue(shortLimit.contains("did not answer in 5 s"), shortLimit)
         val slow = dev.centraldata.sidecar.handlers.requestFailure(
             java.net.http.HttpTimeoutException("request timed out"), uri, 15).message
         assertEquals("Request to $uri timed out after 15 s", slow)

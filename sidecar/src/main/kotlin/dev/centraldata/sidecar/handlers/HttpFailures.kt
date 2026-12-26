@@ -94,7 +94,7 @@ internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, 
     val url = realUrl(params, uri)
     val tunneled = tunneledAuthority(params, uri)
     return when (e) {
-        is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled), e)
+        is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled, timeoutSec), e)
         is java.net.http.HttpTimeoutException -> {
             val message = if (e is StalledAnswerException) "${e.message} in the middle of the answer to $url"
                 else "Request to $url timed out after $timeoutSec s"
@@ -140,8 +140,8 @@ private fun isResetDuringConnect(e: java.io.IOException): Boolean =
     causes(e).any { it is java.net.SocketException && it !is java.net.ConnectException }
 
 // A connect timeout means that no host answered. A firewall is the usual cause.
-private fun connectTimeoutMessage(uri: URI, tunneled: String?): String {
-    val limit = "${CONNECT_TIMEOUT_SECONDS} s"
+private fun connectTimeoutMessage(uri: URI, tunneled: String?, timeoutSec: Long): String {
+    val limit = "${minOf(CONNECT_TIMEOUT_SECONDS, timeoutSec)} s"
     if (tunneled != null) return "Cannot reach $tunneled through the SSH tunnel. The server did not answer in $limit."
     return "Cannot reach ${uri.authority}. The host did not answer in $limit. " +
         "If a firewall blocks this port, enable tunneling or use the proxy address of the service."

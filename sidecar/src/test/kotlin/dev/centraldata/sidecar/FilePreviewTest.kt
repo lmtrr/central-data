@@ -408,6 +408,20 @@ class FilePreviewTest {
     }
 
     @Test
+    fun `an avro file without records has one column with its values`() {
+        val file = File(dir, "union.avro")
+        val user = avroSchema()
+        val schema = Schema.createUnion(Schema.create(Schema.Type.NULL), Schema.create(Schema.Type.STRING), user)
+        DataFileWriter(GenericDatumWriter<Any?>()).use { w ->
+            w.create(schema, file)
+            listOf("first", null, record(user, "alice", 30)).forEach(w::append)
+        }
+        val result = preview(file)
+        assertEquals("""[{"name":"value","type":"null|string|record"}]""", result.get("schema").toString())
+        assertEquals("""[["first"],[null],[{"name":"alice","age":30}]]""", result.get("rows").toString())
+    }
+
+    @Test
     fun `preview avro file with enum and map columns`() {
         val file = File(dir, "types.avro")
         val schema = SchemaBuilder.record("r").fields()

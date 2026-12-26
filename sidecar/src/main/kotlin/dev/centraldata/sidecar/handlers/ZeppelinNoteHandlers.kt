@@ -6,6 +6,7 @@ import dev.centraldata.sidecar.model.ZeppelinNote
 import dev.centraldata.sidecar.model.ZeppelinNoteInfo
 import dev.centraldata.sidecar.model.ZeppelinNoteJobs
 import dev.centraldata.sidecar.requireText
+import java.net.HttpURLConnection.HTTP_NOT_FOUND
 
 class ZeppelinNotesHandler(mapper: ObjectMapper) : ZeppelinHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode {
@@ -50,7 +51,13 @@ class ZeppelinNoteRenameHandler(mapper: ObjectMapper) : ZeppelinNotePathHandler(
         requireNotNull(params) { "params are required" }
         val path = params.requireText("path")
         val body = mapper.createObjectNode().put("name", path)
-        return explainPath(params, path) { unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/rename", body) }
+        try {
+            return explainPath(params, path) { unwrap("PUT", params, "/notebook/${params.requireText("noteId")}/rename", body) }
+        } catch (e: HttpStatusException) {
+            // For an unknown note, a server that has this request also gives a reason.
+            if (e.status != HTTP_NOT_FOUND || e.reason != null) throw e
+            throw RuntimeException("Zeppelin 0.8 can rename a note only on its own page. Open the note in the browser to rename it.", e)
+        }
     }
 }
 

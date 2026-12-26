@@ -84,9 +84,9 @@ export default function LogViewer(props: Props) {
       if (requested !== props.target()) return;
       clearFailure();
       // The server started a new file with the same name, so the old offsets have no meaning.
-      if (chunk.total < log().end) {
+      if (offset !== undefined && chunk.total < log().end) {
         clearLog();
-        if (offset !== undefined) return await load();
+        return await load();
       }
       if (chunk.start < log().start) return changeStart(appendChunk(log(), chunk));
       const hasNewText = chunk.end > log().end;
@@ -113,11 +113,6 @@ export default function LogViewer(props: Props) {
     return load();
   }
 
-  function retry() {
-    clearFailure();
-    void load();
-  }
-
   function loadEarlier() {
     const s = log();
     const len = Math.min(DEFAULT_BYTE_LENGTH, s.start);
@@ -128,6 +123,11 @@ export default function LogViewer(props: Props) {
   function loadNew() {
     if (loading()) return;
     void load(DEFAULT_BYTE_LENGTH, log().text === "" ? undefined : log().end);
+  }
+
+  function retry() {
+    clearFailure();
+    loadNew();
   }
 
   function setFollowing(on: boolean) {

@@ -335,20 +335,29 @@ it("goes to the end of a log that grew by more than the page keeps, and does not
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it("does not mix a new log with the old text when Retry reads a file that started again", async () => {
-  let file = "old line 1\nold line 2\n";
+it("continues at the end of the shown text with Retry, and starts again when the server started the file again", async () => {
+  // A byte that is not UTF-8 is one byte of the file, but three bytes in the text of the page.
+  let file = "old line 1\nold \uFFFD line 2\n";
   let fails = false;
-  mount(async ({ offset }) => {
+  mount(async ({ offset = 10 }) => {
     if (fails) throw "The server is gone";
-    return offset === undefined ? chunk(10, file.slice(10)) : chunk(offset, file.slice(offset));
+    return chunk(Math.min(offset, file.length), file.slice(offset), file.length);
   });
-  await screen.findByText("old line 2");
-  fails = true;
-  fireEvent.click(screen.getByText("Load earlier"));
-  await screen.findByText("The server is gone");
-  fails = false;
+  await screen.findByText("old \uFFFD line 2");
+  const failOnce = async () => {
+    fails = true;
+    fireEvent.click(screen.getByText("Load earlier"));
+    await screen.findByText("The server is gone");
+    fails = false;
+  };
+  await failOnce();
+  file += "old line 3\n";
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByText("old line 3");
+  expect([...document.querySelectorAll(".log-line")].map((line) => line.textContent)).toEqual([" ", "old \uFFFD line 2", "old line 3", " "]);
+  await failOnce();
   file = "new 1\nnew 2\nend";
   fireEvent.click(screen.getByText("Retry"));
-  await waitFor(() => expect(screen.queryByText("old line 2")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("old line 3")).toBeNull());
   screen.getByText("end");
 });

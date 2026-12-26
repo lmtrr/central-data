@@ -161,6 +161,8 @@ function TaskDistribution(props: StageQueryProps) {
   );
 }
 
+const STATUSES_WITHOUT_GRAPH = new Set(["SKIPPED", "PENDING"]);
+
 type MetricKind = "number" | "bytes" | "ns" | "ms" | "date" | "text";
 
 const STAGE_METRIC_KEYS: [keyof StageData, string, MetricKind][] = [
@@ -204,7 +206,8 @@ export default function StageDetail(props: {
     stageId: String(props.stage.id),
     stageAttemptId: String(props.stage.attemptId),
   });
-  const dag = detailQuery<DagResult>(props, "spark.dag.stage", stageParams, () => tab() === "DAG");
+  const hasGraph = () => !STATUSES_WITHOUT_GRAPH.has(props.stage.status);
+  const dag = detailQuery<DagResult>(props, "spark.dag.stage", stageParams, () => tab() === "DAG" && hasGraph());
   const metricRows = createMemo(() =>
     STAGE_METRIC_KEYS.map(([key, label, kind]): [string, string] =>
       [label, formatMetric(props.stage[key], kind)]),
@@ -231,13 +234,15 @@ export default function StageDetail(props: {
           total={props.stage.numTasks} onLogOpen={props.onLogOpen} />
       </Show>
       <Show when={tab() === "DAG"}>
-        <DagView
-          dag={dag.data()}
-          loading={dag.loading()}
-          error={dag.error()}
-          onRetry={dag.reload}
-          onStageClick={() => props.onStageClick?.(props.stage.id, props.stage.attemptId)}
-        />
+        <Show when={hasGraph()} fallback={<div class="nothing">Spark has no graph for a stage that did not start.</div>}>
+          <DagView
+            dag={dag.data()}
+            loading={dag.loading()}
+            error={dag.error()}
+            onRetry={dag.reload}
+            onStageClick={() => props.onStageClick?.(props.stage.id, props.stage.attemptId)}
+          />
+        </Show>
       </Show>
     </div>
   );

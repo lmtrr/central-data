@@ -248,6 +248,16 @@ it("opens the shown attempt from the graph of a stage", async () => {
   expect(onStageClick).toHaveBeenCalledWith(7, 1);
 });
 
+it("tells that Spark has no graph of a stage without tasks", async () => {
+  call.mockImplementation(async (method: string) => (method === "spark.stages"
+    ? [{ id: 9, attemptId: 0, name: "scan", status: "SKIPPED", numTasks: 2, numCompleteTasks: 0 }] : []));
+  render(() => <StagesPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("scan"));
+  fireEvent.click(screen.getByText("DAG"));
+  await screen.findByText("Spark has no graph for a stage that did not start.");
+  expect(call.mock.calls.map(([method]) => method)).not.toContain("spark.dag.stage");
+});
+
 it("shows the time since the start for a running application, and a dash for each unknown value", async () => {
   const running = { ...app, attempts: [{ attemptId: "", startTime: Date.now() - 90_000, endTime: null, duration: null, completed: false }] };
   call.mockImplementation(async (method: string) => (method === "spark.applications" ? [running] : []));

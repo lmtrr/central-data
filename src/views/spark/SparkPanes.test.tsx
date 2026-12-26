@@ -36,7 +36,7 @@ vi.mock("@viz-js/viz", () => ({ instance: async () => ({ renderSVGElement: (dot:
 const conn: Connection = { id: "s", name: "s", type: "spark-history", url: "http://s", authType: "none" };
 const app: SparkApplication = { id: "app-1", name: "job", attempts: [{ attemptId: "2", completed: false }] };
 
-beforeEach(() => call.mockReset());
+beforeEach(() => { call.mockReset(); });
 afterEach(() => { cleanup(); queryClient.clear(); clearMessages(); vi.useRealTimers(); });
 
 it("updates the details of the selected stage after a refresh", async () => {
@@ -480,9 +480,10 @@ it.each(["error", "loading"])("does not show the graph of a job for the next one
   expect(container.querySelector("g.cluster title")).toBeNull();
 }, 10000);
 
-it.each([["Jobs", JobsPane], ["Stages", StagesPane], ["Queries", SqlPane]])("%s: a list gives no number before it loads", (title, Pane) => {
-  call.mockReturnValue(new Promise(() => {}));
+it.each([["Jobs", JobsPane], ["Stages", StagesPane], ["Queries", SqlPane]])("%s: a list that did not load gives no number", async (title, Pane) => {
+  call.mockRejectedValue("HTTP 500");
   const { container } = render(() => <Pane conn={() => conn} app={app} />);
+  await screen.findByText("HTTP 500", undefined, { timeout: 5000 });
   expect(container.querySelector(".pane-title")!.textContent).toBe(title);
 });
 

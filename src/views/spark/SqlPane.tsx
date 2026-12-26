@@ -46,7 +46,7 @@ export default function SqlPane(props: PaneProps) {
       first={
         <div class="pane">
           <PaneHeader right={<ColumnsChooser tableKey={`spark-sql:${props.conn().id}`} />}>
-            <span class="pane-title">{counted(sql.data()?.length ?? 0, "query", "queries")}</span>
+            <span class="pane-title">{sql.data() ? counted(sql.data()!.length, "query", "queries") : "Queries"}</span>
             <FilterInput class="pane-filter" placeholder="Filter" value={filter()} onChange={setFilter} />
           </PaneHeader>
           <DataTable

@@ -7,7 +7,14 @@ import type { TabCounts } from "./appPrefetch";
 import type { TabCount } from "./common";
 import { DETAIL_TABS, type DetailTab, type DetailTabs } from "./detailTabs";
 import InsightsPane from "./InsightsPane";
-import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane, StoragePane } from "./panes";
+import ConsolePane from "./ConsolePane";
+import EnvironmentPane from "./EnvironmentPane";
+import ExecutorsPane from "./ExecutorsPane";
+import InfoPane from "./InfoPane";
+import JobsPane from "./JobsPane";
+import SqlPane from "./SqlPane";
+import StagesPane from "./StagesPane";
+import StoragePane from "./StoragePane";
 
 const COUNT_LABELS: Partial<Record<DetailTab, string>> = {
   Jobs: "jobs", Stages: "stages", Executors: "executors", SQL: "SQL queries",

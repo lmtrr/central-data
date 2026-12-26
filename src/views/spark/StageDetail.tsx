@@ -57,16 +57,18 @@ function StageTasks(props: StageQueryProps & { app: SparkApplication; total: num
   const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors", () => appParams(props.app), props.staleMs);
   const executorHasLog = (id: string) => (executors.data() ?? []).some((e) => e.id === id && hasLog(e));
   const selected = createMemo(() => tasks.data()?.find((t) => String(t.id) === selectedId()));
-  const isCut = () => (tasks.data()?.length ?? 0) >= TASK_LIST_LENGTH;
+  const title = () => {
+    const count = tasks.data()?.length;
+    if (count === undefined) return "Tasks";
+    return count < TASK_LIST_LENGTH ? counted(count, "task") : `${TASK_LIST_LENGTH} of ${Math.max(props.total, TASK_LIST_LENGTH)} tasks`;
+  };
   return (
     <>
       <div class="toolbar">
         <select aria-label="Tasks to show" value={choice()} onChange={(e) => setChoice(e.currentTarget.value as TaskChoice)}>
           <For each={Object.entries(TASK_CHOICES)}>{([value, label]) => <option value={value}>{label}</option>}</For>
         </select>
-        <span class="pane-title">
-          {isCut() ? `${TASK_LIST_LENGTH} of ${Math.max(props.total, TASK_LIST_LENGTH)} tasks` : counted(tasks.data()?.length ?? 0, "task")}
-        </span>
+        <span class="pane-title">{title()}</span>
       </div>
       <Show when={selected()?.errorMessage}>
         {(error) => <FailureReason title={`Task ${selected()!.id}`} text={error()} />}

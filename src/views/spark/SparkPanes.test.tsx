@@ -9,9 +9,14 @@ import { clearMessages, messages } from "../../status";
 import { setSetting } from "../../store";
 import { pendingAppSelection, requestAppSelection } from "../../viewRequests";
 import { queryClient } from "./query";
-import { ConsolePane, EnvironmentPane, ExecutorsPane, InfoPane, JobsPane, SqlPane, StagesPane } from "./panes";
+import ConsolePane from "./ConsolePane";
+import EnvironmentPane from "./EnvironmentPane";
+import ExecutorsPane from "./ExecutorsPane";
+import InfoPane from "./InfoPane";
+import JobsPane from "./JobsPane";
+import StagesPane from "./StagesPane";
 import SparkConnectionView from "./SparkConnectionView";
-import { metricParts } from "./SqlPane";
+import SqlPane, { metricParts } from "./SqlPane";
 
 const call = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn());
@@ -474,6 +479,26 @@ it.each(["error", "loading"])("does not show the graph of a job for the next one
   await new Promise((r) => setTimeout(r, 200));
   expect(container.querySelector("g.cluster title")).toBeNull();
 }, 10000);
+
+it.each([["Jobs", JobsPane], ["Stages", StagesPane], ["Queries", SqlPane]])("%s: a list gives no number before it loads", (title, Pane) => {
+  call.mockReturnValue(new Promise(() => {}));
+  const { container } = render(() => <Pane conn={() => conn} app={app} />);
+  expect(container.querySelector(".pane-title")!.textContent).toBe(title);
+});
+
+it("reads the graph of a job only when its tab is open", async () => {
+  call.mockImplementation(async (method: string) => {
+    if (method === "spark.jobs") return [{ id: 1, name: "job-1", status: "SUCCEEDED", stageIds: [1], numTasks: 1, numCompletedTasks: 1 }];
+    return method === "spark.dag.job" ? { stages: [], edges: [] } : [];
+  });
+  const graphReads = () => call.mock.calls.filter(([method]) => method === "spark.dag.job").length;
+  render(() => <JobsPane conn={() => conn} app={app} />);
+  fireEvent.click(await screen.findByText("job-1"));
+  await screen.findByText("No stages");
+  expect(graphReads()).toBe(0);
+  fireEvent.click(screen.getByText("DAG"));
+  await waitFor(() => expect(graphReads()).toBe(1));
+});
 
 it("opens the failed attempt of a stage from its insight", async () => {
   const stage = { id: 5, name: "scan", numTasks: 4, numFailedTasks: 0, executorRunTime: 0, shuffleReadBytes: 0 };

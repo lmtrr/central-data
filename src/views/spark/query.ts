@@ -143,7 +143,7 @@ export function prefetchPlan(apps: SparkApplication[], selectedId: string, cache
 
 export function prefetchAppDetail(conn: Connection, app: SparkApplication, method: string): Promise<unknown> {
   const params = appParams(app);
-  return queryClient.prefetchQuery({
+  return queryClient.query({
     queryKey: [conn.id, method, params],
     queryFn: () =>
       callSidecar(method, { baseUrl: conn.url, ...connExtras(conn), ...params }, conn.id),

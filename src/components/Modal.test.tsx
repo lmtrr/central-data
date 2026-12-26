@@ -101,6 +101,7 @@ it("does not close and does not ask while it is busy", () => {
 it("ignores the Enter key that ends the input of a character and the repeats of a held key", () => {
   open();
   // WebKit ends the composition before it sends this key.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- WebKit marks the key that ends a composition only with this field
   press("Enter", { keyCode: 229 });
   press("Enter", { repeat: true });
   expect(onEnter).not.toHaveBeenCalled();

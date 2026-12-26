@@ -758,9 +758,9 @@ it("removes the failure sign of a connection when a view gets an answer from its
   call.mockRejectedValue(new Error("Connection refused"));
   await choose("lab", "Test Connection");
   await waitFor(() => expect(document.querySelector(".status-dot.err")).toBeTruthy());
-  await queryClient.fetchQuery({ queryKey: ["other", "zeppelin.jobs"], queryFn: async () => [] });
+  await queryClient.query({ queryKey: ["other", "zeppelin.jobs"], queryFn: async () => [] });
   expect(document.querySelector(".status-dot.err")).toBeTruthy();
-  await queryClient.fetchQuery({ queryKey: ["lab", "zeppelin.jobs"], queryFn: async () => [] });
+  await queryClient.query({ queryKey: ["lab", "zeppelin.jobs"], queryFn: async () => [] });
   await waitFor(() => expect(document.querySelector(".status-dot.err")).toBeNull());
 });
 

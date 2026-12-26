@@ -62,7 +62,7 @@ export function createAppSelection(conn: () => Connection, apps: Query<SparkAppl
     const server = serverAddress(conn());
     const outdated = () => gen !== selectionGen || server !== serverAddress(conn());
     try {
-      const { app } = await queryClient.fetchQuery({ ...applicationQuery(conn(), appId), staleTime: 0, retry: false });
+      const { app } = await queryClient.query({ ...applicationQuery(conn(), appId), staleTime: 0, retry: false });
       if (outdated()) return;
       if (app) select(app);
       else reportError(`Spark History has no application ${appId}. A new application can take some time to show.`);

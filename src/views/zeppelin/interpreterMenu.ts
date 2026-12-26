@@ -119,7 +119,7 @@ export function createInterpreterMenu(notebook: Notebook, { edits, runs, structu
       ...choices,
       { label: "", separator: true },
       { label: "Change Note Default", disabled: !!blocked, title: blocked, submenu: available.map(({ name }) => ({
-        label: name, checked: name === noteDefault, onClick: () => void changeDefaultInterpreter(name),
+        label: name, checked: name === noteDefault, onClick: () => changeDefaultInterpreter(name),
       })) },
     ];
   }

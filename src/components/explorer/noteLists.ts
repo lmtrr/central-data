@@ -35,7 +35,7 @@ export function createNoteLists(options: Options) {
     if (conn.enabled === false) return;
     setLoad(conn.id, "loading");
     try {
-      const list = await queryClient.fetchQuery(noteListQuery(conn));
+      const list = await queryClient.query(noteListQuery(conn));
       setNotes((all) => ({ ...all, [conn.id]: notesTree(list) }));
       setLoad(conn.id, "loaded");
       updateNoteTabs(conn.id, list);

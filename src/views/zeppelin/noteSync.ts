@@ -231,7 +231,7 @@ export function createNoteSync(notebook: Notebook, options: Options) {
     /** The next tick reads the note again. With a live connection, the events bring the changes. */
     dropRead() {
       needsSnapshot = true;
-      if (live) void edits.verifyReviews();
+      if (live) edits.verifyReviews();
     },
     resync,
     tick,

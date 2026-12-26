@@ -13,7 +13,7 @@ import RefreshButton from "./RefreshButton";
 
 function MonitorActions(props: { connId: string; openPage?: () => void }) {
   const [seconds, setSeconds] = createSignal(autoRefreshSeconds(props.connId));
-  const refresh = () => void invalidateConnection(props.connId);
+  const refresh = () => invalidateConnection(props.connId);
   startAutoRefresh(seconds, () => autoRefreshConnection(props.connId));
 
   return (
@@ -42,7 +42,7 @@ function MonitorActions(props: { connId: string; openPage?: () => void }) {
 /** Puts the refresh buttons in the header of a tab, with a link to the web page of the server if it has one. */
 export function useMonitorActions(tabKey: string, connId: () => string, url?: () => string): void {
   const openPage = url && (() => void openLink(url()));
-  onCleanup(onRefreshRequest(tabKey, () => void invalidateConnection(connId())));
+  onCleanup(onRefreshRequest(tabKey, () => invalidateConnection(connId())));
   createEffect(() => registerHeaderActions(tabKey, <MonitorActions connId={connId()} openPage={openPage} />));
   onCleanup(() => unregisterHeaderChrome(tabKey));
 }

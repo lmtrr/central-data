@@ -9,6 +9,8 @@ export default tseslint.config({
   linterOptions: { reportUnusedDisableDirectives: "error" },
   rules: {
     "prefer-const": ["error", { ignoreReadBeforeAssign: true }],
+    // The two fields have no replacement in the web view of macOS.
+    "@typescript-eslint/no-deprecated": ["error", { allow: [{ from: "lib", name: ["keyCode", "platform"] }] }],
     "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: false }],
     "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", ignoreRestSiblings: true }],
     // The code passes accessors and props to its own query functions, and this rule reports each of them.

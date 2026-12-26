@@ -14,7 +14,7 @@ it("is busy only while its own connection loads data", async () => {
   const busy = () => screen.getAllByTitle("Refresh (⌘R)").map((button) => button.getAttribute("aria-busy"));
   expect(busy()).toEqual(["false", "false"]);
   let answer = (_value: string) => {};
-  void queryClient.fetchQuery({ queryKey: ["a", "list"], queryFn: () => new Promise<string>((done) => { answer = done; }) });
+  void queryClient.query({ queryKey: ["a", "list"], queryFn: () => new Promise<string>((done) => { answer = done; }) });
   await waitFor(() => expect(busy()).toEqual(["true", "false"]));
   answer("done");
   await waitFor(() => expect(busy()).toEqual(["false", "false"]));

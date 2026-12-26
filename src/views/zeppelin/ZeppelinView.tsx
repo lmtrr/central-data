@@ -9,7 +9,6 @@ import { setSetting, setting } from "../../store";
 import { activateTab, setTabTitle } from "../../tabs";
 import { onAppSelection } from "../../viewRequests";
 import { formEdits, passwordNames } from "../../zeppelin/forms";
-import { is404 } from "../../zeppelin/errors";
 import { notebookIntelligence } from "../../zeppelin/intelligence";
 import { announceChange } from "../../zeppelin/noteCommands";
 import type { ZeppelinNote, ZeppelinParagraph } from "../../zeppelin/types";
@@ -23,6 +22,7 @@ import { createCellStructure } from "./cellStructure";
 import { createCellVisibility } from "./cellVisibility";
 import DraftNotices from "./DraftNotices";
 import { createInterpreterMenu } from "./interpreterMenu";
+import { createMissingCells, isNoteGone } from "./missingCells";
 import type { Notebook, NoteChange } from "./notebook";
 import CellGap from "./CellGap";
 import type { CellParts } from "./cellParts";
@@ -44,8 +44,6 @@ import OverviewRuler from "./OverviewRuler";
 import QueueBar, { QueueWarning } from "./QueueBar";
 import { createRunTimes } from "./runTimes";
 
-const NOTE_GONE = "This note is not on the server now.";
-const LAST_COPY_NOTE = " The cells show the last copy, and the app keeps your unsaved text.";
 const COPY_LIMIT = 10;
 const RECENT_LIMIT = 20;
 const MAX_COPY_LENGTH = 32768;
@@ -54,8 +52,6 @@ const ZeppelinSettingsDialog = lazy(() => import("./ZeppelinSettingsDialog"));
 
 /** Puts the item first, and drops its older copy and the items over the limit. */
 const withRecent = (items: string[], item: string, limit: number) => [item, ...items.filter((x) => x !== item)].slice(0, limit);
-
-const isNoteGone = (e: unknown) => is404(e) && /No such note/i.test(String(e));
 
 interface Props {
   conn: Connection;
@@ -71,7 +67,6 @@ export default function ZeppelinView(props: Props) {
   const setNote = (next: NoteChange) => places.keepFocus(() => updateNote(next));
   const [error, setError] = createSignal<string | null>(null);
   const [readFromServer, setReadFromServer] = createSignal(false);
-  const removed404 = new Set<string>();
   let disposed = false;
 
   const noteRead = createNoteRead({
@@ -85,7 +80,7 @@ export default function ZeppelinView(props: Props) {
       if (isFromServer) setReadFromServer(true);
       selectFirst(read.paragraphs[0]?.id);
     },
-    onError: (message, reason) => (isNoteGone(reason) ? showNoteGone() : setError(message)),
+    onError: (message, reason) => (isNoteGone(reason) ? missing.showNoteGone() : setError(message)),
   });
 
   // The cells do not exist yet here, so the members read them later.
@@ -96,7 +91,7 @@ export default function ZeppelinView(props: Props) {
     patchCell, select: pid => places.select(pid), reload: noteRead.reload,
     session: () => sync.session(), isDisposed: () => disposed,
     readRevision: () => sync.revision(), dropOlderReads: () => sync.dropOlderReads(),
-    handleError: handleCellError,
+    handleError: (pid, e) => missing.handleError(pid, e),
   };
   const places = createCellPlaces(notebook, p => visibility.isOpen(p));
   const { selected, setSelected, handles } = places;
@@ -126,10 +121,13 @@ export default function ZeppelinView(props: Props) {
   const edits = createCellEdits(notebook, historyKey);
   const { drafts } = edits;
   const moves = createCellMoves(notebook);
+  const missing = createMissingCells(notebook, {
+    conn, error, setError, edits: () => edits, places: () => places, runs: () => runs, structure: () => structure, resync: () => void sync.resync(),
+  });
   const sync = createNoteSync(notebook, {
     conn, isVisible, edits, interpreters,
     runs: () => runs, moves, noteForms: () => noteForms,
-    setError, isGone: isNoteGone, showGone: showNoteGone, isMissing: () => !!error()?.startsWith(NOTE_GONE),
+    setError, isGone: isNoteGone, showGone: missing.showNoteGone, isMissing: missing.isNoteMissing,
     wasRead: () => setReadFromServer(true), selectFirst,
   });
   const visibility = createCellVisibility(notebook, () => configs);
@@ -193,68 +191,16 @@ export default function ZeppelinView(props: Props) {
     conn, isVisible, edits, configs, interpreters, noteForms, forms,
     resync: () => void sync.resync(), sync: () => void sync.tick(),
   });
-  const structure = createCellStructure(notebook, { edits, runs, visibility, prepareFocus: places.prepareFocus, forget: forgetDeleted });
+  const structure = createCellStructure(notebook, { edits, runs, visibility, prepareFocus: places.prepareFocus, forget: missing.forgetDeleted });
   const interpreterMenu = createInterpreterMenu(notebook, { edits, runs, structure, interpreters });
   const runTimes = createRunTimes({ tabKey: props.tabKey, cells: paragraphs, loaded, readFromServer, isVisible });
-  const [draftRevision, refreshDrafts] = createSignal(0);
-  const missingDrafts = createMemo(() => {
-    draftRevision();
-    return loaded() ? drafts.missing(ids()).filter(draft => !structure.isDeleting(draft.id)) : [];
-  });
-
   function selectFirst(pid: string | undefined) {
     if (untrack(selected) === null && pid) setSelected(pid);
-  }
-
-  function showNoteGone() {
-    untrack(runs.endAll);
-    if (untrack(error)?.startsWith(NOTE_GONE)) return;
-    announceChange(props.conn);
-    setError(untrack(note) ? NOTE_GONE + LAST_COPY_NOTE : NOTE_GONE);
-  }
-
-  function dropCell(pid: string) {
-    const n = note();
-    if (n) setNote({ ...n, paragraphs: n.paragraphs.filter(p => p.id !== pid) });
-  }
-
-  function dropRemoved(pid: string) {
-    dropCell(pid);
-    if (!removed404.has(pid)) {
-      removed404.add(pid);
-      if (!structure.isDeleting(pid)) reportInfo("Cell was removed on the server");
-    }
-    void sync.resync();
-  }
-
-  function handleCellError(pid: string, e: unknown): boolean {
-    if (!is404(e)) return false;
-    if (isNoteGone(e)) showNoteGone();
-    else dropRemoved(pid);
-    return true;
   }
 
   function patchCell(p: Partial<ZeppelinParagraph> & { id: string }) {
     const n = note();
     if (n) setNote({ ...n, paragraphs: n.paragraphs.map(x => (x.id === p.id ? { ...x, ...p } : x)) });
-  }
-
-  function forgetDeleted(pid: string, order: string[]) {
-    removed404.add(pid);
-    edits.dropTitleTimer(pid);
-    dropCell(pid);
-    if (selected() === pid) {
-      const index = order.indexOf(pid);
-      const neighbors = [...order.slice(index + 1), ...order.slice(0, index).reverse()];
-      setSelected(neighbors.find(id => byId().has(id)) ?? null);
-    }
-    // Removing the cell closes its editor, which can write the draft again. Discard it last.
-    discardDraft(pid);
-  }
-
-  function discardDraft(pid: string) {
-    drafts.discard(pid);
-    refreshDrafts(count => count + 1);
   }
 
   // A search result names a cell by its position in the note.
@@ -335,7 +281,7 @@ export default function ZeppelinView(props: Props) {
       <Show when={error()}>
         <div class="error-banner"><span class="msg">{error()}</span><button onClick={noteRead.reload}>Retry</button></div>
       </Show>
-      <DraftNotices notebook={notebook} edits={edits} missing={missingDrafts()} restore={draft => structure.insert([draft])} discard={discardDraft} />
+      <DraftNotices notebook={notebook} edits={edits} missing={missing.missingDrafts()} restore={draft => structure.insert([draft])} discard={missing.discardDraft} />
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         <div class="pg-scroll" ref={places.setScroller}>
           <div class="pblocks">

@@ -463,6 +463,14 @@ class S3HandlersTest {
         assertEquals("AccessDenied: No read access.", failure("s3.preview", "key" to "t.csv"))
     }
 
+    // Seen with Garage, which has "garage" as its region.
+    @Test
+    fun `an answer about a wrong region tells to check the region`() {
+        serve { it.reply(400, error("AuthorizationHeaderMalformed", "Unexpected scope: 20261226/us-east-1/s3/aws4_request")) }
+        assertEquals("AuthorizationHeaderMalformed: Unexpected scope: 20261226/us-east-1/s3/aws4_request. " +
+            "Check the region of the connection.", failure("s3.list"))
+    }
+
     @Test
     fun `a failed size check without an error body gives a useful message`() {
         var status = 404

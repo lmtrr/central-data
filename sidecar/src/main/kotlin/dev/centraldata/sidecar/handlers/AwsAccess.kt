@@ -48,6 +48,7 @@ private const val DATA_START_BYTES = 1024
 /** The start of a JSON object or of an S3 list. */
 private val DATA_START = Regex("^[\\s\uFEFF]*\\{|<(\\w+:)?ListBucketResult\\b")
 private const val NO_CREDENTIALS = "Unable to load credentials"
+private const val WRONG_REGION = "AuthorizationHeaderMalformed"
 
 /** [address] is the endpoint of the connection, or the default endpoint of the service. */
 internal class AwsAccess(
@@ -171,6 +172,7 @@ private fun serviceMessage(e: AwsServiceException, service: String, proxy: URI?)
     val details = e.awsErrorDetails()
     val code = details?.errorCode()?.takeIf { it.isNotBlank() }
     val message = details?.errorMessage()?.takeIf { it.isNotBlank() }
+    if (code == WRONG_REGION && message != null) return "$code: ${message.removeSuffix(".")}. Check the region of the connection."
     if (code != null && message != null) return "$code: $message"
     if (e.statusCode() == HttpURLConnection.HTTP_FORBIDDEN) return "AccessDenied: The credentials do not give access"
     return listOfNotNull(code, "$service answered with HTTP ${e.statusCode()}").joinToString(": ")

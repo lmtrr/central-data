@@ -55,6 +55,25 @@ class SparkServerTest {
     }
 
     @Test
+    fun `the graph of an application behind the YARN proxy, which follows the redirect to the list of jobs`() {
+        for (page in listOf("jobs/job/", "stages/stage/")) {
+            pages["/history/app-1/$page"] = "<title>Spark Jobs</title>"
+            pages["/$page"] = STAGE_PAGE
+        }
+        for (method in listOf("spark.dag.job", "spark.dag.stage")) {
+            val answer = call(method)
+            assertEquals("digraph G { }", answer.at("/result/stages/0/dot").asText(), "$answer")
+        }
+    }
+
+    @Test
+    fun `a page of the history server without a graph gives a clear message`() {
+        pages["/history/app-1/jobs/job/"] = "<title>Details for Job 3</title>"
+        val message = call("spark.dag.job").at("/error/message").asText()
+        assertTrue(message.startsWith("The page of the Spark server has no graph."), message)
+    }
+
+    @Test
     fun `a job keeps the description that tells its query`() {
         pages["/api/v1/applications/app-1/jobs"] =
             """[{"jobId":1,"name":"start at A.java:1","description":"orders\nbatch = 4"},{"jobId":0,"name":"count"}]"""

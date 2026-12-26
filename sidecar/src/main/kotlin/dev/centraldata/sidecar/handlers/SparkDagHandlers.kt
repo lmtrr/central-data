@@ -10,12 +10,13 @@ data class DagStage(val dot: String)
 data class DagEdge(val from: Long, val to: Long)
 data class DagResult(val stages: List<DagStage>, val edges: List<DagEdge>)
 
+private const val GRAPH_ID = "dag-viz-metadata"
 private const val MISSING_GRAPH =
     "The page of the Spark server has no graph. A proxy can need a login, or the server has removed the data."
 
 internal fun parseDag(html: String): DagResult {
     val document = Jsoup.parse(html)
-    val metadata = document.getElementById("dag-viz-metadata")
+    val metadata = document.getElementById(GRAPH_ID)
         ?: throw RuntimeException(MISSING_GRAPH)
     val stages = metadata.getElementsByClass("stage-metadata").map { element ->
         val dot = element.getElementsByClass("dot-file").first()?.text()
@@ -41,16 +42,23 @@ abstract class SparkDagHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
 
     protected abstract fun page(params: JsonNode): String
 
-    // The UI of a running application has the same pages without the path of the history server, and redirects that path.
+    // The UI of a running application has the same pages without the path of the history server. It redirects that path
+    // to its list of jobs, and the YARN proxy follows this redirect.
     private fun graphPage(params: JsonNode, page: String): String {
-        val baseUrl = params.requireText("baseUrl")
-        val credentials = basicCredentials(params)
+        val historyPage = historyPage(params, page)
+        if (historyPage != null && GRAPH_ID in historyPage) return historyPage
         return try {
-            getText(baseUrl, historyPath(params) + page, credentials, params)
+            getText(params.requireText("baseUrl"), "/$page", basicCredentials(params), params)
         } catch (e: HttpStatusException) {
-            if (e.status !in REDIRECTS) throw e
-            getText(baseUrl, "/$page", credentials, params)
+            historyPage ?: throw e
         }
+    }
+
+    private fun historyPage(params: JsonNode, page: String): String? = try {
+        getText(params.requireText("baseUrl"), historyPath(params) + page, basicCredentials(params), params)
+    } catch (e: HttpStatusException) {
+        if (e.status !in REDIRECTS) throw e
+        null
     }
 }
 

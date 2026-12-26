@@ -13,7 +13,7 @@ import DataTable, { type Col } from "../../components/DataTable";
 import RefreshButton from "../../components/RefreshButton";
 import type { Connection } from "../../connections/types";
 import type { ZeppelinNoteInfo } from "../../zeppelin/types";
-import { declarations } from "./NotebookNavigator";
+import { declarations } from "./noteSearch";
 import { onRefreshRequest } from "../../refresh";
 import { promptDialog } from "../../dialogs";
 import { NOTES_CHANGED_EVENT } from "../../dragdrop";

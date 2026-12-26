@@ -5,7 +5,8 @@ import { expect, it, vi } from "vitest";
 import type { EditorHandle } from "../../components/CodeEditor";
 import DialogHost from "../../components/DialogHost";
 import { clearMessages, messages } from "../../status";
-import NotebookNavigator, { registerSymbols } from "./NotebookNavigator";
+import NotebookNavigator from "./NotebookNavigator";
+import { registerSymbols } from "./noteSearch";
 
 it.each([
   ["python", "%spark.pyspark\n# total\nprint('total')\nprint(total)"],

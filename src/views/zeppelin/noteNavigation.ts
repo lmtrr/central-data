@@ -6,7 +6,7 @@ import { cellLocations } from "./cellLocations";
 import type { createCellPlaces } from "./cellPlaces";
 import type { createCellVisibility } from "./cellVisibility";
 import type { Notebook } from "./notebook";
-import type { Hit, Mode } from "./NotebookNavigator";
+import type { Hit, Mode } from "./noteSearch";
 
 interface Options {
   edits: ReturnType<typeof createCellEdits>;

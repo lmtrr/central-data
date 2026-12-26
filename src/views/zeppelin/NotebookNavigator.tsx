@@ -1,134 +1,22 @@
-import { counted } from "../../format";
-import { createEffect, createMemo, createResource, createSignal, Index, on, onCleanup, Show } from "solid-js";
-import { isComposingKey } from "../../composition";
-import type { usageFilter } from "../../editor/usageFilter";
-import type { EditorHandle } from "../../components/CodeEditor";
-import { confirmDialog } from "../../dialogs";
-import { reportInfo, reportSuccess } from "../../status";
-import type { ZeppelinParagraph } from "../../zeppelin/types";
+import { createEffect, createMemo, createResource, createSignal, Index, on, Show } from "solid-js";
 import PanelHeader from "../../components/PanelHeader";
 import Segmented from "../../components/Segmented";
-import { failureDetails, failureLine } from "../../zeppelin/failure";
+import { isComposingKey } from "../../composition";
+import { confirmDialog } from "../../dialogs";
+import { counted } from "../../format";
+import { reportInfo, reportSuccess } from "../../status";
+import {
+  cellReplacement, matches, MAX_RESULTS, modes, replacedHit, searchPattern, type Hit, type Mode, type Replaced, type SearchedNote,
+} from "./noteSearch";
 
-const modes = ["Find", "Symbols", "Open notes", "Usages", "Recent", "Problems"] as const;
-export type Mode = typeof modes[number];
-const MAX_RESULTS = 200;
-export const declarations = /^\s*(?:%[\w.-]+\s+)?(?:(?:(?:async|private|final|case|lazy|override)\s+)*(?:class|object|trait|def|val|var|type)\s+|create\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function)\s+(?:if\s+not\s+exists\s+)?|(?=[a-z_]\w*\s*=(?!=)))([\w.]+)/gim;
-export interface Hit { id: string; index: number; text: string; from: number; to: number; label: string; line?: number; open?: () => void }
-type Source = Pick<Props, "paragraphs" | "handles" | "revision" | "connection" | "defaultInterpreter"> & { title: string; jump: (hit: Hit) => void };
-const [sources, setSources] = createSignal<Source[]>([]);
-const symbols = new WeakMap<ZeppelinParagraph, { text: string; names: { from: number; label: string }[] }>();
-
-function cellSymbols(cell: ZeppelinParagraph, text: string) {
-  const saved = symbols.get(cell);
-  if (saved?.text === text) return saved.names;
-  const names = Array.from(text.matchAll(declarations), match => ({
-    from: match.index + match[0].length - match[1].length, label: match[1],
-  }));
-  symbols.set(cell, { text, names });
-  return names;
-}
-
-export function registerSymbols(source: Source) {
-  setSources(items => [...items, source]);
-  onCleanup(() => setSources(items => items.filter(item => item !== source)));
-}
-
-interface Props {
-  defaultInterpreter?: string | null;
-  connection?: string;
+interface Props extends SearchedNote {
   mode: Mode;
   /** A new number goes back to the search field. */
   findRequests?: number;
   symbol?: string;
-  paragraphs: ZeppelinParagraph[];
-  recent: string[];
-  revision: number;
-  handles: Map<string, EditorHandle>;
   /** Tells if the cell still had the text of the hit. Without a record, the button to the previous location ignores the step. */
   navigate: (hit: Hit, replacement?: string, record?: boolean) => Promise<boolean>;
   close: () => void;
-}
-
-interface Range { from: number; to: number }
-/** The new text of a cell after replacements, and the places of the replacements in it. */
-interface Replaced { text: string; ranges: Range[] }
-type SearchOptions = { replaced?: ReadonlyMap<string, Replaced>; matchCase?: boolean; whole?: boolean; across?: boolean; filter?: Awaited<ReturnType<typeof usageFilter>> };
-
-function searchPattern(query: string, whole: boolean, matchCase: boolean): RegExp {
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = whole ? `(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])` : escaped;
-  return new RegExp(pattern, matchCase ? "gu" : "giu");
-}
-
-/** The matches in the text, without the parts that a replacement made. */
-function* findIn(text: string, pattern: RegExp, before: Replaced | undefined): Generator<Range> {
-  const done = before?.text === text ? before.ranges : [];
-  for (const m of text.matchAll(pattern)) {
-    const range = { from: m.index, to: m.index + m[0].length };
-    if (!done.some(r => range.from < r.to && range.to > r.from)) yield range;
-  }
-}
-
-function matches(props: Pick<Props, "paragraphs" | "handles" | "recent" | "connection" | "defaultInterpreter">,
-  mode: Mode, query: string, { replaced, matchCase, whole, across, filter }: SearchOptions = {}) {
-  const results: Hit[] = [];
-  if (mode === "Open notes" || across) {
-    for (const source of sources()) {
-      if (across && source.connection !== props.connection) continue;
-      void source.revision;
-      const hits = matches({ paragraphs: source.paragraphs, handles: source.handles, recent: [], defaultInterpreter: source.defaultInterpreter },
-        across ? "Usages" : "Symbols", query, { filter });
-      for (const hit of hits) {
-        results.push({ ...hit, label: `${hit.label} in ${source.title}`, open: () => source.jump(hit) });
-        if (results.length > MAX_RESULTS) return results;
-      }
-    }
-    return results;
-  }
-  const cells = props.paragraphs;
-  const indices = mode === "Recent" ? props.recent.map(id => cells.findIndex(p => p.id === id)) : cells.keys();
-  const needle = query.toLowerCase();
-  if (mode === "Usages" && !query) return results;
-  const literal = searchPattern(query, mode === "Usages" || !!whole, matchCase || (mode === "Usages" && filter?.kind !== "sql"));
-  for (const index of indices) {
-    const p = cells[index];
-    if (!p) continue;
-    const handle = props.handles.get(p.id);
-    const text = handle?.text() ?? p.text ?? "";
-    const add = (from: number, to: number, label: string) => {
-      if (results.length <= MAX_RESULTS && (mode === "Find" || label.toLowerCase().includes(needle))) {
-        results.push({ id: p.id, index, text, from, to, label });
-      }
-    };
-    if (mode === "Symbols") {
-      for (const { from, label } of cellSymbols(p, text)) {
-        add(from, from + label.length, label);
-        if (results.length > MAX_RESULTS) break;
-      }
-    } else if (mode === "Problems") {
-      if (p.status === "ERROR") {
-        const line = failureLine(p.results, text);
-        add(line?.from ?? 0, line?.to ?? 0, failureDetails(p.results)?.cause ?? "Execution failed");
-      }
-      for (const d of handle?.problems() ?? []) add(d.from, d.to, d.message);
-    } else if (mode === "Recent" || (mode === "Find" && !query)) {
-      add(0, 0, p.title || text.trim().split("\n", 2).join(" ") || "Empty cell");
-    } else {
-      let number = 1;
-      let start = 0;
-      for (const { from, to } of findIn(text, literal, replaced?.get(p.id))) {
-        if (filter && !filter.accepts(p, text, props.defaultInterpreter, from)) continue;
-        for (; start < from; start++) if (text[start] === "\n") number++;
-        const line = text.slice(Math.max(0, from - 48), from).split("\n").at(-1)! +
-          text.slice(from, from + 100).split("\n", 1)[0];
-        results.push({ id: p.id, index, text, from, to, label: line.trim(), line: number });
-        if (results.length > MAX_RESULTS) break;
-      }
-    }
-    if (results.length > MAX_RESULTS) break;
-  }
-  return results;
 }
 
 export default function NotebookNavigator(props: Props) {
@@ -173,50 +61,21 @@ export default function NotebookNavigator(props: Props) {
     props.close();
     hit.open();
   }
-  function rememberReplaced(hit: Hit, text: string) {
-    const before = replaced().get(hit.id);
-    const shift = text.length - (hit.to - hit.from);
-    const ranges = (before?.text === hit.text ? before.ranges : [])
-      .map(r => (r.from >= hit.to ? { from: r.from + shift, to: r.to + shift } : r));
-    setReplaced(new Map(replaced()).set(hit.id, {
-      text: hit.text.slice(0, hit.from) + text + hit.text.slice(hit.to),
-      ranges: [...ranges, { from: hit.from, to: hit.from + text.length }],
-    }));
-  }
+  const remember = (id: string, result: Replaced) => setReplaced(new Map(replaced()).set(id, result));
   async function replaceActive() {
     const hit = active();
     const text = replacement();
     if (!hit || !await props.navigate(hit, text)) return;
     // The editor takes the focus and selects the new text, so the next key would overwrite it.
     replacementInput?.focus();
-    rememberReplaced(hit, text);
+    remember(hit.id, replacedHit(hit, text, replaced().get(hit.id)));
     const next = visible().findIndex(h => h.index > hit.index || (h.index === hit.index && h.from >= hit.from + text.length));
     setSelected(Math.max(next, 0));
-  }
-  /** The change of a cell that replaces all its matches, or null if it has no match. */
-  function changeOf(p: ZeppelinParagraph, index: number, pattern: RegExp, insert: string) {
-    const text = props.handles.get(p.id)?.text() ?? p.text ?? "";
-    const before = replaced().get(p.id);
-    const found = [...findIn(text, pattern, before)];
-    if (!found.length) return null;
-    const growth = insert.length - (found[0].to - found[0].from);
-    const added = found.map((r, i) => ({ from: r.from + i * growth, to: r.from + i * growth + insert.length }));
-    const kept = (before?.text === text ? before.ranges : []).map(r => {
-      const shift = growth * found.filter(f => f.to <= r.from).length;
-      return { from: r.from + shift, to: r.to + shift };
-    });
-    const from = found[0].from;
-    const to = found.at(-1)!.to;
-    const middle = found.map((r, i) => text.slice(i ? found[i - 1].to : from, r.from) + insert).join("");
-    return {
-      hit: { id: p.id, index, text, from, to, label: "" }, count: found.length, middle,
-      result: { text: text.slice(0, from) + middle + text.slice(to), ranges: [...kept, ...added] },
-    };
   }
   async function replaceAll() {
     const pattern = searchPattern(query(), whole(), matchCase());
     const insert = replacement();
-    const changes = props.paragraphs.flatMap((p, index) => changeOf(p, index, pattern, insert) ?? []);
+    const changes = props.paragraphs.flatMap((p, index) => cellReplacement(props, p, index, pattern, insert, replaced().get(p.id)) ?? []);
     const matchCount = (list: typeof changes) => counted(list.reduce((sum, c) => sum + c.count, 0), "match", "matches");
     const label = `${matchCount(changes)} in ${counted(changes.length, "cell")}`;
     const confirmed = await confirmDialog({
@@ -229,7 +88,7 @@ export default function NotebookNavigator(props: Props) {
         if (done) reportInfo(`Replaced ${matchCount(changes.slice(0, done))} in ${done} of ${counted(changes.length, "cell")}, and then stopped at cell ${change.hit.index + 1}.`);
         return;
       }
-      setReplaced(new Map(replaced()).set(change.hit.id, change.result));
+      remember(change.hit.id, change.result);
     }
     setSelected(0);
     replacementInput?.focus();

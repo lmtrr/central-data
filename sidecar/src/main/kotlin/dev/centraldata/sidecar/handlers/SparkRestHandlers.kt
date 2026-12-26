@@ -115,15 +115,23 @@ abstract class SparkSqlServiceHandler(mapper: ObjectMapper) : SparkAppHandler(ma
             super.handle(params)
         } catch (e: HttpStatusException) {
             val version = if (e.status == HttpURLConnection.HTTP_NOT_FOUND) serverVersion(params) else null
-            val major = version?.substringBefore('.')?.toIntOrNull()
-            if (major == null || major >= FIRST_VERSION) throw e
-            throw RuntimeException("Spark $version does not give the SQL queries of an application. This needs Spark $FIRST_VERSION.0 or later.", e)
+            if (version == null || !isBeforeSqlService(version)) throw e
+            throw RuntimeException("Spark $version does not give the SQL queries of an application. This needs Spark $FIRST_MAJOR.$FIRST_MINOR or later.", e)
         }
 
     private fun serverVersion(params: JsonNode?): String? =
         runCatching { SparkVersionHandler(mapper).handle(params).path("spark").textValue() }.getOrNull()
 
-    private companion object { const val FIRST_VERSION = 3 }
+    private fun isBeforeSqlService(version: String): Boolean {
+        val (major, minor) = MAJOR_MINOR.find(version)?.destructured?.toList()?.map(String::toInt) ?: return false
+        return major < FIRST_MAJOR || (major == FIRST_MAJOR && minor < FIRST_MINOR)
+    }
+
+    private companion object {
+        val MAJOR_MINOR = Regex("""^(\d+)\.(\d+)""")
+        const val FIRST_MAJOR = 3
+        const val FIRST_MINOR = 1
+    }
 }
 
 class SparkSqlHandler(mapper: ObjectMapper) : SparkSqlServiceHandler(mapper) {

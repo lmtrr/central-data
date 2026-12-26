@@ -121,16 +121,17 @@ class HttpHandlersTest {
         assertEquals(-32602, response.get("error").get("code").asInt())
     }
 
-    // The history server of Spark 2.4 gives the status 404 for the SQL queries of each application.
+    // The history server of Spark 2.4 and 3.0 gives the status 404 for the SQL queries of each application.
     @Test
     fun `the queries of a Spark server without the SQL service give a clear reason`() {
         for (method in listOf("spark.sql", "spark.sql.execution")) {
-            val messages = listOf("2.4.8", "3.5.0").map { version ->
+            val messages = listOf("2.4.8", "3.0.3", "3.1.1", "4.0.0").map { version ->
                 val base = stub("/api/v1/version", """{"spark":"$version"}""")
                 call(method, mapOf("baseUrl" to base, "appId" to "app-1", "executionId" to "0")).at("/error/message").asText().also { stop() }
             }
-            assertEquals("Spark 2.4.8 does not give the SQL queries of an application. This needs Spark 3.0 or later.", messages[0])
-            assertTrue(messages[1].startsWith("HTTP 404"), messages[1])
+            assertEquals("Spark 2.4.8 does not give the SQL queries of an application. This needs Spark 3.1 or later.", messages[0])
+            assertEquals("Spark 3.0.3 does not give the SQL queries of an application. This needs Spark 3.1 or later.", messages[1])
+            for (message in messages.drop(2)) assertTrue(message.startsWith("HTTP 404"), message)
         }
     }
 

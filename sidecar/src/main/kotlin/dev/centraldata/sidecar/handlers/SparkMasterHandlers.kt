@@ -118,9 +118,10 @@ private fun worker(body: JsonNode) = SparkWorker(
     body.path("id").asText(), body.text("host"), body.int("port"), body.text("webuiaddress"), body.text("state"),
     body.int("cores"), body.int("coresused"), body.long("memory"), body.long("memoryused"), body.long("lastheartbeat"))
 
+// Spark 2.4 gives the memory of an executor as "memoryperslave".
 private fun application(body: JsonNode, active: Boolean) = SparkMasterApplication(
     body.path("id").asText(), active, body.text("name"), body.text("user"), body.text("state"), body.int("cores"),
-    body.long("memoryperexecutor"), body.long("starttime"), body.long("duration"))
+    body.long("memoryperexecutor") ?: body.long("memoryperslave"), body.long("starttime"), body.long("duration"))
 
 // The start time of a driver is a text, but the start time of an application is a number.
 private fun driver(body: JsonNode, active: Boolean) = SparkMasterDriver(

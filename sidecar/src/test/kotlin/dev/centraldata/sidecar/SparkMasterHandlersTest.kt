@@ -79,6 +79,12 @@ class SparkMasterHandlersTest {
     }
 
     @Test
+    fun `an old master gives the memory of an executor with another name`() {
+        page = """{"workers":[],"activeapps":[{"id":"a1","memoryperslave":600}]}"""
+        assertEquals(600, call("sparkMaster.state")["result"]["applications"][0]["memoryPerExecutorMB"].asInt())
+    }
+
+    @Test
     fun `missing fields have no value`() {
         page = """{"workers":[{}],"activeapps":[{}],"activedrivers":[{}]}"""
         val state = call("sparkMaster.state")["result"]

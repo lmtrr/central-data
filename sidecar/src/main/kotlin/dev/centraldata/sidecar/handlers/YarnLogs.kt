@@ -132,7 +132,9 @@ internal class YarnLogHandler(mapper: ObjectMapper, private val read: YarnLogHan
 
 // A container can have logs in more than one place, and then the answer is a list.
 private fun logFiles(body: JsonNode): List<YarnLogFile> {
-    val info = if (body.isArray) body else body.path("containerLogsInfo")
+    // The JobHistory server of Hadoop 3.5 puts the answer in one more object.
+    val answer = body.get("containerLogsInfoes") ?: body
+    val info = if (answer.isArray) answer else answer.path("containerLogsInfo")
     return (if (info.isArray) info.toList() else listOf(info))
         .flatMap { it.path("containerLogInfo") }
         .map { YarnLogFile(it.path("fileName").asText(), it.path("fileSize").asLong()) }

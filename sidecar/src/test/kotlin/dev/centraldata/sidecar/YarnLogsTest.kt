@@ -64,6 +64,15 @@ class YarnLogsTest {
     }
 
     @Test
+    fun `the JobHistory server of Hadoop 3_5 puts the log files in one more object`() {
+        for (logs in listOf(FILES, FILES.replace(""":{"containerLogInfo"""", """:[{"containerLogInfo"""").replace("]}}", "]}]}"))) {
+            val history = server("history", mapOf("/ws/v1/history/containers/$CONTAINER/logs" to """{"containerLogsInfoes":$logs}"""))
+            val result = call("yarn.log.files", "historyUrl" to history).get("result")
+            assertEquals(listOf("stderr", "stdout"), result.get("files").map { it.get("name").asText() }, logs)
+        }
+    }
+
+    @Test
     fun `without a JobHistory server the error tells what to set`() {
         val error = call("yarn.log.files", "nodeUrl" to server("node", emptyMap())).get("error")
         assertEquals(RpcErrorCodes.YARN_LOGS_UNAVAILABLE, error.get("code").asInt())

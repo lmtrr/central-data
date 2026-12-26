@@ -145,6 +145,7 @@ private class ConnectionLostException(message: String, cause: Exception) : Runti
 internal class SftpPool(
     private val idleTime: Duration = IDLE_TIME,
     private val connectTime: Duration = CONNECT_TIME,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val start: (sshHost: String) -> Process = ::startSsh,
 ) {
     private val connections = HashMap<String, Connection>()
@@ -190,7 +191,7 @@ internal class SftpPool(
     @Synchronized
     private fun acquire(sshHost: String): Connection {
         val current = connections[sshHost]
-        val connection = current?.takeIf { it.isUsable } ?: Connection(sshHost)
+        val connection = current?.takeIf { it.isUsable && !isExpired(it) } ?: Connection(sshHost)
         if (current != null && current !== connection && current.users == 0) current.close()
         connections[sshHost] = connection
         connection.users++
@@ -198,10 +199,15 @@ internal class SftpPool(
         return connection
     }
 
+    // The timer of [release] stops while the computer sleeps, and after the sleep the server can be gone without a message.
+    private fun isExpired(connection: Connection): Boolean =
+        connection.users == 0 && clock() - connection.unusedSince > idleTime.toMillis()
+
     @Synchronized
     private fun release(connection: Connection) {
         connection.users--
         if (connection.users > 0) return
+        connection.unusedSince = clock()
         if (!connection.isUsable) return remove(connection)
         val requests = connection.requests
         CompletableFuture.delayedExecutor(idleTime.toMillis(), TimeUnit.MILLISECONDS)
@@ -240,6 +246,7 @@ internal class SftpPool(
         private val opening = FutureTask { open(sshHost) }
         var users = 0
         var requests = 0
+        var unusedSince = clock()
         @Volatile var failed = false
 
         val isUsable: Boolean

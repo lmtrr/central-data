@@ -508,6 +508,25 @@ class SftpHandlersTest {
     }
 
     @Test
+    fun `a connection from before the sleep of the computer is not used again`() {
+        var now = 0L
+        val pool = SftpPool(idleTime = Duration.ofMinutes(5), clock = { now }) { startServer() }
+        fun request() = pool.use(HOST, repeat = false) { it.canonicalize(".") }
+
+        request()
+        now += Duration.ofMinutes(4).toMillis()
+        request()
+        now += Duration.ofMinutes(4).toMillis()
+        request()
+        assertEquals(1, processes.size)
+
+        now += Duration.ofHours(8).toMillis()
+        request()
+        assertEquals(2, processes.size)
+        assertTrue(processes.first().waitFor(WAIT_SECONDS, TimeUnit.SECONDS))
+    }
+
+    @Test
     fun `the error of ssh is in the message`() {
         val dispatcher = dispatcher(SftpPool { startScript("echo 'me@host: Permission denied (publickey).' >&2; exit 255") })
         assertEquals("The SFTP connection to $HOST did not start: me@host: Permission denied (publickey).\n" +

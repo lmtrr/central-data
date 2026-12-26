@@ -16,6 +16,7 @@ mod quit;
 mod result_files;
 mod result_pages;
 mod saved_state;
+mod search_path;
 mod secrets;
 mod sidecar;
 mod ssh;
@@ -69,6 +70,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    search_path::add_user_folders();
     #[cfg(target_os = "macos")]
     typed_text::leave_typed_text_alone();
     let open_files = open_files::raise_limit();

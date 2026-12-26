@@ -70,6 +70,26 @@ it("does not suggest a dropped table from an older description", async () => {
   } finally { dispose(); }
 });
 
+it("keeps the columns of a table that a cell creates with different letter case", async () => {
+  const doc = "%spark.sql\nSELECT o.";
+  const text = `${doc} FROM db.orders o`;
+  const note = { id: "n", name: "Test", paragraphs: [
+    { id: "d", status: "FINISHED", text: "%spark.sql DESCRIBE db.orders",
+      results: { msg: [{ type: "TABLE", data: "col_name\tdata_type\namount\tint" }] } },
+    { id: "c", text: "%spark.sql CREATE TABLE IF NOT EXISTS DB.Orders (amount int)" },
+    { id: "query", text },
+  ] };
+  const { editor, dispose } = createRoot(dispose => ({
+    editor: notebookIntelligence("note:local:n", () => note, () => null, vi.fn(), vi.fn()).editor("query"), dispose,
+  }));
+  try {
+    const state = parsedState(text, [await languageExtension("spark.sql"), editor.extensions()]);
+    const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
+    const answers = await Promise.all(sources.map(s => s(new CompletionContext(state, doc.length, false))));
+    expect(answers.flatMap(a => a?.options ?? [])).toContainEqual(expect.objectContaining({ label: "amount", detail: "o" }));
+  } finally { dispose(); }
+});
+
 it("uses a saved Spark workspace to insert a join condition without a server request", async () => {
   const doc = "%spark.sql\nSELECT * FROM db.orders o JOIN db.people p ON";
   const note = { id: "n", name: "Example", paragraphs: [{ id: "query", text: doc }] };

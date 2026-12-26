@@ -4,8 +4,8 @@ import type { ZeppelinParagraph } from "./types";
 
 const VIEW_PATTERNS = [
   /\.create(?:OrReplace)?(?:Global)?TempView\(\s*["']([\w.]+)["']/g,
-  /\.registerTempTable\(\s*["']([\w.]+)["']/g,
-  /\bcreate\s+(?:or\s+replace\s+)?(?:global\s+)?(?:temp(?:orary)?\s+)?(?:view|table)\s+(?:if\s+not\s+exists\s+)?`?([\w.]+)`?/gi,
+  /\.(?:registerTempTable|saveAsTable)\(\s*["']([\w.]+)["']/g,
+  /\bcreate\s+(?:or\s+replace\s+)?(?:global\s+)?(?:(?:temp(?:orary)?|external)\s+)?(?:view|table)\s+(?:if\s+not\s+exists\s+)?([\w.`]+)/gi,
 ];
 
 /** The views and the tables that the paragraphs of a note make. */
@@ -13,7 +13,7 @@ export function tablesMadeIn(texts: string[]): string[] {
   const names = new Set<string>();
   for (const text of texts) {
     for (const pattern of VIEW_PATTERNS) {
-      for (const match of text.matchAll(pattern)) names.add(match[1]);
+      for (const match of text.matchAll(pattern)) names.add(match[1].replaceAll("`", ""));
     }
   }
   return [...names].sort();

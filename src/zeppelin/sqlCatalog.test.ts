@@ -65,6 +65,8 @@ describe("tables made in a note", () => {
       '%spark\ndf.createOrReplaceTempView("nums")\nother.createGlobalTempView(\'g\')',
       "%sql\nCREATE OR REPLACE TEMPORARY VIEW big AS SELECT 1;\ncreate table if not exists db.t (a int)",
       "%pyspark\ndf.registerTempTable('old')",
-    ])).toEqual(["big", "db.t", "g", "nums", "old"]);
+      "%sql\nCREATE EXTERNAL TABLE `db`.`raw` (a int); CREATE TABLE `one` (a int)",
+      '%pyspark\ndf.write.mode("overwrite").saveAsTable("db.saved")',
+    ])).toEqual(["big", "db.raw", "db.saved", "db.t", "g", "nums", "old", "one"]);
   });
 });

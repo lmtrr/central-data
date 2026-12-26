@@ -47,8 +47,6 @@ it.each([
   "SELECT id FROM db.orders o ANTI JOIN db.people p ON o.id = p.id",
   "SELECT field FROM db.orders UNPIVOT (value FOR field IN (amount))",
   "SELECT id FROM db.orders_${day}",
-  "CREATE TABLE IF NOT EXISTS db.daily AS SELECT id FROM db.orders; SELECT id FROM db.daily",
-  "CREATE OR REPLACE VIEW `db`.`recent` AS SELECT id FROM db.orders UNION SELECT ID FROM db.people; SELECT id FROM db.recent",
 ])("does not guess about %s", async sql => expect(await warnings(sql)).toEqual([]));
 
 it("checks a statement at the end of a long cell", async () => {

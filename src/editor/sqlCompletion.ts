@@ -129,8 +129,7 @@ function queryScope(state: EditorState, node: Node, pos: number, fields: Map<str
   return { tokens: branch, local };
 }
 
-function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>,
-  created: ReadonlySet<string>) {
+function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: ReadonlySet<string>) {
   const diagnostics: Diagnostic[] = [];
   const report = (token: Token, message: string) => diagnostics.push({
     from: token.from, to: token.to, message, severity: "warning", source: "Local Spark schema",
@@ -146,7 +145,7 @@ function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: Rea
     const table = tokens[i + 1];
     const id = normalize(table.text);
     // The name can have a form such as ${day}. Zeppelin puts a value there before it runs the query.
-    if (!id.includes("$") && id.includes(".") && !fields.has(id) && !created.has(id) && listed.has(id.slice(0, id.lastIndexOf(".")))) {
+    if (!id.includes("$") && id.includes(".") && !fields.has(id) && listed.has(id.slice(0, id.lastIndexOf(".")))) {
       report(table, `${table.text} is not in the local table list. Refresh SHOW TABLES to check.`);
     }
   }
@@ -175,28 +174,14 @@ function checkSelect(tokens: Token[], fields: Map<string, string[]>, listed: Rea
   return diagnostics;
 }
 
-/** The names of the tables and views that the statements of this cell create. */
-function createdTables(statements: Token[][]) {
-  const names = new Set<string>();
-  for (const tokens of statements) {
-    // The first statement of a cell can start with the name of its interpreter.
-    const create = tokens.findIndex(token => /^create$/i.test(token.text));
-    const name = tokens.slice(create + 1).find(token => token.name.endsWith("Identifier"));
-    if (create >= 0 && name) names.add(normalize(name.text));
-  }
-  return names;
-}
-
 export function sqlDiagnostics(columns: Map<string, string[]>, listed: ReadonlySet<string>) {
   const fields = new Map([...columns].map(([key, names]) => [normalize(key), names]));
   return linter(({ state }) => {
     const warnings: Diagnostic[] = [];
-    const statements = parsedTree(state).topNode.getChildren("Statement");
-    const created = createdTables(statements.map(node => simpleTokens(state, node, true) ?? []));
-    for (const node of statements) {
+    for (const node of parsedTree(state).topNode.getChildren("Statement")) {
       const tokens = simpleTokens(state, node);
       if (!tokens) continue;
-      warnings.push(...checkSelect(tokens, fields, listed, created));
+      warnings.push(...checkSelect(tokens, fields, listed));
       if (!tokens.some(t => /^select$/i.test(t.text))) continue;
       const limited = tokens.some(t => /^limit$/i.test(t.text));
       for (const [i, token] of tokens.entries()) {

@@ -121,7 +121,8 @@ export function notebookIntelligence(
       relations.add(table.path);
       columns.set(table.path, table.fields.map(f => f.name));
     }
-    for (const name of names()) if (!columns.has(name)) columns.set(name, []);
+    const described = new Set([...columns.keys()].map(name => name.toLowerCase()));
+    for (const name of names()) if (!described.has(name.toLowerCase())) columns.set(name, []);
     return [sqlTables(names(), columns, functions, relations), sqlDiagnostics(columns, workspace.listed())];
   });
   const active = createMemo(() => serverKindFor(byId().get(focused() ?? "")?.interpreter));

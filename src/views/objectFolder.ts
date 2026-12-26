@@ -1,5 +1,6 @@
 import { createInfiniteQuery } from "@tanstack/solid-query";
 import { createEffect, createMemo } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { otherStorageError, pathInConnection } from "../connections/location";
 import { connExtras } from "../connections/params";
 import type { Connection, ObjectStoreType } from "../connections/types";
@@ -72,7 +73,7 @@ export function createObjectFolder(conn: () => Connection, service: ObjectStoreT
       staleTime: STALE_MS,
     };
   }, () => queryClient);
-  const entries = createMemo(() => uniqueKeys((listing.data?.pages ?? []).flatMap(toEntries)));
+  const entries = createMemo(() => uniqueKeys(unwrap(listing.data?.pages ?? []).flatMap(toEntries)));
   const loadMore = () => void listing.fetchNextPage();
 
   function refresh() {

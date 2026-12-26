@@ -1,5 +1,6 @@
 import { errorText } from "../../errorText";
 import { createEffect, onCleanup } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { createQuery, type UndefinedInitialDataOptions } from "@tanstack/solid-query";
 import { connExtras } from "../../connections/params";
 import { callSidecar } from "../../sidecar";
@@ -70,7 +71,8 @@ export function cachedQuery<T>(
 export function queryFrom<T>(options: UndefinedInitialDataOptions<T>): Query<T> {
   const q = createQuery(options, () => queryClient);
   return {
-    data: () => (q.data ?? null),
+    // The library replaces the data and does not change it, so the proxies of its store only make each read slow.
+    data: () => unwrap(q.data ?? null),
     updatedAt: () => q.dataUpdatedAt,
     loading: () => q.isLoading,
     error: () => (q.error ? errorText(q.error) : null),

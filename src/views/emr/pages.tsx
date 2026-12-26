@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { createInfiniteQuery } from "@tanstack/solid-query";
 import { errorText } from "../../errorText";
 import { connExtras } from "../../connections/params";
@@ -22,7 +23,7 @@ export function emrPages<P extends Page>(conn: () => Connection, method: string,
   }, () => queryClient);
   const loadMore = () => void query.fetchNextPage();
   return {
-    pages: () => query.data?.pages,
+    pages: () => unwrap(query.data?.pages),
     loadedAt: () => query.dataUpdatedAt,
     loading: () => query.isLoading || query.isFetchingNextPage,
     fetching: () => query.isFetching,

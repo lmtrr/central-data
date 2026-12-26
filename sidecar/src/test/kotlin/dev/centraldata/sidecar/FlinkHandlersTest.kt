@@ -223,6 +223,13 @@ class FlinkHandlersTest {
     }
 
     @Test
+    fun `an old Flink without a list of log files says which version has it`() {
+        failure = """{"errors":["Unable to load requested file /jobmanager/logs."]}"""
+        val message = call("flink.log.files")["error"]["message"].asText()
+        assertEquals("This server has no list of its log files. This needs Flink 1.11 or later.", message)
+    }
+
+    @Test
     fun `an internal error of Flink shows the cause from the server`() {
         answers = mapOf("/jobmanager/logs" to """{"logs":[]}""")
         failure = """{"errors":["Internal server error.","<Exception on server side:\na.B: failed\n\tat C\nCaused by: d.E: no file\n\tat F\n\nEnd of exception on server side>"]}"""

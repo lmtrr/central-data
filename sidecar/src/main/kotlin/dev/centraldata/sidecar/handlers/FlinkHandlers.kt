@@ -20,6 +20,8 @@ private const val BUSY_TIME = "busyTimeMsPerSecond"
 private const val BACKPRESSURED_TIME = "backPressuredTimeMsPerSecond"
 private const val MS_PER_SECOND_IN_ONE_PERCENT = 10
 private const val METRIC_THREADS = 8
+// Flink before 1.11 looks for a file with this path, because it does not know the request.
+private const val NO_LOG_LIST = "Unable to load requested file"
 internal fun registerFlink(dispatcher: Dispatcher, mapper: ObjectMapper) {
     fun register(method: String, read: FlinkHandler.(JsonNode?) -> Any) =
         dispatcher.register(method, FlinkHandler(mapper, read))
@@ -120,9 +122,16 @@ internal class FlinkHandler(mapper: ObjectMapper, private val read: FlinkHandler
     }
 
     fun logFiles(params: JsonNode?): List<FlinkLogFile> =
-        get(params, logsPath(params)).path("logs").map {
+        logList(params).path("logs").map {
             FlinkLogFile(it.path("name").asText(), it.path("size").asLong(), it.knownNumber("mtime"))
         }
+
+    private fun logList(params: JsonNode?): JsonNode = try {
+        get(params, logsPath(params))
+    } catch (e: HttpStatusException) {
+        if (e.reason?.startsWith(NO_LOG_LIST) != true) throw e
+        throw RuntimeException("This server has no list of its log files. This needs Flink 1.11 or later.", e)
+    }
 
     fun log(params: JsonNode?): LogChunk {
         val file = params.requireText("file")

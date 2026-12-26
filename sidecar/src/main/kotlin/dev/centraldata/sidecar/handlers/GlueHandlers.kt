@@ -57,12 +57,13 @@ private fun table(glue: GlueClient, params: JsonNode): Table {
 }
 
 private fun partitions(glue: GlueClient, params: JsonNode): HivePartitions {
-    val table = table(glue, params)
-    val keys = table.partitionKeys().map { it.name() }
+    val keys = table(glue, params).partitionKeys().map { it.name() }
     if (keys.isEmpty()) return HivePartitions(emptyList(), 0)
     val end = System.nanoTime() + ALL_PARTITIONS_LIMIT.toNanos()
     val pages = glue.getPartitionsPaginator {
-        it.databaseName(table.databaseName()).tableName(table.name()).excludeColumnSchema(true).maxResults(PARTITION_PAGE)
+        // For a link of Lake Formation, the table has the names of its target, which can be in the catalog of a different account.
+        it.databaseName(params.requireText("database")).tableName(params.requireText("table"))
+            .excludeColumnSchema(true).maxResults(PARTITION_PAGE)
     }
     val names = mutableListOf<String>()
     for (page in pages) {

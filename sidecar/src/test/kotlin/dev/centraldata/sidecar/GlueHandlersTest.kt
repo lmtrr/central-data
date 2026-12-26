@@ -88,6 +88,18 @@ class GlueHandlersTest {
     }
 
     @Test
+    fun `the partitions of a link come with the names of the link, and not with the names of its target`() {
+        val asked = CopyOnWriteArrayList<String>()
+        serve { action, body ->
+            if (action == "GetPartitions") asked += "${body["DatabaseName"].asText()}.${body["TableName"].asText()}"
+            200 to if (action == "GetTable") """{"Table":{"Name":"target","DatabaseName":"other","PartitionKeys":[{"Name":"dt"}]}}"""
+            else """{"Partitions":[{"Values":["2026-01-01"]}]}"""
+        }
+        call("glue.partitions", "table" to "link")
+        assertEquals(listOf("shop.link"), asked)
+    }
+
+    @Test
     fun `an Athena view shows its SQL`() {
         val view = Base64.getEncoder().encodeToString("""{"originalSql":"SELECT 1"}""".toByteArray())
         serveTable("""{"Name":"v","DatabaseName":"shop","TableType":"VIRTUAL_VIEW","ViewOriginalText":"/* Presto View: $view */"}""")

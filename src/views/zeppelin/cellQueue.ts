@@ -4,7 +4,7 @@ import { reportError, reportInfo, reportSuccess } from "../../status";
 import { watchRun } from "../../zeppelin/execution";
 import { hasCode } from "../../zeppelin/directive";
 import { is404 } from "../../zeppelin/errors";
-import { isExecuting } from "../../zeppelin/runState";
+import { isExecuting, runFields } from "../../zeppelin/runState";
 import { changesWithDefault, usesNoteDefault } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { createCellConfigs } from "./cellConfigs";
@@ -83,7 +83,7 @@ export function createCellQueue(notebook: Notebook, options: Options) {
     const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: id });
     if (p.id !== id) throw new Error("The server returned another cell.");
     if (current === watcher && !stopping && revision === readRevision()) {
-      patchCell({ id, status: p.status, settings: p.settings, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+      patchCell({ ...runFields(p), settings: p.settings });
     }
     return p;
   }

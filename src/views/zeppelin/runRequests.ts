@@ -3,18 +3,20 @@ import type { formEdits, FormValues } from "../../zeppelin/forms";
 import { isExecuting, isTerminal } from "../../zeppelin/runState";
 import { usesNoteDefault } from "../../zeppelin/interpreters";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
+import type { createCellEdits } from "./cellEdits";
 import type { Notebook } from "./notebook";
 import type { createNoteInterpreters } from "./noteInterpreters";
 import type { RunStatus } from "./runStatus";
 
 interface Options {
+  edits: ReturnType<typeof createCellEdits>;
   forms: ReturnType<typeof formEdits>;
   interpreters: ReturnType<typeof createNoteInterpreters>;
   status: RunStatus;
 }
 
 /** Sends the runs of cells, and separates them from the runs of other clients. */
-export function createRunRequests(notebook: Notebook, { forms, interpreters, status }: Options) {
+export function createRunRequests(notebook: Notebook, { edits, forms, interpreters, status }: Options) {
   const { noteId, api, cell: cellById, patchCell, dropOlderReads } = notebook;
   // The cells that this app started and that did not end yet. Run all has its own list.
   const ownRuns = new Set<string>();
@@ -35,6 +37,7 @@ export function createRunRequests(notebook: Notebook, { forms, interpreters, sta
     const params = cell && forms.params(cell);
     ownRuns.add(pid);
     const request = api("zeppelin.paragraph.run", { noteId, paragraphId: pid, ...(params && { params }) });
+    edits.saveAfter(pid, request);
     return request.then(() => { if (params) takeSentForms(pid, params); }, (e) => {
       ownRuns.delete(pid);
       throw e;

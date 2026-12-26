@@ -27,6 +27,7 @@ export function createCellEdits(notebook: Notebook, historyKey: string) {
   const titleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const replacedCopies = createReplacedCopies(ids);
   const verifying = new Set<string>();
+  const runRequests = new Map<string, Promise<unknown>>();
   const drafts = notebookDrafts(connectionId, noteId, reportError, (pid, copy) => {
     revisions.markSaved(pid);
     patchCell({ id: pid, ...copy });
@@ -73,7 +74,15 @@ export function createCellEdits(notebook: Notebook, historyKey: string) {
     return trackSave(connectionId, request());
   }
 
+  /** Zeppelin runs the text that it has, so a newer text must not arrive before the run request. */
+  function saveAfter(pid: string, runRequest: Promise<unknown>) {
+    runRequests.set(pid, runRequest);
+    const end = () => { if (runRequests.get(pid) === runRequest) runRequests.delete(pid); };
+    void runRequest.then(end, end);
+  }
+
   async function send(pid: string) {
+    if (runRequests.has(pid)) await runRequests.get(pid)!.catch(() => undefined);
     const p = cells().find((x) => x.id === pid);
     if (!p || drafts.reviews().has(pid) || isSaved(pid)) return;
     const sentRev = rev(pid);
@@ -203,6 +212,7 @@ export function createCellEdits(notebook: Notebook, historyKey: string) {
     editTitle,
     flushTitle,
     editText,
+    saveAfter,
     flush,
     merge: choices.merge,
     keepLocal: choices.keepLocal,

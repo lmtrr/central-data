@@ -1,4 +1,4 @@
-import type { ZeppelinParagraphJob } from "./types";
+import type { ZeppelinParagraph, ZeppelinParagraphJob } from "./types";
 
 const TERMINAL = new Set(["FINISHED", "ERROR", "ABORT"]);
 
@@ -8,6 +8,11 @@ export function isExecuting(status: string | null | undefined): boolean {
 
 export function isTerminal(status: string | null | undefined): boolean {
   return TERMINAL.has((status ?? "").toUpperCase());
+}
+
+/** The part of a cell that a run changes. */
+export function runFields({ id, status, results, dateUpdated, dateStarted, dateFinished }: ZeppelinParagraph) {
+  return { id, status, results, dateUpdated, dateStarted, dateFinished };
 }
 
 /** The progress of the first cell that runs, in percent. */

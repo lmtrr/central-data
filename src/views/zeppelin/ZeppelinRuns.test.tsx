@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "../../connections/types";
@@ -253,4 +254,32 @@ it("keeps the old output and sends no notification when the read before a run fa
   expect(getByLabelText("Run cell 1").classList.contains("pg-glyph")).toBe(true);
   expect(notify).not.toHaveBeenCalled();
   expect(api.mock.calls.some(([method]) => method === "zeppelin.paragraph.run")).toBe(false);
+});
+
+it.each(["RUNNING", "FINISHED"])("shows the run (%s) when only the answer to the run request is lost", async end => {
+  const { run, findByText, queryByText, getByLabelText } = await openNote({
+    "zeppelin.paragraph.run": () => { throw new Error("timed out"); },
+    "zeppelin.paragraph.get": () => ({
+      id: "a", text: "a", status: end, dateStarted: "2026-12-26 10:00:00", results: { code: "SUCCESS", msg: [{ type: "TEXT", data: "new output" }] },
+    }),
+  });
+  run(0);
+  await findByText("new output");
+  expect(queryByText("timed out", { exact: false })).toBeNull();
+  expect(getByLabelText(end === "RUNNING" ? "Cancel cell 1" : "Run cell 1")).toBeTruthy();
+});
+
+it("does not save newer text before the server has the run request", async () => {
+  const reply = Promise.withResolvers<null>();
+  const { run, container } = await openNote({ "zeppelin.paragraph.run": () => reply.promise });
+  run(0);
+  await posted();
+  const editor = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-content")!)!;
+  editor.dispatch({ changes: { from: 0, insert: "new " } });
+  fireEvent.blur(editor.contentDOM);
+  await wait(50);
+  const saves = () => api.mock.calls.filter(([method]) => method === "zeppelin.paragraph.update");
+  expect(saves()).toHaveLength(0);
+  reply.resolve(null);
+  await waitFor(() => expect(saves()[0]?.[1].text).toBe("new a"));
 });

@@ -2,7 +2,8 @@ import type { Connection } from "../../connections/types";
 import { reportError, reportInfo } from "../../status";
 import type { formEdits } from "../../zeppelin/forms";
 import { cellTitle, hasCode } from "../../zeppelin/directive";
-import { isExecuting } from "../../zeppelin/runState";
+import { is404 } from "../../zeppelin/errors";
+import { isExecuting, runFields } from "../../zeppelin/runState";
 import type { ZeppelinParagraph } from "../../zeppelin/types";
 import type { createCellConfigs } from "./cellConfigs";
 import type { createCellEdits } from "./cellEdits";
@@ -37,11 +38,11 @@ interface Options {
 
 /** The runs of single cells, the queue of chosen cells, and Run all. */
 export function createCellRuns(notebook: Notebook, options: Options) {
-  const { noteId, api, cell: cellById, editor, patchCell, reload, session, isDisposed, dropOlderReads, handleError } = notebook;
+  const { noteId, api, cell: cellById, editor, patchCell, reload, session, isDisposed, dropOlderReads, readRevision, handleError } = notebook;
   const { conn, edits, configs, interpreters, noteForms, forms, sync } = options;
 
   const status = createRunStatus(notebook, options);
-  const requests = createRunRequests(notebook, { forms, interpreters, status });
+  const requests = createRunRequests(notebook, { edits, forms, interpreters, status });
   const serverText = createServerTextCheck(notebook, edits);
   const queue = createCellQueue(notebook, { edits, configs, interpreters, noteForms, serverText, requests, status });
   const noteRun = createNoteRun(notebook, { edits, configs, interpreters, noteForms, forms, serverText, status, watchStop });
@@ -100,11 +101,24 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     status.notifyWhenRunEnds();
   }
 
+  /** Zeppelin can start the run although its answer does not arrive. */
+  async function showsStartedRun(before: ZeppelinParagraph): Promise<boolean> {
+    const revision = readRevision();
+    try {
+      const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: before.id });
+      if (p?.id !== before.id || (!isExecuting(p.status) && (p.dateStarted ?? null) === (before.dateStarted ?? null))) return false;
+      if (revision === readRevision()) patchCell(runFields(p));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function start(p: ZeppelinParagraph, requested: string, started: number) {
     try {
       await post(p.id, requested);
     } catch (e) {
-      return showFailedPost(p, started, e);
+      if (is404(e) || !await showsStartedRun(p)) return showFailedPost(p, started, e);
     }
     dropOlderReads();
     status.joinRun(started, p.id);
@@ -140,7 +154,7 @@ export function createCellRuns(notebook: Notebook, options: Options) {
     try {
       const p = await api<ZeppelinParagraph>("zeppelin.paragraph.get", { noteId, paragraphId: pid });
       if (!isWaiting() || p?.id !== pid || p.status !== "ERROR") return;
-      patchCell({ id: pid, status: p.status, results: p.results, dateUpdated: p.dateUpdated, dateStarted: p.dateStarted, dateFinished: p.dateFinished });
+      patchCell(runFields(p));
       status.notifyWhenRunEnds();
     } catch (e) {
       if (!isDisposed()) handleError(pid, e);

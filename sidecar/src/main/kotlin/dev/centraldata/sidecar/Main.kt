@@ -30,10 +30,28 @@ class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifi
 
     @Synchronized
     fun write(message: Any) {
-        // Each generator owns one JSON line. The pipe stays open for later replies.
-        WholeCharacters(mapper.factory.createGenerator(out).disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)).use {
-            mapper.writeValue(it, message)
+        try {
+            writeLine(message)
+        } catch (e: Throwable) {
+            // The new line ends the part that is already in the pipe, so the shell can ignore it.
+            endLine()
+            if (message !is RpcResponse) throw e
+            val reason = "Cannot send the answer: ${e.message ?: e.javaClass.name}"
+            writeLine(RpcResponse(id = message.id, error = RpcError(RpcErrorCodes.HANDLER_FAILURE, reason)))
         }
+    }
+
+    private fun writeLine(message: Any) {
+        // Each generator owns one JSON line. The pipe stays open for later replies.
+        // Without the closing brackets, the shell cannot take a part of an answer as the full answer.
+        val generator = mapper.factory.createGenerator(out)
+            .disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
+            .disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT)
+        WholeCharacters(generator).use { mapper.writeValue(it, message) }
+        endLine()
+    }
+
+    private fun endLine() {
         out.write('\n'.code)
         out.flush()
     }

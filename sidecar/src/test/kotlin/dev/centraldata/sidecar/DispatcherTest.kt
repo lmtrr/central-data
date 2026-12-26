@@ -106,6 +106,19 @@ class DispatcherTest {
     }
 
     @Test
+    fun `an answer that the app cannot write becomes an error with the id of the request`() {
+        val deep = "[".repeat(200) + "]".repeat(200)
+        val output = ByteArrayOutputStream()
+        val sender = RpcOutput(output, sidecarMapper())
+        sender.write(RpcResponse(id = IntNode(7), result = mapper.readTree(deep)))
+        sender.write(RpcResponse(id = IntNode(8), result = IntNode(1)))
+        val answers = output.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }
+            .mapNotNull { line -> runCatching { mapper.readTree(line) }.getOrNull() }
+        assertEquals(listOf(7, 8), answers.map { it["id"].asInt() })
+        assertEquals(RpcErrorCodes.HANDLER_FAILURE, answers.first()["error"]["code"].asInt())
+    }
+
+    @Test
     fun `stdout carries only json lines`() {
         val input = ByteArrayInputStream(
             """{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}

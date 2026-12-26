@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { Connection } from "../../connections/types";
 import { trackTask } from "../../status";
-import { isExecuting, noteStatus } from "../../zeppelin/runState";
+import { isExecuting, runProgress } from "../../zeppelin/runState";
 import { learnFromJobs, serverKey } from "../../zeppelin/serverClock";
 import type { ZeppelinNoteJobs } from "../../zeppelin/types";
 import type { createCellEdits } from "./cellEdits";
@@ -98,7 +98,7 @@ export function createRunStatus(notebook: Notebook, { conn, isVisible, edits, re
     learnFromJobs(serverKey(conn()), jobs);
     const n = note();
     if (!n) return;
-    const { progress } = noteStatus(jobs.paragraphs, jobs.isRunning);
+    const progress = runProgress(jobs.paragraphs);
     const localIds = n.paragraphs.map((p) => p.id);
     const serverIds = jobs.paragraphs.map((j) => j.id);
     const same = serverIds.length === localIds.length && serverIds.every((id, i) => id === localIds[i]);

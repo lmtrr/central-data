@@ -71,5 +71,3 @@ export function createNoteNavigation(notebook: Notebook, { edits, places, visibi
     toggleFind: () => (navigator() ? setNavigator(undefined) : openNavigator("Find")),
   };
 }
-
-export type NoteNavigation = ReturnType<typeof createNoteNavigation>;

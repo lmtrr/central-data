@@ -3,7 +3,6 @@ import { columnValues, contentWidth } from "./contentWidth";
 import DataTable, { type Col } from "./DataTable";
 
 export interface PreviewResult {
-  format?: string;
   schema?: { name: string; type?: string }[];
   rows?: unknown[][];
   /** Tells why rows are missing. */

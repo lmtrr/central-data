@@ -15,8 +15,6 @@ export interface YarnMetrics {
   totalAllocatedContainersAcrossPartition?: number;
   appsRunning?: number;
   appsPending?: number;
-  appsCompleted?: number;
-  appsFailed?: number;
   allocatedMB?: number;
   totalMB?: number;
   allocatedVirtualCores?: number;

@@ -44,7 +44,6 @@ export interface ZeppelinParagraph {
   settings?: ZeppelinParagraphSettings | null;
   dateStarted?: string | null;
   dateFinished?: string | null;
-  progressUpdateIntervalMs?: number | null;
   results?: ZeppelinResults | null;
 }
 

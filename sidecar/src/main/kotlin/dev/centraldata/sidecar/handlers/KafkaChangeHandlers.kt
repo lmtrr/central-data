@@ -18,6 +18,7 @@ import org.apache.kafka.common.errors.GroupNotEmptyException
 import org.apache.kafka.common.errors.TopicAuthorizationException
 import org.apache.kafka.common.errors.TopicDeletionDisabledException
 import org.apache.kafka.common.errors.TopicExistsException
+import org.apache.kafka.common.errors.UnsupportedVersionException
 import java.util.Optional
 
 private const val MAX_PARTITIONS = 10_000L
@@ -52,6 +53,9 @@ internal fun createTopic(admin: Admin, topic: NewTopic): Map<String, Any> {
         throw RuntimeException("The topic ${topic.name()} already exists.")
     } catch (e: TopicAuthorizationException) {
         throw RuntimeException("Kafka does not let this user create the topic ${topic.name()}")
+    } catch (e: UnsupportedVersionException) {
+        throw RuntimeException("These brokers are older than Kafka 2.4 and have no default numbers. " +
+            "Enter the partitions and the replication factor.")
     }
     return emptyMap()
 }
@@ -95,6 +99,8 @@ internal fun setTopicConfig(admin: Admin, setting: TopicSetting): Map<String, An
         admin.incrementalAlterConfigs(mapOf(resource to listOf(operation))).values().getValue(resource).await()
     } catch (e: TopicAuthorizationException) {
         throw RuntimeException("Kafka does not let this user change the settings of the topic ${setting.topic}")
+    } catch (e: UnsupportedVersionException) {
+        throw RuntimeException("A change of a topic setting needs Kafka 2.3 or later.")
     }
     return emptyMap()
 }

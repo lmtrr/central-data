@@ -58,6 +58,7 @@ import org.apache.kafka.common.errors.TopicAuthorizationException
 import org.apache.kafka.common.errors.TopicDeletionDisabledException
 import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
+import org.apache.kafka.common.errors.UnsupportedVersionException
 import org.apache.kafka.common.internals.KafkaFutureImpl
 import org.apache.kafka.common.protocol.Errors
 import org.apache.kafka.common.serialization.ByteArraySerializer
@@ -425,6 +426,8 @@ class KafkaChangeHandlersTest {
         assertEquals("The topic $TOPIC already exists.", createError(TopicExistsException("exists")))
         assertEquals("Kafka does not let this user create the topic $TOPIC", createError(TopicAuthorizationException(setOf(TOPIC))))
         assertEquals("Only 1 broker is registered.", createError(InvalidReplicationFactorException("Only 1 broker is registered.")))
+        assertEquals("These brokers are older than Kafka 2.4 and have no default numbers. Enter the partitions and the replication factor.",
+            createError(UnsupportedVersionException("Creating topics with default partitions/replication factor are only supported")))
     }
 
     @Test
@@ -483,6 +486,9 @@ class KafkaChangeHandlersTest {
         assertEquals("Invalid value a", error(InvalidConfigurationException("Invalid value a")))
         assertEquals("Kafka does not let this user change the settings of the topic $TOPIC",
             error(TopicAuthorizationException(setOf(TOPIC))))
+        // Seen with a broker of version 2.0.
+        assertEquals("A change of a topic setting needs Kafka 2.3 or later.",
+            error(UnsupportedVersionException("The node does not support INCREMENTAL_ALTER_CONFIGS")))
     }
 
     @Test

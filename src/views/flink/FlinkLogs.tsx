@@ -1,11 +1,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import LogViewer from "../components/LogViewer";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { logFileName } from "../logFile";
-import { callSidecar } from "../sidecar";
-import type { LogChunk } from "../spark/logstate";
-import { APPS_STALE_MS, sparkQuery } from "./spark/query";
+import LogViewer from "../../components/LogViewer";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { logFileName } from "../../logFile";
+import { callSidecar } from "../../sidecar";
+import type { LogChunk } from "../../spark/logstate";
+import { APPS_STALE_MS, sparkQuery } from "../spark/query";
 
 // Older versions of Flink do not give the time.
 interface FlinkLogFile { name: string; size: number; modifiedAt?: number | null }

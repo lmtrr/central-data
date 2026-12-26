@@ -1,15 +1,15 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import ExternalLink from "lucide-solid/icons/external-link";
-import LogViewer from "../components/LogViewer";
-import RetryNote from "../components/RetryNote";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { isLogsUnavailable } from "../errorText";
-import { logFileName } from "../logFile";
-import { openLink } from "../links";
-import { callSidecar } from "../sidecar";
-import type { LogChunk } from "../spark/logstate";
-import { APPS_STALE_MS, cachedQuery, sparkQuery } from "./spark/query";
+import LogViewer from "../../components/LogViewer";
+import RetryNote from "../../components/RetryNote";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { isLogsUnavailable } from "../../errorText";
+import { logFileName } from "../../logFile";
+import { openLink } from "../../links";
+import { callSidecar } from "../../sidecar";
+import type { LogChunk } from "../../spark/logstate";
+import { APPS_STALE_MS, cachedQuery, sparkQuery } from "../spark/query";
 
 export interface YarnAttempt {
   id: number;

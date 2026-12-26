@@ -1,10 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import Modal from "../components/Modal";
-import { connExtras } from "../connections/params";
-import type { Connection } from "../connections/types";
-import { callSidecar } from "../sidecar";
-import { reportSuccess, runTask } from "../status";
-import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
+import Modal from "../../components/Modal";
+import { connExtras } from "../../connections/params";
+import type { Connection } from "../../connections/types";
+import { callSidecar } from "../../sidecar";
+import { reportSuccess, runTask } from "../../status";
+import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "../spark/query";
 
 const shortName = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 

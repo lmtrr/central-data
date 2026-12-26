@@ -1,5 +1,5 @@
 import type { Connection } from "../connections/types";
-import { delay } from "./flinkSavepoint";
+import { delay } from "./flink/savepoint";
 import { serverAddress } from "./serverSignal";
 import { autoRefreshConnection } from "./spark/query";
 

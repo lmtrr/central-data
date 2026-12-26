@@ -11,7 +11,7 @@ import { setState, state } from "../store";
 import { pendingAppSelection, requestAppSelection } from "../viewRequests";
 import FileSystemView from "./FileSystemView";
 import { queryClient } from "./spark/query";
-import YarnLogs from "./YarnLogs";
+import YarnLogs from "./yarn/YarnLogs";
 import YarnView from "./YarnView";
 
 const call = vi.hoisted(() => vi.fn());

@@ -4,8 +4,8 @@ import ExternalLink from "lucide-solid/icons/external-link";
 import X from "lucide-solid/icons/x";
 import { openLink } from "../links";
 import FilterInput from "../components/FilterInput";
-import DataTable, { usageColumn, type Col } from "../components/DataTable";
-import DetailGrid, { type Detail } from "../components/DetailGrid";
+import DataTable from "../components/DataTable";
+import DetailGrid from "../components/DetailGrid";
 import { useMonitorActions } from "../components/MonitorActions";
 import OpenInSpark from "../components/OpenInSpark";
 import DetailHeader from "../components/DetailHeader";
@@ -14,227 +14,30 @@ import SplitPane from "../components/SplitPane";
 import SummaryStrip, { type Metric } from "../components/SummaryStrip";
 import Tabs from "../components/Tabs";
 import type { Connection } from "../connections/types";
-import { formatBytes, formatDuration, formatTime, formatUsage } from "../format";
+import { formatBytes, formatUsage } from "../format";
 import { connExtras } from "../connections/params";
 import { confirmDialog } from "../dialogs";
 import { callSidecar } from "../sidecar";
 import { reportError, reportSuccess, runTask } from "../status";
 import { followAppSelection } from "./appSelection";
 import { followStop } from "./followStop";
-import YarnMoveDialog from "./YarnMoveDialog";
-import YarnLogs, { type YarnAttempt } from "./YarnLogs";
+import YarnMoveDialog from "./yarn/YarnMoveDialog";
+import YarnLogs from "./yarn/YarnLogs";
 import { forgetMissingRow } from "./missingRow";
 import { createServerSignal } from "./serverSignal";
 import { APPS_STALE_MS, invalidateConnection, sparkQuery } from "./spark/query";
+import {
+  megabytes, NODE_COLUMNS, nodeProblem, type PickedQueue, pickQueue, QUEUE_COLUMNS, type YarnMetrics, type YarnNode, type YarnQueue,
+} from "./yarn/cluster";
+import {
+  APP_COLUMNS, APP_STATES, appDetails, type AppStateFilter, inState, isActive, isSpark, type YarnApp,
+} from "./yarn/applications";
+import { Attempts } from "./yarn/Attempts";
 
-const BYTES_PER_MB = 1024 * 1024;
-// The used capacity of a queue is over this value when the queue borrows from other queues.
-const FULL_PERCENT = 100;
 const TABS = ["Applications", "Nodes", "Queues"] as const;
 type Tab = (typeof TABS)[number];
 const DETAIL_TABS = ["Details", "Logs", "Attempts"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
-
-const APP_STATES = ["All", "Active", "Finished", "Failed"] as const;
-type AppStateFilter = (typeof APP_STATES)[number];
-const SPARK_TYPE = "SPARK";
-const ENDED_STATES = new Set(["FINISHED", "FAILED", "KILLED"]);
-
-const isActive = (app: YarnApp) => !ENDED_STATES.has(app.state ?? "");
-const isSpark = (app: YarnApp) => app.applicationType?.toUpperCase() === SPARK_TYPE;
-
-function inState(app: YarnApp, filter: AppStateFilter): boolean {
-  if (filter === "All") return true;
-  if (filter === "Active") return isActive(app);
-  // An application can end normally and report a failure in its final status.
-  const failed = [app.state, app.finalStatus].some((s) => s === "FAILED" || s === "KILLED");
-  return !isActive(app) && failed === (filter === "Failed");
-}
-
-interface YarnApp {
-  id: string;
-  name?: string | null;
-  user?: string | null;
-  queue?: string | null;
-  state?: string | null;
-  finalStatus?: string | null;
-  progress: number;
-  startedTime: number;
-  finishedTime?: number;
-  elapsedTime: number;
-  applicationType?: string | null;
-  trackingUrl?: string | null;
-  diagnostics?: string | null;
-  amHostHttpAddress?: string | null;
-  allocatedMB?: number;
-  allocatedVCores?: number;
-  runningContainers?: number;
-  memorySeconds?: number;
-  vcoreSeconds?: number;
-}
-
-interface YarnMetrics {
-  appsRunning?: number;
-  appsPending?: number;
-  appsCompleted?: number;
-  appsFailed?: number;
-  allocatedMB?: number;
-  totalMB?: number;
-  allocatedVirtualCores?: number;
-  totalVirtualCores?: number;
-  containersAllocated?: number;
-  activeNodes?: number;
-  totalNodes?: number;
-  unhealthyNodes?: number;
-  lostNodes?: number;
-}
-
-interface YarnNode {
-  id: string;
-  state?: string;
-  rack?: string;
-  nodeHTTPAddress?: string;
-  numContainers?: number;
-  usedMemoryMB?: number;
-  availMemoryMB?: number;
-  usedVirtualCores?: number;
-  availableVirtualCores?: number;
-  version?: string;
-  lastHealthUpdate?: number;
-  healthReport?: string;
-}
-
-interface YarnQueue {
-  path: string;
-  state?: string | null;
-  capacity?: number | null;
-  usedCapacity?: number | null;
-  maxCapacity?: number | null;
-  numApplications?: number | null;
-  usedMemoryMB?: number | null;
-  usedVCores?: number | null;
-}
-
-interface PickedQueue { path: string; names: Set<string> }
-
-/** The applications give the full path of their queue, or only its last part in old versions of YARN. */
-function pickQueue(path: string, queues: YarnQueue[]): PickedQueue {
-  const inside = queues.map((q) => q.path).filter((p) => p === path || p.startsWith(`${path}.`));
-  return { path, names: new Set(inside.flatMap((p) => [p, p.slice(p.lastIndexOf(".") + 1)])) };
-}
-
-const megabytes = (mb: number | null | undefined) => (mb == null ? null : mb * BYTES_PER_MB);
-const percent = (value: number | null | undefined) => (value == null ? null : `${value.toFixed(1)} %`);
-const count = (value: number | undefined) => (value == null || value < 0 ? null : value);
-
-const nodeTotal = (used: number | undefined, available: number | undefined) =>
-  (used == null || available == null ? null : used + available);
-const nodeMemory = (n: YarnNode) => ({
-  used: megabytes(n.usedMemoryMB), total: megabytes(nodeTotal(n.usedMemoryMB, n.availMemoryMB)),
-});
-const nodeCores = (n: YarnNode) => ({
-  used: n.usedVirtualCores, total: nodeTotal(n.usedVirtualCores, n.availableVirtualCores),
-});
-
-const nodeProblem = (label: string, nodes: number | undefined): Metric[] =>
-  (nodes ? [{ label, value: String(nodes), tone: "error" }] : []);
-
-const APP_COLUMNS: Col<YarnApp>[] = [
-  { id: "id", header: "ID", accessor: (a) => a.id, width: 240 },
-  { id: "name", header: "Name", accessor: (a) => a.name, width: 170, flexible: true },
-  { id: "user", header: "User", accessor: (a) => a.user, width: 80 },
-  { id: "queue", header: "Queue", accessor: (a) => a.queue, width: 100 },
-  { id: "state", header: "State", kind: "status", accessor: (a) => a.state, width: 110 },
-  { id: "finalStatus", header: "Final status", kind: "status", accessor: (a) => a.finalStatus, width: 120 },
-  { id: "progress", header: "Progress", kind: "progress", accessor: (a) => Math.round(a.progress), width: 120 },
-  { id: "startedTime", header: "Start time", kind: "date", accessor: (a) => a.startedTime, width: 170 },
-  { id: "elapsedTime", header: "Elapsed", kind: "duration", accessor: (a) => a.elapsedTime, width: 100 },
-  { id: "applicationType", header: "Type", accessor: (a) => a.applicationType, width: 90 },
-];
-
-/** A node or a queue that runs is healthy. It has no end to wait for, as an application has. */
-const serviceTone = ({ state }: { state?: string | null }) => (state === "RUNNING" ? "success" : undefined);
-
-const NODE_COLUMNS: Col<YarnNode>[] = [
-  { id: "id", header: "Node", accessor: (n) => n.id, width: 132 },
-  { id: "state", header: "State", kind: "status", accessor: (n) => n.state, tone: serviceTone, width: 110 },
-  { id: "containers", header: "Containers", kind: "count", accessor: (n) => n.numContainers, width: 85 },
-  usageColumn("memUsed", "Memory used", 185, nodeMemory, formatBytes),
-  usageColumn("coresUsed", "VCores used", 125, nodeCores),
-  { id: "rack", header: "Rack", accessor: (n) => n.rack, width: 130 },
-  { id: "http", header: "HTTP address", kind: "link", accessor: (n) => n.nodeHTTPAddress, href: (n) => n.nodeHTTPAddress, width: 160 },
-  { id: "version", header: "Version", accessor: (n) => n.version, width: 90 },
-  { id: "health", header: "Last health update", kind: "date", accessor: (n) => n.lastHealthUpdate, width: 170 },
-  { id: "healthReport", header: "Health report", accessor: (n) => n.healthReport, width: 260 },
-];
-
-const QUEUE_COLUMNS: Col<YarnQueue>[] = [
-  { id: "path", header: "Queue", accessor: (q) => q.path, width: 185 },
-  { id: "state", header: "State", kind: "status", accessor: (q) => q.state, tone: serviceTone, width: 110 },
-  { id: "capacity", header: "Capacity", accessor: (q) => percent(q.capacity), width: 85 },
-  {
-    id: "used", header: "Used", kind: "usage", accessor: (q) => percent(q.usedCapacity),
-    usage: (q) => ({ used: q.usedCapacity, total: FULL_PERCENT }), width: 140,
-  },
-  { id: "max", header: "Max capacity", accessor: (q) => percent(q.maxCapacity), width: 105 },
-  { id: "apps", header: "Applications", kind: "count", accessor: (q) => q.numApplications, width: 95 },
-  { id: "memory", header: "Memory used", kind: "bytes", accessor: (q) => megabytes(q.usedMemoryMB), width: 100 },
-  { id: "cores", header: "VCores used", kind: "number", accessor: (q) => q.usedVCores, width: 95 },
-];
-
-function appDetails(app: YarnApp): Detail[] {
-  const text = (value: unknown) => (value == null || value === "" ? "—" : String(value));
-  // The diagnostics tell why an application waits or failed.
-  const diagnostics: Detail[] = app.diagnostics?.trim() ? [["Diagnostics", app.diagnostics.trim(), { wide: true }]] : [];
-  return [
-    ...diagnostics,
-    ["Application ID", app.id],
-    ["Name", text(app.name)],
-    ["User", text(app.user)],
-    ["Queue", text(app.queue)],
-    ["Type", text(app.applicationType)],
-    ["State", text(app.state), { status: true }],
-    ["Final status", text(app.finalStatus), { status: true }],
-    ["Start time", formatTime(app.startedTime || null)],
-    ["Finish time", formatTime(app.finishedTime || null)],
-    ["Elapsed", formatDuration(app.elapsedTime)],
-    ["Tracking URL", text(app.trackingUrl), { wide: true }],
-    ["Application master", text(app.amHostHttpAddress)],
-    ["Running containers", text(count(app.runningContainers))],
-    ["Allocated memory", formatBytes(megabytes(count(app.allocatedMB)))],
-    ["Allocated VCores", text(count(app.allocatedVCores))],
-    ["Memory use (MB-seconds)", text(app.memorySeconds)],
-    ["CPU use (VCore-seconds)", text(app.vcoreSeconds)],
-  ];
-}
-
-function Attempts(props: { conn: () => Connection; appId: string }) {
-  const [selectedId, setSelectedId] = createSignal<string | null>(null);
-  const attempts = sparkQuery<YarnAttempt[]>(
-    props.conn, "yarn.application.attempts", () => ({ appId: props.appId }), APPS_STALE_MS);
-  const columns: Col<YarnAttempt>[] = [
-    { id: "id", header: "Attempt", kind: "number", accessor: (a) => a.id, width: 80 },
-    { id: "node", header: "Node", accessor: (a) => a.nodeId || null, width: 220 },
-    { id: "start", header: "Start time", kind: "date", accessor: (a) => a.startTime || null, width: 170 },
-    { id: "finish", header: "Finish time", kind: "date", accessor: (a) => a.finishedTime || null, width: 170 },
-    { id: "logs", header: "Logs", kind: "link", accessor: (a) => (a.logsLink ? "Open logs" : null), href: (a) => a.logsLink, width: 110 },
-  ];
-  return (
-    <DataTable
-      tableKey={`yarn-attempts:${props.conn().id}`}
-      data={attempts.data() ?? []}
-      columns={columns}
-      rowKey={(a) => String(a.id)}
-      loading={attempts.loading()}
-      error={attempts.error()}
-      onRetry={attempts.reload}
-      emptyText="YARN has no attempts for this application"
-      selectedKey={selectedId()}
-      onSelect={(a) => setSelectedId(String(a.id))}
-      hideChooser
-    />
-  );
-}
 
 export default function YarnView(props: { conn: Connection; tabKey: string }) {
   const conn = () => props.conn;

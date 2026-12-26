@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DialogHost from "../../components/DialogHost";
 import { resolveDialog } from "../../dialogs";
 import type { Connection } from "../../connections/types";
@@ -84,6 +84,43 @@ it("adds a property with the name that the user gives", async () => {
   saveWithRestart();
   await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
   expect(calls("zeppelin.interpreter.setting.update")[0].setting.properties).toHaveProperty(["spark.executor.cores"]);
+});
+
+describe("on Zeppelin 0.7", () => {
+  const option = { perNote: "shared", setPermission: true, users: ["ann"] };
+  const old = { ...setting("2ABC"), name: "spark", properties: { "spark.master": "local" }, option };
+  const oldGroup = { id: "2RANDOM", name: "md", properties: { parser: { defaultValue: "pegdown" } }, interpreterGroup: [] };
+
+  beforeEach(() => {
+    const answer = call.getMockImplementation()!;
+    call.mockImplementation(async (method: string, ...rest) => {
+      if (method === "zeppelin.interpreters") return [old];
+      if (method === "zeppelin.interpreter.groups") return { md: oldGroup };
+      return answer(method, ...rest);
+    });
+  });
+
+  it("shows and saves the properties and the owners in the form of the server", async () => {
+    await open("Interpreter settings");
+    fireEvent.input(await screen.findByDisplayValue("local"), { target: { value: "yarn" } });
+    screen.getByDisplayValue("ann");
+    saveWithRestart();
+    await waitFor(() => expect(calls("zeppelin.interpreter.setting.update")).toHaveLength(1));
+    const { setting: sent } = calls("zeppelin.interpreter.setting.update")[0];
+    expect(sent).toMatchObject({ properties: { "spark.master": "yarn" }, option });
+    expect(sent.option).not.toHaveProperty("owners");
+  });
+
+  it("creates a setting in the group that the user chose", async () => {
+    await open("Interpreter settings");
+    await screen.findByDisplayValue("local");
+    fireEvent.click(screen.getByTitle("Add"));
+    fireEvent.input(screen.getByPlaceholderText("Setting name"), { target: { value: "extra" } });
+    fireEvent.click(screen.getByText("Add"));
+    saveWithRestart();
+    await waitFor(() => expect(calls("zeppelin.interpreter.setting.create")).toHaveLength(1));
+    expect(calls("zeppelin.interpreter.setting.create")[0].setting).toMatchObject({ group: "md", properties: { parser: "pegdown" } });
+  });
 });
 
 it("does not replace a repository of the server when the user adds one", async () => {

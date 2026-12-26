@@ -3,6 +3,7 @@ import { connExtras } from "../../../connections/params";
 import type { Connection } from "../../../connections/types";
 import { callSidecar } from "../../../sidecar";
 import { repositoryOfServer, repositoryRequest, type ServerRepository } from "../../../zeppelin/repositories";
+import { isOldForm, oldSettingRequest, settingOfServer, type ServerSetting } from "../../../zeppelin/serverSettings";
 import { applyToBaseline, isNewId, planChanges, type PlanOp } from "../../../zeppelin/settings";
 import type {
   ZeppelinInterpreterProperty, ZeppelinInterpreterSetting, ZeppelinRepository,
@@ -26,6 +27,7 @@ export function createSettingsState(conn: () => Connection) {
   const [draftRepos, setDraftRepos] = createSignal<ZeppelinRepository[]>([]);
   const [groups, setGroups] = createSignal<Record<string, ZeppelinInterpreterSetting>>({});
   const [version, setVersion] = createSignal("");
+  const [usesOldForm, setUsesOldForm] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedRepoId, setSelectedRepoId] = createSignal<string | null>(null);
   const [isSaving, setIsSaving] = createSignal(false);
@@ -42,12 +44,14 @@ export function createSettingsState(conn: () => Connection) {
     setIsLoading(true);
     setLoadError("");
     try {
-      const [loadedSettings, loadedGroups, loadedRepos, server] = await Promise.all([
-        api<ZeppelinInterpreterSetting[]>("zeppelin.interpreters"),
+      const [serverSettings, loadedGroups, loadedRepos, server] = await Promise.all([
+        api<ServerSetting[]>("zeppelin.interpreters"),
         api<Record<string, ZeppelinInterpreterSetting>>("zeppelin.interpreter.groups"),
         api<ServerRepository[]>("zeppelin.repository.list").then((list) => list.map(repositoryOfServer)),
         api<{ version: string }>("zeppelin.version"),
       ]);
+      const loadedSettings = serverSettings.map(settingOfServer);
+      setUsesOldForm(serverSettings.some(isOldForm));
       setSettings(loadedSettings);
       setDraftSettings(loadedSettings);
       setGroups(loadedGroups);
@@ -84,7 +88,8 @@ export function createSettingsState(conn: () => Connection) {
     const setting: ZeppelinInterpreterSetting = {
       id: `draft:${draftCounter++}`,
       name,
-      group: group.group ?? group.id ?? groupName,
+      // Zeppelin 0.7 gives no group, and its id is random.
+      group: group.group ?? groupName,
       properties,
       dependencies: group.dependencies ?? [],
       option: group.option ?? { perNote: "shared", perUser: "shared" },
@@ -132,9 +137,11 @@ export function createSettingsState(conn: () => Connection) {
     return list.find((s) => s.name === name && !known.has(s.id))?.id;
   }
 
+  const settingRequest = (setting: ZeppelinInterpreterSetting) => (usesOldForm() ? oldSettingRequest(setting) : setting);
+
   // The draft gets the id of the server. If the id stays unknown, the draft id marks the setting as created.
   async function createSetting(draft: ZeppelinInterpreterSetting) {
-    const created = await api<{ id?: string } | null>("zeppelin.interpreter.setting.create", { setting: draft });
+    const created = await api<{ id?: string } | null>("zeppelin.interpreter.setting.create", { setting: settingRequest(draft) });
     const id = created?.id ?? await findCreatedId(draft.name) ?? draft.id;
     batch(() => {
       setDraftSettings((all) => all.map((s) => (s.id === draft.id ? { ...s, id } : s)));
@@ -146,7 +153,7 @@ export function createSettingsState(conn: () => Connection) {
   async function applyOp(op: PlanOp): Promise<void> {
     switch (op.kind) {
       case "setting.delete": await api("zeppelin.interpreter.setting.delete", { settingId: op.id }); break;
-      case "setting.update": await api("zeppelin.interpreter.setting.update", { settingId: op.id, setting: op.setting }); break;
+      case "setting.update": await api("zeppelin.interpreter.setting.update", { settingId: op.id, setting: settingRequest(op.setting) }); break;
       case "setting.create": await createSetting(op.setting); return;
       case "repo.delete": await api("zeppelin.repository.delete", { repositoryId: op.id }); break;
       case "repo.add": await api("zeppelin.repository.add", { repository: repositoryRequest(op.repository) }); break;

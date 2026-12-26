@@ -18,6 +18,7 @@ mod result_pages;
 mod saved_state;
 mod secrets;
 mod sidecar;
+mod ssh;
 mod ssh_hosts;
 mod tunnel;
 mod tunnel_params;

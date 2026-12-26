@@ -29,11 +29,11 @@ private const val ERROR_WAIT_MS = 1000L
 private const val MAX_PORT = 65535
 private const val LOGIN_HINT = "The app uses your SSH keys and SSH agent, and cannot ask for a password."
 
-// The same options as for the tunnels in src-tauri/src/tunnel.rs.
+// The same options as for the tunnels in src-tauri/src/ssh.rs.
 private val SSH_OPTIONS = listOf(
     "BatchMode=yes", "ServerAliveInterval=30", "StrictHostKeyChecking=accept-new", "ConnectTimeout=8")
 
-/** Gives the arguments of ssh. The rules for [sshHost] are the same as for the tunnels in src-tauri/src/tunnel.rs. */
+/** Gives the arguments of ssh. The rules for [sshHost] are the same as for the tunnels in src-tauri/src/ssh.rs. */
 internal fun sftpArguments(sshHost: String): List<String> {
     val (target, port) = parseDestination(sshHost.trim())
         ?: throw InvalidParamsException("Not a valid SSH host: $sshHost. Use an SSH alias, host, or user@host:port.")

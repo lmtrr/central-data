@@ -49,6 +49,13 @@ You can also paste the address of a web page of the service, for example `http:/
 Do not put a login in the address. The app saves addresses without encryption.
 The app does not add a port to an address that starts with `http://` or `https://`. The endpoint of an S3, Glue, EMR or Azure connection must start with `http://` or `https://`.
 
+Behind Apache Knox, use the address of the topology, and enter your login in the extended settings. For the topology `sandbox`, these are:
+
+- **HDFS:** `https://knox:8443/gateway/sandbox`
+- **YARN:** `https://knox:8443/gateway/sandbox/yarn`
+- **Spark:** `https://knox:8443/gateway/sandbox/sparkhistory`
+- **Zeppelin:** `https://knox:8443/gateway/sandbox/zeppelin`. For live output, the administrator must enable WebSockets in Knox.
+
 - **HDFS:** Browse, preview and download files and folders. Previews show CSV, TSV and JSON Lines files as a table, also with gzip. **Table** and **Text** change the view of these files. A `.json` file opens as text. Previews also open gzip text. **New folder**, **Rename**, **Change Permission** and **Delete** change the cluster.
   If the cluster has two NameNodes, set the second address in **Second NameNode URL**. The app uses the active one.
   A delete asks for confirmation.

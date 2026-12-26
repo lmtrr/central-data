@@ -2,6 +2,7 @@ package dev.centraldata.sidecar
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.core.JsonGenerator
+import com.fasterxml.jackson.core.StreamWriteConstraints
 import com.fasterxml.jackson.core.util.JsonGeneratorDelegate
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.handlers.registerHandlers
@@ -11,6 +12,9 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.BufferedOutputStream
 import java.util.concurrent.Executors
+
+/** The shell reads a maximum of 128 levels. */
+private const val MAX_LEVELS = 120
 
 /**
  * Writes a question mark for a half of a surrogate pair, for example of an emoji that a server cut.
@@ -27,6 +31,8 @@ private class WholeCharacters(generator: JsonGenerator) : JsonGeneratorDelegate(
 
 class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifier {
     private val out = BufferedOutputStream(output)
+    private val factory = mapper.factory.copy()
+        .setStreamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(MAX_LEVELS).build())
 
     @Synchronized
     fun write(message: Any) {
@@ -44,7 +50,7 @@ class RpcOutput(output: OutputStream, private val mapper: ObjectMapper) : Notifi
     private fun writeLine(message: Any) {
         // Each generator owns one JSON line. The pipe stays open for later replies.
         // Without the closing brackets, the shell cannot take a part of an answer as the full answer.
-        val generator = mapper.factory.createGenerator(out)
+        val generator = factory.createGenerator(out)
             .disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
             .disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT)
         WholeCharacters(generator).use { mapper.writeValue(it, message) }

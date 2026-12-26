@@ -8,10 +8,15 @@ import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class DispatcherTest {
+    @TempDir
+    lateinit var dir: File
+
     private val mapper = ObjectMapper().registerKotlinModule()
     private val dispatcher = Dispatcher(mapper).also { registerHandlers(it, mapper) }
 
@@ -116,6 +121,16 @@ class DispatcherTest {
             .mapNotNull { line -> runCatching { mapper.readTree(line) }.getOrNull() }
         assertEquals(listOf(7, 8), answers.map { it["id"].asInt() })
         assertEquals(RpcErrorCodes.HANDLER_FAILURE, answers.first()["error"]["code"].asInt())
+    }
+
+    @Test
+    fun `a value with many levels can be a text in an answer`() {
+        val deep = "[".repeat(200) + "]".repeat(200)
+        val shared = sidecarMapper()
+        val handlers = Dispatcher(shared).also { registerHandlers(it, shared) }
+        val file = File.createTempFile("deep", ".jsonl", dir).apply { writeText("{\"a\":$deep}\n") }
+        val request = mapOf("id" to 7, "method" to "file.preview", "params" to mapOf("path" to file.path))
+        assertEquals(deep, handlers.dispatch(mapper.writeValueAsString(request)).result?.at("/rows/0/0")?.asText())
     }
 
     @Test

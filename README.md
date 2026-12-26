@@ -462,6 +462,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `zeppelin.paragraph.*` | Read, add, change, move, delete, run and cancel a cell |
 | `zeppelin.interpreters`, `zeppelin.interpreter.*` | Read, change and restart interpreter settings |
 | `zeppelin.repository.*` | List, add and delete interpreter repositories |
+| `yarn.version` | Check the address of a YARN ResourceManager, and read its version |
 | `yarn.applications` | List applications from a YARN ResourceManager |
 | `yarn.application.attempts` | List the attempts of a YARN application and their log links |
 | `yarn.containers` | List the running containers of an application attempt |
@@ -479,7 +480,7 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `yarn.metrics`, `yarn.nodes`, `yarn.scheduler` | Cluster metrics, nodes, and queues from a YARN ResourceManager |
 | `hdfs.list`, `hdfs.status`, `hdfs.summary` | Browse HDFS through WebHDFS |
 | `hdfs.read`, `hdfs.preview`, `hdfs.download` | Read, preview, and download HDFS files |
-| `hdfs.mkdir`, `hdfs.rename`, `hdfs.setPermission`, `hdfs.delete` | Change HDFS files and folders |
+| `hdfs.upload`, `hdfs.mkdir`, `hdfs.rename`, `hdfs.setPermission`, `hdfs.delete` | Upload HDFS files, and change files and folders |
 | `sftp.home`, `sftp.list` | Read the path of the home folder, and browse an SFTP server |
 | `sftp.read`, `sftp.preview`, `sftp.download` | Read, preview, and download SFTP files |
 | `sftp.upload`, `sftp.mkdir`, `sftp.rename`, `sftp.setPermission`, `sftp.delete` | Upload SFTP files, and change files and folders |
@@ -510,7 +511,6 @@ Both are copied into the app bundle under `Resources/sidecar/`.
 | `azure.folderSize` | Count the blobs of an Azure folder and add up their sizes, with up to 20 list requests in one call |
 | `azure.upload`, `azure.mkdir`, `azure.rename`, `azure.delete`, `azure.deleteFolder` | Upload and rename Azure blobs, create folders, and delete blobs and folders |
 | `azure.link` | Sign a link that reads one Azure blob for one hour |
-| `cloud.*` | Reserved. Returns not implemented |
 
 The `download` and `upload` methods of `hdfs`, `sftp`, `s3` and `azure`, and `sftp.delete`, `s3.deleteFolder` and `azure.deleteFolder`, accept an optional `transferId`. With it, they send `transfer.progress`, and `transfer.cancel` can stop them.
 A stopped transfer fails with the error code -32011.

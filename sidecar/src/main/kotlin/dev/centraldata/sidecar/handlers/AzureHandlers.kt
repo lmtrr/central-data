@@ -2,7 +2,6 @@ package dev.centraldata.sidecar.handlers
 
 import com.azure.core.util.Context
 import com.azure.storage.blob.BlobClient
-import com.azure.storage.blob.BlobContainerClient
 import com.azure.storage.blob.models.BlobErrorCode
 import com.azure.storage.blob.models.BlobItem
 import com.azure.storage.blob.models.BlobListDetails

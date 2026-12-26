@@ -59,14 +59,6 @@ class DispatcherTest {
     }
 
     @Test
-    fun `cloud methods return not implemented`() {
-        listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue").forEach { method ->
-            val error = call(method).get("error")
-            assertEquals(-32001, error.get("code").asInt(), method)
-        }
-    }
-
-    @Test
     fun `responses do not mix result and error members`() {
         val success = mapper.writeValueAsString(
             dispatcher.dispatch("""{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}"""))

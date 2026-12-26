@@ -47,8 +47,6 @@ class Dispatcher(private val mapper: ObjectMapper) {
             RpcResponse(id = id, result = handler.handle(params))
         } catch (e: InvalidParamsException) {
             RpcResponse(id = id, error = RpcError(RpcErrorCodes.INVALID_PARAMS, e.message ?: "Invalid params"))
-        } catch (e: NotImplementedException) {
-            RpcResponse(id = id, error = RpcError(RpcErrorCodes.NOT_IMPLEMENTED, e.message ?: "Not implemented"))
         } catch (e: RpcException) {
             RpcResponse(id = id, error = RpcError(e.code, e.message ?: "Error"))
         } catch (e: Throwable) {
@@ -59,5 +57,4 @@ class Dispatcher(private val mapper: ObjectMapper) {
 }
 
 class InvalidParamsException(message: String) : Exception(message)
-class NotImplementedException(message: String) : Exception(message)
 class RpcException(val code: Int, message: String) : Exception(message)

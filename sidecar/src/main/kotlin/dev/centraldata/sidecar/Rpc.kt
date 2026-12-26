@@ -8,7 +8,6 @@ object RpcErrorCodes {
     const val METHOD_NOT_FOUND = -32601
     const val INVALID_PARAMS = -32602
     const val HANDLER_FAILURE = -32000
-    const val NOT_IMPLEMENTED = -32001
     const val YARN_LOGS_UNAVAILABLE = -32010
     const val TRANSFER_STOPPED = -32011
 }

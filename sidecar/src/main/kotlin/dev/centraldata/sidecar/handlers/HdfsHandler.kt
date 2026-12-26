@@ -7,7 +7,6 @@ import dev.centraldata.sidecar.optionalText
 import dev.centraldata.sidecar.requireText
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files

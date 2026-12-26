@@ -2,9 +2,7 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.centraldata.sidecar.Dispatcher
-import dev.centraldata.sidecar.NotImplementedException
 import dev.centraldata.sidecar.Notifier
-import dev.centraldata.sidecar.RpcHandler
 
 object Methods {
     const val PING = "system.ping"
@@ -83,7 +81,6 @@ object Methods {
     const val ZEPPELIN_LIVE_INTERPRETERS = "zeppelin.live.interpreters"
     const val ZEPPELIN_LIVE_DEFAULT_INTERPRETER = "zeppelin.live.defaultInterpreter"
     const val ZEPPELIN_LIVE_NOTE_PARAMS = "zeppelin.live.noteParams"
-    val CLOUD_METHODS = listOf("cloud.databricks", "cloud.emr", "cloud.dataproc", "cloud.glue")
 }
 
 fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Notifier = Notifier { _, _ -> }) {
@@ -174,7 +171,4 @@ fun registerHandlers(dispatcher: Dispatcher, mapper: ObjectMapper, notifier: Not
     dispatcher.register(Methods.ZEPPELIN_LIVE_INTERPRETERS, ZeppelinLiveInterpretersHandler())
     dispatcher.register(Methods.ZEPPELIN_LIVE_DEFAULT_INTERPRETER, ZeppelinLiveDefaultInterpreterHandler())
     dispatcher.register(Methods.ZEPPELIN_LIVE_NOTE_PARAMS, ZeppelinLiveNoteParamsHandler())
-    Methods.CLOUD_METHODS.forEach { name ->
-        dispatcher.register(name, RpcHandler { throw NotImplementedException("Method $name is not implemented yet") })
-    }
 }

@@ -77,6 +77,8 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    // Each test class starts its own servers on free ports, so the classes can run at the same time.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
     systemProperty("golden.update", System.getProperty("golden.update") ?: "false")
     // The CI log is the only place that shows why a test fails there.
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

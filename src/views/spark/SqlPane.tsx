@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
+import ErrorBanner from "../../components/ErrorBanner";
 import { copyOrReport } from "../../clipboard";
 import type { Col } from "../../components/DataTable";
 import SplitPane from "../../components/SplitPane";
@@ -88,9 +89,7 @@ function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
       )}>
         <Tabs tabs={["Operators", "Plan"]} active={tab()} onSelect={setTab} />
       </PaneHeader>
-      <Show when={detail.error()}>
-        <div class="error-banner"><span class="msg">{detail.error()}</span><button onClick={detail.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={detail.error()} onRetry={detail.reload} />
       <Show when={detail.data()?.errorMessage}>
         {(message) => <FailureReason title="Failure" text={message()} />}
       </Show>

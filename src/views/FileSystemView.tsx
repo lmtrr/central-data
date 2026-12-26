@@ -7,6 +7,7 @@ import FolderPlus from "lucide-solid/icons/folder-plus";
 import FolderSearch from "lucide-solid/icons/folder-search";
 import Copy from "lucide-solid/icons/copy";
 import ExternalLink from "lucide-solid/icons/external-link";
+import ErrorBanner from "../components/ErrorBanner";
 import { isComposingKey } from "../composition";
 import { openLink } from "../links";
 import FilterInput from "../components/FilterInput";
@@ -57,9 +58,7 @@ function FolderInfo(props: { conn: () => Connection; entry: FileEntry; hasSummar
   ]);
   return (
     <>
-      <Show when={summary.error()}>
-        <div class="error-banner"><span class="msg">{summary.error()}</span><button onClick={summary.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={summary.error()} onRetry={summary.reload} />
       <DetailGrid rows={rows()} />
     </>
   );

@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
 import DetailGrid, { type Detail } from "../../components/DetailGrid";
+import ErrorBanner from "../../components/ErrorBanner";
 import OpenLocation from "../../components/OpenLocation";
 import Tabs from "../../components/Tabs";
 import type { Connection } from "../../connections/types";
@@ -31,9 +32,7 @@ export function TableDetail(props: {
   const active = (table: HiveTable) => (tabs(table).includes(picked()) ? picked() : "Columns");
   return (
     <div class="pane">
-      <Show when={ownError(info.error(), props.serverError)}>
-        {(error) => <div class="error-banner"><span class="msg">{error()}</span><button onClick={info.reload}>Retry</button></div>}
-      </Show>
+      <ErrorBanner error={ownError(info.error(), props.serverError)} onRetry={info.reload} />
       <Show when={info.error() && info.error() === props.serverError && !info.data()}><div class="nothing">Could not read the table</div></Show>
       <Show when={info.data()}>
         {(table) => (

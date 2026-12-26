@@ -3,6 +3,7 @@ import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import Copy from "lucide-solid/icons/copy";
 import Download from "lucide-solid/icons/download";
+import ErrorBanner from "./ErrorBanner";
 import FilterInput from "./FilterInput";
 import { lastState, withoutColorCodes } from "../colorCodes";
 import { copyText } from "../contextmenu";
@@ -222,9 +223,7 @@ export default function LogViewer(props: Props) {
         <button class="icon-btn" aria-label="Save" title="Save the complete log" disabled={props.target() === null}
           onClick={() => void saveLog(props.fileName(), props.reader())}><Download /></button>
       </div>
-      <Show when={error()}>
-        <div class="error-banner"><span class="msg">{error()}</span><button onClick={retry}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={error()} onRetry={retry} />
       <Show when={notice()}>
         {(reason) => <RetryNote text={reason()} onRetry={retry} />}
       </Show>

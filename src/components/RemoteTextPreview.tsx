@@ -1,4 +1,5 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
+import ErrorBanner from "./ErrorBanner";
 import { withoutColorCodes } from "../colorCodes";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
@@ -63,9 +64,7 @@ export default function RemoteTextPreview(props: Props) {
 
   return (
     <>
-      <Show when={first.error()}>
-        <div class="error-banner"><span class="msg">{first.error()}</span><button onClick={first.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={first.error()} onRetry={first.reload} />
       <Show when={first.data()}>
         {(start) => (
           <Show when={!start().binary} fallback={<div class="nothing">This is a binary file. {props.otherWay} to see its content.</div>}>

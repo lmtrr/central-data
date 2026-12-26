@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import ErrorBanner from "../../components/ErrorBanner";
 import type { MenuPlace } from "../../components/menuPlace";
 import PopupMenu from "../../components/PopupMenu";
 import type { Connection } from "../../connections/types";
@@ -286,9 +287,7 @@ export default function ZeppelinView(props: Props) {
             revision={textRevision()} paragraphs={paragraphs()} close={navigation.close} navigate={navigation.navigate} />
         )}
       </Show>
-      <Show when={error()}>
-        <div class="error-banner"><span class="msg">{error()}</span><button onClick={noteRead.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={error()} onRetry={noteRead.reload} />
       <DraftNotices notebook={notebook} edits={edits} missing={missing.missingDrafts()} restore={draft => structure.insert([draft])} discard={missing.discardDraft} />
       <Show when={note()} fallback={<Show when={!error()}><div class="nothing">Loading note…</div></Show>}>
         <div class="pg-scroll" ref={places.setScroller}>

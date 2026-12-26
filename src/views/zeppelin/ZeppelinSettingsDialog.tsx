@@ -1,4 +1,5 @@
 import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
+import ErrorBanner from "../../components/ErrorBanner";
 import Modal from "../../components/Modal";
 import Tabs from "../../components/Tabs";
 import TypeIcon from "../../components/TypeIcon";
@@ -95,9 +96,7 @@ export default function ZeppelinSettingsDialog(props: Props) {
         <TypeIcon type={props.conn.type} /> Zeppelin settings <span class="zs-conn">{props.conn.name}</span>
       </div>
       <Tabs tabs={TABS} active={tab()} onSelect={openTab} />
-      <Show when={loadError() && !showsLiveBindings()}>
-        <div class="error-banner"><span class="msg">{loadError()}</span><button onClick={retry}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={!showsLiveBindings() ? loadError() : null} onRetry={retry} />
       <div class="zs-body">
         <Show when={isLoaded() || showsLiveBindings()} fallback={<Show when={isLoading()}><div class="nothing">Loading…</div></Show>}>
           <Switch>

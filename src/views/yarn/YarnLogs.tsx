@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import ExternalLink from "lucide-solid/icons/external-link";
+import ErrorBanner from "../../components/ErrorBanner";
 import LogViewer from "../../components/LogViewer";
 import RetryNote from "../../components/RetryNote";
 import { connExtras } from "../../connections/params";
@@ -97,12 +98,7 @@ export default function YarnLogs(props: { conn: () => Connection; appId: string;
 
   return (
     <>
-      <Show when={error()}>
-        <div class="error-banner">
-          <span class="msg">{error()}</span>
-          <button onClick={retry}>Retry</button>
-        </div>
-      </Show>
+      <ErrorBanner error={error()} onRetry={retry} />
       <Show when={filesUnavailable()}>
         <RetryNote text={files.error() ?? ""} onRetry={retry} />
       </Show>

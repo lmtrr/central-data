@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untra
 import Maximize from "lucide-solid/icons/maximize";
 import ZoomIn from "lucide-solid/icons/zoom-in";
 import ZoomOut from "lucide-solid/icons/zoom-out";
+import ErrorBanner from "../../components/ErrorBanner";
 import { mergeDag, svgSize, type DagResult } from "../../spark/dag";
 import { trackLoading } from "../../status";
 
@@ -182,12 +183,7 @@ export default function DagView(props: Props) {
 
   return (
     <div class="dag-wrap">
-      <Show when={props.error ?? renderError()}>
-        <div class="error-banner">
-          <span class="msg">{props.error ?? renderError()}</span>
-          <button onClick={props.onRetry}>Retry</button>
-        </div>
-      </Show>
+      <ErrorBanner error={props.error ?? renderError()} onRetry={props.onRetry} />
       <div class="dag-toolbar">
         <button class="icon-btn" title="Fit" onClick={fit}><Maximize /></button>
         <button class="icon-btn" title="Zoom in (⌘+)" onClick={() => zoomAt(1.25, viewport!.clientWidth / 2, viewport!.clientHeight / 2)}><ZoomIn /></button>

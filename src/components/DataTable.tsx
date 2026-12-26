@@ -5,6 +5,7 @@ import { openContextMenu } from "../contextmenu";
 import { exportCsv } from "../csv";
 import { trackLoading } from "../status";
 import { ColumnsButton, registerTable, unregisterTable } from "./ColumnsChooser";
+import ErrorBanner from "./ErrorBanner";
 import type { MenuItem } from "./PopupMenu";
 import { createRightEdge } from "./rightEdge";
 import { createRowSelection, type RowSelectionProps } from "./rowSelection";
@@ -257,12 +258,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           <div class="right-edge" aria-hidden="true"><div style={{ height: `${rightEdge.height()}px` }} /></div>
         </Show>
         <Show when={isFirstLoad()}><span class="visually-hidden">Loading…</span></Show>
-        <Show when={props.error}>
-          <div class="error-banner">
-            <span class="msg">{props.error}</span>
-            <Show when={props.onRetry}><button onClick={() => props.onRetry?.()}>Retry</button></Show>
-          </div>
-        </Show>
+        <ErrorBanner error={props.error} onRetry={props.onRetry} />
         <table
           class="data"
           tabIndex={0}

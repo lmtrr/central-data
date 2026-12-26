@@ -2,6 +2,7 @@ import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
 import X from "lucide-solid/icons/x";
+import ErrorBanner from "../components/ErrorBanner";
 import { openLink } from "../links";
 import FilterInput from "../components/FilterInput";
 import DataTable from "../components/DataTable";
@@ -142,9 +143,7 @@ export default function YarnView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <Show when={metrics.error()}>
-        <div class="error-banner"><span class="msg">{metrics.error()}</span><button onClick={metrics.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={metrics.error()} onRetry={metrics.reload} />
       <Show when={summary().length > 0}><SummaryStrip metrics={summary()} /></Show>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} badge={(t) => (
         <Show when={t === "Applications" && apps.data()}>

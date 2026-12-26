@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import type { Connection } from "../../connections/types";
 import { formatBytes, formatDuration, formatDurationNs, type SparkApplication } from "../../format";
 import type { StageData, TaskData } from "../../spark/types";
+import ErrorBanner from "../../components/ErrorBanner";
 import { StatusLabel } from "../../components/StatusIcon";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
 
@@ -63,7 +64,7 @@ function TaskTiming(props: Source & { stage: StageData }) {
   return (
     <div class="stage-timing">
       <Show when={tasks.loading()}>Loading task times…</Show>
-      <Show when={tasks.error()}><span class="error-banner">{tasks.error()}</span></Show>
+      <ErrorBanner error={tasks.error()} onRetry={tasks.reload} />
       <Show when={tasks.data()}>
         <Show when={skew()}>{s => <div>Possible skew: partition {s().partition} read {formatBytes(s().largest)}
           {" "}of input and shuffle data. Sample median: {formatBytes(s().median)}.</div>}</Show>
@@ -105,7 +106,7 @@ export default function StageAnalysis(props: Source) {
       <span>Top {LIMIT} attempts in this application. Executor time is the sum across tasks.</span>
       <Show when={stages.loading()}><span>Loading stages…</span></Show>
     </div>
-    <Show when={stages.error()}><div class="error-banner">{stages.error()}</div></Show>
+    <ErrorBanner error={stages.error()} onRetry={stages.reload} />
     <Show when={stages.data()}>
       <Show when={ranked().length} fallback={<div>No positive values for this metric.</div>}>
         <div class="table-wrap"><table class="data">
@@ -131,7 +132,7 @@ export default function StageAnalysis(props: Source) {
               </tr>
               <Show when={stage().failureReason || open()}>
                 <tr class="stage-detail"><td colSpan={COLUMN_COUNT}>
-                  <Show when={stage().failureReason}><div class="error-banner">{stage().failureReason}</div></Show>
+                  <Show when={stage().failureReason}><div class="error-banner"><span class="msg">{stage().failureReason}</span></div></Show>
                   <Show when={open()}><TaskTiming {...props} stage={stage()} /></Show>
                 </td></tr>
               </Show>

@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import Copy from "lucide-solid/icons/copy";
+import ErrorBanner from "../../components/ErrorBanner";
 import DetailGrid from "../../components/DetailGrid";
 import DataTable, { type Col } from "../../components/DataTable";
 import OpenLocation from "../../components/OpenLocation";
@@ -64,9 +65,7 @@ export function ClusterPane(props: {
 function DetailsTab(props: { detail: Query<EmrClusterDetail> }) {
   return (
     <>
-      <Show when={props.detail.error()}>
-        <div class="error-banner"><span class="msg">{props.detail.error()}</span><button onClick={props.detail.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={props.detail.error()} onRetry={props.detail.reload} />
       <Show when={props.detail.data()}>
         {(cluster) => <DetailGrid rows={clusterDetails(cluster())} />}
       </Show>

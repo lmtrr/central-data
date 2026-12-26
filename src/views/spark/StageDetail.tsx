@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import ErrorBanner from "../../components/ErrorBanner";
 import { ColumnsChooser } from "../../components/ColumnsChooser";
 import DataTable, { type Col } from "../../components/DataTable";
 import DetailGrid from "../../components/DetailGrid";
@@ -131,9 +132,7 @@ function TaskDistribution(props: StageQueryProps) {
   });
   return (
     <div class="kv-grid task-distribution" style={{ flex: 1 }}>
-      <Show when={summary.error()}>
-        <div class="error-banner"><span class="msg">{summary.error()}</span><button onClick={summary.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={summary.error()} onRetry={summary.reload} />
       <Show when={rows().length > 0} fallback={<div class="nothing">{summary.loading() ? "Loading…" : "No task metrics"}</div>}>
         <table>
           <thead><tr><th>Metric</th><For each={QUANTILES}>{(name) => <th>{name}</th>}</For></tr></thead>

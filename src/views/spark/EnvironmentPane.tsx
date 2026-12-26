@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import ErrorBanner from "../../components/ErrorBanner";
 import FilterInput from "../../components/FilterInput";
 import { formatTime, latestAttempt, type SparkApplication } from "../../format";
 import type { EnvironmentInfo } from "../../spark/types";
@@ -81,9 +82,7 @@ const environmentQuery = (conn: PaneProps["conn"], app: () => SparkApplication) 
 function Loading(props: { query: ReturnType<typeof environmentQuery> }) {
   return (
     <>
-      <Show when={props.query.error()}>
-        <div class="error-banner"><span class="msg">{props.query.error()}</span><button onClick={props.query.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={props.query.error()} onRetry={props.query.reload} />
       <Show when={!props.query.data() && props.query.loading()}><div class="nothing">Loading…</div></Show>
     </>
   );

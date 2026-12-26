@@ -1,6 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import CircleX from "lucide-solid/icons/circle-x";
 import TriangleAlert from "lucide-solid/icons/triangle-exclamation-point";
+import ErrorBanner from "../../components/ErrorBanner";
 import { findInsights, type Insight } from "../../spark/insights";
 import type { ExecutorSummary, StageData } from "../../spark/types";
 import { hasLog, type PaneProps } from "./common";
@@ -22,12 +23,7 @@ export default function InsightsPane(props: PaneProps) {
 
   return (
     <div class="insights">
-      <Show when={error()}>
-        <div class="error-banner">
-          <span class="msg">{error()}</span>
-          <button onClick={() => { stages.reload(); executors.reload(); }}>Retry</button>
-        </div>
-      </Show>
+      <ErrorBanner error={error()} onRetry={() => { stages.reload(); executors.reload(); }} />
       <Show when={!stages.loading() && !executors.loading()} fallback={<div class="nothing">Loading…</div>}>
         <For each={insights()} fallback={<Show when={!error()}><div class="nothing">The app found no common problem in the stages and executors.</div></Show>}>
           {(insight) => (

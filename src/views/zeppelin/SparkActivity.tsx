@@ -4,6 +4,7 @@ import { formatBytes, formatDuration, formatUsage, type SparkApplication } from 
 import { tasksToRun, type ExecutorSummary, type JobData } from "../../spark/types";
 import { state } from "../../store";
 import { appParams, RUNNING_STALE_MS, sparkQuery } from "../spark/query";
+import ErrorBanner from "../../components/ErrorBanner";
 import PanelHeader from "../../components/PanelHeader";
 import Segmented from "../../components/Segmented";
 import { StatusLabel } from "../../components/StatusIcon";
@@ -102,7 +103,7 @@ function Application(props: { server: Connection; app: SparkApplication; active:
   });
   return (
     <div class="spark-summary">
-      <Show when={jobs.error() || executors.error()}><div class="error-banner">{jobs.error() || executors.error()}</div></Show>
+      <ErrorBanner error={jobs.error() || executors.error()} onRetry={() => { jobs.reload(); executors.reload(); }} />
       <Show when={executors.data()}>
         <SummaryStrip metrics={totals()} />
       </Show>
@@ -145,7 +146,7 @@ function Applications(props: { server: Connection; active: boolean; notebook: No
       <option value="">{apps.loading() ? "Loading…" : apps.data()?.length ? "Choose a running application" : "No running applications"}</option>
       <For each={apps.data()}>{app => <option value={app.id} selected={app.id === id()}>{app.name} ({app.id})</option>}</For>
     </select>
-    <Show when={apps.error()}><span class="error-banner">{apps.error()}</span></Show>
+    <ErrorBanner error={apps.error()} onRetry={apps.reload} />
     <Show when={selected()?.id} keyed>{_id => <Application server={props.server} app={selected()!} active={props.active} notebook={props.notebook} />}</Show>
   </>;
 }

@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import ErrorBanner from "../components/ErrorBanner";
 import FilterInput from "../components/FilterInput";
 import DataTable from "../components/DataTable";
 import { useMonitorActions } from "../components/MonitorActions";
@@ -141,9 +142,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <Show when={overview.error()}>
-        <div class="error-banner"><span class="msg">{overview.error()}</span><button onClick={overview.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={overview.error()} onRetry={overview.reload} />
       <Show when={summary().length > 0}><SummaryStrip metrics={summary()} /></Show>
       <Tabs tabs={TABS} active={tab()} onSelect={setTab} />
       <Show when={tab() === "Jobs"}>
@@ -203,9 +202,7 @@ export default function FlinkView(props: { conn: Connection; tabKey: string }) {
         />
       </Show>
       <Show when={tab() === "Logs"}>
-        <Show when={taskManagers.error()}>
-          <div class="error-banner"><span class="msg">{taskManagers.error()}</span><button onClick={taskManagers.reload}>Retry</button></div>
-        </Show>
+        <ErrorBanner error={taskManagers.error()} onRetry={taskManagers.reload} />
         <FlinkLogs conn={conn} taskManagerIds={(taskManagers.data() ?? []).map((t) => t.id)}
           chosenManager={logManager()} onManager={setLogManager} />
       </Show>

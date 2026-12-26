@@ -1,4 +1,5 @@
 import { createSignal, onCleanup, Show } from "solid-js";
+import ErrorBanner from "../components/ErrorBanner";
 import DetailGrid, { type Detail } from "../components/DetailGrid";
 import type { Connection } from "../connections/types";
 import { connExtras } from "../connections/params";
@@ -91,9 +92,7 @@ export default function ObjectFolderSize(props: { conn: () => Connection; prefix
 
   return (
     <>
-      <Show when={status() === "failed"}>
-        <div class="error-banner"><span class="msg">{error()}</span><button onClick={() => void calculate()}>Continue</button></div>
-      </Show>
+      <ErrorBanner error={status() === "failed" ? error() : null} onRetry={() => void calculate()} retryLabel="Continue" />
       <Show when={note()}>
         {(text) => (
           <div class="console-note info">

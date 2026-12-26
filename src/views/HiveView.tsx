@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import ErrorBanner from "../components/ErrorBanner";
 import DataTable, { type Col } from "../components/DataTable";
 import FilterInput from "../components/FilterInput";
 import RefreshButton from "../components/RefreshButton";
@@ -57,9 +58,7 @@ export default function HiveView(props: { conn: Connection; tabKey: string }) {
 
   return (
     <div class="editor">
-      <Show when={databases.error()}>
-        <div class="error-banner"><span class="msg">{databases.error()}</span><button onClick={refresh}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={databases.error()} onRetry={refresh} />
       <Show when={!listFailed() || database()}>
         <SplitPane
           direction="horizontal"

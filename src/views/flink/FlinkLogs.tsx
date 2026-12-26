@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import ErrorBanner from "../../components/ErrorBanner";
 import LogViewer from "../../components/LogViewer";
 import { connExtras } from "../../connections/params";
 import type { Connection } from "../../connections/types";
@@ -43,9 +44,7 @@ export default function FlinkLogs(props: Props) {
 
   return (
     <>
-      <Show when={files.error()}>
-        <div class="error-banner"><span class="msg">{files.error()}</span><button onClick={files.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={files.error()} onRetry={files.reload} />
       <LogViewer
         target={target}
         pending={files.loading() || !!files.error()}

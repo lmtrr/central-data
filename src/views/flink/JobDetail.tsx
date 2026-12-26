@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import CircleStop from "lucide-solid/icons/circle-stop";
 import ExternalLink from "lucide-solid/icons/external-link";
+import ErrorBanner from "../../components/ErrorBanner";
 import DataTable from "../../components/DataTable";
 import MenuButton from "../../components/MenuButton";
 import DetailHeader from "../../components/DetailHeader";
@@ -39,9 +40,7 @@ function Exceptions(props: JobPaneProps) {
   const exceptions = sparkQuery<FlinkException[]>(props.conn, "flink.job.exceptions", () => ({ jobId: props.job.id }), APPS_STALE_MS);
   return (
     <>
-      <Show when={exceptions.error()}>
-        <div class="error-banner"><span class="msg">{exceptions.error()}</span><button onClick={exceptions.reload}>Retry</button></div>
-      </Show>
+      <ErrorBanner error={exceptions.error()} onRetry={exceptions.reload} />
       <Show when={exceptions.data()}>
         {(list) => (
           <Show when={list().length > 0} fallback={<div class="nothing">This job has no exceptions.</div>}>

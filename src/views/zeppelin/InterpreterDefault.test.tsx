@@ -286,6 +286,7 @@ it.each(["Run cell 1", "Run all", "Run selected (1)"])("does not start %s with a
   expect(runs).toEqual([]);
   expect(calls("zeppelin.note.runAll")).toEqual([]);
   expect(editor().state.doc.toString()).toBe("%sql\ndrop table a");
+  await settle();
   run();
   await waitFor(() => expect(runs).toEqual(["%sql\ndrop table a"]));
 });
@@ -407,6 +408,7 @@ it("ignores an old read of the default after the user changed the default", asyn
   handlers["zeppelin.note.get"] = () => read.promise;
   run();
   await waitFor(() => expect(runs).toHaveLength(1));
+  await settle();
   update("a", { status: "RUNNING" });
   update("a", NEW_RUN);
   handlers["zeppelin.note.get"] = note;

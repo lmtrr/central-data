@@ -25,7 +25,16 @@ internal const val REGISTRY_URL = "schemaRegistryUrl"
 /** Reads the REST API of a Confluent schema registry. Karapace, Redpanda and Apicurio have the same API. */
 internal class SchemaRegistry(mapper: ObjectMapper) : HttpGetHandler(mapper) {
     override fun handle(params: JsonNode?): JsonNode =
-        mapper.valueToTree(get(params, "/subjects").map { it.asText() }.sorted())
+        mapper.valueToTree(subjects(params).map { it.asText() }.sorted())
+
+    private fun subjects(params: JsonNode?): JsonNode = try {
+        get(params, "/subjects")
+    } catch (e: HttpStatusException) {
+        // A registry without subjects gives an empty list, so this answer comes from a different server or path.
+        if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+        throw RuntimeException("The server at ${params.requireText(REGISTRY_URL)} has no Confluent schema registry. " +
+            "For Apicurio, add /apis/ccompat/v7 to the address.", e)
+    }
 
     /** Without a version in the params, the result has the latest schema. */
     fun schema(params: JsonNode?): SubjectSchema {

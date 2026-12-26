@@ -262,6 +262,15 @@ class SchemaRegistryTest {
     }
 
     @Test
+    fun `an address without the list of subjects gives a hint for Apicurio`() = withRegistry(emptyMap()) { url ->
+        val error = assertThrows(RuntimeException::class.java) {
+            SchemaRegistry(mapper).handle(mapper.valueToTree(mapOf("schemaRegistryUrl" to url)))
+        }
+        assertEquals("The server at $url has no Confluent schema registry. " +
+            "For Apicurio, add /apis/ccompat/v7 to the address.", error.message)
+    }
+
+    @Test
     fun `a subject gives its latest schema or the schema of a version`() {
         val latest = """{"id":7,"version":2,"schemaType":"PROTOBUF","schema":"syntax","references":[{"name":"m","subject":"money","version":1}]}"""
         withRegistry(mapOf(

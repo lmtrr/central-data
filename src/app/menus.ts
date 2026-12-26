@@ -6,7 +6,8 @@ import { copyOrReport } from "../clipboard";
 import { openContextMenu } from "../contextmenu";
 import { requestRefresh } from "../refresh";
 import { toggleSidebar } from "../sidebar";
-import { state, type OpenTab } from "../store";
+import type { OpenTab } from "../openTab";
+import { state } from "../store";
 import { closeAllTabs, closeOtherTabs, closeTab, closeTabsToRight, openSettingsTab, reopenTab } from "../tabs";
 
 /** The menu of a place that has no menu of its own. */

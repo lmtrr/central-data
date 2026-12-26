@@ -1,5 +1,6 @@
 import type { Connection } from "./connections/types";
-import { connectionById, hasNoteFields, isFilled, setSetting, setting, type OpenTab } from "./store";
+import { hasNoteFields, isFilled, type OpenTab } from "./openTab";
+import { connectionById, setSetting, setting } from "./store";
 
 const RECENT_CONNECTIONS_KEY = "recentConnections";
 const MAX_RECENT_CONNECTIONS = 6;

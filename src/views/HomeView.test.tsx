@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EDIT_CONNECTION_EVENT, OPEN_CONNECTION_MENU_EVENT } from "../addConnection";
 import type { Connection } from "../connections/types";
 import { fallbackMenu } from "../contextmenu";
-import { setState, state, type OpenTab } from "../store";
+import type { OpenTab } from "../openTab";
+import { setState, state } from "../store";
 import HomeView from "./HomeView";
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));

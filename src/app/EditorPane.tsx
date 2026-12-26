@@ -3,7 +3,8 @@ import TypeIcon from "../components/TypeIcon";
 import ViewBoundary from "../components/ViewBoundary";
 import { upsertConnection } from "../connections/changes";
 import type { Connection } from "../connections/types";
-import { state, type OpenTab } from "../store";
+import type { OpenTab } from "../openTab";
+import { state } from "../store";
 import { isObjectStore } from "../views/objectStores";
 import { tabConnection } from "./tabInfo";
 

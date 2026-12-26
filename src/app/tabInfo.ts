@@ -1,4 +1,5 @@
-import { connectionById, type OpenTab } from "../store";
+import type { OpenTab } from "../openTab";
+import { connectionById } from "../store";
 import type { Connection } from "../connections/types";
 
 export function tabConnection(tab: OpenTab): Connection | undefined {

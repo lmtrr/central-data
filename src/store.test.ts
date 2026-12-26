@@ -3,7 +3,8 @@ import type { Connection } from "./connections/types";
 import { folderLabel, isPinned, pinnedFolders, togglePin } from "./pinnedFolders";
 import { removeConnection, renameConnection, upsertConnection } from "./connections/changes";
 import { clearRecentItems, recentConnections, recentItems } from "./recentItems";
-import { flushState, setSetting, setState, setting, state, type OpenTab } from "./store";
+import type { OpenTab } from "./openTab";
+import { flushState, setSetting, setState, setting, state } from "./store";
 import {
   activateTab, closeTab, discardTab, moveTab, navBack, navForward, openConnectionTab, openTab, reopenTab, setTabTitle,
 } from "./tabs";

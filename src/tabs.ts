@@ -1,7 +1,8 @@
 import { batch } from "solid-js";
 import type { Connection } from "./connections/types";
 import { addRecentConnection, addRecentItem, removeRecentItem, setRecentItemTitle } from "./recentItems";
-import { connectionById, connectionTabKey, saveState, SETTINGS_TAB_KEY, setState, state, type OpenTab } from "./store";
+import { connectionTabKey, SETTINGS_TAB_KEY, type OpenTab } from "./openTab";
+import { connectionById, saveState, setState, state } from "./store";
 
 export function openTab(tab: OpenTab): void {
   if (!state.tabs.some((t) => t.key === tab.key)) {

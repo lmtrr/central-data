@@ -23,7 +23,8 @@ import { itemIcon } from "../fileIcons";
 import { openLink } from "../links";
 import { openLocalFile } from "../openFile";
 import { clearRecentItems, recentConnections, recentItems, removeRecentItem } from "../recentItems";
-import { connectionById, setting, state, type OpenTab } from "../store";
+import type { OpenTab } from "../openTab";
+import { connectionById, setting, state } from "../store";
 import { openConnectionTab, openTab } from "../tabs";
 import { parentPath } from "./fileSystemChanges";
 

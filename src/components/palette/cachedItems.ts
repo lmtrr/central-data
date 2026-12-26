@@ -1,7 +1,8 @@
 import type { InfiniteData } from "@tanstack/solid-query";
 import type { Connection } from "../../connections/types";
 import { recentItems } from "../../recentItems";
-import { state, type OpenTab } from "../../store";
+import type { OpenTab } from "../../openTab";
+import { state } from "../../store";
 import { openTab } from "../../tabs";
 import { queryClient } from "../../views/spark/query";
 import { noteListQuery, noteTabKey, noteTitle, openNote } from "../../zeppelin/noteList";

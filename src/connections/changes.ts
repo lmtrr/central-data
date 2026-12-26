@@ -2,28 +2,33 @@ import { batch } from "solid-js";
 import { queryClient } from "../queryClient";
 import { forgetPins } from "../pinnedFolders";
 import { removeRecentConnection, removeRecentItems } from "../recentItems";
-import { connectionById, connectionTabKey, saveState, setConnectionLoads, setState, state } from "../store";
+import { connectionTabKey } from "../openTab";
+import { connectionById, saveState, setConnectionLoads, setState, state } from "../store";
 import { closeTab } from "../tabs";
 import { forgetWorkspaces } from "../zeppelin/workspaceStore";
 import { copyName, isInsideGroup, type ConnectionGroup } from "./groups";
 import { migrateConnection } from "./migrate";
 import type { Connection } from "./types";
 
+type Part = (conn: Connection) => string | boolean | undefined;
+
+const SERVER_PARTS: Part[] = [(c) => c.type, (c) => c.url, (c) => c.tunnel?.sshHost];
+const LOGIN_PARTS: Part[] = [(c) => c.authType, (c) => c.username, (c) => c.zeppelinUser, (c) => c.zeppelinAnonymous];
+const FOLDER_PARTS: Part[] = [(c) => c.type, (c) => c.s3?.bucket, (c) => c.azure?.container];
+
+/** Removes the saved data that belongs to the server or to the login from before the change. */
+function forgetOldServer(old: Connection, conn: Connection): void {
+  const hasOther = (parts: Part[]) => parts.some((part) => part(old) !== part(conn));
+  const hasOtherServer = hasOther(SERVER_PARTS);
+  if (old.type === "zeppelin" && (hasOtherServer || hasOther(LOGIN_PARTS))) forgetWorkspaces(conn.id);
+  if (hasOtherServer) removeRecentItems((item) => item.connectionId === conn.id);
+  if (hasOther(FOLDER_PARTS)) forgetPins(conn.id);
+}
+
 export function upsertConnection(conn: Connection): void {
   const index = state.connections.findIndex((c) => c.id === conn.id);
-  const old = state.connections[index];
-  if (old?.type === "zeppelin" && (old.url !== conn.url || old.type !== conn.type ||
-      old.authType !== conn.authType || old.username !== conn.username || old.zeppelinUser !== conn.zeppelinUser ||
-      old.zeppelinAnonymous !== conn.zeppelinAnonymous || old.tunnel?.sshHost !== conn.tunnel?.sshHost)) {
-    forgetWorkspaces(conn.id);
-  }
-  const hasOtherServer = old && (old.type !== conn.type || old.url !== conn.url || old.tunnel?.sshHost !== conn.tunnel?.sshHost);
-  if (hasOtherServer) removeRecentItems((item) => item.connectionId === conn.id);
-  const hasOtherFolders = old && (old.type !== conn.type || old.s3?.bucket !== conn.s3?.bucket ||
-    old.azure?.container !== conn.azure?.container);
-  if (hasOtherFolders) forgetPins(conn.id);
-  if (index >= 0) setState("connections", index, conn);
-  else setState("connections", state.connections.length, conn);
+  if (index >= 0) forgetOldServer(state.connections[index], conn);
+  setState("connections", index >= 0 ? index : state.connections.length, conn);
   // The tab of a connection shows the name of the connection.
   setState("tabs", (t) => t.key === connectionTabKey(conn.id), "title", conn.name);
   saveState();

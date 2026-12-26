@@ -7,7 +7,7 @@ import DataTable from "./DataTable";
 import DetailHeader from "./DetailHeader";
 import SplitPane from "./SplitPane";
 
-afterEach(() => { cleanup(); setState("settings", {}); });
+afterEach(() => { cleanup(); setState({ settings: {} }); });
 
 const mount = () =>
   render(() => <SplitPane direction="horizontal" persistKey="t" defaultRatio={0.4} first="a" second="b" />);

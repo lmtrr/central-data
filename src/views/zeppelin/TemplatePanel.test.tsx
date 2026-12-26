@@ -8,7 +8,7 @@ import { setState } from "../../store";
 import TemplatePanel from "./TemplatePanel";
 import { parseInterpreter } from "../../zeppelin/directive";
 
-afterEach(() => { cleanup(); setState("settings", {}); });
+afterEach(() => { cleanup(); setState({ settings: {} }); });
 
 it("saves, expands, edits and deletes a custom template", async () => {
   const { getByLabelText, getByText, queryByText } = render(() => <TemplatePanel close={vi.fn()} />);

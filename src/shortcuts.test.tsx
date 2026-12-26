@@ -99,6 +99,7 @@ it.each(["f", "/"])("closes the command palette before Command+%s", async (key) 
   fireEvent.keyDown(document.body, { key: "k", metaKey: true });
   fireEvent.keyDown(document.querySelector(".palette input")!, { key, metaKey: true });
   expect(document.querySelector(".palette")).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 });
 
 it("closes an open menu with Command+F", async () => {

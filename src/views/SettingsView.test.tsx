@@ -5,7 +5,7 @@ import { setState } from "../store";
 import SettingsView from "./SettingsView";
 
 vi.mock("../appearance", async (original) => ({ ...(await original<object>()), isFontInstalled: () => true }));
-afterEach(() => { cleanup(); setState("settings", {}); });
+afterEach(() => { cleanup(); setState({ settings: {} }); });
 
 const fontSelect = (label: string) =>
   screen.getByText(label).closest(".setting-row")!.querySelector("select")!;

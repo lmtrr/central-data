@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { messages } from "./status";
 import { flushState, loadState, saveState, state } from "./store";
 
@@ -9,8 +9,15 @@ const set = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load } }));
 
+beforeEach(() => {
+  load.mockReset().mockResolvedValue({ get, set, save: vi.fn() });
+  for (const mock of [get, set, invoke]) mock.mockReset();
+});
+
 it("retries the store after an initial load failure", async () => {
-  load.mockRejectedValueOnce(new Error("not ready")).mockResolvedValue({ get, set, save: vi.fn() });
+  vi.resetModules();
+  const { loadState, state } = await import("./store");
+  load.mockRejectedValueOnce(new Error("not ready"));
   get.mockResolvedValue({ tabs: [{ key: "settings", kind: "settings", title: "Settings" }], activeTab: "settings" });
   await loadState();
   await loadState();
@@ -18,7 +25,6 @@ it("retries the store after an initial load failure", async () => {
 });
 
 it("does not replace saved connections with defaults after a failed read", async () => {
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockRejectedValueOnce(new Error("read failed"));
   vi.useFakeTimers();
   try {
@@ -32,7 +38,6 @@ it("does not replace saved connections with defaults after a failed read", async
 });
 
 it("restores a valid active tab if the saved tab no longer exists", async () => {
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockResolvedValue({ tabs: [{ key: "valid", kind: "file", title: "File" }], activeTab: "removed" });
   await loadState();
   expect(state.activeTab).toBe("valid");
@@ -50,7 +55,6 @@ it.each([
   ["invalid tool window width", { toolWindowWidth: "wide" }],
   ["negative tool window width", { toolWindowWidth: -1 }],
 ])("does not overwrite a store with %s", async (_, value) => {
-  set.mockClear();
   get.mockResolvedValue(value);
   vi.useFakeTimers();
   try {
@@ -62,7 +66,6 @@ it.each([
 });
 
 it("does not restore a notebook under another notebook's draft key", async () => {
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockResolvedValue({ connections: [{ id: "a", type: "zeppelin", name: "Test" }],
     tabs: [{ kind: "note", key: "note:a:other", connectionId: "a", noteId: "orders", title: "Orders" }] });
   await loadState();
@@ -89,7 +92,6 @@ it("upgrades old settings without restoring duplicate or orphan notebook tabs", 
 });
 
 it("adds the scheme to a stored HDFS address", async () => {
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockResolvedValue({ connections: [{ id: "h", type: "hdfs", name: "HDFS", url: "nn:9870", dataNodeUrl: "dn:9864" }] });
   await loadState();
   expect(state.connections[0]).toMatchObject({ url: "http://nn:9870", dataNodeUrl: "http://dn:9864" });
@@ -97,7 +99,6 @@ it("adds the scheme to a stored HDFS address", async () => {
 
 it("tells that the settings file was damaged, and uses the restored copy", async () => {
   invoke.mockResolvedValueOnce({ kind: "damaged", file: "connections.damaged-1.json", restored: true });
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockResolvedValue({ sidebarVisible: false });
   expect(await loadState()).toBe("loaded");
   expect(state.sidebarVisible).toBe(false);
@@ -106,9 +107,7 @@ it("tells that the settings file was damaged, and uses the restored copy", async
 
 it("does not save when the settings file is not readable", async () => {
   invoke.mockResolvedValueOnce({ kind: "unreadable", reason: "Permission denied" });
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   get.mockResolvedValue(undefined);
-  set.mockClear();
   expect(await loadState()).toBe("failed");
   saveState();
   await flushState();
@@ -116,9 +115,7 @@ it("does not save when the settings file is not readable", async () => {
 });
 
 it("makes a safety copy only of a state that it accepts", async () => {
-  load.mockResolvedValue({ get, set, save: vi.fn() });
   const copies = () => invoke.mock.calls.filter(([command]) => command === "back_up_saved_state");
-  invoke.mockClear();
   get.mockResolvedValue({ schemaVersion: 999 });
   expect(await loadState()).toBe("invalid");
   expect(copies()).toHaveLength(0);

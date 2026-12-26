@@ -8,7 +8,6 @@ import { baseExtensions, cellActions, languageExtension } from "./kit";
 import { interpreterCompletion } from "../zeppelin/interpreterCompletion";
 import { parseInterpreter } from "../zeppelin/directive";
 import { interpreterResolver } from "../zeppelin/interpreters";
-import { setState } from "../store";
 import { saveTemplates } from "./templates";
 
 const GROUPS = [
@@ -18,7 +17,7 @@ const GROUPS = [
 ];
 
 let view: EditorView;
-afterEach(() => { view?.destroy(); setState("settings", {}); });
+afterEach(() => { view?.destroy(); saveTemplates([]); });
 
 async function open(doc: string, interpreter: string) {
   view = new EditorView({

@@ -1,4 +1,11 @@
 import { configure } from "@solidjs/testing-library";
+import { vi } from "vitest";
+
+// Without the shell, each change of a setting gives an error some time later, also during the next test.
+vi.mock("@tauri-apps/plugin-store", () => ({
+  Store: { load: async () => ({ get: async () => undefined, set: async () => {}, save: async () => {} }) },
+}));
+
 // jsdom has no layout. CodeMirror measures the selection with these calls.
 if (typeof Range !== "undefined") {
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;

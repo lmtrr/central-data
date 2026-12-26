@@ -25,6 +25,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  clearMessages();
   localStorage.clear();
   api.mockReset();
 });
@@ -269,6 +270,7 @@ it("stores run times only on request and removes them when disabled", async () =
   setState({ activeTab: "test:n" });
   const mount = () => render(() => <><ZeppelinView conn={connection} noteId="n" tabKey="test:n" />{headerActions()}</>);
   const first = mount();
+  await first.findByLabelText("Select cell 1 for execution");
   fireEvent.click(await first.findByTitle("More"));
   fireEvent.click(first.getByText("Run History"));
   const box = await first.findByLabelText("Keep run times on this device");

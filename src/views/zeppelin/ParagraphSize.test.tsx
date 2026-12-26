@@ -283,7 +283,8 @@ it("reads the note again when a config save made a reload old", async () => {
 
     requestRefresh("test:n");
     for (const attempt of [0, 1]) {
-      await vi.waitFor(() => expect(reads).toHaveLength(attempt + 1));
+      // The query waits one second before it tries again.
+      await vi.waitFor(() => expect(reads).toHaveLength(attempt + 1), { timeout: 5000 });
       reads[attempt].reject(new Error("offline"));
     }
     await waitFor(() => expect(container.querySelector(".error-banner")?.textContent).toContain("offline"));

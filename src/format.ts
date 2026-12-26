@@ -158,6 +158,10 @@ export function statusTone(status: string | null | undefined): StatusTone {
     case "NEW":
     case "NEW_SAVING":
     case "CANCELLING":
+    case "CANCELING":
+    case "RECONCILING":
+    case "RESIZING":
+    case "RECONFIGURING":
     case "DECOMMISSIONING":
       return "pending";
     default:

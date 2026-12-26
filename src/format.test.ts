@@ -110,6 +110,11 @@ it("shows a Spark task that gets its result as a task that runs", () => {
   expect(statusLabel("GET RESULT")).toBe("Get result");
 });
 
+it("shows a change that is not complete as pending", () => {
+  // Flink writes CANCELLING for a job and CANCELING for a task.
+  for (const status of ["CANCELLING", "CANCELING", "RESIZING"]) expect(statusTone(status)).toBe("pending");
+});
+
 it("does not show a skipped stage as a stage that waits", () => {
   expect(statusTone("SKIPPED")).toBe("neutral");
 });

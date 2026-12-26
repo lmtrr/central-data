@@ -23,8 +23,18 @@ export const APPS_STALE_MS = 5_000;
 export const RUNNING_STALE_MS = 10_000;
 export const NOTES_STALE_MS = 30_000;
 
-export function appDetailStaleMs(app: SparkApplication): number {
-  return appStatus(app) === "COMPLETED" ? Infinity : RUNNING_STALE_MS;
+/** The time for which an answer stays fresh. It can depend on the time of the answer. */
+type StaleTime = number | ((query: { state: { dataUpdatedAt: number } }) => number);
+
+const completeSince = new Map<string, number>();
+
+/** The details of a complete application do not change. An answer from before its end can miss the last jobs. */
+function appDetailStaleMs(app: SparkApplication): StaleTime {
+  if (appStatus(app) !== "COMPLETED") return RUNNING_STALE_MS;
+  const attempt = JSON.stringify(appParams(app));
+  const seenAt = completeSince.get(attempt) ?? Date.now();
+  completeSince.set(attempt, seenAt);
+  return ({ state }) => (state.dataUpdatedAt >= seenAt ? Infinity : 0);
 }
 
 export interface Query<T> {
@@ -42,7 +52,7 @@ export interface Query<T> {
 export function cachedQuery<T>(
   key: () => unknown[],
   fetch: () => Promise<T>,
-  staleTime: number | (() => number) = 10_000,
+  staleTime: number | (() => StaleTime) = 10_000,
   enabled: () => boolean = () => true,
 ): Query<T> {
   return queryFrom(() => {
@@ -74,7 +84,7 @@ export function sparkQuery<T>(
   conn: () => Connection,
   method: string,
   params: () => Record<string, unknown>,
-  staleTime: number | (() => number) = 10_000,
+  staleTime: number | (() => StaleTime) = 10_000,
   enabled: () => boolean = () => true,
 ): Query<T> {
   return cachedQuery(
@@ -113,6 +123,17 @@ export function autoRefreshConnection(connId: string): void {
 export function appParams(app: SparkApplication): Record<string, unknown> {
   const attemptId = latestAttempt(app)?.attemptId;
   return { appId: app.id, ...(attemptId ? { attemptId } : {}) };
+}
+
+/** Reads one kind of detail of an application. */
+export function detailQuery<T>(
+  source: { readonly conn: () => Connection; readonly app: SparkApplication },
+  method: string,
+  params: () => Record<string, unknown> = () => ({}),
+  enabled?: () => boolean,
+): Query<T> {
+  return sparkQuery(source.conn, method, () => ({ ...appParams(source.app), ...params() }),
+    () => appDetailStaleMs(source.app), enabled);
 }
 
 export function sparkUiUrl(conn: Connection, app: SparkApplication): string {

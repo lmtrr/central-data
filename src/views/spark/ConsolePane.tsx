@@ -9,7 +9,7 @@ import { callSidecar } from "../../sidecar";
 import type { LogChunk } from "../../spark/logstate";
 import type { ExecutorSummary } from "../../spark/types";
 import { hasLog } from "./common";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { appParams, detailQuery } from "./query";
 
 const LOG_TYPES = ["stdout", "stderr"] as const;
 
@@ -21,8 +21,7 @@ interface Props {
 }
 
 export default function ConsolePane(props: Props) {
-  const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors",
-    () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const executors = detailQuery<ExecutorSummary[]>(props, "spark.executors");
   const withLogs = createMemo(() =>
     (executors.data() ?? []).filter(hasLog),
   );

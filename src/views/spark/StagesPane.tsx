@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import SplitPane from "../../components/SplitPane";
 import { counted } from "../../format";
 import type { StageData } from "../../spark/types";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 import { type PaneProps, reportCount, runningCount } from "./common";
 import { forgetMissingRow } from "../missingRow";
 import ListPane from "./ListPane";
@@ -10,7 +10,7 @@ import StageDetail from "./StageDetail";
 import { STAGE_COLUMNS, stageKey } from "./stageColumns";
 
 export default function StagesPane(props: PaneProps) {
-  const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const stages = detailQuery<StageData[]>(props, "spark.stages");
   const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
   const selected = createMemo(() => (stages.data() ?? []).find((s) => stageKey(s) === selectedKey()) ?? null);
   forgetMissingRow({ list: stages.data, selectedId: selectedKey, row: selected, clear: () => setSelectedKey(null) });

@@ -10,7 +10,7 @@ import { LABELS } from "../../spark/labels";
 import type { SqlExecutionDetail, SqlExecutionInfo, SqlMetric } from "../../spark/types";
 import { reportCount, runningCount, type PaneProps } from "./common";
 import { forgetMissingRow } from "../missingRow";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 import FailureReason from "./FailureReason";
 import ListPane from "./ListPane";
 
@@ -29,7 +29,7 @@ const SQL_COLUMNS: Col<SqlExecutionInfo>[] = [
 ];
 
 export default function SqlPane(props: PaneProps) {
-  const sql = sparkQuery<SqlExecutionInfo[]>(props.conn, "spark.sql", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const sql = detailQuery<SqlExecutionInfo[]>(props, "spark.sql");
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => sql.data()?.find((s) => s.id === selectedId()));
   forgetMissingRow({ list: sql.data, selectedId, row: selected, clear: () => setSelectedId(null) });
@@ -73,8 +73,7 @@ export function metricParts({ value }: SqlMetric): { total: string; spread?: str
 
 function SqlDetail(props: PaneProps & { execution: SqlExecutionInfo }) {
   const [tab, setTab] = createSignal("Operators");
-  const detail = sparkQuery<SqlExecutionDetail>(props.conn, "spark.sql.execution",
-    () => ({ ...appParams(props.app), executionId: String(props.execution.id) }), () => appDetailStaleMs(props.app));
+  const detail = detailQuery<SqlExecutionDetail>(props, "spark.sql.execution", () => ({ executionId: String(props.execution.id) }));
   const operators = createMemo(() => (detail.data()?.nodes ?? []).filter((node) => node.metrics.length > 0)
     .sort((a, b) => a.nodeId - b.nodeId));
   const jobIds = () => inOrder([...props.execution.runningJobIds, ...props.execution.failedJobIds, ...props.execution.successJobIds]);

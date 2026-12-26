@@ -4,7 +4,7 @@ import FilterInput from "../../components/FilterInput";
 import { formatTime, latestAttempt, type SparkApplication } from "../../format";
 import type { EnvironmentInfo } from "../../spark/types";
 import type { PaneProps } from "./common";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 
 const ENV_SECTIONS: [keyof EnvironmentInfo, string][] = [
   ["runtime", "Runtime"],
@@ -76,7 +76,7 @@ function Sections(props: { rows: (key: keyof EnvironmentInfo) => Row[]; filter: 
 }
 
 const environmentQuery = (conn: PaneProps["conn"], app: () => SparkApplication) =>
-  sparkQuery<EnvironmentInfo>(conn, "spark.environment", () => appParams(app()), () => appDetailStaleMs(app()));
+  detailQuery<EnvironmentInfo>({ conn, get app() { return app(); } }, "spark.environment");
 
 function Loading(props: { query: ReturnType<typeof environmentQuery> }) {
   return (

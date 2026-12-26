@@ -720,3 +720,28 @@ it("opens the log of a lost executor from its insight", async () => {
   fireEvent.click(await screen.findByText("Open log"));
   await waitFor(() => expect(loggedExecutors()).toEqual(["4"]));
 });
+
+it("loads the details again when an application that ran at the last look is complete, and then only one time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const names = ["first", "last"];
+  call.mockImplementation(async (method: string) => (method === "spark.jobs"
+    ? names.map((name, id) => ({ id, name, status: "SUCCEEDED", stageIds: [], numTasks: 1, numCompletedTasks: 1 })).slice(0, isComplete ? 2 : 1) : []));
+  let isComplete = false;
+  const show = (completed: boolean) => render(() =>
+    <JobsPane conn={() => conn} app={{ ...app, attempts: [{ attemptId: "2", completed }] }} />);
+  const running = show(false);
+  await screen.findByText("first");
+  running.unmount();
+
+  isComplete = true;
+  vi.setSystemTime(Date.now() + 60_000);
+  const complete = show(true);
+  await screen.findByText("last");
+  complete.unmount();
+
+  call.mockClear();
+  vi.setSystemTime(Date.now() + 60_000);
+  show(true);
+  await screen.findByText("last");
+  expect(call).not.toHaveBeenCalled();
+});

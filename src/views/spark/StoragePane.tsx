@@ -1,7 +1,7 @@
 import DataTable, { type Col } from "../../components/DataTable";
 import { LABELS } from "../../spark/labels";
 import type { RddStorageInfo } from "../../spark/types";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 import type { PaneProps } from "./common";
 
 const RDD_COLUMNS: Col<RddStorageInfo>[] = [
@@ -17,7 +17,7 @@ const RDD_COLUMNS: Col<RddStorageInfo>[] = [
 ];
 
 export default function StoragePane(props: PaneProps) {
-  const rdds = sparkQuery<RddStorageInfo[]>(props.conn, "spark.storage", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const rdds = detailQuery<RddStorageInfo[]>(props, "spark.storage");
   return (
     <DataTable
       tableKey={`spark-rdds:${props.conn().id}`}

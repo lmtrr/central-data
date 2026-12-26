@@ -4,7 +4,7 @@ import SummaryStrip, { type Metric } from "../../components/SummaryStrip";
 import { LABELS } from "../../spark/labels";
 import { formatBytes, formatUsage } from "../../format";
 import type { ExecutorSummary } from "../../spark/types";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 import { hasLog, type PaneProps, reportCount } from "./common";
 
 // Dynamic allocation removes idle executors, so a dead executor is not an error.
@@ -29,7 +29,7 @@ const EXECUTOR_COLUMNS: Col<ExecutorSummary>[] = [
 ];
 
 export default function ExecutorsPane(props: PaneProps) {
-  const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const executors = detailQuery<ExecutorSummary[]>(props, "spark.executors");
   const metrics = createMemo<Metric[]>(() => {
     const list = executors.data() ?? [];
     const active = list.filter((e) => e.active);

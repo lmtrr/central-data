@@ -4,15 +4,13 @@ import TriangleAlert from "lucide-solid/icons/triangle-exclamation-point";
 import { findInsights, type Insight } from "../../spark/insights";
 import type { ExecutorSummary, StageData } from "../../spark/types";
 import { hasLog, type PaneProps } from "./common";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 
 const ICON_SIZE = 14;
 
 export default function InsightsPane(props: PaneProps) {
-  const read = <T,>(method: string) =>
-    sparkQuery<T>(props.conn, method, () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const stages = read<StageData[]>("spark.stages");
-  const executors = read<ExecutorSummary[]>("spark.executors");
+  const stages = detailQuery<StageData[]>(props, "spark.stages");
+  const executors = detailQuery<ExecutorSummary[]>(props, "spark.executors");
   const error = () => stages.error() ?? executors.error();
   const insights = createMemo(() => findInsights(stages.data() ?? [], executors.data() ?? []));
 

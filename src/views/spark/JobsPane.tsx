@@ -8,7 +8,7 @@ import { LABELS } from "../../spark/labels";
 import { counted, elapsed } from "../../format";
 import { tasksToRun, type JobData, type StageData } from "../../spark/types";
 import type { DagResult } from "../../spark/dag";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 import DagView from "./DagView";
 import { type PaneProps, reportCount, runningCount } from "./common";
 import { forgetMissingRow } from "../missingRow";
@@ -33,8 +33,8 @@ const JOB_COLUMNS: Col<JobData>[] = [
 ];
 
 export default function JobsPane(props: PaneProps) {
-  const jobs = sparkQuery<JobData[]>(props.conn, "spark.jobs", () => appParams(props.app), () => appDetailStaleMs(props.app));
-  const stages = sparkQuery<StageData[]>(props.conn, "spark.stages", () => appParams(props.app), () => appDetailStaleMs(props.app));
+  const jobs = detailQuery<JobData[]>(props, "spark.jobs");
+  const stages = detailQuery<StageData[]>(props, "spark.stages");
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const selected = createMemo(() => (jobs.data() ?? []).find((j) => j.id === selectedId()) ?? null);
   forgetMissingRow({ list: jobs.data, selectedId, row: selected, clear: () => setSelectedId(null) });
@@ -46,10 +46,8 @@ export default function JobsPane(props: PaneProps) {
     props.onJumped?.();
   });
   reportCount(props, "Jobs", () => jobs.data()?.length, () => runningCount(jobs.data()));
-  const dag = sparkQuery<DagResult>(props.conn, "spark.dag.job", () => ({
-    ...appParams(props.app),
-    jobId: String(selected()?.id ?? -1),
-  }), () => appDetailStaleMs(props.app), () => selected() != null && rightTab() === "DAG");
+  const dag = detailQuery<DagResult>(props, "spark.dag.job",
+    () => ({ jobId: String(selected()?.id ?? -1) }), () => selected() != null && rightTab() === "DAG");
   const jobStages = createMemo(() => {
     const job = selected();
     if (!job) return null;

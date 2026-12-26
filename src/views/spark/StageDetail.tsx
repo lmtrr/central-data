@@ -13,12 +13,12 @@ import DagView from "./DagView";
 import { errorSummary } from "./failure";
 import { hasLog, type PaneProps } from "./common";
 import FailureReason from "./FailureReason";
-import { appDetailStaleMs, appParams, sparkQuery } from "./query";
+import { detailQuery } from "./query";
 
 interface StageQueryProps {
   conn: () => Connection;
+  app: SparkApplication;
   params: () => Record<string, unknown>;
-  staleMs: () => number;
 }
 
 const tasksTableKey = (conn: Connection) => `spark-tasks:${conn.id}`;
@@ -50,12 +50,12 @@ type TaskChoice = keyof typeof TASK_CHOICES;
 // The sidecar asks for this number of tasks. See TASK_LIST_LENGTH.
 const TASK_LIST_LENGTH = 500;
 
-function StageTasks(props: StageQueryProps & { app: SparkApplication; total: number; onLogOpen: PaneProps["onLogOpen"] }) {
+function StageTasks(props: StageQueryProps & { total: number; onLogOpen: PaneProps["onLogOpen"] }) {
   const [choice, setChoice] = createSignal<TaskChoice>("first");
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
-  const tasks = sparkQuery<TaskData[]>(props.conn, "spark.stage.tasks",
-    () => ({ ...props.params(), ...(choice() === "first" ? {} : { tasks: choice() }) }), props.staleMs);
-  const executors = sparkQuery<ExecutorSummary[]>(props.conn, "spark.executors", () => appParams(props.app), props.staleMs);
+  const tasks = detailQuery<TaskData[]>(props, "spark.stage.tasks",
+    () => ({ ...props.params(), ...(choice() === "first" ? {} : { tasks: choice() }) }));
+  const executors = detailQuery<ExecutorSummary[]>(props, "spark.executors");
   const executorHasLog = (id: string) => (executors.data() ?? []).some((e) => e.id === id && hasLog(e));
   const selected = createMemo(() => tasks.data()?.find((t) => String(t.id) === selectedId()));
   const title = () => {
@@ -120,7 +120,7 @@ function skewRatio(values: number[]): number | undefined {
 }
 
 function TaskDistribution(props: StageQueryProps) {
-  const summary = sparkQuery<TaskSummary | null>(props.conn, "spark.stage.summary", props.params, props.staleMs);
+  const summary = detailQuery<TaskSummary | null>(props, "spark.stage.summary", props.params);
   const rows = createMemo(() => {
     const data = summary.data();
     if (!data) return [];
@@ -201,12 +201,10 @@ export default function StageDetail(props: {
 }) {
   const [tab, setTab] = createSignal("Metrics");
   const stageParams = () => ({
-    ...appParams(props.app),
     stageId: String(props.stage.id),
     stageAttemptId: String(props.stage.attemptId),
   });
-  const staleMs = () => appDetailStaleMs(props.app);
-  const dag = sparkQuery<DagResult>(props.conn, "spark.dag.stage", stageParams, staleMs, () => tab() === "DAG");
+  const dag = detailQuery<DagResult>(props, "spark.dag.stage", stageParams, () => tab() === "DAG");
   const metricRows = createMemo(() =>
     STAGE_METRIC_KEYS.map(([key, label, kind]): [string, string] =>
       [label, formatMetric(props.stage[key], kind)]),
@@ -226,10 +224,10 @@ export default function StageDetail(props: {
         <DetailGrid rows={metricRows()} />
       </Show>
       <Show when={tab() === "Distribution"}>
-        <TaskDistribution conn={props.conn} params={stageParams} staleMs={staleMs} />
+        <TaskDistribution conn={props.conn} app={props.app} params={stageParams} />
       </Show>
       <Show when={tab() === "Tasks"}>
-        <StageTasks conn={props.conn} params={stageParams} staleMs={staleMs} app={props.app}
+        <StageTasks conn={props.conn} app={props.app} params={stageParams}
           total={props.stage.numTasks} onLogOpen={props.onLogOpen} />
       </Show>
       <Show when={tab() === "DAG"}>

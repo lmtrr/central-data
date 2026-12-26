@@ -38,7 +38,7 @@ internal fun registerGlue(dispatcher: Dispatcher, mapper: ObjectMapper) {
 }
 
 private fun <T> withGlue(params: JsonNode, action: (GlueClient) -> T): T {
-    val limit = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
+    val limit = Duration.ofSeconds(timeoutSec(params))
     return withAws(params, "Glue", limit) { aws ->
         val builder = GlueClient.builder().region(aws.region).credentialsProvider(aws.credentials)
             .overrideConfiguration { it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.address)) }

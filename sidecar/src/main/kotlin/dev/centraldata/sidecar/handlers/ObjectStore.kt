@@ -27,7 +27,7 @@ data class ObjectEntry(val name: String, val key: String, val size: Long, val la
 data class ObjectPage(val folders: List<ObjectFolder>, val objects: List<ObjectEntry>, val nextToken: String?)
 data class FolderSize(val objects: Int, val bytes: Long, val lastModified: String?, val nextToken: String?)
 
-internal fun metadataLimit(params: JsonNode): Duration = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
+internal fun metadataLimit(params: JsonNode): Duration = Duration.ofSeconds(timeoutSec(params))
 
 // Two slashes in sequence give a folder with an empty name.
 internal fun objectFolder(prefix: String, path: String) =

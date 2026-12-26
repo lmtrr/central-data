@@ -38,7 +38,7 @@ internal fun standbyServer(server: String, params: JsonNode?): StandbyServerExce
 }
 
 internal fun realAuthority(params: JsonNode?, uri: URI): String =
-    HttpGetHandler.tunneledAuthority(params, uri) ?: uri.rawAuthority?.substringAfterLast('@') ?: "$uri"
+    tunneledAuthority(params, uri) ?: uri.rawAuthority?.substringAfterLast('@') ?: "$uri"
 
 // A DataNode or a NodeManager that is not reachable tells nothing about the server at the base URL.
 private fun ServerUnavailableException.isFrom(url: String): Boolean =

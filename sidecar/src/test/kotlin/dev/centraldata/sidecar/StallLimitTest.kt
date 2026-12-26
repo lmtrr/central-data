@@ -1,6 +1,6 @@
 package dev.centraldata.sidecar
 
-import dev.centraldata.sidecar.handlers.HttpGetHandler
+import dev.centraldata.sidecar.handlers.httpClientFor
 import dev.centraldata.sidecar.handlers.causes
 import dev.centraldata.sidecar.handlers.stallTimer
 import dev.centraldata.sidecar.handlers.withStallLimit
@@ -48,7 +48,7 @@ class StallLimitTest {
     }
 
     private fun <T> send(handler: HttpResponse.BodyHandler<T>): T =
-        HttpGetHandler.httpClient(null, uri).send(HttpRequest.newBuilder(uri).build(), handler.withStallLimit(LIMIT)).body()
+        httpClientFor(null, uri).send(HttpRequest.newBuilder(uri).build(), handler.withStallLimit(LIMIT)).body()
 
     @Test
     fun `an answer that stops in the middle fails after the limit`() {

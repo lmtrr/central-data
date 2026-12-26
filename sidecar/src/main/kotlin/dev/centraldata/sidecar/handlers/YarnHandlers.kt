@@ -2,6 +2,7 @@ package dev.centraldata.sidecar.handlers
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.jetbrains.hadoop.monitoring.rest.resourcemanager.dao.AppsInfo
 import dev.centraldata.sidecar.InvalidParamsException
 import dev.centraldata.sidecar.requireText
 import java.net.HttpURLConnection.HTTP_INTERNAL_ERROR
@@ -150,5 +151,20 @@ class YarnSchedulerHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper
         val info = body.get("scheduler")?.get("schedulerInfo")
             ?: throw RuntimeException("Unexpected scheduler response format")
         return mapper.valueToTree(YarnScheduler(info.get("type")?.asText().orEmpty(), flattenQueues(info)))
+    }
+}
+
+private val YARN_STATES = Regex("[A-Z_]+(,[A-Z_]+)*")
+
+class YarnApplicationsHandler(mapper: ObjectMapper) : ResourceManagerHandler(mapper) {
+    override fun handle(params: JsonNode?): JsonNode {
+        val states = params?.get("states")?.takeIf { it.isTextual }?.asText()?.takeIf { YARN_STATES.matches(it) }
+        // The app does not show the resource requests. On a busy cluster they are most of the answer.
+        val query = "?deSelects=resourceRequests" + states?.let { "&states=$it" }.orEmpty()
+        val body = cluster(params, "/apps$query")
+        val apps = body.get("apps")
+        if (apps == null || apps.isNull) return mapper.createArrayNode()
+        val appsInfo = readModel<AppsInfo>(apps)
+        return mapper.valueToTree(appsInfo.app)
     }
 }

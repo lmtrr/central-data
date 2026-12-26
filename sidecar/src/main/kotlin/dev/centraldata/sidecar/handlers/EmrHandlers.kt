@@ -63,7 +63,7 @@ internal fun registerEmr(dispatcher: Dispatcher, mapper: ObjectMapper) {
 }
 
 private fun <T> withEmr(params: JsonNode, action: (EmrClient) -> T): T {
-    val limit = Duration.ofSeconds(HttpGetHandler.timeoutSec(params))
+    val limit = Duration.ofSeconds(timeoutSec(params))
     return withAws(params, "EMR", limit, EMR_HOST_PREFIX) { aws ->
         val builder = EmrClient.builder().region(aws.region).credentialsProvider(aws.credentials)
             .overrideConfiguration { it.apiCallTimeout(limit).addExecutionInterceptor(WebPageCheck(aws.address)) }

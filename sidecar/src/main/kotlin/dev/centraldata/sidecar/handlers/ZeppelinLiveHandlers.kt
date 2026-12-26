@@ -377,7 +377,7 @@ class ZeppelinLiveOpenHandler(mapper: ObjectMapper, private val notifier: Notifi
         val base = baseUrl(params)
         val baseUri = URI.create(base)
         val realAuthority = tunneledAuthority(params, baseUri)
-        val builder = httpClient(params, baseUri, sessionKey(params)).newWebSocketBuilder()
+        val builder = httpClientFor(params, baseUri, sessionKey(params)).newWebSocketBuilder()
             // Without this limit, a connection could open after this method failed, and no one would close it.
             .connectTimeout(Duration.ofSeconds(minOf(CONNECT_TIMEOUT_SECONDS, timeoutSec(params))))
             .header("Origin", origin)

@@ -122,7 +122,7 @@ internal fun defaultEndpoint(hostPrefix: String, region: Region): URI =
 
 /** The address of the HTTP proxy that the connection uses for [target]. */
 internal fun httpProxy(params: JsonNode, target: URI): URI? {
-    val selector = HttpGetHandler.proxySelector(params) ?: return null
+    val selector = proxySelector(params) ?: return null
     val address = selector.select(target).firstOrNull { it.type() == Proxy.Type.HTTP }?.address() as? InetSocketAddress
         ?: return null
     return URI("http", null, address.hostString, address.port, null, null, null)

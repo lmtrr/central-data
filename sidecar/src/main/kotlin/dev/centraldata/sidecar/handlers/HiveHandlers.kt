@@ -130,7 +130,7 @@ private fun invalidUri(uri: String) = InvalidParamsException("Invalid metastore 
 
 private fun <T> withMetastore(params: JsonNode?, read: (HiveMetastore) -> T): T {
     val addresses = parseAddresses(params.requireText("uri"))
-    val timeoutSec = HttpGetHandler.timeoutSec(params).coerceAtMost(MAX_TIMEOUT_SECONDS)
+    val timeoutSec = timeoutSec(params).coerceAtMost(MAX_TIMEOUT_SECONDS)
     val (address, socket) = connect(addresses, (timeoutSec * MILLIS_PER_SECOND).toInt())
     return socket.use {
         try {

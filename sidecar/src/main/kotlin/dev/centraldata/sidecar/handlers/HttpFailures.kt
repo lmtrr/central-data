@@ -1,0 +1,142 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import java.net.URI
+
+open class HttpStatusException(val status: Int, val uri: String, val reason: String? = null) : RuntimeException(when {
+    status == 401 -> "HTTP 401 from $uri: authentication failed"
+    reason != null -> "$reason (HTTP $status)"
+    else -> "HTTP $status from $uri"
+})
+
+class InvalidJsonException(message: String, cause: Throwable) : RuntimeException(message, cause)
+
+/** The answer does not have the data that the server of this type gives. */
+class UnreadableAnswerException(cause: Throwable? = null) : RuntimeException(
+    "The server sent an answer that this app cannot read. Check the address and the type of the connection. " +
+        "This version of the server is possibly not supported.", cause)
+
+private const val PLAIN_TEXT_ANSWER = "Unrecognized SSL message, plaintext connection?"
+private const val NOT_HTTP_ANSWER = "Invalid status line"
+private val CONNECTION_URL_PARAMS =
+    listOf("baseUrl", "url", REGISTRY_URL, "masterUrl", "nodeManagerUrl", "jobHistoryUrl", LogSource.HISTORY.urlParam, "dataNodeUrl")
+private val PROXY_TUNNEL_FAILURE = Regex("Tunnel failed, got: (\\d+)")
+internal const val TLS_CONNECTION_CLOSED = "Remote host terminated the handshake"
+internal val GATEWAY_FAILURES = 502..504
+
+internal fun openChangeFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): java.io.IOException {
+    if (!isClosedConnection(e)) return e
+    return java.io.IOException("The connection to ${realRoute(params, uri)} closed ${answerEnd(hasAnswer)}. " +
+        "The server possibly did the change. Refresh before you try again.", e)
+}
+
+internal fun wrongProtocolFailure(e: java.io.IOException, uri: URI, params: JsonNode?): RuntimeException? {
+    val authority = realAuthority(params, uri)
+    if (causes(e).any { it is javax.net.ssl.SSLException && it.message == PLAIN_TEXT_ANSWER }) {
+        val advice = if (isConnectionAddress(params, uri)) " Use http:// in the address of the connection." else ""
+        return RuntimeException("$authority does not use HTTPS.$advice", e)
+    }
+    // With a proxy, the answer can come from the proxy.
+    if (usesProxy(params, uri)) return null
+    if (causes(e).none { it is java.net.ProtocolException && it.message.orEmpty().startsWith(NOT_HTTP_ANSWER) }) return null
+    // A server with TLS can answer plain HTTP with a TLS alert.
+    val advice = if (uri.scheme == "http") ", or use https:// in the address" else ""
+    return RuntimeException("$authority did not answer with HTTP. Check the port of the connection$advice.", e)
+}
+
+/** A server can also name the address of a different server, for example of a DataNode. */
+private fun isConnectionAddress(params: JsonNode?, uri: URI): Boolean =
+    CONNECTION_URL_PARAMS.mapNotNull { params.optionalText(it) }
+        .any { runCatching { URI(it).rawAuthority }.getOrNull() == uri.rawAuthority }
+
+// The ssh program accepts the local connection, and closes it when it cannot reach the server.
+internal fun closedConnectionFailure(e: java.io.IOException, uri: URI, params: JsonNode?, hasAnswer: Boolean): UnreachableServerException? {
+    if (!isClosedConnection(e) || proxyTunnelStatus(e) != null) return null
+    return UnreachableServerException(uri, closedConnectionMessage(uri, params, hasAnswer), e)
+}
+
+internal fun proxyFailure(e: java.io.IOException, uri: URI, params: JsonNode?): UnreachableServerException? {
+    if (!usesProxy(params, uri)) return null
+    val status = proxyTunnelStatus(e)
+    if (status !in GATEWAY_FAILURES) return null
+    return UnreachableServerException(uri, "Cannot reach ${uri.authority} through the proxy (HTTP $status).", e)
+}
+
+/** The status of a proxy that did not open a connection to an HTTPS server. */
+private fun proxyTunnelStatus(e: java.io.IOException): Int? =
+    causes(e).firstNotNullOfOrNull { PROXY_TUNNEL_FAILURE.find(it.message.orEmpty()) }?.groupValues?.get(1)?.toInt()
+
+internal fun webPageMessage(url: String): String =
+    "$url sent a web page, not data. Check the address of the connection. A proxy can also need a login."
+
+internal fun invalidJsonMessage(url: String): String =
+    "$url sent an answer that is not valid JSON. Check the address of the connection."
+
+internal fun invalidXmlMessage(url: String): String =
+    "$url sent an answer that is not valid XML. Check the address of the connection."
+
+/** The real address, without the login and the query. */
+internal fun urlWithoutSecrets(params: JsonNode?, uri: URI): String =
+    "${uri.scheme}://${realAuthority(params, uri)}${uri.rawPath}"
+
+internal fun causes(e: Throwable): Sequence<Throwable> = generateSequence(e) { it.cause }
+
+// A certificate that is not valid or an answer that is not HTTP comes from a server that runs.
+internal fun isClosedConnection(e: java.io.IOException): Boolean {
+    if (causes(e).any { it is java.net.ProtocolException }) return false
+    if (causes(e).none { it is javax.net.ssl.SSLException }) return true
+    return causes(e).any { it is java.io.EOFException || it is java.net.SocketException || it.message == TLS_CONNECTION_CLOSED }
+}
+
+internal fun requestFailure(e: java.io.IOException, uri: URI, timeoutSec: Long, params: JsonNode? = null,
+                            isRead: Boolean = false): RuntimeException {
+    val url = realUrl(params, uri)
+    val tunneled = tunneledAuthority(params, uri)
+    return when (e) {
+        is java.net.http.HttpConnectTimeoutException -> UnreachableServerException(uri, connectTimeoutMessage(uri, tunneled), e)
+        is java.net.http.HttpTimeoutException -> {
+            val message = if (e is StalledAnswerException) "${e.message} in the middle of the answer to $url"
+                else "Request to $url timed out after $timeoutSec s"
+            // After a change, the server possibly did the request. A read can go to a different server.
+            if (isRead) UnreachableServerException(uri, message, e) else RuntimeException(message, e)
+        }
+        else -> UnreachableServerException(uri, connectFailureMessage(e, uri, params), e)
+    }
+}
+
+private fun closedConnectionMessage(uri: URI, params: JsonNode?, hasAnswer: Boolean): String =
+    "Cannot reach ${realRoute(params, uri)}. The connection closed ${answerEnd(hasAnswer)}."
+
+private fun realRoute(params: JsonNode?, uri: URI): String {
+    val tunnel = if (tunneledAuthority(params, uri) == null) "" else " through the SSH tunnel"
+    return realAuthority(params, uri) + tunnel
+}
+
+private fun answerEnd(hasAnswer: Boolean): String = if (hasAnswer) "before the end of the answer" else "without an answer"
+
+internal fun unknownHostMessage(host: String): String =
+    "Cannot find the host $host. Check the name and the network, for example the VPN."
+
+private fun connectFailureMessage(e: java.io.IOException, uri: URI, params: JsonNode?): String {
+    val isTunneled = tunneledAuthority(params, uri) != null
+    if (isTunneled && isResetDuringConnect(e)) return closedConnectionMessage(uri, params, hasAnswer = false)
+    val isUnknownHost = causes(e).any { it is java.nio.channels.UnresolvedAddressException }
+    // With a proxy, the unknown host is the proxy.
+    if (isUnknownHost && !usesProxy(params, uri)) {
+        return unknownHostMessage(uri.host)
+    }
+    // The JDK ConnectException has no message.
+    return "Cannot connect to ${realUrl(params, uri)}"
+}
+
+// Linux can report the reset before the connection is open. A refused connection has only a ConnectException.
+private fun isResetDuringConnect(e: java.io.IOException): Boolean =
+    causes(e).any { it is java.net.SocketException && it !is java.net.ConnectException }
+
+// A connect timeout means that no host answered. A firewall is the usual cause.
+private fun connectTimeoutMessage(uri: URI, tunneled: String?): String {
+    val limit = "${CONNECT_TIMEOUT_SECONDS} s"
+    if (tunneled != null) return "Cannot reach $tunneled through the SSH tunnel. The server did not answer in $limit."
+    return "Cannot reach ${uri.authority}. The host did not answer in $limit. " +
+        "If a firewall blocks this port, enable tunneling or use the proxy address of the service."
+}

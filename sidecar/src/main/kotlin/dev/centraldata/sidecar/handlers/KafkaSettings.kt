@@ -124,7 +124,7 @@ internal class KafkaSettings(
             bootstrapServers = params.requireText("bootstrapServers"),
             tls = params?.get("tls")?.asBoolean() == true,
             sasl = sasl(params),
-            timeoutSec = HttpGetHandler.timeoutSec(params),
+            timeoutSec = timeoutSec(params),
         )
 
         private fun sasl(params: JsonNode?): Sasl? {

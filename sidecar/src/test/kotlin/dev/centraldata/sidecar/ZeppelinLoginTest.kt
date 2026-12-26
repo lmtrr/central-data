@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
-import dev.centraldata.sidecar.handlers.HttpGetHandler
 import dev.centraldata.sidecar.handlers.Methods
+import dev.centraldata.sidecar.handlers.proxySelector
 import dev.centraldata.sidecar.handlers.registerHandlers
 import java.net.InetSocketAddress
 import java.net.URI
@@ -116,11 +116,11 @@ class ZeppelinLoginTest {
     @Test
     fun `proxy params map to a ProxySelector`() {
         val none = mapper.readTree("""{"proxy":{"mode":"none"}}""")
-        assertEquals(null, HttpGetHandler.proxySelector(none))
+        assertEquals(null, proxySelector(none))
         val system = mapper.readTree("""{"proxy":{"mode":"system"}}""")
-        assertEquals(java.net.ProxySelector.getDefault(), HttpGetHandler.proxySelector(system))
+        assertEquals(java.net.ProxySelector.getDefault(), proxySelector(system))
         val http = mapper.readTree("""{"proxy":{"mode":"http","host":"proxy.local","port":3128}}""")
-        val selector = HttpGetHandler.proxySelector(http)!!
+        val selector = proxySelector(http)!!
         val proxies = selector.select(URI.create("http://example.com"))
         assertEquals(java.net.Proxy.Type.HTTP, proxies[0].type())
         val addr = proxies[0].address() as InetSocketAddress

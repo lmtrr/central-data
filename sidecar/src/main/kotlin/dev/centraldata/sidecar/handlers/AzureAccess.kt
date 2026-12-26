@@ -240,11 +240,11 @@ private fun httpClient(params: JsonNode): HttpClient {
     val answerTime = maxOf(metadataLimit(params), DEFAULT_ANSWER_TIME)
     return httpClients.computeIfAbsent("${params.get("proxy")}|$answerTime") {
         // Without an explicit selector the client uses the system proxy.
-        val proxy = HttpGetHandler.proxySelector(params) ?: java.net.http.HttpClient.Builder.NO_PROXY
+        val proxy = proxySelector(params) ?: java.net.http.HttpClient.Builder.NO_PROXY
         JdkHttpClientBuilder(java.net.http.HttpClient.newBuilder().proxy(proxy))
             .configuration(Configuration.NONE)
             .maximumHttpVersion(HttpProtocolVersion.HTTP_1_1)
-            .connectionTimeout(Duration.ofSeconds(HttpGetHandler.CONNECT_TIMEOUT_SECONDS))
+            .connectionTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .responseTimeout(answerTime)
             .build()
     }

@@ -6,8 +6,8 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
-import dev.centraldata.sidecar.handlers.HttpGetHandler
 import dev.centraldata.sidecar.handlers.registerHandlers
+import dev.centraldata.sidecar.handlers.usesProxy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -140,7 +140,7 @@ class TunnelTest {
             assertEquals(listOf("node.invalid:$port"), proxied)
             val tree = mapper.valueToTree<JsonNode>(params)
             assertEquals(listOf(false, true), listOf("127.0.0.1", "node.invalid").map {
-                HttpGetHandler.usesProxy(tree, URI("http://$it:$port"))
+                usesProxy(tree, URI("http://$it:$port"))
             })
         } finally {
             proxy.stop(0)

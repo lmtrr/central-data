@@ -1,0 +1,87 @@
+package dev.centraldata.sidecar.handlers
+
+import com.fasterxml.jackson.databind.JsonNode
+import java.net.URI
+import java.net.http.HttpClient
+import java.time.Duration
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLParameters
+
+internal const val CONNECT_TIMEOUT_SECONDS = 10L
+internal const val DEFAULT_TIMEOUT_SECONDS = 15L
+internal const val UPLOAD_TIMEOUT_SECONDS = 3600L
+private const val TUNNEL_HOST = "127.0.0.1"
+
+private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>().also {
+    // The JDK client refuses a Host header without this property. It reads the property one time.
+    System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
+}
+
+/** The real host and port of a server that the shell reaches through an SSH tunnel on a local port. */
+internal fun tunneledAuthority(params: JsonNode?, uri: URI): String? =
+    params?.get("tunnelHosts")?.takeIf { uri.host == TUNNEL_HOST }?.get(uri.port.toString())?.asText()
+
+/** The [uri] with the real address of a server that is behind an SSH tunnel. */
+internal fun realUrl(params: JsonNode?, uri: URI): String {
+    val authority = tunneledAuthority(params, uri) ?: return "$uri"
+    return "${uri.scheme}://$authority" + "$uri".substringAfter(uri.rawAuthority)
+}
+
+internal fun usesProxy(params: JsonNode?, uri: URI): Boolean =
+    proxyFor(params, uri)?.select(uri).orEmpty().any { it.type() != java.net.Proxy.Type.DIRECT }
+
+// The proxy cannot reach the local port of a tunnel.
+private fun proxyFor(params: JsonNode?, uri: URI): java.net.ProxySelector? =
+    if (tunneledAuthority(params, uri) == null) proxySelector(params) else null
+
+internal fun timeoutSec(params: JsonNode?): Long =
+    params?.get("timeoutSec")?.takeIf { it.isNumber }?.asLong()?.takeIf { it > 0 }
+        ?: DEFAULT_TIMEOUT_SECONDS
+
+internal fun proxySelector(params: JsonNode?): java.net.ProxySelector? {
+    val proxy = params?.get("proxy") ?: return null
+    return when (proxy.get("mode")?.takeIf { it.isTextual }?.asText()) {
+        "system" -> java.net.ProxySelector.getDefault()
+        "http" -> {
+            val host = proxy.get("host")?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val port = proxy.get("port")?.takeIf { it.isNumber }?.asInt() ?: 8080
+            java.net.ProxySelector.of(java.net.InetSocketAddress(host, port))
+        }
+        else -> null
+    }
+}
+
+internal fun httpClientFor(params: JsonNode?, uri: URI, cookieKey: String? = null): HttpClient {
+    val authority = tunneledAuthority(params, uri)
+    val proxyKey = params?.get("proxy")?.toString() ?: "none"
+    // Over plain HTTP, the client asks for HTTP/2 with an upgrade. A proxy can take this for a WebSocket and close it.
+    // HTTP/2 also takes the host from the URL and not from the Host header, which a tunnel needs.
+    val isHttp1 = authority != null || uri.scheme == "http"
+    val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}|$isHttp1"
+    return clients.computeIfAbsent(key) {
+        val builder = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+        // Without an explicit selector the client uses the system proxy.
+        builder.proxy(proxyFor(params, uri) ?: HttpClient.Builder.NO_PROXY)
+        if (isHttp1) builder.version(HttpClient.Version.HTTP_1_1)
+        if (authority != null) builder.sslParameters(tlsParametersFor(authority))
+        if (cookieKey != null) {
+            builder.cookieHandler(java.net.CookieManager())
+        }
+        builder.build()
+    }
+}
+
+// Java compares the certificate with this name before it tries the host of the URL, which is 127.0.0.1.
+private fun tlsParametersFor(authority: String): SSLParameters {
+    val parameters = SSLContext.getDefault().defaultSSLParameters
+    val host = URI.create("//$authority").host ?: return parameters
+    try {
+        parameters.serverNames = listOf(SNIHostName(host))
+    } catch (_: IllegalArgumentException) {
+        // An IPv6 address is not a valid server name.
+    }
+    return parameters
+}

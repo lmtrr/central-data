@@ -113,7 +113,7 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
             ?: throw RuntimeException("Zeppelin login failed: no user name configured")
         val password = params.get("zeppelinPassword")?.takeIf { it.isTextual }?.asText()
             ?: throw RuntimeException("Zeppelin login failed: no password configured")
-        val client = httpClient(params, java.net.URI.create(api(params)), sessionKey(params))
+        val client = httpClientFor(params, java.net.URI.create(api(params)), sessionKey(params))
         val credentials = ZeppelinCredentials(refusalKey(params), user, password)
         logins.login(credentials, client, sendsRefusedPasswordAgain) { sendLogin(params, client, user, password) }
     }

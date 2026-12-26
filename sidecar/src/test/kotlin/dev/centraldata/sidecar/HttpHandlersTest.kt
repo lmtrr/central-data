@@ -150,7 +150,7 @@ class HttpHandlersTest {
         }
     }
 
-    // Seen with Hadoop 2.10. Hadoop 3.3 and later give "queuePath".
+    // Seen with Hadoop 2.10 and 3.2.4. New versions also give "queuePath".
     @Test
     fun `yarn scheduler makes the path of a capacity queue that has only a name`() {
         val base = stub("/ws/v1/cluster/scheduler",

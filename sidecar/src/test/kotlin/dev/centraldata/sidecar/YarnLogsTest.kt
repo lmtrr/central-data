@@ -99,7 +99,7 @@ class YarnLogsTest {
         assertTrue("Unknown container" in call("yarn.log", *params).get("error").get("message").asText())
     }
 
-    // Seen with Hadoop 2.10. The JobHistory server has no REST service for logs before Hadoop 3.3.
+    // Seen with Hadoop 2.10. The JobHistory server has a REST service for logs only from Hadoop 3.2.
     @Test
     fun `an old JobHistory server gives the logs in its web pages`() {
         fun page(content: String) = """<html><body><table><tbody><tr><td class="content">$content</td></tr></tbody></table></body></html>"""

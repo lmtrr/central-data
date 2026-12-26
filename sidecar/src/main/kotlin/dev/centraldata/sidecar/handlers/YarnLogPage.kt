@@ -5,7 +5,7 @@ import org.jsoup.Jsoup
 private const val NAME_LABEL = "Log Type:"
 private const val SIZE_LABEL = "Log Length:"
 
-/** A page of the JobHistory server with one or more logs. Before Hadoop 3.3, this server has no REST service for logs. */
+/** A page of the JobHistory server with one or more logs. Hadoop 3.1 and older versions have no REST service for these logs. */
 internal class YarnLogPage(html: String) {
     // A parser of HTML ignores the first new line after <pre>, but here it is a part of the log.
     private val content = Jsoup.parse(html.replace("<pre>", "<pre>\n")).select("td.content")

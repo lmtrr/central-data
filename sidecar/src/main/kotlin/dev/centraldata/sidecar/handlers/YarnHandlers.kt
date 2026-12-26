@@ -143,7 +143,7 @@ private fun childQueues(queue: JsonNode): List<JsonNode> {
     return (if (list.isArray) list.toList() else listOf(list)).filter { it.has("queueName") }
 }
 
-// The name of a fair queue is its full path. Before Hadoop 3.3, a capacity queue has only the last part of its path.
+// The name of a fair queue is its full path. In Hadoop 3.2 and older, a capacity queue gives only the last part of its path.
 private fun pathFromName(name: String, parentPath: String?): String =
     if (parentPath == null || name.startsWith("$parentPath.")) name else "$parentPath.$name"
 

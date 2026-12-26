@@ -71,10 +71,14 @@ export function createRowSelection(props: RowSelectionProps, rowIds: () => strin
     const shown = indexes();
     const kept = [...keys()].filter((id) => shown.has(id));
     if (kept.length < keys().size) props.onSelectKeys?.(new Set(kept));
+    if (kept.length === 1) {
+      // A view can also select a row without a click. The table must show this row, and the keys must start from it.
+      anchor = kept[0];
+      setLast(kept[0]);
+      return;
+    }
     if (anchor !== null && (kept.length === 0 || !shown.has(anchor))) anchor = null;
-    // A view can also select a row without a click, and the table must then show this row.
-    const only = kept.length === 1 ? kept[0] : null;
-    setLast((row) => (row !== null && kept.length > 0 && shown.has(row) ? row : only));
+    setLast((row) => (row !== null && kept.length > 0 && shown.has(row) ? row : null));
   });
 
   return {

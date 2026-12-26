@@ -305,6 +305,18 @@ it("extends the range with Shift+Arrow, and an arrow key selects one row again",
   expect(selected()).toEqual([2]);
 });
 
+it("extends the range from a row that the view selected without a click", () => {
+  const { press, selected, setKeys } = showSelection();
+  setKeys(new Set(["row-2"]));
+  press("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual([2, 3]);
+  press("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual([2, 3, 4]);
+  setKeys(new Set(["row-0"]));
+  press("ArrowDown", { shiftKey: true });
+  expect(selected()).toEqual([0, 1]);
+});
+
 it("selects all displayed rows with Cmd+A only when the table has the focus, and Escape goes back", () => {
   const { click, press, selected, setFilter } = showSelection({ rows: ROWS.slice(0, 12) });
   setFilter("row-1");

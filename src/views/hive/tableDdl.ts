@@ -47,11 +47,14 @@ function text(value: string): string {
 const NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__";
 const NUMBER_TYPE = /^(tinyint|smallint|int|integer|bigint|float|double|decimal)\b/i;
 const NUMBER = /^-?\d+(\.\d+)?$/;
+const BOOLEAN = /^(true|false)$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function partitionLiteral(type: string | null, value: string): string {
-  if (NUMBER_TYPE.test(type ?? "") && NUMBER.test(value)) return value;
-  return type?.toLowerCase() === "date" && DATE.test(value) ? `DATE ${text(value)}` : text(value);
+  const name = type?.toLowerCase();
+  if (NUMBER_TYPE.test(name ?? "") && NUMBER.test(value)) return value;
+  if (name === "boolean" && BOOLEAN.test(value)) return value;
+  return name === "date" && DATE.test(value) ? `DATE ${text(value)}` : text(value);
 }
 
 /** Makes the condition for a partition name such as "day=2025-12-21/shop=a%2Fb". */

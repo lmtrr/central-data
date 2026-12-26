@@ -157,6 +157,17 @@ class HiveHandlersTest {
     }
 
     @Test
+    fun `a view of Hive keeps the quotes around its names`() {
+        val view = table("v", listOf(id)).apply {
+            tableType = "VIRTUAL_VIEW"
+            viewOriginalText = "select odd name from orders"
+            viewExpandedText = "select `orders`.`odd name` from `sales`.`orders`"
+        }
+        val info = result("hive.table", metastoreWith(view), "database" to "sales", "table" to "v")
+        assertEquals("select `orders`.`odd name` from `sales`.`orders`", info["viewText"].asText())
+    }
+
+    @Test
     fun `gives the SQL and the columns of a view from Trino`() {
         fun encoded(kind: String, json: String) =
             "/* Presto $kind: ${Base64.getEncoder().encodeToString(json.toByteArray())} */"

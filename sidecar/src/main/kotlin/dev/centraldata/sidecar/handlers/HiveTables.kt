@@ -37,6 +37,7 @@ private const val SPARK_PROVIDER = "spark.sql.sources.provider"
 private const val SPARK_PATH = "path"
 private const val SPARK_SCHEMA = "spark.sql.sources.schema"
 private const val HIVE_PROVIDER = "hive"
+private const val QUOTE = '`'
 private const val VIRTUAL_VIEW = "VIRTUAL_VIEW"
 
 internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
@@ -62,8 +63,15 @@ internal fun describeTable(table: Table, mapper: ObjectMapper): HiveTableInfo {
         bucketCount = storage?.numBuckets?.takeIf { it > 0 },
         sortColumns = storage?.sortCols.orEmpty().map { "${it.col} ${if (it.order == ASCENDING) "ASC" else "DESC"}" },
         parameters = sortedParameters(parameters),
-        viewText = view?.sql ?: table.viewOriginalText?.ifBlank { null } ?: table.viewExpandedText?.ifBlank { null }
+        viewText = view?.sql ?: viewSql(table)
     )
+}
+
+/** Hive removes the backquotes from the original text, and then a name such as `odd name` is not correct. */
+private fun viewSql(table: Table): String? {
+    val original = table.viewOriginalText?.ifBlank { null }
+    val expanded = table.viewExpandedText?.ifBlank { null } ?: return original
+    return if (original == null || (QUOTE in expanded && QUOTE !in original)) expanded else original
 }
 
 private fun sparkProvider(table: Table): String? =

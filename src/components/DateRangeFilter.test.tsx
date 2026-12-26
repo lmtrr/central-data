@@ -6,7 +6,7 @@ import DateRangeFilter from "./DateRangeFilter";
 
 const KEY = "started:test";
 
-beforeEach(() => setSetting(KEY, { preset: "any", from: null, to: null }));
+beforeEach(() => { setSetting(KEY, { preset: "any", from: null, to: null }); });
 afterEach(cleanup);
 
 function openFilter() {

@@ -21,7 +21,7 @@ describe.each([
   ["Asia/Ho_Chi_Minh", "2026-01-10T19:00"],
   ["America/New_York", "2026-01-10T07:00"],
 ])("date and time inputs on a computer in %s", (zone, localNoon) => {
-  beforeEach(() => useZone(zone));
+  beforeEach(() => { useZone(zone); });
 
   it("use the local time by default", () => {
     expect(toDateTimeInput(NOON_UTC)).toBe(localNoon);

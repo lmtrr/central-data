@@ -4,7 +4,7 @@ import { createSignal, Show } from "solid-js";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import ViewBoundary from "./ViewBoundary";
 
-beforeEach(() => cleanup());
+beforeEach(() => { cleanup(); });
 
 describe("a view that fails", () => {
   it("shows the reason and a retry button in its place, and the retry draws the view again", () => {

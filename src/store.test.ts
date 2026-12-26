@@ -12,7 +12,7 @@ import { queryClient } from "./views/spark/query";
 const saved = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/plugin-store", () => ({ Store: { load: async () => ({ get: async () => null, set: async () => {}, save: saved }) } }));
 
-beforeEach(() => setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [], settings: {} }));
+beforeEach(() => { setState({ tabs: [], activeTab: null, backStack: [], forwardStack: [], settings: {} }); });
 
 it("goes back to the previous distinct tab after closing the active tab", () => {
   for (const key of ["a", "b", "c"]) openTab({ key, kind: "file", title: key });

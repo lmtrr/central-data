@@ -25,7 +25,7 @@ const FRAME = 20;
 const cell = { id: "a", text: "%spark.pyspark\ndf.show()", user: "ann" };
 const collapsed = { editorHide: true, tableHide: true };
 
-beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: START_MS }));
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: START_MS }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); queryClient.clear(); localStorage.clear(); api.mockReset(); });
 
 const open = (...cells: object[]) => openIn(() => true, ...cells);

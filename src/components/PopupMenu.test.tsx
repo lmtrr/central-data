@@ -4,7 +4,7 @@ import { createSignal, Show } from "solid-js";
 import { render, fireEvent, cleanup, screen } from "@solidjs/testing-library";
 import PopupMenu, { type MenuItem } from "./PopupMenu";
 
-beforeEach(() => cleanup());
+beforeEach(() => { cleanup(); });
 
 function mount() {
   const onClose = vi.fn();
@@ -65,7 +65,7 @@ describe("the pointer moves to an open submenu", () => {
   const PARENT_LEFT = 200;
   const POINTER_X = 250;
 
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   function openFirstGroup(submenuLeft = 300) {

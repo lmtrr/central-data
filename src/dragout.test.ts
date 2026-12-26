@@ -12,7 +12,7 @@ const file = { id: 1, name: "a.csv" };
 const progress = (done: number) =>
   dispatchSidecarNotification({ method: "transfer.progress", params: { id: "drag-1", done, total: 1024 } });
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); clearMessages(); vi.clearAllMocks(); });
 
 it("shows the progress of a dragged file, and a stop is not an error", () => {

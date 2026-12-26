@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 const connection = (id: string, over: Partial<Connection> = {}): Connection =>
   ({ id, name: id, type: "yarn", url: `http://${id}:8088`, authType: "none", ...over });
 
-beforeEach(() => setState({ connections: [], groups: [], tabs: [], activeTab: null, settings: {}, sidebarVisible: true }));
+beforeEach(() => { setState({ connections: [], groups: [], tabs: [], activeTab: null, settings: {}, sidebarVisible: true }); });
 afterEach(cleanup);
 
 const names = (region: string) =>

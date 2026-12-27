@@ -40,8 +40,9 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
       if (raw == null) return <>—</>;
       return <StatusLabel status={String(raw)} tone={props.col.tone?.(props.row)} />;
     case "progress": {
-      if (raw == null) return <>—</>;
-      const done = Number(raw);
+      const done = Number(raw ?? NaN);
+      // An old ResourceManager can send NaN.
+      if (Number.isNaN(done)) return <>—</>;
       const total = props.col.progressTotal?.(props.row) ?? PERCENT_TOTAL;
       const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
       return (

@@ -130,6 +130,12 @@ it("opens the address of a link cell with the Enter key on the link", () => {
   expect(onOpen).not.toHaveBeenCalled();
 });
 
+it("shows a dash for a progress that is not a number", () => {
+  const columns: Col<Row>[] = [{ id: "progress", header: "Progress", kind: "progress", accessor: (r) => (r.id === "row-0" ? NaN : 40) }];
+  render(() => <DataTable tableKey="progress" data={ROWS.slice(0, 2)} columns={columns} rowKey={(r) => r.id} />);
+  expect([...document.querySelectorAll("tbody .row td")].map((cell) => cell.textContent)).toEqual(["—", "40 %"]);
+});
+
 it("keeps a cell with a tab, a line break or a quote as one cell in the copied text", () => {
   const rows = [{ id: 'a\t"b"\nc' }, { id: "plain" }];
   render(() => <DataTable tableKey="copy" data={rows} columns={COLUMNS} rowKey={(r) => r.id} />);

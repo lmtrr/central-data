@@ -13,8 +13,8 @@ configurations.configureEach {
 }
 
 dependencies {
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.22.4")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.4")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
     // Jackson brings an older version, which cannot read the classes of this compiler.
     runtimeOnly(kotlin("reflect"))
     implementation("org.slf4j:slf4j-api:2.0.20")
@@ -36,7 +36,7 @@ dependencies {
     implementation("org.apache.thrift:libfb303:0.9.3") { isTransitive = false }
     // Version 4 does not work with brokers before 2.1, for example the Kafka of HDP 3.
     implementation("org.apache.kafka:kafka-clients:3.9.2")
-    implementation("com.google.protobuf:protobuf-java-util:3.25.5")
+    implementation("com.google.protobuf:protobuf-java-util:3.25.9")
     // The two libraries are only for the generation of source code.
     implementation("com.squareup.wire:wire-schema-jvm:7.2.2") {
         exclude(group = "com.palantir.javapoet")
@@ -67,13 +67,13 @@ dependencies {
         implementation("org.xerial.snappy:snappy-java:1.1.10.13") { because("older versions have known faults") }
         implementation("io.airlift:aircompressor:2.0.3") { because("older versions have known faults") }
         implementation("at.yawk.lz4:lz4-java:1.16.0") { because("older versions have known faults") }
-        implementation("org.apache.commons:commons-lang3:3.20.0") { because("older versions have known faults") }
+        implementation("org.apache.commons:commons-lang3:3.22.0") { because("older versions have known faults") }
         implementation("com.google.guava:guava:33.8.0-android") { because("older versions have known faults") }
     }
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.14.5")
     testImplementation("org.apache.parquet:parquet-avro:1.18.2")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.14.5")
     testImplementation("org.eclipse.jetty.websocket:jetty-websocket-jetty-server:12.0.41")
 }
 

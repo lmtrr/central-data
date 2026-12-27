@@ -64,7 +64,13 @@ function renderCell<T>(kind: CellKind, raw: unknown, props: { col: Col<T>; row: 
     }
     case "link": {
       const url = props.col.href?.(props.row);
-      return <span class="link" onClick={() => { if (url) void openLink(url); }}>{cellText(kind, raw)}</span>;
+      if (!url) return <span class="link">{cellText(kind, raw)}</span>;
+      return (
+        <span class="link" role="link" tabIndex={0} onClick={() => void openLink(url)}
+          onKeyDown={(e) => { if (e.key === "Enter") void openLink(url); }}>
+          {cellText(kind, raw)}
+        </span>
+      );
     }
     // A copy and an export keep the plain digits.
     case "count":

@@ -117,6 +117,19 @@ it("opens the address of a link cell only with a click on its text", () => {
   expect(onSelect).toHaveBeenCalledTimes(1);
 });
 
+it("opens the address of a link cell with the Enter key on the link", () => {
+  const onOpen = vi.fn();
+  const columns: Col<Row>[] = [
+    { id: "link", header: "Link", kind: "link", accessor: (r) => `Open ${r.id}`, href: (r) => (r.id === "row-1" ? null : `http://${r.id}`) },
+  ];
+  render(() => <DataTable tableKey="href" data={ROWS.slice(0, 2)} columns={columns} rowKey={(r) => r.id} onOpen={onOpen} />);
+  const link = screen.getByRole("link");
+  expect([link.textContent, link.tabIndex]).toEqual(["Open row-0", 0]);
+  fireEvent.keyDown(link, { key: "Enter" });
+  expect(openUrl.mock.calls).toEqual([["http://row-0"]]);
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 it("keeps a cell with a tab, a line break or a quote as one cell in the copied text", () => {
   const rows = [{ id: 'a\t"b"\nc' }, { id: "plain" }];
   render(() => <DataTable tableKey="copy" data={rows} columns={COLUMNS} rowKey={(r) => r.id} />);

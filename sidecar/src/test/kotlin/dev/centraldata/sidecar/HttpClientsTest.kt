@@ -1,6 +1,7 @@
 package dev.centraldata.sidecar
 
 import dev.centraldata.sidecar.handlers.ClientCache
+import dev.centraldata.sidecar.handlers.SleepWatch
 import dev.centraldata.sidecar.handlers.httpClientFor
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -13,7 +14,7 @@ class HttpClientsTest {
     fun `a client from before the sleep of the computer is not used again`() {
         var time = Duration.ZERO
         var uptime = Duration.ZERO
-        val cache = ClientCache<String>(clock = { time.toMillis() }, uptime = { uptime.toNanos() })
+        val cache = ClientCache<String> { SleepWatch(clock = { time.toMillis() }, uptime = { uptime.toNanos() }) }
         fun client() = cache.get("key") { old -> if (old == null) "first" else "after $old" }
 
         client()

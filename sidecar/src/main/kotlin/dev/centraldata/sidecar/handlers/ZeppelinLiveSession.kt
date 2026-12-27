@@ -139,7 +139,9 @@ class ZeppelinLiveSession(
         request.answer
     }
 
-    fun ping() {
+    /** After a sleep, the connection is often lost, so it must answer this ping before the next one. */
+    fun ping(hasSlept: Boolean = false) {
+        if (hasSlept) unansweredPings.set(MAX_UNANSWERED_PINGS - 1)
         if (unansweredPings.get() >= MAX_UNANSWERED_PINGS) return end("the server does not answer")
         try {
             send("PING")

@@ -348,6 +348,16 @@ class ZeppelinLiveTest {
     }
 
     @Test
+    fun `after a sleep of the computer one ping without an answer ends the connection`() {
+        answersPings = false
+        val session = session(open())
+        session.ping(hasSlept = true)
+        assertEquals(false, session.isEnded)
+        session.ping()
+        assertEquals("the server does not answer", nextEvent("CLOSED")["data"]["reason"].asText())
+    }
+
+    @Test
     fun `a quiet connection that answers the pings stays open`() {
         val session = session(open())
         repeat(PINGS) {

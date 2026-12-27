@@ -21,10 +21,18 @@ internal object ZeppelinLiveSessions {
         Thread(task, "zeppelin-live-ping").apply { isDaemon = true }
     }
 
+    private val sleepWatch = SleepWatch()
+
     init {
         // Zeppelin closes a WebSocket that is idle. Its web client sends the same message.
         // A fixed rate would send the missed pings together after a delay, and the server could not answer in time.
-        pinger.scheduleWithFixedDelay({ sessions.values.forEach { it.ping() } }, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS)
+        pinger.scheduleWithFixedDelay(::pingAll, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS)
+    }
+
+    private fun pingAll() {
+        val hasSlept = sleepWatch.hasSlept()
+        sleepWatch.restart()
+        sessions.values.forEach { it.ping(hasSlept) }
     }
 
     fun add(session: ZeppelinLiveSession) {

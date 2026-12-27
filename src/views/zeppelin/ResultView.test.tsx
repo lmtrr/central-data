@@ -576,14 +576,14 @@ it("fits an HTML output that is shorter than the default frame", () => {
 
 it("keeps an HTML output when the user clicks a link in it", () => {
   const { container } = render(() => <ResultView results={{ msg: [
-    { type: "HTML", data: '<a href="http://spark:4040/jobs">jobs</a><a target="_self" href="#part">part</a>' },
+    { type: "HTML", data: '<a href="http://spark:4040/jobs">jobs</a><a target="_self" href="#part">part</a><svg><a href="http://spark:4040/sql"></a></svg>' },
   ] }} noteKey="n" paragraphId="p" />);
   const frame = container.querySelector("iframe")!;
   frame.contentDocument!.body.innerHTML = frame.srcdoc;
   fireEvent.load(frame);
   // The Rust side gets the link only when it asks for a new window.
   expect(frame.getAttribute("sandbox")).toContain("allow-popups");
-  expect([...frame.contentDocument!.links].map(link => link.target)).toEqual(["_blank", "_blank"]);
+  expect([...frame.contentDocument!.querySelectorAll("a")].map(link => link.getAttribute("target"))).toEqual(["_blank", "_blank", "_blank"]);
 });
 
 function mountHtml(data: string) {
@@ -660,8 +660,7 @@ it("stops fitting an HTML output that grows with its frame", () => {
       { type: "HTML", data: '<div style="height:100vh;padding:16px">output</div>' },
     ] }} noteKey="n" paragraphId="p" />);
     const frame = container.querySelector("iframe")!;
-    const body = { get scrollHeight() { return (parseInt(frame.style.height) || 150) + 32; } };
-    Object.defineProperty(frame, "contentDocument", { value: { body, addEventListener: vi.fn() } });
+    Object.defineProperty(frame.contentDocument!.body, "scrollHeight", { get: () => (parseInt(frame.style.height) || 150) + 32 });
     fireEvent.load(frame);
     for (let i = 0; i < 5 && observing; i++) resize([{ contentRect: { width: 400 } }]);
     expect(frame.style.height).toBe("182px");

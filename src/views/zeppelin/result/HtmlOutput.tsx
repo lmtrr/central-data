@@ -40,7 +40,8 @@ function HtmlFrame(props: { doc: string }) {
   // The security policy blocks a link that opens in the frame, and then the output is gone.
   // A link that asks for a new window goes to the Rust side, which opens the browser.
   function sendLinksToBrowser(frame: HTMLIFrameElement) {
-    for (const link of frame.contentDocument?.links ?? []) link.target = "_blank";
+    // The links property of a document does not have the links of an SVG image.
+    for (const link of frame.contentDocument?.querySelectorAll("a, area") ?? []) link.setAttribute("target", "_blank");
   }
 
   function fitFrame(frame: HTMLIFrameElement) {

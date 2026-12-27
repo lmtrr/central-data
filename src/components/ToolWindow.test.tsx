@@ -297,6 +297,17 @@ it("loads the applications again with the keyboard", async () => {
   expect(fireEvent.keyDown(retry, { key: "Enter" })).toBe(true);
 });
 
+it("gives the focus from the form of the add menu back to the button", async () => {
+  render(() => <ToolWindow />);
+  const button = screen.getByText("Add connection", { selector: "button" });
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText("Flink", { selector: ".add-conn-label" }));
+  await waitFor(() => expect(document.activeElement?.closest('[role="dialog"]')).toBeTruthy());
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(document.activeElement).toBe(button);
+});
+
 it("fills the known settings of an S3 provider that the user picks in the menu", () => {
   render(() => <ToolWindow />);
   fireEvent.click(screen.getByText("Add connection", { selector: "button" }));

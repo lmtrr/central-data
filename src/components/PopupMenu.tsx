@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, For, onCleanup, onMount, Show, type Compo
 import { Dynamic } from "solid-js/web";
 
 import ChevronRight from "lucide-solid/icons/chevron-right";
+import { returnFocusOnClose } from "./focus";
 import { closeOnOutsideClick, type MenuPlace } from "./menuPlace";
 
 const ICON_SIZE = 14;
@@ -59,7 +60,7 @@ function formatAccelerator(accel: string): string {
 
 export default function PopupMenu(props: Props) {
   let el: HTMLDivElement | undefined;
-  const previous = document.activeElement;
+  returnFocusOnClose();
   const menuId = createUniqueId();
   const itemId = (index: number) => `${menuId}-${index}`;
   const rows: (HTMLDivElement | undefined)[] = [];
@@ -161,6 +162,7 @@ export default function PopupMenu(props: Props) {
 
   function onKey(e: KeyboardEvent) {
     cancelWait();
+    if (e.key === "Tab") { e.preventDefault(); return; }
     // The open submenu handles the keys.
     if (submenu()) return;
     if (e.key === "Escape") { e.preventDefault(); props.onClose(); return; }
@@ -192,7 +194,6 @@ export default function PopupMenu(props: Props) {
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("blur", close);
     window.removeEventListener("wheel", onWheel);
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
   });
 
   return (

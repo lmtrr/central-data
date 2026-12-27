@@ -235,3 +235,9 @@ it("a right-click on an item opens no other menu", () => {
   const opensMenu = fireEvent.contextMenu(container.querySelector(".popup .item")!);
   expect(opensMenu).toBe(false);
 });
+
+it("keeps the focus in the menu when the user presses Tab", () => {
+  mount();
+  // The result is false when the menu prevents the default action of the browser.
+  expect(key("Tab")).toBe(false);
+});

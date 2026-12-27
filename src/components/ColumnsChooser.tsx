@@ -3,6 +3,7 @@ import type { Table } from "@tanstack/solid-table";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createAnchoredStyle } from "./anchor";
 import { closeOnEscape } from "./escape";
+import { returnFocusOnClose } from "./focus";
 
 const tables = new Map<string, Table<unknown>>();
 
@@ -22,6 +23,7 @@ function ColumnsPopup(props: { table: Table<unknown>; anchor: HTMLElement; class
     // The button closes the popup itself.
     if (!el.contains(target) && !props.anchor.contains(target)) props.onClose();
   };
+  returnFocusOnClose();
   closeOnEscape(() => el, () => props.onClose());
   onMount(() => window.addEventListener("mousedown", onMouseDown));
   onCleanup(() => window.removeEventListener("mousedown", onMouseDown));

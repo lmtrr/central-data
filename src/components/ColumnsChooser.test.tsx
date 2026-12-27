@@ -59,3 +59,13 @@ it("keeps the whole list in the window when the table is at the bottom", () => {
     position: "fixed", left: `${window.innerWidth - 184}px`, top: `${window.innerHeight - 304}px`,
   });
 });
+
+it("gives the focus back to its button after Escape", () => {
+  renderTable(false);
+  const button = screen.getByTitle("Columns");
+  button.focus();
+  open();
+  choices()[0].focus();
+  fireEvent.keyDown(choices()[0], { key: "Escape" });
+  expect(document.activeElement).toBe(button);
+});

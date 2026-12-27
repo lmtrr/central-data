@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { isComposingKey } from "../composition";
 import { connectionMenu, flatMenu, type ConnectionMenuItem } from "../connections/menu";
 import { iconColor } from "./BrandIcon";
+import { returnFocusOnClose } from "./focus";
 import { closeOnOutsideClick, type MenuPlace } from "./menuPlace";
 import { pointerMoved } from "./pointer";
 import { inWindow } from "./PopupMenu";
@@ -73,6 +74,7 @@ const LIST_ID = "add-connection-services";
 const optionId = (item: ConnectionMenuItem) => `${LIST_ID}-${item.id}`;
 
 interface Props extends MenuPlace {
+  /** Closes the menu and opens the form of the service. */
   onPick: (id: string) => void;
   onClose: () => void;
 }
@@ -85,13 +87,10 @@ export default function AddConnectionMenu(props: Props) {
   let inputEl: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
 
+  returnFocusOnClose();
+
   const flat = createMemo(() => flatMenu(filter()));
   const active = (): ConnectionMenuItem | undefined => flat()[index()];
-
-  function pick(item: ConnectionMenuItem) {
-    props.onPick(item.id);
-    props.onClose();
-  }
 
   function move(delta: 1 | -1) {
     if (flat().length === 0) return;
@@ -103,7 +102,7 @@ export default function AddConnectionMenu(props: Props) {
     if (isComposingKey(e)) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-    else if (e.key === "Enter") { e.preventDefault(); const it = active(); if (it) pick(it); }
+    else if (e.key === "Enter") { e.preventDefault(); const it = active(); if (it) props.onPick(it.id); }
     else if (e.key === "Escape") props.onClose();
   }
 
@@ -149,7 +148,7 @@ export default function AddConnectionMenu(props: Props) {
                     class={`add-conn-item ${active() === it ? "active" : ""}`}
                     title={it.label}
                     onMouseMove={(e) => { if (pointerMoved(e)) setIndex(flat().indexOf(it)); }}
-                    onClick={() => pick(it)}
+                    onClick={() => props.onPick(it.id)}
                   >
                     <MenuIcon icon={it.icon} />
                     <span class="add-conn-label">{it.label}</span>

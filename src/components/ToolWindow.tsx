@@ -40,6 +40,12 @@ export default function ToolWindow() {
     setAddMenu(button ? placeBelow(button) : DEFAULT_MENU_PLACE);
   }
 
+  // The button must have the focus again before the form opens, because the form gives it back at its end.
+  function addFromMenu(menuId: string, groupId?: string) {
+    setAddMenu(null);
+    addConnection(menuId, groupId);
+  }
+
   function addConnection(menuId: string, groupId?: string) {
     const defaults = s3Defaults(menuId);
     setDialog({
@@ -115,7 +121,7 @@ export default function ToolWindow() {
       </Show>
       <Show when={addMenu()}>
         {(menu) => (
-          <AddConnectionMenu x={menu().x} y={menu().y} opener={menu().opener} onPick={(id) => addConnection(id, menu().groupId)} onClose={() => setAddMenu(null)} />
+          <AddConnectionMenu x={menu().x} y={menu().y} opener={menu().opener} onPick={(id) => addFromMenu(id, menu().groupId)} onClose={() => setAddMenu(null)} />
         )}
       </Show>
     </>

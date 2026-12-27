@@ -76,6 +76,16 @@ describe("notification panel", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("has the focus while it is open, and then gives it back to the bell", () => {
+    render(() => <StatusBar />);
+    const bell = screen.getByTitle("Notifications");
+    bell.focus();
+    fireEvent.click(bell);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(bell);
+  });
+
   it("removes one message, and Clear all removes all messages", () => {
     render(() => <StatusBar />);
     reportError("a");

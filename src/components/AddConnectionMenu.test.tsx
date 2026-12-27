@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, fireEvent, cleanup, screen } from "@solidjs/testing-library";
 import AddConnectionMenu from "./AddConnectionMenu";
@@ -72,4 +73,16 @@ it("tells a screen reader the selected service", () => {
   fireEvent.keyDown(input, { key: "ArrowDown" });
   expect(input.getAttribute("aria-activedescendant")).toBeNull();
   expect(screen.getByRole("status").textContent).toBe("No results");
+});
+
+it("gives the focus back to the button after Escape", () => {
+  const [isOpen, setIsOpen] = createSignal(false);
+  render(() => <><button onClick={() => setIsOpen(true)}>Add</button><Show when={isOpen()}>
+    <AddConnectionMenu x={10} y={10} onPick={vi.fn()} onClose={() => setIsOpen(false)} />
+  </Show></>);
+  const button = screen.getByText("Add");
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(button);
 });

@@ -10,6 +10,7 @@ import { tabStatus } from "../breadcrumb";
 import { copyOrReport } from "../clipboard";
 import { formatTime } from "../format";
 import { closeOnEscape } from "./escape";
+import { returnFocusOnClose } from "./focus";
 import {
   acknowledgeAllMessages, acknowledgeMessage, clearMessages, currentMessage, loading, messages, removeMessage, stopTask,
   taskLabel, tasks, unreadErrorCount, type MessageKind, type Task,
@@ -86,10 +87,12 @@ function NotificationPanel(props: { onClose: () => void }) {
   }
 
   let panel: HTMLDivElement | undefined;
+  returnFocusOnClose();
   closeOnEscape(() => panel, () => props.onClose());
 
   // The user reads the messages in the panel. The status bar does not show them again.
   onMount(() => {
+    panel?.focus();
     acknowledgeAllMessages();
     window.addEventListener("mousedown", onMouseDown);
   });
@@ -99,7 +102,7 @@ function NotificationPanel(props: { onClose: () => void }) {
   });
 
   return (
-    <div ref={panel} class="status-panel" role="dialog" aria-label="Notifications">
+    <div ref={panel} class="status-panel" role="dialog" aria-label="Notifications" tabIndex={-1}>
       <div class="sp-header">
         <span class="sp-title">Notifications</span>
         <button class="sb-btn" disabled={messages().length === 0} onClick={clearMessages}>Clear all</button>

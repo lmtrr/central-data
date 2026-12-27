@@ -1,6 +1,7 @@
-import { onCleanup, onMount, type JSX } from "solid-js";
+import { onMount, type JSX } from "solid-js";
 import { isComposingKey } from "../composition";
 import { confirmDiscard } from "../dialogs";
+import { returnFocusOnClose } from "./focus";
 
 const TABBABLE = ':is(button, input, select, textarea, a[href], [tabindex]):not(:disabled, [tabindex="-1"])';
 
@@ -23,13 +24,10 @@ interface Props {
 /** The element with the "autofocus" attribute gets the focus first. */
 export default function Modal(props: Props) {
   let modal!: HTMLDivElement;
-  const previous = document.activeElement;
+  returnFocusOnClose();
   const tabbable = () => [...modal.querySelectorAll<HTMLElement>(TABBABLE)];
 
   onMount(() => (modal.querySelector<HTMLElement>("[autofocus]") ?? tabbable()[0] ?? modal).focus());
-  onCleanup(() => {
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-  });
 
   async function leave() {
     if (props.busy) return;

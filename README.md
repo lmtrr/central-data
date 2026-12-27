@@ -103,6 +103,7 @@ Behind Apache Knox, use the address of the topology, and enter your login in the
   **Add Partitions…** in the same menu gives a topic more partitions. After that, messages with the same key can go to a different partition. Kafka cannot remove partitions.
   The **Config** tab of a topic shows the settings that differ from the Kafka defaults. It also tells a time or a size in plain units, for example `7 d`. **Add setting…** sets one more, a double-click edits a setting, and **Reset to Default…** in the menu removes its value from the topic. A setting of the broker has no such reset.
   Double-click a group in the **Consumers** tab of a topic to open it in **Consumer groups**. A double-click on a partition of a group opens its topic. **Show Unread Messages** in its menu loads the messages from the committed offset of the group. The view can refresh automatically, but it does not load messages again.
+  The app does not list the share groups of Kafka 4 and the groups with `group.protocol=streams`.
   Double-click a partition of a topic to load its messages. **Send Copy…** in the menu of a text message sends the same message again, with changes if you want.
   **Send message…** sends one message as text, with an optional key, partition and headers, or a message without a value (tombstone). It does not encode the message with a registry schema.
   **Reset offsets…** moves a consumer group to the start, the end or a time, for all partitions of one topic. Stop the consumers of the group first.

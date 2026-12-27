@@ -69,6 +69,9 @@ export function MenuIcon(props: { icon: string }) {
   );
 }
 
+const LIST_ID = "add-connection-services";
+const optionId = (item: ConnectionMenuItem) => `${LIST_ID}-${item.id}`;
+
 interface Props extends MenuPlace {
   onPick: (id: string) => void;
   onClose: () => void;
@@ -83,6 +86,7 @@ export default function AddConnectionMenu(props: Props) {
   let list: HTMLDivElement | undefined;
 
   const flat = createMemo(() => flatMenu(filter()));
+  const active = (): ConnectionMenuItem | undefined => flat()[index()];
 
   function pick(item: ConnectionMenuItem) {
     props.onPick(item.id);
@@ -90,6 +94,7 @@ export default function AddConnectionMenu(props: Props) {
   }
 
   function move(delta: 1 | -1) {
+    if (flat().length === 0) return;
     setIndex((index() + delta + flat().length) % flat().length);
     list?.querySelector(".add-conn-item.active")?.scrollIntoView?.({ block: "nearest" });
   }
@@ -98,7 +103,7 @@ export default function AddConnectionMenu(props: Props) {
     if (isComposingKey(e)) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-    else if (e.key === "Enter") { e.preventDefault(); const it = flat()[index()]; if (it) pick(it); }
+    else if (e.key === "Enter") { e.preventDefault(); const it = active(); if (it) pick(it); }
     else if (e.key === "Escape") props.onClose();
   }
 
@@ -122,19 +127,26 @@ export default function AddConnectionMenu(props: Props) {
         ref={inputEl}
         class="add-conn-filter"
         placeholder="Search services"
+        role="combobox"
         aria-label="Search services"
+        aria-expanded={flat().length > 0}
+        aria-controls={LIST_ID}
+        aria-activedescendant={active() && optionId(active()!)}
         value={filter()}
         onInput={(e) => { setFilter(e.currentTarget.value); setIndex(0); }}
       />
-      <div class="add-conn-list" ref={list}>
+      <div class="add-conn-list" ref={list} id={LIST_ID} role="listbox" aria-label="Services" hidden={flat().length === 0}>
         <For each={connectionMenu(filter())}>
           {(group) => (
-            <>
-              <div class="add-conn-group">{group.title}</div>
+            <div role="group" aria-label={group.title}>
+              <div class="add-conn-group" aria-hidden="true">{group.title}</div>
               <For each={group.items}>
                 {(it) => (
                   <div
-                    class={`add-conn-item ${flat()[index()] === it ? "active" : ""}`}
+                    id={optionId(it)}
+                    role="option"
+                    aria-selected={active() === it}
+                    class={`add-conn-item ${active() === it ? "active" : ""}`}
                     title={it.label}
                     onMouseMove={(e) => { if (pointerMoved(e)) setIndex(flat().indexOf(it)); }}
                     onClick={() => pick(it)}
@@ -144,9 +156,11 @@ export default function AddConnectionMenu(props: Props) {
                   </div>
                 )}
               </For>
-            </>
+            </div>
           )}
         </For>
+      </div>
+      <div role="status">
         <Show when={flat().length === 0}><div class="add-conn-empty">No results</div></Show>
       </div>
     </div>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, fireEvent, cleanup } from "@solidjs/testing-library";
+import { render, fireEvent, cleanup, screen } from "@solidjs/testing-library";
 import AddConnectionMenu from "./AddConnectionMenu";
 
 beforeEach(cleanup);
@@ -58,4 +58,18 @@ it("moves into the window when it opens near the right and bottom edges", () => 
   const { left, top } = document.querySelector<HTMLElement>(".add-conn-menu")!.style;
   expect(parseFloat(left) + size.offsetWidth).toBeLessThan(window.innerWidth);
   expect(parseFloat(top) + size.offsetHeight).toBeLessThan(window.innerHeight);
+});
+
+it("tells a screen reader the selected service", () => {
+  render(() => <AddConnectionMenu x={10} y={10} onPick={vi.fn()} onClose={vi.fn()} />);
+  const input = screen.getByRole("combobox", { name: "Search services" });
+  const selected = () => document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+  expect(selected()).toBe(screen.getByRole("option", { name: "Zeppelin", selected: true }));
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(selected()).toBe(screen.getByRole("option", { selected: true }));
+  expect(selected()?.textContent).toBe("Spark History");
+  fireEvent.input(input, { target: { value: "no such service" } });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(input.getAttribute("aria-activedescendant")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("No results");
 });

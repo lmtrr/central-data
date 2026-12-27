@@ -73,7 +73,7 @@ export default function NotebooksPanel(props: { explorer: Explorer }) {
         </Show>
       </div>
       <FilterField label="Filter notes" value={filter()} onChange={setFilter} onArrowDown={() => focusFirstRow(treeElement)} />
-      <div ref={treeElement} class="tree" role="tree" onKeyDown={treeKeyHandler(moveInTree)}>
+      <div ref={treeElement} class="tree" role={shown().length > 0 ? "tree" : "group"} aria-label="Notebooks" onKeyDown={treeKeyHandler(moveInTree)}>
         <Show when={zeppelinConnections().length === 0}>
           <div class="tree-empty">No Zeppelin connections</div>
         </Show>

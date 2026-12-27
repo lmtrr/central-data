@@ -96,7 +96,8 @@ export default function ConnectionsPanel(props: Props) {
       <div
         ref={treeElement}
         class={`tree ${rows.drag()?.target === null ? "drop-root" : ""} ${rows.drag() ? "dragging" : ""}`}
-        role="tree"
+        role={rows.isTreeEmpty() || rows.hasNoMatch() ? "group" : "tree"}
+        aria-label="Connections"
         onKeyDown={treeKeyHandler(rows.rowAction)}
         onContextMenu={(e) => openContextMenu(e, menus.treeItems(e.clientX, e.clientY))}
       >

@@ -491,6 +491,16 @@ it("shows a group open until the user closes it with one click", async () => {
   expect(rowNames()).toEqual(["team", "queue"]);
 });
 
+it("is a tree for a screen reader only while it has rows", () => {
+  setState({ groups: [], connections: [] });
+  render(() => <ToolWindow />);
+  expect(screen.queryByRole("tree")).toBeNull();
+  setState({ connections: [kafka("queue")] });
+  expect(screen.getByRole("tree", { name: "Connections" })).toBeTruthy();
+  fireEvent.input(screen.getByLabelText("Filter connections"), { target: { value: "no such name" } });
+  expect(screen.queryByRole("tree")).toBeNull();
+});
+
 it("collapses and expands all groups from the menu of the tree", async () => {
   setState({ groups: [{ id: "g", name: "team" }], connections: [kafka("queue", { groupId: "g" })] });
   render(() => <ToolWindow />);

@@ -60,16 +60,16 @@ internal fun proxySelector(params: JsonNode?): java.net.ProxySelector? {
 internal fun httpClientFor(params: JsonNode?, uri: URI, cookieKey: String? = null): HttpClient {
     val authority = tunneledAuthority(params, uri)
     val proxyKey = params?.get("proxy")?.toString() ?: "none"
-    // Over plain HTTP, the client asks for HTTP/2 with an upgrade. A proxy can take this for a WebSocket and close it.
-    // HTTP/2 also takes the host from the URL and not from the Host header, which a tunnel needs.
-    val isHttp1 = authority != null || uri.scheme == "http"
-    val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}|$isHttp1"
+    val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}"
     return clients.get(key) { old ->
         val builder = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
         // Without an explicit selector the client uses the system proxy.
         builder.proxy(proxyFor(params, uri) ?: HttpClient.Builder.NO_PROXY)
-        if (isHttp1) builder.version(HttpClient.Version.HTTP_1_1)
+        // HTTP/2 puts all requests on one connection. They fail together when it is lost, or when the server limits their number.
+        // It also takes the host from the URL and not from the Host header, which a tunnel needs.
+        // Over plain HTTP, a proxy can take the upgrade to HTTP/2 for a WebSocket and close the connection.
+        builder.version(HttpClient.Version.HTTP_1_1)
         if (authority != null) builder.sslParameters(tlsParametersFor(authority))
         if (cookieKey != null) {
             builder.cookieHandler(old?.cookieHandler()?.orElse(null) ?: java.net.CookieManager())

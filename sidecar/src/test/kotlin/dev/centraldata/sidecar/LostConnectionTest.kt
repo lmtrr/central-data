@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.centraldata.sidecar.handlers.ClientCache
+import dev.centraldata.sidecar.handlers.httpClientFor
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.Test
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
+import java.net.http.HttpClient
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
@@ -74,6 +77,10 @@ class LostConnectionTest {
         now += 8 * 3_600_000
         assertEquals("after first", client())
     }
+
+    @Test
+    fun `requests over HTTPS do not share one connection`() =
+        assertEquals(HttpClient.Version.HTTP_1_1, httpClientFor(null, URI("https://history.example")).version())
 
     private companion object {
         const val CONNECTIONS = 2

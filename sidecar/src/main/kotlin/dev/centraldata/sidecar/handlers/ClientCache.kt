@@ -9,8 +9,8 @@ private const val UNUSED_TIME_MS = 60_000L
  * Keeps one client with its open connections for each key.
  *
  * The network can lose the connections without a message, for example during the sleep of the computer. The timers of the
- * JDK stop during the sleep, and a request that times out does not close an HTTP/2 connection. So all later requests
- * would use the lost connection. A new client opens new connections.
+ * JDK stop during the sleep, and a request that times out closes only its own connection. So later requests would use the
+ * other lost connections. A new client opens new connections.
  */
 internal class ClientCache<T : Any>(private val clock: () -> Long = System::currentTimeMillis) {
     private class Entry<T>(val client: T, @Volatile var usedAt: Long, @Volatile var isLost: Boolean = false)

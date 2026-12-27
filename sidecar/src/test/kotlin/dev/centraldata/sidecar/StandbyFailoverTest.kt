@@ -224,7 +224,7 @@ class StandbyFailoverTest {
             it.readRequest()
         }
         val message = error(call("yarn.metrics", "baseUrl" to tunnel.url("https"), "standbyUrl" to second.url, tunnel.tunnelTo("rm1:8090")))
-        assertTrue(message.contains("fatal alert"), message)
+        assertTrue(message.startsWith("rm1:8090 refused the TLS settings"), message)
         assertEquals(emptyList<String>(), second.requests)
     }
 

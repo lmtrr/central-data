@@ -183,7 +183,7 @@ internal class AzureAccess(
 
     private fun clientMessage(e: Exception, causes: Sequence<Throwable>): String {
         proxy?.let { proxyMessage(e, endpoint.authority, it.authority) }?.let { return it }
-        certificateMessage(e, endpoint.authority)?.let { return it }
+        tlsMessage(e, endpoint.authority)?.let { return it }
         if (isPlainTextAnswer(e)) return plainEndpointMessage(endpoint)
         val cause = causes.firstOrNull { it is IOException } ?: return "The Azure request failed: ${e.message ?: e.javaClass.simpleName}"
         return when {

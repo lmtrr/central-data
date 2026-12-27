@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
-import dev.centraldata.sidecar.handlers.certificateMessage
+import dev.centraldata.sidecar.handlers.tlsMessage
 import dev.centraldata.sidecar.handlers.registerHandlers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,6 +22,12 @@ import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.thread
 
 private const val CLIENT_HELLO_BYTES = 16 * 1024
+
+/** A TLS record with an alert: its type, the version, the length, and the level "fatal". The code of the alert comes next. */
+private const val FATAL_ALERT = "\u0015\u0003\u0003\u0000\u0002\u0002"
+private const val HANDSHAKE_FAILURE = '\u0028'
+private const val PROTOCOL_VERSION = '\u0046'
+private const val CERTIFICATE_REQUIRED = '\u0074'
 
 class TlsFailuresTest {
     @TempDir lateinit var dir: Path
@@ -85,6 +91,20 @@ class TlsFailuresTest {
     }
 
     @Test
+    fun `the alert of a TLS server gives a clear reason`() {
+        val reasons = mapOf(
+            CERTIFICATE_REQUIRED to "needs a client certificate, which this app does not support.",
+            PROTOCOL_VERSION to "accepts only an old version of TLS. This app needs TLS 1.2 or later.",
+            HANDSHAKE_FAILURE to "refused the TLS settings of this app. The server is possibly old, or it needs a client certificate.",
+        )
+        for ((alert, reason) in reasons) withServer(FATAL_ALERT + alert) { address ->
+            assertEquals("$address $reason", failure("spark.version", mapOf("baseUrl" to "https://$address")))
+            assertEquals("$address $reason", failure("s3.list", s3(address)))
+            assertEquals("$address $reason", failure("azure.list", azure(address)))
+        }
+    }
+
+    @Test
     fun `each client tells how to trust an unknown certificate`() {
         val address = "127.0.0.1:${start(serverTls(dir, "ip:127.0.0.1"))}"
         val failures = listOf(
@@ -102,7 +122,7 @@ class TlsFailuresTest {
     fun `an expired certificate is named as the cause`() {
         val failure = SSLHandshakeException("PKIX path validation failed").apply { initCause(CertificateExpiredException("NotAfter")) }
         assertEquals("The certificate of rm1:8090 is expired or not valid yet. Renew it, or check the clock of this Mac.",
-            certificateMessage(failure, "rm1:8090"))
+            tlsMessage(failure, "rm1:8090"))
     }
 
     @Test

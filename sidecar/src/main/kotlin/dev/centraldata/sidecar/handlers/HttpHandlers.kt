@@ -95,9 +95,11 @@ abstract class HttpGetHandler(protected val mapper: ObjectMapper) : RpcHandler {
             hasAnswer = true
             handler.apply(info)
         }
+        val client = httpClientFor(params, request.uri(), cookieKey)
         val response = try {
-            httpClientFor(params, request.uri(), cookieKey).send(request, observed.withStallLimit())
+            client.send(request, observed.withStallLimit())
         } catch (e: java.net.http.HttpTimeoutException) {
+            replaceClient(client)
             // The client gives a copy of the exception without its type.
             val timeout = if (hasAnswer) StalledAnswerException(STALL_LIMIT) else e
             throw requestFailure(timeout, request.uri(), limitSec(request, params), params, request.method() == READ_METHOD)

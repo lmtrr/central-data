@@ -33,7 +33,6 @@ import java.net.http.HttpTimeoutException
 import java.nio.channels.UnresolvedAddressException
 import java.time.Duration
 import java.util.Base64
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val SAS_SIGNATURE = "sig="
@@ -240,11 +239,11 @@ internal fun <T> withAzure(params: JsonNode, limit: Duration?, retry: RequestRet
     return action(AzureAccess(builder.buildClient(), login, endpoint, httpProxy(params, endpoint), limit, log))
 }
 
-private val httpClients = ConcurrentHashMap<String, HttpClient>()
+private val httpClients = ClientCache<HttpClient>()
 
 private fun httpClient(params: JsonNode): HttpClient {
     val answerTime = maxOf(metadataLimit(params), DEFAULT_ANSWER_TIME)
-    return httpClients.computeIfAbsent("${params.get("proxy")}|$answerTime") {
+    return httpClients.get("${params.get("proxy")}|$answerTime") {
         // Without an explicit selector the client uses the system proxy.
         val proxy = proxySelector(params) ?: java.net.http.HttpClient.Builder.NO_PROXY
         JdkHttpClientBuilder(java.net.http.HttpClient.newBuilder().proxy(proxy))

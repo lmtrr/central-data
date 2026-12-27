@@ -24,7 +24,7 @@ internal data class ZeppelinCredentials(val refusalKey: String, val user: String
 
 /** A company directory can lock an account after some wrong passwords, so a refused password must not go out again and again. */
 internal class ZeppelinLogins(private val timeSource: TimeSource = TimeSource.Monotonic) {
-    // The cookies of a login are in the client, so a request with another client cannot use that login.
+    // The cookies of a login belong to the client and its replacements, so a request with another client cannot use that login.
     private data class Attempt(val credentials: ZeppelinCredentials, val client: HttpClient)
 
     private val running = mutableMapOf<Attempt, CompletableFuture<Unit>>()

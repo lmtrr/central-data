@@ -14,7 +14,7 @@ internal const val DEFAULT_TIMEOUT_SECONDS = 15L
 internal const val UPLOAD_TIMEOUT_SECONDS = 3600L
 private const val TUNNEL_HOST = "127.0.0.1"
 
-private val clients = java.util.concurrent.ConcurrentHashMap<String, HttpClient>().also {
+private val clients = ClientCache<HttpClient>().also {
     // The JDK client refuses a Host header without this property. It reads the property one time.
     System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
 }
@@ -64,7 +64,7 @@ internal fun httpClientFor(params: JsonNode?, uri: URI, cookieKey: String? = nul
     // HTTP/2 also takes the host from the URL and not from the Host header, which a tunnel needs.
     val isHttp1 = authority != null || uri.scheme == "http"
     val key = "$proxyKey|${timeoutSec(params)}|${cookieKey.orEmpty()}|${authority.orEmpty()}|$isHttp1"
-    return clients.computeIfAbsent(key) {
+    return clients.get(key) { old ->
         val builder = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
         // Without an explicit selector the client uses the system proxy.
@@ -72,11 +72,14 @@ internal fun httpClientFor(params: JsonNode?, uri: URI, cookieKey: String? = nul
         if (isHttp1) builder.version(HttpClient.Version.HTTP_1_1)
         if (authority != null) builder.sslParameters(tlsParametersFor(authority))
         if (cookieKey != null) {
-            builder.cookieHandler(java.net.CookieManager())
+            builder.cookieHandler(old?.cookieHandler()?.orElse(null) ?: java.net.CookieManager())
         }
         builder.build()
     }
 }
+
+/** After a timeout, the connections of [client] are possibly lost. */
+internal fun replaceClient(client: HttpClient) = clients.replace(client)
 
 // Java compares the certificate with this name before it tries the host of the URL, which is 127.0.0.1.
 private fun tlsParametersFor(authority: String): SSLParameters {

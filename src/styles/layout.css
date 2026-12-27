@@ -1,5 +1,6 @@
 /* ---------- layout ---------- */
-.shell { display: flex; height: 100%; flex-direction: column; background: var(--app); }
+/* Without the clip, a message that slides in makes the page higher than the window, and then the page can scroll. */
+.shell { display: flex; height: 100%; flex-direction: column; background: var(--app); overflow: clip; }
 html.vibrant body, html.vibrant #root, html.vibrant .shell { background: transparent; }
 .shell-body { display: flex; flex: 1; min-height: 0; }
 

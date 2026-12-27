@@ -61,7 +61,7 @@ it("filters the databases and the tables, and shows the number of tables", async
   render(() => <HiveView conn={conn} tabKey="conn:c" />);
   await click("sales");
   await screen.findByText("orders");
-  expect(screen.getByText(/tables in/).textContent).toBe("3 tables in sales");
+  expect(screen.getByText("3 tables")).toBeTruthy();
   fireEvent.input(screen.getByLabelText("Filter tables"), { target: { value: "ord" } });
   await waitFor(() => expect(screen.queryByText("recent")).toBeNull());
   expect(screen.getByText("orders")).toBeTruthy();
@@ -349,7 +349,7 @@ it("does not say that a database has no tables when the read of its tables fails
   requestTableSelection("c", "sales", "orders");
   render(() => <HiveView conn={conn} tabKey="conn:c" />);
   await screen.findByText("Could not read the tables", {}, { timeout: 5000 });
-  expect(screen.queryByText("0 tables in sales")).toBeNull();
+  expect(screen.queryByText("0 tables")).toBeNull();
 }, 10_000);
 
 it("shows the table 2 before the table 10", async () => {

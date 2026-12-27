@@ -25,7 +25,7 @@ export function TablesPane(props: {
   return (
     <div class="pane">
       <PaneHeader>
-        <span class="pane-title">{tables.data() ? counted(rows().length, "table") : "Tables"} in {props.database}</span>
+        <span class="pane-title">{tables.data() ? counted(rows().length, "table") : "Tables"}</span>
         <FilterInput class="pane-filter" placeholder="Filter" label="Filter tables" value={props.filter} onChange={props.onFilter} />
       </PaneHeader>
       <DataTable

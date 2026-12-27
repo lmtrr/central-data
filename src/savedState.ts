@@ -15,7 +15,7 @@ export interface SavedState {
 }
 
 export const SCHEMA_VERSION = 1;
-const DEFAULT_TOOL_WINDOW_WIDTH = 280;
+export const DEFAULT_TOOL_WINDOW_WIDTH = 280;
 
 const isObject = (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value);
 

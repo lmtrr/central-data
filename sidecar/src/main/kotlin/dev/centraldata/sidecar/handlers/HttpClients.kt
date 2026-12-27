@@ -78,9 +78,6 @@ internal fun httpClientFor(params: JsonNode?, uri: URI, cookieKey: String? = nul
     }
 }
 
-/** After a timeout, the connections of [client] are possibly lost. */
-internal fun replaceClient(client: HttpClient) = clients.replace(client)
-
 // Java compares the certificate with this name before it tries the host of the URL, which is 127.0.0.1.
 private fun tlsParametersFor(authority: String): SSLParameters {
     val parameters = SSLContext.getDefault().defaultSSLParameters

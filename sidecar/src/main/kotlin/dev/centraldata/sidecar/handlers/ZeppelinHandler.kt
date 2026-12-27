@@ -133,7 +133,6 @@ abstract class ZeppelinHandler(mapper: ObjectMapper) : HttpGetHandler(mapper) {
         val response = try {
             client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
         } catch (e: java.net.http.HttpTimeoutException) {
-            replaceClient(client)
             throw RuntimeException("Zeppelin login timed out after ${timeoutSec(params)} s")
         } catch (e: InterruptedException) {
             // The requests that wait for this login also get this exception, but nothing interrupted their threads.

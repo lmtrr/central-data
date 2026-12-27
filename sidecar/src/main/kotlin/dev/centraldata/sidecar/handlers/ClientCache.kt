@@ -1,31 +1,42 @@
 package dev.centraldata.sidecar.handlers
 
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
-// The JDK closes a connection after 30 s without a request, so a new client loses no connection after this time.
-private const val UNUSED_TIME_MS = 60_000L
+// The JDK closes a connection after 30 s without a request, but its timer stops while the computer sleeps.
+private val MAX_SLEEP: Duration = Duration.ofSeconds(30)
 
 /**
- * Keeps one client with its open connections for each key.
+ * Keeps one client with its open connections for each key. After a sleep of the computer, a server or a firewall can have
+ * dropped the connections without a message. Then a request waits for its timeout, so a new client opens new connections.
  *
- * The network can lose the connections without a message, for example during the sleep of the computer. The timers of the
- * JDK stop during the sleep, and a request that times out closes only its own connection. So later requests would use the
- * other lost connections. A new client opens new connections.
+ * @param clock The time in milliseconds, which includes the sleep.
+ * @param uptime The time in nanoseconds without the sleep.
  */
-internal class ClientCache<T : Any>(private val clock: () -> Long = System::currentTimeMillis) {
-    private class Entry<T>(val client: T, @Volatile var usedAt: Long, @Volatile var isLost: Boolean = false)
+internal class ClientCache<T : Any>(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val uptime: () -> Long = System::nanoTime,
+) {
+    private inner class Entry(val client: T) {
+        @Volatile private var usedAt = now()
 
-    private val entries = ConcurrentHashMap<String, Entry<T>>()
+        private fun now() = Duration.ofMillis(clock()) to Duration.ofNanos(uptime())
+
+        fun hasSlept(): Boolean {
+            val (time, up) = now()
+            return (time - usedAt.first) - (up - usedAt.second) > MAX_SLEEP
+        }
+
+        fun use(): T {
+            usedAt = now()
+            return client
+        }
+    }
+
+    private val entries = ConcurrentHashMap<String, Entry>()
 
     /** [create] gets the client that the new one replaces. */
     fun get(key: String, create: (T?) -> T): T = entries.compute(key) { _, entry ->
-        val now = clock()
-        if (entry == null || entry.isLost || now - entry.usedAt > UNUSED_TIME_MS) Entry(create(entry?.client), now)
-        else entry.also { it.usedAt = now }
-    }!!.client
-
-    /** The next request gets a new client. The requests that run now keep [client]. */
-    fun replace(client: T) {
-        entries.values.find { it.client === client }?.isLost = true
-    }
+        entry?.takeUnless { it.hasSlept() } ?: Entry(create(entry?.client))
+    }!!.use()
 }
